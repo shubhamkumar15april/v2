@@ -16,7 +16,7 @@
 │       │   ├── (revenue)/   `/billing`, `/plans`, `/renewals`, `/leads`, `/expenses`
 │       │   ├── (training)/  `/trainers`, `/workouts`, `/assessments`, `/inventory`, `/assets`, `/announcements`
 │       │   ├── (admin)/     `/accounts`, `/audit`, `/retention`, `/admin/reconciliation`, `/insights`, `/reports`, `/settings`, `/my-account`
-│       │   ├── (member)/    `/portal`
+│       │   ├── (portal)/    `/portal`
 │       │   ├── (system)/    `/403`, `/404`, `/offline`
 │       │   └── api/         `/api/health` and `/api/v1/[...path]` BFF entrypoint
 │       ├── components/
@@ -36,6 +36,7 @@
 
 ## Key Documents
 
+- **Onboarding set:** [`folder-map.md`](folder-map.md) · [`technology-stack.md`](technology-stack.md) · [`business-domains.md`](business-domains.md) · [`dependency-map.md`](dependency-map.md) · [`context-loading-guide.md`](context-loading-guide.md) · root [`CLAUDE.md`](../CLAUDE.md)
 - **Architecture & Deployment:** [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`SUPABASE_CLOUDFLARE.md`](SUPABASE_CLOUDFLARE.md) · [`HTTPS_DEPLOYMENT.md`](HTTPS_DEPLOYMENT.md) · [`RUNBOOK.md`](RUNBOOK.md)
 - **API Contract:** [`openapi.json`](openapi.json)
 - **Product & Governance:** [`FORGE_SPEC.md`](FORGE_SPEC.md) · [`ACCEPTANCE.md`](ACCEPTANCE.md) · [`DECISIONS.md`](DECISIONS.md) · [`REQUIREMENT_TRACEABILITY_MATRIX.md`](REQUIREMENT_TRACEABILITY_MATRIX.md) · [`TECHNICAL_RISK_REGISTER.md`](TECHNICAL_RISK_REGISTER.md) · [`PROJECT_IMPLEMENTATION_PLAN.md`](PROJECT_IMPLEMENTATION_PLAN.md)

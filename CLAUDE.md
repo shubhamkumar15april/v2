@@ -52,10 +52,29 @@ Details: `docs/ARCHITECTURE.md`, `docs/folder-map.md`, `docs/business-domains.md
 - **Next.js 16 differs from training data** — read `client/node_modules/next/dist/docs/` before using Next APIs (`client/AGENTS.md`). Builds use `--webpack`.
 - `client/src/lib/api/schema.d.ts` is **generated** — don't hand edit.
 - Never read or commit `.env`, `.env.local`, `client/.env.local`, `client/.dev.vars`. No secret-like names in `NEXT_PUBLIC_*` (CI fails).
-- `docs/DECISIONS.md`, `STATUS.md`, traceability matrix still describe the **removed ASP.NET Core backend** (`server/Forge.sln`) — historical only.
+- `docs/DECISIONS.md`, `STATUS.md`, traceability matrix describe the **old, removed** ASP.NET Core backend (`server/Forge.sln`, pre-`f5c50ed`) — historical only. The new backend is `server/Forge.slnx` (see Migration program).
 - Case-insensitive FS: `docs/architecture.md` == `docs/ARCHITECTURE.md`.
 - The service worker must never cache `/api/*` or authenticated HTML.
 - Skip `client/node_modules`, `.next*`, `.open-next`, `test-results` when searching (they are most of the 1.6 GB).
+
+## Migration program (.NET 10 + PostgreSQL 17 + Hangfire + Docker): foundation done, modules in progress
+- **Status: `docs/migration/MigrationTracker.md`** (update it with every module change). Blueprint index: `docs/migration/README.md`.
+- Backend: `server/Forge.slnx` — `src/Forge.SharedKernel`, `Forge.Domain`, `Forge.Application`, `Forge.Infrastructure`, `Forge.Api` (modules in `Modules/<Name>/`, one per `client/src/server/features/*` file), `Forge.Worker` (Hangfire), `Forge.Tools` (`db migrate|adopt|status|roles`); tests in `server/tests`.
+- Commands (from `server/`): `dotnet tool restore` (pinned dotnet-ef) · `dotnet build Forge.slnx` · `dotnet test --solution Forge.slnx` (PostgreSQL 17 suites need Docker) · `dotnet format Forge.slnx --verify-no-changes` · new migration: `dotnet tool run dotnet-ef migrations add <Name> -p src/Forge.Infrastructure -s src/Forge.Tools -o Persistence/Migrations` (new tables need an explicit `GRANT ... TO forge_runtime` in the migration) · for `dotnet ef`, `-c` means `--context`; use `--configuration`.
+- Parity vectors: after changing BFF crypto/date/JSON code, regenerate from the repo root with `node --no-warnings --experimental-transform-types --conditions=react-server --import ./server/tests/vectors/register.mjs server/tests/vectors/generate-vectors.mjs` (it executes the real TypeScript).
+- Porting a module: add `Modules/<Name>/<Name>Module.cs` implementing `IForgeModule`, register it in `ModuleRegistry.BuiltIn`, declare access with `.WithForgeAccess(ForgeAccess.Desk)` etc., read bodies with `JsonBody.ReadAsync` + `Input.*` (exact BFF messages), write through `ForgeUnitOfWork` + `IAuditWriter`/`IIdempotencyService`, then enable `Forge:Migration:Modules:<Name>`. Unported operations keep going to the Next BFF via YARP (`Forge:LegacyBff:BaseUrl`).
+- Docker: `deploy/docker/Dockerfile.dotnet` (targets `api`, `worker`, `tools`), `deploy/docker/Dockerfile.web`, `deploy/compose/compose.yaml` (+ `.env.example`), `deploy/nginx/forge-docker.conf`.
+- Strategy: strangler fig. A new `server/` .NET solution sits in front of `/api/v1` and uses YARP to fall back to the Next BFF for unported operations. Modules flip one at a time behind flags on the **same database**. Identity is ported last, then Supabase is removed, then `client/src/server` is deleted.
+- Rules while porting:
+  - The **current TypeScript + SQL are the behavioral source of truth**. The pre-`f5c50ed` .NET code (`git show 2a41243:server/...`) is reference only.
+  - Preserve `docs/openapi.json` exactly, including JSON value types (some int8/numeric/date fields are strings) and problem `type` codes.
+  - Keep crypto formats byte-exact: CSRF/cursor HMAC with `FORGE_APP_SECRET`, `frg_bio1/2`, the MFA envelope, `FRGBKP01`.
+  - Keep PL/pgSQL routines and DB grants. Append-only tables are insert-only in EF.
+  - Do not use AutoMapper or MediatR (licensing). Pin FluentAssertions 7.x unless a v8 license exists.
+  - Do not change frontend pages. The frontend stays same-origin, with the same cookies and CSRF.
+  - The BFF **ignores unknown JSON properties** and validates field-by-field; never switch modules to strict typed binding.
+  - `server/` uses SHA-256 Git objects workaround (SourceLink off) and FluentAssertions 7.2.2; .NET 11 packages exist but stay on the 10.0.x line.
+- Until the migration lands, new features go in the TypeScript BFF unless their module has already flipped to .NET.
 
 ## Where to start investigating
 1. `docs/context-loading-guide.md` (retrieval recipes) · 2. `server/api/registry.ts` → the feature file · 3. matching page under `client/src/app/(group)/` · 4. tables in `supabase/migrations` · 5. related tests in `client/src/__tests__/server`. For requirements, grep IDs (`FR-*`, `AC-*`, `D-*`) in `docs/FORGE_SPEC.md`.

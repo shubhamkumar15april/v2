@@ -27,3 +27,53 @@
 Use the [encrypted backup commands](SUPABASE_CLOUDFLARE.md#verify-and-recover) to create and verify backups and retain privacy tombstones separately. Store the keyring separately from the backup files.
 
 Restore into an empty, migrated rehearsal project. The restore command authenticates the backup and replays later privacy tombstones before committing. Check the ledger totals, Auth sign-in, branch access, and privacy outcomes before switching traffic. Record the backup time, restored data timestamp, recovery duration, and any discrepancies.
+
+## .NET backend (migration in progress)
+
+The .NET services (`server/`) run in front of `/api/v1` during the migration. Status per module: [migration tracker](migration/MigrationTracker.md). Containers: [compose stack](../deploy/compose/compose.yaml) with [nginx](../deploy/nginx/forge-docker.conf).
+
+### Database migrations and roles
+
+All commands use the operator connection (`Forge__Database__Migrator`, never the runtime role) through the tools image: `docker compose --env-file deploy/compose/.env -f deploy/compose/compose.yaml run --rm migrator db <command>`.
+
+| Situation | Command |
+| --- | --- |
+| Existing Supabase database (created by `supabase db push`) | `db adopt` once: records the baseline as applied without running it. Then `db migrate` |
+| Empty database (rehearsal, self-hosted PostgreSQL 17) | `db migrate`: creates the full schema from the baseline plus later migrations |
+| Set or rotate role passwords | `db roles` with `FORGE_RUNTIME_PASSWORD`, `FORGE_JOBS_PASSWORD`, `FORGE_IMPORT_ROLE_PASSWORD` (≥ 32 chars). Update the matching connection strings and restart api/worker |
+| Inspect | `db status` |
+
+Review pending migrations with `dotnet tool run dotnet-ef migrations script --idempotent -p src/Forge.Infrastructure -s src/Forge.Tools` (from `server/`) before applying them to production.
+
+### Serving a module from .NET and rolling back
+
+1. Set `Forge__Migration__Modules__<Name>=true` for `api` and restart it. Unlisted or disabled modules keep flowing to the Next.js BFF through the YARP fallback.
+2. Watch `X-Correlation-ID`-correlated errors in the api logs and the module's status codes for at least a week in staging before production.
+3. **Rollback:** set the flag to `false` and restart api. Requests return to the BFF immediately; both backends use the same database and sessions.
+
+### Hangfire maintenance cutover (pg_cron → Hangfire)
+
+1. Confirm the worker is healthy (`/healthz`) and connected as `forge_jobs`.
+2. In one window: run `SELECT cron.unschedule('forge-maintenance');` on the database, set `FORGE_HANGFIRE_MAINTENANCE=true`, restart the worker, then trigger `forge-maintenance` once from the dashboard.
+3. Verify `forge.job_checkpoints.updated_at` advances every 15 minutes for 24 hours.
+4. **Rollback:** set `FORGE_HANGFIRE_MAINTENANCE=false`, restart the worker, then run `SELECT cron.schedule('forge-maintenance','*/15 * * * *','SELECT forge.run_maintenance()');`. An advisory lock prevents overlapping runs if both run briefly.
+
+The dashboard (`/ops/jobs`) is off by default. When enabled it requires an Owner (full) or Manager (read-only) Forge session, and nginx only allows loopback unless you add your operator CIDR.
+
+### Health and diagnostics
+
+| Endpoint | Meaning |
+| --- | --- |
+| `/api/v1/health` | Contract endpoint: `200 {status, database, timestampUtc}` or `503 service-unavailable` |
+| `/healthz` (api, worker) | Process liveness; no database access |
+| `/readyz` (api) | Database reachable as `forge_runtime` |
+
+- Logs are compact JSON on stdout with `CorrelationId` (= `X-Correlation-ID` = problem `traceId`), route and SQLSTATE. Request bodies and credentials are never logged.
+- Startup fails fast with a message naming the setting (for example `Forge:Supabase:Url must be an absolute http(s) URL…`). Fix the variable and restart.
+- With `Forge__Http__TrustProxy=true`, set `Forge__Http__KnownNetworks__0` to the proxy network. Otherwise the api logs a warning because forwarded headers are accepted from any source.
+
+### Keys
+
+- `Forge__AppSecret` must equal the BFF's `FORGE_APP_SECRET` during coexistence: CSRF tokens, pagination cursors and connector-secret encryption depend on it.
+- `forge_access` JWT keys (`Forge__AccessTokens__SigningKeys__<kid>`) are used only after the Identity cutover. To rotate, add the new key, switch `ActiveKeyId`, and remove the old key after `LifetimeMinutes`.
+- MFA keys follow the BFF rules: add the new version, switch `Forge__Mfa__KeyId`, and keep old versions while envelopes reference them.

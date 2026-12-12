@@ -27,6 +27,8 @@ const BASE_SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   ...(process.env.FORGE_NEXT_DIST_DIR ? { distDir: process.env.FORGE_NEXT_DIST_DIR } : {}),
+  // Docker image (deploy/docker/Dockerfile.web) only; OpenNext/Cloudflare and dev builds are unaffected.
+  ...(process.env.FORGE_NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   reactStrictMode: true,
   poweredByHeader: false,

@@ -25,3 +25,10 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
+
+# .NET (server/)
+server/**/bin/
+server/**/obj/
+server/**/TestResults/
+*.user
+.vs/

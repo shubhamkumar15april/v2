@@ -1,0 +1,755 @@
+{
+  "appSecret": "q5h2k9cX1wQe7m0Yb3Zt8LrNfVu4jSaPdGo6iHlKyEw",
+  "signature": [
+    {
+      "input": "csrf:Abc_DEF-ghijklmnopqrstuvwxyz0123456789ABCDE",
+      "output": "JwJpQoRRRAPzil5--pw5ipPlEwdoDQnWrtohRdQjJP4"
+    },
+    {
+      "input": "payload-é",
+      "output": "DLN9eWf0TgvRGWAupp0k4ik3x9td7dMPMNoXtobrTBk"
+    }
+  ],
+  "hash": [
+    {
+      "input": "abc",
+      "output": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "input": "forge_session_token_é",
+      "output": "d100ded1a7d26baead4a456f646c5cda663d0bf61c4fc34f7c4f580e5ec5b7c8"
+    }
+  ],
+  "csrf": {
+    "token": "Abc_DEF-ghijklmnopqrstuvwxyz0123456789ABCDE",
+    "header": "JwJpQoRRRAPzil5--pw5ipPlEwdoDQnWrtohRdQjJP4"
+  },
+  "connector": [
+    {
+      "plaintext": "idms-api-key-123",
+      "aad": null,
+      "ciphertext": "frg_bio1.ctuNUjv8_HIrmy56.IuPyd6HIzVvfoUZz_r_C3w.p67VVnNrC58OnumohLDz1g"
+    },
+    {
+      "plaintext": "secret with ünïcode",
+      "aad": "br_1:conn_9",
+      "ciphertext": "frg_bio2.cQFcAmPPCZfl6Kxh.jcag5wsO8nk296fx4OHggw.P9akY2FNDeWx1ZzFAHLd6UXVJy8U"
+    }
+  ],
+  "mask": [
+    [
+      "ab",
+      "••••"
+    ],
+    [
+      "  abcd  ",
+      "••••"
+    ],
+    [
+      "supersecret-9876",
+      "••••9876"
+    ]
+  ],
+  "mfa": {
+    "keys": {
+      "mfa-v1": "7ikuvZszienFomaunz5gDo8DRTdCBKu8RisRODms9wU"
+    },
+    "envelopes": [
+      {
+        "userId": "usr_0123456789abcdef0123456789abcdef",
+        "secret": "JBSWY3DPEHPK3PXP",
+        "envelope": "app.r7XqjM6qtJk5-6Ww8Uau5gvlwdU8cXbhabwBCzVQ_SvS0hveHO8sOicCiuQ"
+      },
+      {
+        "userId": "usr_fedcba9876543210fedcba9876543210",
+        "secret": "KRSXG5CTMVRXEZLU",
+        "envelope": "mfa-v1.Tj7B7ug5lz4iJKq4XYOb5b88sT8HRGNjGBDnjJNnwinoHDrkBXl_Dwa2EQg"
+      },
+      {
+        "userId": "usr_legacy",
+        "secret": "GEZDGNBVGY3TQOJQ",
+        "envelope": "hj9wHFdYYk0-9FJSUqwFWp-LZ1y0sfPu5lAQC0iwMdH9tYKtp9ozaSPHKjI"
+      }
+    ]
+  },
+  "cursor": {
+    "branchId": "br_0123456789abcdef0123456789abcdef",
+    "filter": "members:active",
+    "nextCursor": "eyJicmFuY2giOiJicl8wMTIzNDU2Nzg5YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZiIsImZpbHRlciI6Im1lbWJlcnM6YWN0aXZlIiwiYWZ0ZXIiOnsiY3JlYXRlZEF0IjoiMjAyNi0xMi0wMVQwOTowMDowMC4wMDBaIiwiaWQiOiJtZW1fMiJ9fQ.0fQUro4diD-IUyLoQqgaL7U107yTUmzZnLY5Dp4qlSM",
+    "after": {
+      "createdAt": "2026-12-01T09:00:00.000Z",
+      "id": "mem_2"
+    }
+  },
+  "canonical": [
+    {
+      "raw": "{\"b\":1,\"a\":[3,2,{\"z\":null,\"y\":true}],\"c\":\"x\"}",
+      "canonical": "{\"a\":[3,2,{\"y\":true,\"z\":null}],\"b\":1,\"c\":\"x\"}",
+      "fingerprint": "63355d8ca12c638e689d621d0670359f3d0a97d0847adcb4a2f84508994c900a"
+    },
+    {
+      "raw": "{\"amountMinor\":1250,\"currency\":\"INR\",\"allocations\":[{\"invoiceId\":\"inv_1\",\"amountMinor\":\"1250\"}]}",
+      "canonical": "{\"allocations\":[{\"amountMinor\":\"1250\",\"invoiceId\":\"inv_1\"}],\"amountMinor\":1250,\"currency\":\"INR\"}",
+      "fingerprint": "8babf7b939b77ba48abd118fdbe2101f780d030994ff087c77a9121bb3e7e2b5"
+    },
+    {
+      "raw": "{\"note\":\"line\\nbreak \\\"quoted\\\" \\\\ tab\\t ctrl\\u0001 emoji \\ud83d\\ude00 lone \\udc00 < / é\"}",
+      "canonical": "{\"note\":\"line\\nbreak \\\"quoted\\\" \\\\ tab\\t ctrl\\u0001 emoji 😀 lone \\udc00 < / é\"}",
+      "fingerprint": "9eba7bbc4f5b7f3bddd9791cebd3f00d4f40e3f6498f70e061f00a346674a447"
+    },
+    {
+      "raw": "{\"n1\":1.0,\"n2\":1e21,\"n3\":1e-7,\"n4\":0.000001,\"n5\":123456789012345680000,\"n6\":-0.5,\"n7\":1.5e300,\"n8\":12345678901234567890}",
+      "canonical": "{\"n1\":1,\"n2\":1e+21,\"n3\":1e-7,\"n4\":0.000001,\"n5\":123456789012345680000,\"n6\":-0.5,\"n7\":1.5e+300,\"n8\":12345678901234567000}",
+      "fingerprint": "59449885bd4d9d183cdf2afe2fe91bb5dcca48968fabf768a75b744fe8b74ea6"
+    },
+    {
+      "raw": "{\"B\":1,\"a\":2,\"_\":3,\"Z\":4,\"é\":5}",
+      "canonical": "{\"B\":1,\"Z\":4,\"_\":3,\"a\":2,\"é\":5}",
+      "fingerprint": "c13cde1af44e1f54ca46744937e3deee7f1daa9e948115e697f38355f034b957"
+    },
+    {
+      "raw": "{\"dup\":1,\"dup\":2}",
+      "canonical": "{\"dup\":2}",
+      "fingerprint": "a07a4b900e03c77ac2ac6b80578a13be9fa83fe5a398b5c586010c3882949af2"
+    },
+    {
+      "raw": "[]",
+      "canonical": "[]",
+      "fingerprint": "7af64a4fce3d5bfd89067864f5e01c6933585435882ad51852f7498b0431cd56"
+    }
+  ],
+  "numbers": [
+    {
+      "value": 0,
+      "text": "0"
+    },
+    {
+      "value": 0,
+      "text": "0"
+    },
+    {
+      "value": 1,
+      "text": "1"
+    },
+    {
+      "value": -1,
+      "text": "-1"
+    },
+    {
+      "value": 0.1,
+      "text": "0.1"
+    },
+    {
+      "value": 0.3333333333333333,
+      "text": "0.3333333333333333"
+    },
+    {
+      "value": 1e+21,
+      "text": "1e+21"
+    },
+    {
+      "value": 100000000000000000000,
+      "text": "100000000000000000000"
+    },
+    {
+      "value": 123456789012345680000,
+      "text": "123456789012345680000"
+    },
+    {
+      "value": 0.000001,
+      "text": "0.000001"
+    },
+    {
+      "value": 1e-7,
+      "text": "1e-7"
+    },
+    {
+      "value": 1.5e-10,
+      "text": "1.5e-10"
+    },
+    {
+      "value": 9007199254740992,
+      "text": "9007199254740992"
+    },
+    {
+      "value": 9007199254740994,
+      "text": "9007199254740994"
+    },
+    {
+      "value": 1e+23,
+      "text": "1e+23"
+    },
+    {
+      "value": 5e-324,
+      "text": "5e-324"
+    },
+    {
+      "value": 1.7976931348623157e+308,
+      "text": "1.7976931348623157e+308"
+    },
+    {
+      "value": 100,
+      "text": "100"
+    },
+    {
+      "value": 0.000123,
+      "text": "0.000123"
+    },
+    {
+      "value": 123.456,
+      "text": "123.456"
+    }
+  ],
+  "dates": {
+    "gymDay": [
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-01-01T00:00:00.000Z",
+        "day": "2026-01-01"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-03-08T06:59:59.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-03-08T07:00:00.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-11-01T05:30:00.000Z",
+        "day": "2026-11-01"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-06-15T18:29:59.999Z",
+        "day": "2026-06-15"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-12-31T23:59:59.999Z",
+        "day": "2027-01-01"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-01-01T00:00:00.000Z",
+        "day": "2025-12-31"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-03-08T06:59:59.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-03-08T07:00:00.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-11-01T05:30:00.000Z",
+        "day": "2026-11-01"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-06-15T18:29:59.999Z",
+        "day": "2026-06-15"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-12-31T23:59:59.999Z",
+        "day": "2026-12-31"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-01-01T00:00:00.000Z",
+        "day": "2026-01-01"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-03-08T06:59:59.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-03-08T07:00:00.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-11-01T05:30:00.000Z",
+        "day": "2026-11-01"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-06-15T18:29:59.999Z",
+        "day": "2026-06-15"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-12-31T23:59:59.999Z",
+        "day": "2026-12-31"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-01-01T00:00:00.000Z",
+        "day": "2026-01-01"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-03-08T06:59:59.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-03-08T07:00:00.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-11-01T05:30:00.000Z",
+        "day": "2026-11-01"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-06-15T18:29:59.999Z",
+        "day": "2026-06-16"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-12-31T23:59:59.999Z",
+        "day": "2027-01-01"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-01-01T00:00:00.000Z",
+        "day": "2026-01-01"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-03-08T06:59:59.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-03-08T07:00:00.000Z",
+        "day": "2026-03-08"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-11-01T05:30:00.000Z",
+        "day": "2026-11-01"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-06-15T18:29:59.999Z",
+        "day": "2026-06-15"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-12-31T23:59:59.999Z",
+        "day": "2026-12-31"
+      }
+    ],
+    "formatLocal": [
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-01-01T00:00:00.000Z",
+        "text": "2026-01-01 05:30:00"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-03-08T06:59:59.000Z",
+        "text": "2026-03-08 12:29:59"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-03-08T07:00:00.000Z",
+        "text": "2026-03-08 12:30:00"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-11-01T05:30:00.000Z",
+        "text": "2026-11-01 11:00:00"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-06-15T18:29:59.999Z",
+        "text": "2026-06-15 23:59:59"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "at": "2026-12-31T23:59:59.999Z",
+        "text": "2027-01-01 05:29:59"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-01-01T00:00:00.000Z",
+        "text": "2025-12-31 19:00:00"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-03-08T06:59:59.000Z",
+        "text": "2026-03-08 01:59:59"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-03-08T07:00:00.000Z",
+        "text": "2026-03-08 03:00:00"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-11-01T05:30:00.000Z",
+        "text": "2026-11-01 01:30:00"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-06-15T18:29:59.999Z",
+        "text": "2026-06-15 14:29:59"
+      },
+      {
+        "zone": "America/New_York",
+        "at": "2026-12-31T23:59:59.999Z",
+        "text": "2026-12-31 18:59:59"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-01-01T00:00:00.000Z",
+        "text": "2026-01-01 00:00:00"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-03-08T06:59:59.000Z",
+        "text": "2026-03-08 06:59:59"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-03-08T07:00:00.000Z",
+        "text": "2026-03-08 07:00:00"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-11-01T05:30:00.000Z",
+        "text": "2026-11-01 05:30:00"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-06-15T18:29:59.999Z",
+        "text": "2026-06-15 19:29:59"
+      },
+      {
+        "zone": "Europe/London",
+        "at": "2026-12-31T23:59:59.999Z",
+        "text": "2026-12-31 23:59:59"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-01-01T00:00:00.000Z",
+        "text": "2026-01-01 11:00:00"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-03-08T06:59:59.000Z",
+        "text": "2026-03-08 17:59:59"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-03-08T07:00:00.000Z",
+        "text": "2026-03-08 18:00:00"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-11-01T05:30:00.000Z",
+        "text": "2026-11-01 16:30:00"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-06-15T18:29:59.999Z",
+        "text": "2026-06-16 04:59:59"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "at": "2026-12-31T23:59:59.999Z",
+        "text": "2027-01-01 10:59:59"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-01-01T00:00:00.000Z",
+        "text": "2026-01-01 00:00:00"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-03-08T06:59:59.000Z",
+        "text": "2026-03-08 06:59:59"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-03-08T07:00:00.000Z",
+        "text": "2026-03-08 07:00:00"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-11-01T05:30:00.000Z",
+        "text": "2026-11-01 05:30:00"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-06-15T18:29:59.999Z",
+        "text": "2026-06-15 18:29:59"
+      },
+      {
+        "zone": "UTC",
+        "at": "2026-12-31T23:59:59.999Z",
+        "text": "2026-12-31 23:59:59"
+      }
+    ],
+    "localToUtc": [
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-03-08",
+        "time": "02:30:00",
+        "utc": "2026-03-07T21:00:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-11-01",
+        "time": "01:30:00",
+        "utc": "2026-10-31T20:00:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-03-29",
+        "time": "01:30:00",
+        "utc": "2026-03-28T20:00:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-10-25",
+        "time": "01:30:00",
+        "utc": "2026-10-24T20:00:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-07-01",
+        "time": "00:00:00",
+        "utc": "2026-06-30T18:30:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "date": "2026-04-05",
+        "time": "01:45:00",
+        "utc": "2026-04-04T20:15:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-03-08",
+        "time": "02:30:00",
+        "utc": "2026-03-08T07:30:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-11-01",
+        "time": "01:30:00",
+        "utc": "2026-11-01T05:30:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-03-29",
+        "time": "01:30:00",
+        "utc": "2026-03-29T05:30:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-10-25",
+        "time": "01:30:00",
+        "utc": "2026-10-25T05:30:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-07-01",
+        "time": "00:00:00",
+        "utc": "2026-07-01T04:00:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "date": "2026-04-05",
+        "time": "01:45:00",
+        "utc": "2026-04-05T05:45:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-03-08",
+        "time": "02:30:00",
+        "utc": "2026-03-08T02:30:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-11-01",
+        "time": "01:30:00",
+        "utc": "2026-11-01T01:30:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-03-29",
+        "time": "01:30:00",
+        "utc": "2026-03-29T00:30:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-10-25",
+        "time": "01:30:00",
+        "utc": "2026-10-25T01:30:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-07-01",
+        "time": "00:00:00",
+        "utc": "2026-06-30T23:00:00.000Z"
+      },
+      {
+        "zone": "Europe/London",
+        "date": "2026-04-05",
+        "time": "01:45:00",
+        "utc": "2026-04-05T00:45:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-03-08",
+        "time": "02:30:00",
+        "utc": "2026-03-07T15:30:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-11-01",
+        "time": "01:30:00",
+        "utc": "2026-10-31T14:30:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-03-29",
+        "time": "01:30:00",
+        "utc": "2026-03-28T14:30:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-10-25",
+        "time": "01:30:00",
+        "utc": "2026-10-24T14:30:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-07-01",
+        "time": "00:00:00",
+        "utc": "2026-06-30T13:30:00.000Z"
+      },
+      {
+        "zone": "Australia/Lord_Howe",
+        "date": "2026-04-05",
+        "time": "01:45:00",
+        "utc": "2026-04-04T15:15:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-03-08",
+        "time": "02:30:00",
+        "utc": "2026-03-08T02:30:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-11-01",
+        "time": "01:30:00",
+        "utc": "2026-11-01T01:30:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-03-29",
+        "time": "01:30:00",
+        "utc": "2026-03-29T01:30:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-10-25",
+        "time": "01:30:00",
+        "utc": "2026-10-25T01:30:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-07-01",
+        "time": "00:00:00",
+        "utc": "2026-07-01T00:00:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "date": "2026-04-05",
+        "time": "01:45:00",
+        "utc": "2026-04-05T01:45:00.000Z"
+      }
+    ],
+    "addDays": [
+      {
+        "date": "2026-02-27",
+        "days": 2,
+        "result": "2026-03-01"
+      },
+      {
+        "date": "2026-12-31",
+        "days": 1,
+        "result": "2027-01-01"
+      },
+      {
+        "date": "2028-02-28",
+        "days": 1,
+        "result": "2028-02-29"
+      },
+      {
+        "date": "2026-03-01",
+        "days": -1,
+        "result": "2026-02-28"
+      },
+      {
+        "date": "2026-01-31",
+        "days": 365,
+        "result": "2027-01-31"
+      }
+    ],
+    "punches": [
+      {
+        "zone": "Asia/Kolkata",
+        "raw": "2026-12-12 07:15:00",
+        "utc": "2026-12-12T01:45:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "raw": "2026-12-12T07:15",
+        "utc": "2026-12-12T01:45:00.000Z"
+      },
+      {
+        "zone": "America/New_York",
+        "raw": "2026-03-08T02:30:00",
+        "utc": "2026-03-08T07:30:00.000Z"
+      },
+      {
+        "zone": "UTC",
+        "raw": "2026-12-12T07:15:00Z",
+        "utc": "2026-12-12T07:15:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "raw": "2026-12-12T07:15:00+05:30",
+        "utc": "2026-12-12T01:45:00.000Z"
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "raw": "  ",
+        "utc": null
+      },
+      {
+        "zone": "Asia/Kolkata",
+        "raw": "garbage",
+        "utc": null
+      }
+    ]
+  }
+}

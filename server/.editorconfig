@@ -1,0 +1,20 @@
+root = false
+
+[*.cs]
+indent_size = 4
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_var_for_built_in_types = true:silent
+dotnet_sort_system_directives_first = true
+dotnet_style_qualification_for_field = false:silent
+# Sealed/internal types are preferred; analyzers flag public API surface explicitly.
+dotnet_diagnostic.CA1515.severity = none
+# Logger message delegates are used on hot paths; plain structured logging elsewhere is acceptable.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+# ASP.NET Core does not use a SynchronizationContext.
+dotnet_diagnostic.CA2007.severity = none
+# Test method names use underscores.
+dotnet_diagnostic.CA1707.severity = none
+
+[*.{csproj,props,targets,slnx}]
+indent_size = 2

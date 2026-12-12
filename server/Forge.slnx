@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Forge.SharedKernel/Forge.SharedKernel.csproj" />
+    <Project Path="src/Forge.Domain/Forge.Domain.csproj" />
+    <Project Path="src/Forge.Application/Forge.Application.csproj" />
+    <Project Path="src/Forge.Infrastructure/Forge.Infrastructure.csproj" />
+    <Project Path="src/Forge.Api/Forge.Api.csproj" />
+    <Project Path="src/Forge.Worker/Forge.Worker.csproj" />
+    <Project Path="src/Forge.Tools/Forge.Tools.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Forge.Domain.Tests/Forge.Domain.Tests.csproj" />
+    <Project Path="tests/Forge.Infrastructure.Tests/Forge.Infrastructure.Tests.csproj" />
+    <Project Path="tests/Forge.Api.Tests/Forge.Api.Tests.csproj" />
+    <Project Path="tests/Forge.Architecture.Tests/Forge.Architecture.Tests.csproj" />
+    <Project Path="tests/Forge.Worker.Tests/Forge.Worker.Tests.csproj" />
+  </Folder>
+</Solution>

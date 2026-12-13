@@ -1,12 +1,19 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Forge.SharedKernel/Forge.SharedKernel.csproj" />
-    <Project Path="src/Forge.Domain/Forge.Domain.csproj" />
-    <Project Path="src/Forge.Application/Forge.Application.csproj" />
-    <Project Path="src/Forge.Infrastructure/Forge.Infrastructure.csproj" />
-    <Project Path="src/Forge.Api/Forge.Api.csproj" />
-    <Project Path="src/Forge.Worker/Forge.Worker.csproj" />
-    <Project Path="src/Forge.Tools/Forge.Tools.csproj" />
+  <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/Forge.SharedKernel/Forge.SharedKernel.csproj" />
+    <Project Path="src/BuildingBlocks/Forge.Domain/Forge.Domain.csproj" />
+    <Project Path="src/BuildingBlocks/Forge.Application/Forge.Application.csproj" />
+    <Project Path="src/BuildingBlocks/Forge.Modularity/Forge.Modularity.csproj" />
+    <Project Path="src/BuildingBlocks/Forge.Infrastructure/Forge.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/Forge.Modules.Health/Forge.Modules.Health.csproj" />
+  </Folder>
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/Forge.Api/Forge.Api.csproj" />
+    <Project Path="src/Host/Forge.Worker/Forge.Worker.csproj" />
+    <Project Path="src/Host/Forge.Tools/Forge.Tools.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Forge.Domain.Tests/Forge.Domain.Tests.csproj" />

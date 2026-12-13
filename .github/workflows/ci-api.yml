@@ -60,7 +60,7 @@ jobs:
         working-directory: apps/api
         run: |
           dotnet tool restore
-          dotnet tool run dotnet-ef migrations has-pending-model-changes -p src/Forge.Infrastructure -s src/Forge.Tools --no-build --configuration Release
+          dotnet tool run dotnet-ef migrations has-pending-model-changes -p src/BuildingBlocks/Forge.Infrastructure -s src/Host/Forge.Tools --no-build --configuration Release
       - name: Test (Domain, Infrastructure, Api, Worker, Architecture)
         working-directory: apps/api
         run: dotnet test --solution Forge.slnx --no-build -c Release

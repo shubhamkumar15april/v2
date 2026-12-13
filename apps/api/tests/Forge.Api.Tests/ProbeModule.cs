@@ -1,9 +1,7 @@
-using Forge.Api.Auth;
-using Forge.Api.Modules;
-using Forge.Api.Pipeline;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Infrastructure.Persistence;
+using Forge.Modularity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

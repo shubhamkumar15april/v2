@@ -11,13 +11,13 @@ COPY apps/api/src apps/api/src
 # The baseline migration embeds the Supabase-authored SQL (single source of truth during coexistence).
 COPY infra/supabase/migrations infra/supabase/migrations
 RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet restore apps/api/src/Forge.Api/Forge.Api.csproj \
- && dotnet restore apps/api/src/Forge.Worker/Forge.Worker.csproj \
- && dotnet restore apps/api/src/Forge.Tools/Forge.Tools.csproj
+    dotnet restore apps/api/src/Host/Forge.Api/Forge.Api.csproj \
+ && dotnet restore apps/api/src/Host/Forge.Worker/Forge.Worker.csproj \
+ && dotnet restore apps/api/src/Host/Forge.Tools/Forge.Tools.csproj
 RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet publish apps/api/src/Forge.Api/Forge.Api.csproj -c Release -o /out/api --no-restore -p:UseAppHost=false \
- && dotnet publish apps/api/src/Forge.Worker/Forge.Worker.csproj -c Release -o /out/worker --no-restore -p:UseAppHost=false \
- && dotnet publish apps/api/src/Forge.Tools/Forge.Tools.csproj -c Release -o /out/tools --no-restore -p:UseAppHost=false
+    dotnet publish apps/api/src/Host/Forge.Api/Forge.Api.csproj -c Release -o /out/api --no-restore -p:UseAppHost=false \
+ && dotnet publish apps/api/src/Host/Forge.Worker/Forge.Worker.csproj -c Release -o /out/worker --no-restore -p:UseAppHost=false \
+ && dotnet publish apps/api/src/Host/Forge.Tools/Forge.Tools.csproj -c Release -o /out/tools --no-restore -p:UseAppHost=false
 
 # "extra" chiseled images include ICU and tzdata (culture-aware formatting and IANA branch time zones).
 # They have no shell and run as the non-root "app" user.

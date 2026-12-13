@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Forge.Domain\Forge.Domain.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Forge.Domain\Forge.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\vectors\parity-vectors.json" Link="vectors\parity-vectors.json" CopyToOutputDirectory="PreserveNewest" />

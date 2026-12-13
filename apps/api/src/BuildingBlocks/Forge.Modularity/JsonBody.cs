@@ -1,0 +1,86 @@
+using System.Text;
+using System.Text.Json;
+using Forge.Application.Common;
+using Forge.SharedKernel.Problems;
+
+namespace Forge.Modularity;
+
+/// <summary>
+/// Request-body reader equivalent to <c>json()</c> in api/input.ts: Content-Type must be JSON (415), the body is
+/// bounded (413 at 256 KB by default), must be valid UTF-8 and JSON (400 "Malformed JSON body."), must pass the
+/// prototype/NUL/complexity rules, and must be an object (422).
+/// </summary>
+public static class JsonBody
+{
+    public const int DefaultMaxBytes = 262_144;
+
+    private static readonly JsonDocumentOptions Options = new() { MaxDepth = 256, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow };
+
+    public static async Task<JsonElement> ReadAsync(HttpRequest request, int maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var contentType = request.ContentType?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (contentType.Length > 0 && !contentType.Contains("application/json", StringComparison.Ordinal))
+        {
+            throw new ForgeProblemException(415, "unsupported-media-type", "Request Content-Type must be application/json.");
+        }
+
+        var tooLarge = new ForgeProblemException(413, "payload-too-large", $"Request exceeds {maxBytes / 1024} KB limit.");
+        if (request.ContentLength > maxBytes)
+        {
+            throw tooLarge;
+        }
+
+        string raw;
+        using (var buffer = new MemoryStream())
+        {
+            var chunk = new byte[16 * 1024];
+            int read;
+            while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                if (buffer.Length + read > maxBytes)
+                {
+                    throw tooLarge;
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            try
+            {
+                raw = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            }
+            catch (DecoderFallbackException)
+            {
+                throw Malformed();
+            }
+        }
+
+        if (Input.JsTrim(raw).Length == 0)
+        {
+            throw Problem.Invalid("A JSON body is required.");
+        }
+
+        JsonElement parsed;
+        try
+        {
+            using var document = JsonDocument.Parse(raw, Options);
+            parsed = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            throw Malformed();
+        }
+
+        if (!JsonSafety.IsSafe(parsed) || !JsonSafety.WithinComplexity(parsed))
+        {
+            throw JsonSafety.IsSafe(parsed)
+                ? Problem.Invalid("JSON payload exceeds permitted nesting depth or node count.")
+                : Malformed();
+        }
+
+        return Input.RequireObject(parsed);
+    }
+
+    private static ForgeProblemException Malformed() => new(400, ProblemCodes.ValidationError, "Malformed JSON body.");
+}

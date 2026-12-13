@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using Forge.Api.Modules;
 using Forge.Infrastructure.Crypto;
+using Forge.Modularity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;

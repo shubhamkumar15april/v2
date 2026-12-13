@@ -1,0 +1,36 @@
+# Forge Local Gym LAN Server HTTPS (Caddy Internal CA or mkcert)
+# Usage:
+#   1. Add DNS / mDNS / local hosts entry: <LAN-IP> forge.gym.local (and optionally idms.gym.local)
+#   2. Trust Caddy's root CA (caddy trust) or use mkcert certificates on front-desk devices so PWA,
+#      Service Worker (sw.js), Secure cookies, and WebAuthn/camera APIs work cleanly on the gym LAN.
+#   3. Set FORGE_TRUST_PROXY=true and FORGE_ALLOWED_ORIGINS=https://forge.gym.local in apps/web/.env.local.
+#   4. Run: caddy run --config infra/proxy/caddy/Caddyfile.lan
+
+forge.gym.local {
+  # Uses Caddy's built-in local CA. Alternatively replace with:
+  #   tls /etc/certs/forge.gym.local.pem /etc/certs/forge.gym.local-key.pem
+  tls internal
+
+  encode zstd gzip
+
+  request_body {
+    max_size 6MB
+  }
+
+  header {
+    -Server
+  }
+
+  reverse_proxy 127.0.0.1:3000 {
+    flush_interval -1
+  }
+}
+
+# Optional: TLS terminator for a local TimeWatch iDMS biometric controller on LAN
+# Enables keeping allowLanHttp=false while encrypting X-Api-Key headers over gym Wi-Fi/LAN.
+# idms.gym.local {
+#   tls internal
+#   reverse_proxy 192.168.1.66:8001 {
+#     flush_interval -1
+#   }
+# }

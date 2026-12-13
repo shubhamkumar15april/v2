@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1.7
+# Next.js UI (and, until Phase 8, the legacy /api/v1 BFF) as a standalone Node 24 server.
+#   docker build -f infra/docker/Dockerfile.web -t forge-web .
+
+FROM node:24-alpine AS build
+WORKDIR /repo/client
+COPY apps/web/package.json apps/web/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY apps/web/ ./
+ARG NEXT_PUBLIC_FORGE_MODE=server
+ENV NEXT_PUBLIC_FORGE_MODE=${NEXT_PUBLIC_FORGE_MODE} \
+    FORGE_NEXT_OUTPUT=standalone \
+    NEXT_TELEMETRY_DISABLED=1
+RUN npm run build
+
+FROM node:24-alpine AS final
+WORKDIR /app
+ENV NODE_ENV=production \
+    PORT=3000 \
+    HOSTNAME=0.0.0.0 \
+    NEXT_TELEMETRY_DISABLED=1
+# The runtime only needs `node`; the bundled npm/corepack carry their own dependency CVEs (Trivy).
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+COPY --from=build --chown=node:node /repo/client/.next/standalone ./
+COPY --from=build --chown=node:node /repo/client/.next/static ./.next/static
+COPY --from=build --chown=node:node /repo/client/public ./public
+USER node
+EXPOSE 3000
+CMD ["node", "server.js"]

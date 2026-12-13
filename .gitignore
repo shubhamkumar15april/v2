@@ -7,17 +7,17 @@
 
 # Node / Next.js
 node_modules/
-client/.next*/
-client/.open-next/
+apps/web/.next*/
+apps/web/.open-next/
 .wrangler/
-client/.wrangler-deploy.json
+apps/web/.wrangler-deploy.json
 .dev.vars
 .dev.vars.*
-supabase/.temp/
-supabase/.branches/
-client/out/
-client/playwright-report/
-client/test-results/
+infra/supabase/.temp/
+infra/supabase/.branches/
+apps/web/out/
+apps/web/playwright-report/
+apps/web/test-results/
 coverage/
 *.tsbuildinfo
 
@@ -26,9 +26,11 @@ coverage/
 .DS_Store
 Thumbs.db
 
-# .NET (server/)
-server/**/bin/
-server/**/obj/
-server/**/TestResults/
+# .NET (apps/api/)
+apps/api/**/bin/
+apps/api/**/obj/
+apps/api/**/TestResults/
 *.user
 .vs/
+infra/supabase/functions/.env
+infra/docker/.env

@@ -10,7 +10,7 @@
 !**/.env.example
 **/.dev.vars*
 .git
-client/test-results
-client/playwright-report
-supabase/.temp
-supabase/.branches
+apps/web/test-results
+apps/web/playwright-report
+infra/supabase/.temp
+infra/supabase/.branches

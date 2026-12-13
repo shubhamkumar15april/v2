@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1.7
+# Forge .NET hosts. Build from the repository root with a target:
+#   docker build -f infra/docker/Dockerfile.dotnet --target api    -t forge-api .
+#   docker build -f infra/docker/Dockerfile.dotnet --target worker -t forge-worker .
+#   docker build -f infra/docker/Dockerfile.dotnet --target tools  -t forge-tools .
+
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /repo
+COPY apps/api/global.json apps/api/Directory.Build.props apps/api/Directory.Packages.props apps/api/.editorconfig apps/api/
+COPY apps/api/src apps/api/src
+# The baseline migration embeds the Supabase-authored SQL (single source of truth during coexistence).
+COPY infra/supabase/migrations infra/supabase/migrations
+RUN --mount=type=cache,target=/root/.nuget/packages \
+    dotnet restore apps/api/src/Forge.Api/Forge.Api.csproj \
+ && dotnet restore apps/api/src/Forge.Worker/Forge.Worker.csproj \
+ && dotnet restore apps/api/src/Forge.Tools/Forge.Tools.csproj
+RUN --mount=type=cache,target=/root/.nuget/packages \
+    dotnet publish apps/api/src/Forge.Api/Forge.Api.csproj -c Release -o /out/api --no-restore -p:UseAppHost=false \
+ && dotnet publish apps/api/src/Forge.Worker/Forge.Worker.csproj -c Release -o /out/worker --no-restore -p:UseAppHost=false \
+ && dotnet publish apps/api/src/Forge.Tools/Forge.Tools.csproj -c Release -o /out/tools --no-restore -p:UseAppHost=false
+
+# "extra" chiseled images include ICU and tzdata (culture-aware formatting and IANA branch time zones).
+# They have no shell and run as the non-root "app" user.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS aspnet-base
+WORKDIR /app
+ENV ASPNETCORE_HTTP_PORTS=8080 \
+    ASPNETCORE_ENVIRONMENT=Production \
+    DOTNET_gcServer=1
+USER app
+EXPOSE 8080
+
+FROM aspnet-base AS api
+COPY --from=build /out/api .
+ENTRYPOINT ["dotnet", "Forge.Api.dll"]
+
+FROM aspnet-base AS worker
+COPY --from=build /out/worker .
+ENTRYPOINT ["dotnet", "Forge.Worker.dll"]
+
+# Forge.Tools references Forge.Infrastructure, which needs the ASP.NET Core shared framework.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra AS tools
+WORKDIR /app
+COPY --from=build /out/tools .
+USER app
+ENTRYPOINT ["dotnet", "forge-tools.dll"]

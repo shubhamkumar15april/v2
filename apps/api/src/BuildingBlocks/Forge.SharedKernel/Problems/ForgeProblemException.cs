@@ -2,7 +2,7 @@ namespace Forge.SharedKernel.Problems;
 
 /// <summary>
 /// An expected, client-visible failure rendered as RFC 7807 problem+json.
-/// Mirrors <c>Problem</c> in <c>client/src/server/api/problem.ts</c>: the <see cref="Code"/> becomes the
+/// Mirrors <c>Problem</c> in <c>apps/web/src/server/api/problem.ts</c>: the <see cref="Code"/> becomes the
 /// last segment of the problem <c>type</c> URI and <see cref="Exception.Message"/> becomes <c>detail</c>.
 /// </summary>
 public sealed class ForgeProblemException : Exception

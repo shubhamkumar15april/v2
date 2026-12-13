@@ -8,7 +8,7 @@ Sections: API inventory (`/api/v1`) · API consolidation plan · API migration p
 
 > **Status (2026-12-13):** Accurate: 163 operations (161 + 2 workspace reads). `POST /users/{id}/mfa-reset` now has a UI caller, so 11 UI gaps + 1 external webhook remain.
 
-Generated from the route registry (`client/src/server/features/**`, `server/api/registry.ts`) and every `/api/v1` call site in `client/src/app`, `components` and `lib`.
+Generated from the route registry (`apps/web/src/server/features/**`, `apps/web/src/server/api/registry.ts`) and every `/api/v1` call site in `apps/web/src/app`, `components` and `lib`.
 Rows marked "no UI caller" were verified by hand (any HTTP method, any path construction). Do not delete an operation because it has no UI caller: most are spec features whose screen was never built.
 
 _Snapshot: 2026-12-12, commit e687849._
@@ -349,10 +349,10 @@ Based on [Api.md](Api.md) (161 operations, verified frontend usage). Every propo
 | --- | --- |
 | Current operations | 161 |
 | Target operations | **163** (161 + C1 + C2) |
-| Status | **C1 and C2 implemented in the BFF (2026-12-13)**: `client/src/server/api/workspaces.ts`; both screens switched. C3 (ETag/304) not started |
+| Status | **C1 and C2 implemented in the BFF (2026-12-13)**: `apps/web/src/server/api/workspaces.ts`; both screens switched. C3 (ETag/304) not started |
 | Removed | 0 (none is obsolete; 12 need UI, 1 is external) |
 | Consolidated call patterns | 2 screens: 13 frontend calls on load → 2 (C1, C2) |
-| Contract | `docs/openapi.json` gains 2 operations; existing operations unchanged |
+| Contract | `packages/api-contract/openapi.json` gains 2 operations; existing operations unchanged |
 
 ### 4. Delivery
 
@@ -374,7 +374,7 @@ Re-checked against the code for the enterprise review ([reviews/2026-12-13-enter
 
 > **Status (2026-12-13):** §2 pipeline implemented in .NET and tested. §5 parity: crypto vectors and contract diff exist; the backend-agnostic parity suite, golden snapshots and shadow traffic do not. §6 waves not started.
 
-Contract: `docs/openapi.json` (129 paths, 161 operations, 71 schemas). **Policy: preserve 100%.** Any intentional change needs an ADR, a frontend change in the same PR, and a contract version note.
+Contract: `packages/api-contract/openapi.json` (129 paths, 161 operations, 71 schemas). **Policy: preserve 100%.** Any intentional change needs an ADR, a frontend change in the same PR, and a contract version note.
 
 ### 1. Strangler mechanics
 
@@ -421,7 +421,7 @@ nginx /api/v1/* ──► Forge.Api
 | CSV/stream responses | `Results.Stream` with `text/csv; charset=utf-8` + `Content-Disposition` (same filenames) |
 | Problem helpers (`invalid`, `missing`, `conflict`, `forbidden`) | `throw new ForgeProblem(status, code, detail)` → handled centrally |
 
-**OpenAPI fidelity**: operation IDs, schema names (`SessionResponseDto`, `ProblemDetails`, …), nullable and union types (`integer | string` for money inputs) are kept through document transformers. CI step: generate `openapi.json` at build time (`Microsoft.Extensions.ApiDescription.Server`), normalize it, and diff it against `docs/openapi.json`.
+**OpenAPI fidelity**: operation IDs, schema names (`SessionResponseDto`, `ProblemDetails`, …), nullable and union types (`integer | string` for money inputs) are kept through document transformers. CI step: generate `openapi.json` at build time (`Microsoft.Extensions.ApiDescription.Server`), normalize it, and diff it against `packages/api-contract/openapi.json`.
 
 ### 4. JSON serialization rules
 
@@ -577,7 +577,7 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 
 > **Status (2026-12-13):** Phase 1 items done (`output: standalone`, `Dockerfile.web`). Dev rewrite and Phase 8 removals not done.
 
-**Principle:** the frontend should not notice the backend change. Today it calls only relative, same-origin `/api/v1/*` URLs through `useSession().apiFetch` (`client/src/lib/auth/session-context.tsx`) and the typed `openapi-fetch` client. No page or component imports `@/server/*`; the only importer is `app/api/v1/[...path]/route.ts`. This makes a transparent swap feasible.
+**Principle:** the frontend should not notice the backend change. Today it calls only relative, same-origin `/api/v1/*` URLs through `useSession().apiFetch` (`apps/web/src/shared/auth/session-context.tsx`) and the typed `openapi-fetch` client. No page or component imports `@/server/*`; the only importer is `app/api/v1/[...path]/route.ts`. This makes a transparent swap feasible.
 
 ### 1. Compatibility contract (must hold at every phase)
 
@@ -590,14 +590,14 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 | Errors | problem+json shape and `type` codes unchanged. `ApiProblemError` relies on `status`, `detail` and `title` |
 | Status codes | 401 → sign-in redirect, 403 `password-change-required` → change-password flow, 428/412 ETag flows, 409 conflicts, 429 `Retry-After` |
 | Pagination | `{ items, nextCursor }`. Cursor is opaque to the client |
-| Types | `src/lib/api/schema.d.ts` regenerated from `docs/openapi.json` must produce **no TypeScript diff** at cutover |
+| Types | `src/lib/api/schema.d.ts` regenerated from `packages/api-contract/openapi.json` must produce **no TypeScript diff** at cutover |
 
-### 2. Changes required in `client/` (minimal and late)
+### 2. Changes required in `apps/web/` (minimal and late)
 
 | When | Change | Why |
 | --- | --- | --- |
 | Phase 1 | `next.config.ts`: add `output: "standalone"` | Docker image |
-| Phase 1 | Add `client/Dockerfile` (or `deploy/docker/Dockerfile.web`) | Containerization |
+| Phase 1 | Add `apps/web/Dockerfile` (or `infra/docker/Dockerfile.web`) | Containerization |
 | Phase 1 | `app/api/health/route.ts`: in server mode report the web layer only (no DB env needed) | The web container no longer holds DB or Supabase config after cutover. `/api/v1/health` remains the DB check |
 | Phase 8 | Delete `src/server/**`, `src/app/api/v1/**`, `__tests__/server/**` (moved to xUnit), deps `@supabase/*`, `pg`, `pg-copy-streams`, `server-only`, `@opennextjs/cloudflare`, `wrangler` | Decommission the legacy BFF |
 | Phase 8 | Remove server env vars from `.env.example.local`; keep `NEXT_PUBLIC_FORGE_MODE` | Hygiene |
@@ -607,14 +607,14 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 
 ### 3. Development workflow
 
-- `docker compose -f deploy/compose/compose.dev.yaml up postgres api worker` and `npm run dev` (port 3000). The Next dev server proxies `/api/v1/*` to `http://localhost:8080` through a **dev-only** rewrite in `next.config.ts` (`rewrites()` when `FORGE_API_ORIGIN` is set). This keeps the browser same-origin.
+- `docker compose -f infra/docker/compose.dev.yaml up postgres api worker` and `npm run dev` (port 3000). The Next dev server proxies `/api/v1/*` to `http://localhost:8080` through a **dev-only** rewrite in `next.config.ts` (`rewrites()` when `FORGE_API_ORIGIN` is set). This keeps the browser same-origin.
 - Alternatively, run the whole stack behind nginx on `https://forge.localhost`.
-- `npm --prefix client run gen:api` continues to work. The source is `docs/openapi.json`, which is now produced by the .NET build and diffed in CI.
+- `npm --prefix client run gen:api` continues to work. The source is `packages/api-contract/openapi.json`, which is now produced by the .NET build and diffed in CI.
 
 ### 4. Verification
 
 1. **Type parity**: regenerate `schema.d.ts` from the .NET document and require `git diff --exit-code`.
-2. **E2E parity**: run the existing Playwright suites `m2-server.spec.ts` and `m3-operations.spec.ts` (+ axe) against the Compose stack, in CI, on every PR in the `server/` tree.
+2. **E2E parity**: run the existing Playwright suites `m2-server.spec.ts` and `m3-operations.spec.ts` (+ axe) against the Compose stack, in CI, on every PR in the `apps/api/` tree.
 3. **Shadow comparison** (Phases 3–7): the parity harness replays recorded requests against both backends and diffs status, headers and JSON (see `Api.md` §5).
 4. **Manual smoke** per release: sign-in, Owner MFA, branch switch, enrollment, payment + refund, check-in, class booking, CSV preview/apply, privacy export, offline page.
 

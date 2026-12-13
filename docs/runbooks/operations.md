@@ -4,7 +4,7 @@
 
 1. Run CI against a disposable database. For a schema change, verify an encrypted backup before applying the migration.
 2. Review the SQL and run `supabase db push --remote --dry-run` against the intended project. Apply the migrations with `supabase db push --remote` after reviewing the target and pending files.
-3. Run the **Deploy** workflow (`.github/workflows/deploy.yml`, Actions → Deploy → Run workflow): choose `staging` or `production`, tick *apply migrations* only after reviewing the dry run it prints. It verifies, builds, deploys, smoke-tests (`/api/v1/health`, `/login`, 401 on `/api/v1/members`) and rolls the Worker back automatically if the smoke test fails. Manual equivalent: the [Cloudflare deployment guide](SUPABASE_CLOUDFLARE.md). One-time setup: create the GitHub environments with the secrets/variables listed at the top of the workflow, and add required reviewers to `production`.
+3. Run the **Deploy** workflow (`.github/workflows/deploy-web.yml`, Actions → Deploy → Run workflow): choose `staging` or `production`, tick *apply migrations* only after reviewing the dry run it prints. It verifies, builds, deploys, smoke-tests (`/api/v1/health`, `/login`, 401 on `/api/v1/members`) and rolls the Worker back automatically if the smoke test fails. Manual equivalent: the [Cloudflare deployment guide](supabase-cloudflare.md). One-time setup: create the GitHub environments with the secrets/variables listed at the top of the workflow, and add required reviewers to `production`.
 4. Check `/api/health` and `/api/v1/health`. Verify HTTPS sign-in, Owner MFA, branch switching, a booking, a ledger entry, and CSV preview and apply.
 5. To roll back by hand, run the Deploy workflow with *rollback_to* set to a Worker version id (`npx wrangler deployments list`). Migrations are never rolled back automatically. If the release fails, review the Worker deployment logs and correlate API failures by `X-Correlation-ID`. Roll the Worker back to the previous known-good version if it can use the current database schema. If the schema is incompatible, hold writes and review a forward fix or an isolated restore before switching traffic.
 
@@ -20,22 +20,22 @@
 - Keep the Supabase secret key, app signing secret, and database credentials in platform secrets or the operator secret store. For a leaked Supabase key, replace it in each consumer, verify the replacement, and retire the leaked key in API Keys.
 - Coordinate database password changes with Hyperdrive and the Edge Function. A planned update to an initialized database can use `npm run supabase:setup -- --configure-runtime --configure-import` with the new operator-managed role passwords.
 - Add a new MFA key version before switching `FORGE_MFA_KEY_ID`. Keep old keys available while stored credentials reference them. Owners and Managers can enroll MFA in Settings. A user can use a recovery code once; another Owner can reset MFA from **Accounts → Reset MFA** (needs that Owner's password and, if enabled, their own code). That signs the user out everywhere.
-- Health assessments are encrypted with `frg_hd1` (Security §6). After the first release with encryption, run `node client/scripts/encrypt-health-data.mjs` (dry run), then `--apply`, to encrypt rows written earlier. The default key id `app` is derived from `FORGE_APP_SECRET`, so **before rotating `FORGE_APP_SECRET`**: add a random 32-byte key to `FORGE_HEALTH_KEYS` (e.g. `{"2027a":"<base64url>"}`), set `FORGE_HEALTH_KEY_ID=2027a` in the Worker and the script environment, deploy, run `node client/scripts/encrypt-health-data.mjs --rekey --apply` while the old app secret is still set, and only then rotate the app secret. Keep every key id that stored rows still reference.
+- Health assessments are encrypted with `frg_hd1` (Security §6). After the first release with encryption, run `node apps/web/scripts/encrypt-health-data.mjs` (dry run), then `--apply`, to encrypt rows written earlier. The default key id `app` is derived from `FORGE_APP_SECRET`, so **before rotating `FORGE_APP_SECRET`**: add a random 32-byte key to `FORGE_HEALTH_KEYS` (e.g. `{"2027a":"<base64url>"}`), set `FORGE_HEALTH_KEY_ID=2027a` in the Worker and the script environment, deploy, run `node apps/web/scripts/encrypt-health-data.mjs --rekey --apply` while the old app secret is still set, and only then rotate the app secret. Keep every key id that stored rows still reference.
 - For a compromised account, disable it from Forge, revoke its sessions, and rotate the credential before restoring access. Use the audit log to identify the affected branch and operations.
 
 ## Backup and restore
 
-Use the [encrypted backup commands](SUPABASE_CLOUDFLARE.md#verify-and-recover) to create and verify backups and retain privacy tombstones separately. Store the keyring separately from the backup files.
+Use the [encrypted backup commands](supabase-cloudflare.md#verify-and-recover) to create and verify backups and retain privacy tombstones separately. Store the keyring separately from the backup files.
 
 Restore into an empty, migrated rehearsal project. The restore command authenticates the backup and replays later privacy tombstones before committing. Check the ledger totals, Auth sign-in, branch access, and privacy outcomes before switching traffic. Record the backup time, restored data timestamp, recovery duration, and any discrepancies.
 
 ## .NET backend (migration in progress)
 
-The .NET services (`server/`) run in front of `/api/v1` during the migration. Status per module: [migration tracker](migration/MigrationTracker.md). Containers: [compose stack](../deploy/compose/compose.yaml) with [nginx](../deploy/nginx/forge-docker.conf).
+The .NET services (`apps/api/`) run in front of `/api/v1` during the migration. Status per module: [migration tracker](../migration/MigrationTracker.md). Containers: [compose stack](../../infra/docker/compose.yaml) with [nginx](../../infra/proxy/nginx/forge-docker.conf).
 
 ### Database migrations and roles
 
-All commands use the operator connection (`Forge__Database__Migrator`, never the runtime role) through the tools image: `docker compose --env-file deploy/compose/.env -f deploy/compose/compose.yaml run --rm migrator db <command>`.
+All commands use the operator connection (`Forge__Database__Migrator`, never the runtime role) through the tools image: `docker compose --env-file infra/docker/.env -f infra/docker/compose.yaml run --rm migrator db <command>`.
 
 | Situation | Command |
 | --- | --- |
@@ -44,7 +44,7 @@ All commands use the operator connection (`Forge__Database__Migrator`, never the
 | Set or rotate role passwords | `db roles` with `FORGE_RUNTIME_PASSWORD`, `FORGE_JOBS_PASSWORD`, `FORGE_IMPORT_ROLE_PASSWORD` (≥ 32 chars). Update the matching connection strings and restart api/worker |
 | Inspect | `db status` |
 
-Review pending migrations with `dotnet tool run dotnet-ef migrations script --idempotent -p src/Forge.Infrastructure -s src/Forge.Tools` (from `server/`) before applying them to production.
+Review pending migrations with `dotnet tool run dotnet-ef migrations script --idempotent -p src/Forge.Infrastructure -s src/Forge.Tools` (from `apps/api/`) before applying them to production.
 
 ### Serving a module from .NET and rolling back
 

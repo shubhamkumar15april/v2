@@ -2,7 +2,7 @@ using System.Collections.Frozen;
 
 namespace Forge.Domain.Common;
 
-/// <summary>Forge roles and role groups. Port of <c>client/src/server/domain/access.ts</c>.</summary>
+/// <summary>Forge roles and role groups. Port of <c>apps/web/src/server/domain/access.ts</c>.</summary>
 public static class Roles
 {
     public const string Owner = "owner";

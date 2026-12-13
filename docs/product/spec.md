@@ -1,8 +1,8 @@
 # Forge — Complete Specification
 
-> Current deployment and server architecture are documented in the [architecture](ARCHITECTURE.md) and [deployment guide](SUPABASE_CLOUDFLARE.md). The implementation references below describe the original project baseline.
+> Current deployment and server architecture are documented in the [architecture](../architecture/overview.md) and [deployment guide](../runbooks/supabase-cloudflare.md). The implementation references below describe the original project baseline.
 >
-> The process ledgers this spec asks for (`docs/DECISIONS.md`, `docs/STATUS.md`, `docs/ACCEPTANCE.md`, the traceability matrix) belonged to the removed ASP.NET backend and were deleted on 2026-12-13; they remain in git history (commit `e687849`). Current status: `docs/migration/MigrationTracker.md`; open policy defaults: `docs/business-domains.md`.
+> The process ledgers this spec asks for (`docs/DECISIONS.md`, `docs/STATUS.md`, `docs/ACCEPTANCE.md`, the traceability matrix) belonged to the removed ASP.NET backend and were deleted on 2026-12-13; they remain in git history (commit `e687849`). Current status: `docs/migration/MigrationTracker.md`; open policy defaults: `docs/architecture/domains.md`.
 
 - **Document:** Single source of truth for building Forge
 - **Version:** 1.4 (modernized implementation-ready unified specification)

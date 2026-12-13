@@ -4,7 +4,7 @@ using Xunit.Sdk;
 namespace Forge.Api.Tests;
 
 /// <summary>
-/// Every operation served by .NET must match <c>docs/openapi.json</c> (the contract the frontend's
+/// Every operation served by .NET must match <c>packages/api-contract/openapi.json</c> (the contract the frontend's
 /// <c>schema.d.ts</c> is generated from): same path, method, operationId, status codes, and the same success schema
 /// name, properties and required fields. Test-only probe endpoints are excluded by disabling their module.
 /// </summary>
@@ -62,7 +62,7 @@ public sealed class ContractDiffTests(ApiDatabase database, ITestOutputHelper ou
                 var id = $"{method.ToUpperInvariant()} {path.Name}";
                 if (!contract.GetProperty("paths").TryGetProperty(path.Name, out var contractPath) || !contractPath.TryGetProperty(method, out var contractOp))
                 {
-                    failures.Add($"{id}: not in docs/openapi.json");
+                    failures.Add($"{id}: not in packages/api-contract/openapi.json");
                     continue;
                 }
 

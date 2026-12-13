@@ -4,7 +4,7 @@ The web UI and API run in one Next.js app. Supabase Auth handles email and passw
 
 ## Set up Supabase
 
-1. Install Node.js 24 LTS and the Supabase CLI. Run `npm ci --prefix client` and copy `client/.env.example.local` to `client/.env.local`.
+1. Install Node.js 24 LTS and the Supabase CLI. Run `npm ci --prefix client` and copy `apps/web/.env.example.local` to `apps/web/.env.local`.
 2. With Supabase CLI v3, run `supabase login`, `supabase link --project-ref <project-ref>`, `supabase db push --remote --dry-run`, and `supabase db push --remote` from the repository root. For local development, run `supabase start` with Docker. Migrations establish the schema, roles, and 15-minute maintenance job. Confirm `forge-maintenance` is active in Supabase Cron before accepting live traffic.
 3. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` in the local file. Local Supabase installations that report an anon key and service-role key can use those in the publishable and secret settings, respectively. In hosted Supabase, disable public signup and anonymous sign-ins. Leave email/password sign-in enabled and set the Site URL to the actual Forge origin. If the project is dedicated to Forge, you can disable the Supabase Data API.
 4. Set `FORGE_MIGRATION_DATABASE_URL` to the direct or session-pooler admin URI. Set independently generated `FORGE_RUNTIME_PASSWORD` and `FORGE_IMPORT_ROLE_PASSWORD` values of at least 32 characters. Run `npm run supabase:setup -- --configure-runtime --configure-import`. This configures the roles and prints the 24-hour single-use setup token for an empty database. Use the token on `/setup`. Reissuing a setup token invalidates unused earlier tokens.
@@ -22,7 +22,7 @@ For Node.js connections to a hosted database, download Supabase’s CA certifica
 3. Set Worker secrets for `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `FORGE_APP_SECRET`, `FORGE_IMPORT_SECRET`, and the production MFA key settings. Run `npm run cf:deploy` from the same environment. The deploy script attaches Hyperdrive and deploys the built artifact. Run `npm run cf:build` again after changing client code or build-time variables.
 4. Check `/api/health`, `/api/v1/health`, `/setup`, and `/login`. Verify sign-in, branch isolation, enrollment, a class booking, payment allocation and refund, CSV preview and apply, and a privacy download on the Worker. Check Worker CPU time and Supabase database usage on representative data before enabling production traffic. The Worker’s Free plan has a 10 ms per-request CPU limit and Supabase Free has 500 MB of database space. [Cloudflare limits](https://developers.cloudflare.com/workers/platform/limits/), [Supabase pricing](https://supabase.com/pricing)
 
-For local Workers preview, put the Worker settings from step 3 and the restricted `FORGE_DATABASE_URL` in `client/.dev.vars`, then run `npm run cf:preview`. Keep operator and recovery variables in the operator environment.
+For local Workers preview, put the Worker settings from step 3 and the restricted `FORGE_DATABASE_URL` in `apps/web/.dev.vars`, then run `npm run cf:preview`. Keep operator and recovery variables in the operator environment.
 
 ## Verify and recover
 

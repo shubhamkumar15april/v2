@@ -8,7 +8,7 @@ Sections: Security architecture · Security audit.
 
 > **Status (2026-12-13):** Controls implemented as marked in §2. Since the audit: health-data encryption, manager MFA + MFA-reset UI, BOLA e2e test, CI supply-chain checks.
 
-Security is priority 1. This document maps every required control to **what exists today** (TypeScript BFF in production, .NET foundation in `server/`), with evidence, and lists the gaps in priority order. "Verified" means a test or a direct code reading, not intent.
+Security is priority 1. This document maps every required control to **what exists today** (TypeScript BFF in production, .NET foundation in `apps/api/`), with evidence, and lists the gaps in priority order. "Verified" means a test or a direct code reading, not intent.
 
 _Reviewed 2026-12-12 at commit e687849._
 
@@ -67,7 +67,7 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 | Requirement | Implementation | Status |
 | --- | --- | --- |
 | Parameterized queries only | `$n` parameters everywhere; identifiers via `sqlName()`; .NET role passwords via server-side `format('%I','%L')` | ✅ |
-| Encryption of sensitive data | AES-256-GCM for connector API keys (`frg_bio1/2`), MFA secrets (key ring), backups (`FRGBKP01`), .NET Data Protection keys, **health assessments (`frg_hd1`, since 2026-12-13)**; disk encryption by the provider | 🟡 Health data: new writes encrypted; rows written earlier stay plaintext until `client/scripts/encrypt-health-data.mjs --apply` runs (operator). Member contact PII (phone, email) is not field-encrypted (searched and indexed; accepted) |
+| Encryption of sensitive data | AES-256-GCM for connector API keys (`frg_bio1/2`), MFA secrets (key ring), backups (`FRGBKP01`), .NET Data Protection keys, **health assessments (`frg_hd1`, since 2026-12-13)**; disk encryption by the provider | 🟡 Health data: new writes encrypted; rows written earlier stay plaintext until `apps/web/scripts/encrypt-health-data.mjs --apply` runs (operator). Member contact PII (phone, email) is not field-encrypted (searched and indexed; accepted) |
 | Least-privilege DB access | Roles above; `forge` schema revoked from `anon`/`authenticated` | ✅ |
 | Audit logging | `audit_events` in the same transaction, append-only, no PII in metadata | ✅ |
 | Retention / erasure | Retention purge with legal holds, anonymisation, tombstones replayed after restore | ✅ |
@@ -101,13 +101,13 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 - **Algorithm:** Argon2id, OWASP 2024 parameters: memory 19 MiB, iterations 2, parallelism 1, 16-byte salt, 32-byte hash, encoded in the PHC string format (`$argon2id$v=19$m=19456,t=2,p=1$…`).
 - **Migration from Supabase:** hashes copied from `auth.users.encrypted_password` (bcrypt) verify through a fallback that first applies the BFF's `forge-h:` SHA-384 pre-hash rule for passwords over 72 bytes. A successful legacy verification returns "rehash needed", and the caller stores a fresh Argon2id hash in the same transaction. No password reset is required.
 - **Why not PBKDF2:** Argon2id is memory-hard (GPU/ASIC resistant) and is OWASP's first choice; the CPU cost per login is acceptable on containers (not on the Workers free tier, which is another reason identity moves to .NET).
-- **Implementation:** `server/src/Forge.Infrastructure/Security/Passwords/` with tests (TypeScript-generated pre-hash vectors, bcrypt fallback, rehash flag, tamper and parameter-downgrade cases).
+- **Implementation:** `apps/api/src/BuildingBlocks/Forge.Infrastructure/Security/Passwords/` with tests (TypeScript-generated pre-hash vectors, bcrypt fallback, rehash flag, tamper and parameter-downgrade cases).
 
 ### 5. Prioritised security backlog
 
 | # | Item | Why | Wave |
 | --- | --- | --- | --- |
-| 1 | Cross-branch BOLA sweep | The most likely class of bug when porting 160 operations | ✅ BFF: `client/e2e/m4-branch-isolation.spec.ts` (13 reads + 4 writes); reuse the same list for each .NET wave |
+| 1 | Cross-branch BOLA sweep | The most likely class of bug when porting 160 operations | ✅ BFF: `apps/web/e2e/m4-branch-isolation.spec.ts` (13 reads + 4 writes); reuse the same list for each .NET wave |
 | 2 | Field encryption for health data (`assessments`) | Special-category personal data | ✅ BFF (`platform/health-crypto.ts`, §6); backfill pending (operator); .NET must match §6 in wave C |
 | 3 | Edge rate limiting (Cloudflare rules or Redis) | In-memory limiter is per isolate/process | Now (config), Redis at scale-out |
 | 4 | MFA for managers + MFA-reset UI | Managers can refund/void and manage accounts | ✅ Managers can enroll; Owners reset from Accounts. Making it mandatory for managers is an Owner policy decision |
@@ -119,7 +119,7 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 
 ### 6. Health-data envelope (`frg_hd1`)
 
-Implemented in `client/src/server/platform/health-crypto.ts` (BFF) and `client/scripts/encrypt-health-data.mjs` (backfill). A .NET port of the Training/Portal module must read and write exactly this format.
+Implemented in `apps/web/src/server/platform/health-crypto.ts` (BFF) and `apps/web/scripts/encrypt-health-data.mjs` (backfill). A .NET port of the Training/Portal module must read and write exactly this format.
 
 - Column: `forge.assessments.measures` (jsonb) holds `{"frg_hd1":"<keyId>.<base64url(nonce[12] ‖ tag[16] ‖ ciphertext)>"}`; `notes` is NULL for encrypted rows.
 - Cipher: AES-256-GCM. Plaintext: UTF-8 JSON `{"m":"<measures as jsonb::text>","n":<notes or null>}`.
@@ -136,7 +136,7 @@ Implemented in `client/src/server/platform/health-crypto.ts` (BFF) and `client/s
 
 _Date: 2026-12-13. Findings only; the control design and full matrix live in [Security.md](Security.md)._
 
-Scope: the production BFF (`client/src/server`), the .NET foundation (`server/`), containers (`deploy/`), CI (`.github/workflows`), and the repository itself.
+Scope: the production BFF (`apps/web/src/server`), the .NET foundation (`apps/api/`), containers (`infra/proxy/`), CI (`.github/workflows`), and the repository itself.
 
 ### 1. Scores by area
 

@@ -1,6 +1,6 @@
 # Forge business domains
 
-Forge runs one or more **gym branches**. Every business record is branch-scoped. Roles: `owner`, `manager`, `reception`, `trainer`, `member` (groups in `server/domain/access.ts`: `owners`, `management` = owner+manager, `desk` = +reception, `staff` = +trainer). Requirement IDs (`FR-*`, `AC-*`, policy defaults `D-01`–`D-34`) are defined in `docs/FORGE_SPEC.md`.
+Forge runs one or more **gym branches**. Every business record is branch-scoped. Roles: `owner`, `manager`, `reception`, `trainer`, `member` (groups in `apps/web/src/server/domain/access.ts`: `owners`, `management` = owner+manager, `desk` = +reception, `staff` = +trainer). Requirement IDs (`FR-*`, `AC-*`, policy defaults `D-01`–`D-34`) are defined in `docs/product/spec.md`.
 
 ## Domains
 

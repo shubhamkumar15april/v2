@@ -75,10 +75,10 @@ The review brief states that "this project has already been migrated" and lists 
 
 | Claim | Evidence | Reality |
 | --- | --- | --- |
-| Migrated to .NET | `grep MapGet/MapPost… server/src/Forge.Api/Modules` → 1 endpoint; BFF registry → 161 | **1 of 161 operations (0.6%)** run on .NET. Production is still Next.js + Supabase on Cloudflare Workers |
+| Migrated to .NET | `grep MapGet/MapPost… apps/api/src/Host/Forge.Api/Modules` → 1 endpoint; BFF registry → 161 | **1 of 161 operations (0.6%)** run on .NET. Production is still Next.js + Supabase on Cloudflare Workers |
 | EF Core data layer | `Persistence/Configurations/*` → 2 configurations | 2 of 62 tables mapped (`audit_events`, `data_protection_keys`) |
-| DDD domain | `server/src/Forge.Domain` | 5 types (`Roles`, `Money`, `GymCalendar`, `PasswordPolicy`, `AuthenticatedSession`); **no aggregates or entities** |
-| Redis | no reference in `server/src`, `deploy/`, `client/` | **Not used, by decision** (CostAndPerformance: no Redis until more than one API instance) |
+| DDD domain | `apps/api/src/BuildingBlocks/Forge.Domain` | 5 types (`Roles`, `Money`, `GymCalendar`, `PasswordPolicy`, `AuthenticatedSession`); **no aggregates or entities** |
+| Redis | no reference in `apps/api/src`, `infra/proxy/`, `apps/web/` | **Not used, by decision** (CostAndPerformance: no Redis until more than one API instance) |
 
 The audit below covers what exists: the production TypeScript system and the .NET foundation.
 
@@ -86,15 +86,15 @@ The audit below covers what exists: the production TypeScript system and the .NE
 
 | Item | Status | Evidence | Gap |
 | --- | --- | --- | --- |
-| Clean Architecture | **Partial** | 7 projects (`server/src/Forge.*`); `tests/Forge.Architecture.Tests/LayeringTests.cs` enforces dependency direction (6 rules, passing) | Layers exist; almost no business code flows through them |
+| Clean Architecture | **Partial** | 7 projects (`apps/api/src/Forge.*`); `tests/Forge.Architecture.Tests/LayeringTests.cs` enforces dependency direction (6 rules, passing) | Layers exist; almost no business code flows through them |
 | DDD | **Missing** | `../TargetArchitecture.md` defines contexts and aggregates; `Forge.Domain` has none of them | Aggregates arrive with each module port |
 | SOLID | **Partial** | Small single-purpose classes (`CsrfProtector`, `SessionAuthenticator`, `BurstThrottle`); DI everywhere | `ForgeEndpointPipelineMiddleware` mixes guards, rate limiting, CSRF, authentication and exception handling (SRP pressure). Acceptable while it mirrors `dispatch.ts`; split once modules land |
 | Modular design | **Partial** | `IForgeModule`, `ModuleRegistry`, per-module flags | One module (Health) |
 | JWT authentication | **Partial** | `Security/Tokens/AccessTokenService.cs`, `ForgeAuthenticationHandler.cs`; tests `AuthenticationModesTests` | Off by default; no sign-in/refresh endpoints on .NET |
 | Authorization policies | **Complete (foundation)** | `Api/Auth/ForgeAccess.cs`, `ProblemAuthorizationResultHandler.cs`; role tests in `PipelineParityTests` | Applied to 1 real endpoint |
 | Hangfire | **Partial** | `Forge.Worker/Program.cs`, `Infrastructure/Jobs/MaintenanceJob.cs`; `WorkerHostTests` | 1 job, **disabled by default**; pg_cron still runs production maintenance |
-| PostgreSQL optimization | **Partial** | `supabase/migrations/20261213000100_member_index_cleanup.sql` (measured) | **Not applied to production**; N+1 in punch ingestion unfixed |
-| Dockerization | **Complete** | `deploy/docker/Dockerfile.dotnet`, `Dockerfile.web`, `deploy/compose/compose.yaml`; images built; clean smoke run | Web + nginx not exercised together; no TLS in Compose |
+| PostgreSQL optimization | **Partial** | `infra/supabase/migrations/20261213000100_member_index_cleanup.sql` (measured) | **Not applied to production**; N+1 in punch ingestion unfixed |
+| Dockerization | **Complete** | `infra/docker/Dockerfile.dotnet`, `Dockerfile.web`, `infra/docker/compose.yaml`; images built; clean smoke run | Web + nginx not exercised together; no TLS in Compose |
 | Logging | **Complete** | Serilog JSON with correlation ids (`Hosting/ForgeApiHostingExtensions.cs`, `Pipeline/CorrelationMiddleware.cs`) | No log shipping configured |
 | Validation | **Complete (foundation)** | `Application/Common/Input.cs`, `Api/Pipeline/JsonBody.cs`, `Infrastructure/Options/ForgeOptionsValidator.cs` | Only the options validator is a FluentValidation validator |
 | Error handling | **Complete** | `Pipeline/ForgeExceptionHandler.cs`, `Problems/ProblemResponses.cs`; parity tests | — |
@@ -103,7 +103,7 @@ The audit below covers what exists: the production TypeScript system and the .NE
 | Security controls | **Partial** | ../Security.md matrix | See ../Security.md |
 | Caching | **Missing** | Only `IMemoryCache` for JWT session rechecks | No reference-data cache, no conditional GETs, no frontend query cache |
 | Testing | **Partial** | 171 .NET tests; 60 Vitest; Playwright suites | **The browser acceptance job has never passed since the Next.js/Supabase migration** (CI history: green only at `2a41243` and earlier, which tested the old .NET backend) |
-| CI/CD readiness | **Partial** | `.github/workflows/ci.yml`, `backend.yml` (green on GitHub) | No deployment workflow; the e2e gate is red |
+| CI/CD readiness | **Partial** | `.github/workflows/ci-web.yml`, `backend.yml` (green on GitHub) | No deployment workflow; the e2e gate is red |
 
 ### 2. Architecture findings
 
@@ -132,7 +132,7 @@ About **40% of the .NET foundation has no production caller**. It is staged for 
 #### Duplication
 | Kind | Where | Verdict |
 | --- | --- | --- |
-| Business logic TS ↔ .NET | Pipeline, sessions, CSRF, crypto exist in both | Intentional and transitional; guarded by parity vectors. Ends when `client/src/server` is deleted |
+| Business logic TS ↔ .NET | Pipeline, sessions, CSRF, crypto exist in both | Intentional and transitional; guarded by parity vectors. Ends when `apps/web/src/server` is deleted |
 | Business logic within TS | Member page: `loadProfile` and the mount effect fetch the same data with different code | Merge (Roadmap) |
 | DTOs | 33 hand-written frontend types vs generated types | Replace with generated types |
 | APIs | 0 duplicate operations; the three "export" operations serve different actors | Keep (Api) |

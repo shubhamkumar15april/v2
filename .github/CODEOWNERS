@@ -1,0 +1,8 @@
+# Default owner for everything; split per area as the team grows.
+*                                   @shubhamkumar15april
+
+# Contract, schema and security-sensitive areas need an explicit owner review.
+/packages/api-contract/             @shubhamkumar15april
+/infra/                             @shubhamkumar15april
+/apps/api/src/BuildingBlocks/       @shubhamkumar15april
+/.github/                           @shubhamkumar15april

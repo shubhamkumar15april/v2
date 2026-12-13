@@ -1,0 +1,27 @@
+name: Bug report
+description: Something in Forge behaves incorrectly
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps to reproduce, what you expected, what you saw.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [Web UI, API (.NET), API (legacy BFF), Database, Deployment, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+  - type: textarea
+    id: logs
+    attributes:
+      label: Correlation ID or logs
+      description: Paste the X-Correlation-ID from the error. Do not paste personal data or secrets.

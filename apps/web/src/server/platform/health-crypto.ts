@@ -13,7 +13,7 @@ import { secret } from "./crypto";
  * Keys: id `app` is HKDF-SHA256(FORGE_APP_SECRET, info "forge-health-data-v1"), separate from the MFA and CSRF keys.
  * Rotation: put 32-byte base64url keys in FORGE_HEALTH_KEYS (`{"2027a":"..."}`) and select one with
  * FORGE_HEALTH_KEY_ID; old values keep decrypting with the key id they name. Rows written before encryption stay
- * readable as plaintext until `client/scripts/encrypt-health-data.mjs --apply` re-writes them.
+ * readable as plaintext until `apps/web/scripts/encrypt-health-data.mjs --apply` re-writes them.
  * The same format is implemented in that script; any .NET port must match it byte for byte.
  */
 export const healthEnvelopeField = "frg_hd1";

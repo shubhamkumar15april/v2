@@ -6,7 +6,7 @@ Sections: Database migration plan · Database optimization plan · Hangfire migr
 
 ## Database migration plan
 
-> **Status (2026-12-13):** §2 neutralisation and §3 steps 1–2 done (baseline embeds `supabase/migrations`), insert-only guard done; EF maps 2 tables. §4 data move and the .NET `FRGBKP01` tool not started.
+> **Status (2026-12-13):** §2 neutralisation and §3 steps 1–2 done (baseline embeds `infra/supabase/migrations`), insert-only guard done; EF maps 2 tables. §4 data move and the .NET `FRGBKP01` tool not started.
 
 **Principle:** the database schema is a working, constraint-rich asset. Adopt it, don't redesign it. EF Core is layered on top of the existing schema (database-first), and the data never needs transformation except for password hashes and the Supabase-specific objects.
 
@@ -34,7 +34,7 @@ Sections: Database migration plan · Database optimization plan · Hangfire migr
 
 ### 3. EF Core adoption (database-first, then code-first evolution)
 
-1. **Baseline scripts** _(implemented)_: `supabase/migrations/*.sql` are embedded into Forge.Infrastructure at build time (single source of truth during coexistence) and preceded by `Persistence/Baseline/000_vanilla_postgres_compat.sql` (placeholder `anon`/`authenticated` roles, an `auth.users` stand-in). The pg_cron script is excluded.
+1. **Baseline scripts** _(implemented)_: `infra/supabase/migrations/*.sql` are embedded into Forge.Infrastructure at build time (single source of truth during coexistence) and preceded by `Persistence/Baseline/000_vanilla_postgres_compat.sql` (placeholder `anon`/`authenticated` roles, an `auth.users` stand-in). The pg_cron script is excluded.
 2. **Baseline migration** _(implemented)_: EF migration `ForgeBaseline` executes those scripts in order. For **existing** databases, insert the `__EFMigrationsHistory` row for `0001_Baseline` (one-time `Forge.Tools db adopt`) instead of executing it.
 3. **Model**: scaffold with `dotnet ef dbcontext scaffold` as a starting point only, then hand-curate configurations per module (`IEntityTypeConfiguration<T>`). Keep table and column names (snake_case via explicit mapping or `EFCore.NamingConventions`).
 4. **Types**: `text` IDs with prefixes → strongly typed IDs (`MemberId`) via value converters. `date` → NodaTime `LocalDate`. `timestamptz` → `Instant`. `bigint` minor units → `long`. `jsonb` → `JsonDocument` or owned JSON (EF 10 complex types / `ToJson`). Enums stored as varchar → string converters with the **current literal values**.
@@ -55,7 +55,7 @@ Performed in **Phase 6**, after Identity runs on .NET and no request depends on 
 6. Switch the connection strings, then unfreeze. Keep Supabase **read-only for 30 days** as a rollback source.
 7. After 30 days: decommission Supabase and archive `supabase/`.
 
-**Encrypted backups**: `Forge.Tools backup` reimplements `FRGBKP01` (magic, metadata JSON with `KeyId`, AES-256-GCM, SHA-256 checksum) so existing backups stay restorable. Verify by restoring a backup produced by `client/scripts/backup.mjs` with the .NET tool in CI.
+**Encrypted backups**: `Forge.Tools backup` reimplements `FRGBKP01` (magic, metadata JSON with `KeyId`, AES-256-GCM, SHA-256 checksum) so existing backups stay restorable. Verify by restoring a backup produced by `apps/web/scripts/backup.mjs` with the .NET tool in CI.
 
 ### 5. Performance and indexing
 
@@ -75,7 +75,7 @@ Performed in **Phase 6**, after Identity runs on .NET and no request depends on 
 
 > **Status (2026-12-13):** D1/D2 migration written and tested, **not applied** (operator). D3 done. D4 open (low priority). D5–D7 need no action.
 
-All numbers below were measured on PostgreSQL 17 with the real schema (`supabase/migrations`) unless marked as an estimate. Benchmark: 20,000 seeded members, then 5,000 more per run, on a local Docker container (laptop). Absolute times will differ in production; the ratios are what matter.
+All numbers below were measured on PostgreSQL 17 with the real schema (`infra/supabase/migrations`) unless marked as an estimate. Benchmark: 20,000 seeded members, then 5,000 more per run, on a local Docker container (laptop). Absolute times will differ in production; the ratios are what matter.
 
 ### 1. Findings
 
@@ -93,7 +93,7 @@ All numbers below were measured on PostgreSQL 17 with the real schema (`supabase
 
 #### D1 + D2: member index cleanup (**implemented**)
 
-Migration `supabase/migrations/20261213000100_member_index_cleanup.sql`:
+Migration `infra/supabase/migrations/20261213000100_member_index_cleanup.sql`:
 
 - Drops the 10 per-column trigram indexes (5 exact duplicates plus their unused twins).
 - Adds `IX_members_branch_id_phone_lookup (branch_id, phone) WHERE phone IS NOT NULL` for the duplicate-phone check.
@@ -128,7 +128,7 @@ Replace the per-member loop with `INSERT … SELECT` for tombstones and one audi
 
 ### 3. Rules going forward
 
-- Every new index needs a query in `client/src/server` (or a .NET module) that uses it, proven with `EXPLAIN ANALYZE` on the A10.1 dataset.
+- Every new index needs a query in `apps/web/src/server` (or a .NET module) that uses it, proven with `EXPLAIN ANALYZE` on the A10.1 dataset.
 - Partial unique indexes enforce rules; do not rely on them for lookups unless the query repeats the predicate.
 - No per-row queries inside loops over user-supplied or device-supplied lists; batch with arrays (`= ANY($1)`, `unnest`).
 - Keep the per-request query budget: 1 session query + the operation's queries. Aggregated reads (Api C1/C2) reduce the session-query multiplier.

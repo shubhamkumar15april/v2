@@ -1,6 +1,6 @@
 # .NET 10 migration: index
 
-**Reality:** production runs on the Next.js BFF + Supabase. The .NET backend in `server/` (`Forge.slnx`) has its foundation built and tested, serves **1 of 163** operations (`/health`), and is not deployed. Live status: [MigrationTracker.md](MigrationTracker.md).
+**Reality:** production runs on the Next.js BFF + Supabase. The .NET backend in `apps/api/` (`Forge.slnx`) has its foundation built and tested, serves **1 of 163** operations (`/health`), and is not deployed. Live status: [MigrationTracker.md](MigrationTracker.md).
 
 Each topic document starts every section with a **Status** line (implemented / not implemented, as of the last review). The per-file review that produced this layout is in [../README.md](../README.md#documentation-review-2026-12-13).
 
@@ -16,6 +16,6 @@ Each topic document starts every section with a **Status** line (implemented / n
 | [CostAndPerformance.md](CostAndPerformance.md) | Cost drivers, hosting options, performance levers (no Redis until more than one API instance) |
 | [Deployment.md](Deployment.md) | Docker images, Compose, nginx, configuration mapping, CI/CD for the .NET services |
 | [RiskAssessment.md](RiskAssessment.md) | Risk register, gates G1–G4, rollback per phase |
-| [reviews/2026-12-13-enterprise-review.md](reviews/2026-12-13-enterprise-review.md) | The last full point-in-time review (scores, verdict, audit evidence). Its open items are tracked in MigrationTracker and Roadmap |
+| [reviews/](reviews/) | Dated point-in-time records: [enterprise review](reviews/2026-12-13-enterprise-review.md) (scores, verdict, audit evidence) and [documentation review](reviews/2026-12-13-docs-review.md) (2026-12-13). Open items live in MigrationTracker and Roadmap |
 
 How to port a module, and the rules while porting, are in the root [CLAUDE.md](../../CLAUDE.md) ("Migration program").

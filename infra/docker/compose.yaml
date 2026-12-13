@@ -6,7 +6,7 @@
 #
 # Coexistence (default): the database and Supabase Auth stay on Supabase; configure infra/docker/.env
 # from .env.example. Local PostgreSQL 17 for .NET-only work: `docker compose --profile localdb up`.
-# TLS terminates in front of nginx (Caddy, Cloudflare Tunnel or a load balancer; see docs/HTTPS_DEPLOYMENT.md).
+# TLS terminates in front of nginx (Caddy, Cloudflare Tunnel or a load balancer; see docs/runbooks/https-proxies.md).
 
 name: forge
 

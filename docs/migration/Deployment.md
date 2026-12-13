@@ -6,7 +6,7 @@ Containers, Compose, nginx, configuration mapping and CI/CD for the .NET service
 
 > **Status (2026-12-13):** Images, Compose, nginx, migrator and Data Protection key ring done and smoke-tested; images scanned with Trivy in CI. TLS, observability profile and production rollout not done.
 
-### 1. Services (`deploy/compose/compose.yaml`)
+### 1. Services (`infra/docker/compose.yaml`)
 
 | Service | Image | Ports (internal) | Depends on | Notes |
 | --- | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ Networks: `edge` (nginx ↔ web/api), `backend` (api/worker/migrator ↔ postgre
 - **Web**: Stage 1 `node:24-alpine` with `npm ci`, then `NEXT_PUBLIC_FORGE_MODE=server npm run build` (`output: "standalone"`). Stage 2 copies `.next/standalone`, `.next/static` and `public`, then runs `node server.js`, non-root.
 - Tags: `:<git-sha>` and `:<semver>`. SBOM (`docker buildx --sbom`) and provenance. Trivy scan in CI, failing on critical vulnerabilities.
 
-### 3. nginx routing (`deploy/nginx/forge.conf`)
+### 3. nginx routing (`infra/proxy/nginx/forge.conf`)
 
 ```text
 location /api/v1/  → proxy_pass http://api:8080;  client_max_body_size 6m; proxy_request_buffering off (CSV stream);
@@ -36,7 +36,7 @@ location /         → proxy_pass http://web:3000;  static /_next/static with lo
 security headers   → HSTS, CSP (from next.config.ts), XFO DENY, nosniff, Referrer-Policy, Permissions-Policy
 ```
 
-The existing `deploy/nginx/forge-public.conf` and `forge-lan.conf` are the starting point (LAN and public variants preserved). Caddy and Cloudflare Tunnel configs are kept as alternatives with the same path split.
+The existing `infra/proxy/nginx/forge-public.conf` and `forge-lan.conf` are the starting point (LAN and public variants preserved). Caddy and Cloudflare Tunnel configs are kept as alternatives with the same path split.
 
 ### 4. Configuration and secrets
 
@@ -71,7 +71,7 @@ Dev: `.env` files git-ignored, plus `compose.dev.yaml`. Prod: Docker/Swarm secre
 
 ### 6. CI/CD (GitHub Actions)
 
-1. `backend.yml` (paths `server/**`): restore → build (warnings as errors) → `dotnet format --verify-no-changes` → unit tests → Testcontainers integration tests → contract diff (`openapi.json`) → coverage gate (≥ 80% Domain/Application).
+1. `backend.yml` (paths `apps/api/**`): restore → build (warnings as errors) → `dotnet format --verify-no-changes` → unit tests → Testcontainers integration tests → contract diff (`openapi.json`) → coverage gate (≥ 80% Domain/Application).
 2. `frontend.yml`: the existing lint, typecheck, Vitest and build jobs, plus `gen:api` no-diff check.
 3. `e2e.yml`: build images → Compose up → Playwright server suite + demo suite → upload traces.
 4. `images.yml` (main/tags): buildx multi-arch (amd64/arm64), SBOM, Trivy, push to GHCR.
@@ -83,4 +83,4 @@ Dev: `.env` files git-ignored, plus `compose.dev.yaml`. Prod: Docker/Swarm secre
 - Health: `/healthz` (liveness), `/readyz` (DB + migrations applied), `/api/v1/health` (contract).
 - Logs: JSON to stdout → Loki/ELK/CloudWatch. Retention ≥ 30 days. No bodies or PII.
 - Backups: managed PITR plus nightly `Forge.Tools backup create` (encrypted `FRGBKP01`) to off-site object storage. Monthly restore rehearsal (current runbook practice).
-- Runbook updates: replace Supabase/Cloudflare steps in `docs/RUNBOOK.md` at Phase 8.
+- Runbook updates: replace Supabase/Cloudflare steps in `docs/runbooks/operations.md` at Phase 8.

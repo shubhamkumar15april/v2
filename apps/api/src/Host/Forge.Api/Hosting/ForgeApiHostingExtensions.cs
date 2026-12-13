@@ -80,7 +80,7 @@ public static class ForgeApiHostingExtensions
             {
                 document.Info.Title = "Forge API";
                 document.Info.Version = "v1";
-                document.Info.Description = "Forge gym management API (.NET). Contract source of truth: docs/openapi.json.";
+                document.Info.Description = "Forge gym management API (.NET). Contract source of truth: packages/api-contract/openapi.json.";
                 return Task.CompletedTask;
             });
         });

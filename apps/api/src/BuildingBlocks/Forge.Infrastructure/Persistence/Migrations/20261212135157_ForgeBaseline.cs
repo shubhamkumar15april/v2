@@ -7,7 +7,7 @@ namespace Forge.Infrastructure.Persistence.Migrations
 {
     /// <summary>
     /// Creates the complete <c>forge</c> schema on an empty database from the embedded baseline SQL
-    /// (compatibility preamble + supabase/migrations, excluding the pg_cron schedule).
+    /// (compatibility preamble + infra/supabase/migrations, excluding the pg_cron schedule).
     /// Existing Supabase databases are adopted instead (<c>forge-tools db adopt</c>), never re-created.
     /// </summary>
     public partial class ForgeBaseline : Migration

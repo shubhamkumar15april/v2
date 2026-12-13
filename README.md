@@ -1,40 +1,49 @@
 # Forge
 
-Forge is a gym management app built with Next.js App Router, TypeScript, and Tailwind CSS. Supabase provides Auth, PostgreSQL, scheduled maintenance, and the CSV preview function. Cloudflare Workers hosts the UI and `/api/v1` through OpenNext.
+Forge is a multi-branch gym management system: members, memberships and plans, billing, check-ins, classes, trainers, leads, privacy, reports and a member portal.
 
-## Development
+| Part | Technology | Folder |
+| --- | --- | --- |
+| Frontend (PWA) | Next.js 16, React 19, TypeScript, Tailwind v4 | [`apps/web`](apps/web) |
+| API | C# / ASP.NET Core 10 modular monolith, EF Core + Npgsql, Hangfire | [`apps/api`](apps/api) |
+| Contract | OpenAPI 3.1 (`/api/v1`) | [`packages/api-contract`](packages/api-contract) |
+| Infrastructure | Docker, PostgreSQL 17, Cloudflare (Workers + Tunnel), nginx/Caddy | [`infra`](infra) |
 
-With Node.js 24 LTS, install the client dependencies from the repository root.
+> **Current state:** the Next.js app still serves the API too (legacy BFF on Supabase) while operations move to the C# API module by module. See [`docs/migration/MigrationTracker.md`](docs/migration/MigrationTracker.md) and the decisions in [`docs/adr/`](docs/adr/README.md).
 
-```sh
-npm ci --prefix client
-npm run dev
-```
+## Getting started
 
-For a new Supabase project, configure `client/.env.local` from [the template](client/.env.example.local) and follow the [Supabase setup guide](docs/SUPABASE_CLOUDFLARE.md) before starting the app. Visit `http://localhost:3000/setup` to initialize an empty database or `/login` to sign in.
-
-Run `npm run start:demo` for the browser-only demo at `http://localhost:3000/overview`.
-
-## Using a second machine
-
-Use Node.js 24 LTS and `npm ci --prefix client`. Copy the runtime values from `client/.env.local` through a secure channel (never commit them): `NEXT_PUBLIC_FORGE_MODE=server`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `FORGE_DATABASE_URL`, `FORGE_APP_SECRET`, `FORGE_IMPORT_SECRET`, and the MFA/health key settings if configured. Keep the app, MFA and health keys identical across machines that share a Supabase project. If `FORGE_DATABASE_URL` uses `sslrootcert`, copy the CA certificate too and fix its absolute path. Then run `npm run dev`, check `http://localhost:3000/api/v1/health`, and sign in.
-
-## Verification and deployment
+Requirements: Node.js 24 LTS. For the API, also .NET SDK 10.0.x and Docker.
 
 ```sh
-npm run verify        # lint, typecheck, Vitest, production build
-npm run test:e2e      # demo-mode browser suite
-npm run cf:build && npm run cf:verify
+npm ci --prefix apps/web
+npm run start:demo        # browser-only demo with fictional data: http://localhost:3000/overview
 ```
 
-Releases go through the **Deploy** GitHub workflow (`.github/workflows/deploy.yml`); see the runbook.
+For server mode against Supabase:
+1. Copy [`apps/web/.env.example.local`](apps/web/.env.example.local) to `apps/web/.env.local` and fill it in. Never commit it.
+2. Follow [docs/runbooks/supabase-cloudflare.md](docs/runbooks/supabase-cloudflare.md).
+3. Run `npm run dev`, then open `/setup` (first run) or `/login`.
 
-See the [deployment guide](docs/SUPABASE_CLOUDFLARE.md) for the Supabase migrations, environment variables, Hyperdrive, and Cloudflare release commands. The [operations runbook](docs/RUNBOOK.md) covers health checks, recovery, and credential rotation.
+API:
 
-## Code and contracts
+```sh
+cd apps/api
+dotnet tool restore
+dotnet build Forge.slnx
+dotnet test --solution Forge.slnx      # PostgreSQL 17 suites need Docker
+```
 
-- `client/src/app` contains pages and the Next.js API entry point.
-- `client/src/server` contains the [server architecture](docs/ARCHITECTURE.md).
-- `supabase/` contains database migrations, the CSV preview function, and recovery SQL.
-- [OpenAPI](docs/openapi.json) defines the HTTP contract. Run `npm --prefix client run gen:api` after changing the contract.
-- [Forge specification](docs/FORGE_SPEC.md) describes the product and its acceptance criteria. All documentation is indexed in [docs/README.md](docs/README.md); the .NET migration is in [docs/migration](docs/migration/README.md).
+## Checks
+
+```sh
+npm run verify                         # web: lint, typecheck, Vitest, production build
+npm run test:e2e                       # web: demo-mode browser suite
+dotnet format apps/api/Forge.slnx --verify-no-changes
+```
+
+CI: `.github/workflows/ci-web.yml`, `ci-api.yml`. Releases: `deploy-web.yml` (see [docs/runbooks/operations.md](docs/runbooks/operations.md)).
+
+## Documentation
+
+Everything is indexed in [docs/README.md](docs/README.md), including the folder map and the rules each folder follows. Contributor and AI-assistant guide: [CLAUDE.md](CLAUDE.md). Product specification: [docs/product/spec.md](docs/product/spec.md).

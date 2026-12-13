@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.OpenApi;
 namespace Forge.Api.Hosting;
 
 /// <summary>
-/// Maps .NET DTO types to the schema names used by <c>docs/openapi.json</c>, so the generated document and the
+/// Maps .NET DTO types to the schema names used by <c>packages/api-contract/openapi.json</c>, so the generated document and the
 /// frontend's generated <c>schema.d.ts</c> keep the same component names. Add an entry for every response/request
 /// DTO a migrated module exposes.
 /// </summary>

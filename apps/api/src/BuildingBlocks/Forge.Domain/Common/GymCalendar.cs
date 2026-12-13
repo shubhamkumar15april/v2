@@ -6,7 +6,7 @@ using NodaTime.Text;
 namespace Forge.Domain.Common;
 
 /// <summary>
-/// Branch-local calendar helpers. Behavior-exact port of <c>client/src/server/domain/dates.ts</c>.
+/// Branch-local calendar helpers. Behavior-exact port of <c>apps/web/src/server/domain/dates.ts</c>.
 /// Dates are exchanged as <c>yyyy-MM-dd</c> strings ("gym days"), exactly like the TypeScript implementation.
 /// </summary>
 public static partial class GymCalendar

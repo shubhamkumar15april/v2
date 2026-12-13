@@ -1,7 +1,7 @@
 namespace Forge.Modularity;
 
 /// <summary>
-/// A migrated BFF feature module (one per <c>client/src/server/features/*</c> file). Its endpoints are mapped only when
+/// A migrated BFF feature module (one per <c>apps/web/src/server/features/*</c> file). Its endpoints are mapped only when
 /// <c>Forge:Migration:Modules:{Name}</c> is true; otherwise the legacy Next.js BFF keeps serving those paths.
 /// </summary>
 public interface IForgeModule

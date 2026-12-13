@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "test:e2e:server": "playwright test --config playwright.server.config.ts",
-    "gen:api": "openapi-typescript ../../packages/api-contract/openapi.json -o src/lib/api/schema.d.ts",
+    "gen:api": "openapi-typescript ../../packages/api-contract/openapi.json -o src/generated/api-schema.d.ts",
     "supabase:setup": "node scripts/supabase-setup.mjs",
     "backup": "node scripts/backup.mjs",
     "cf:build": "node scripts/cloudflare.mjs build",

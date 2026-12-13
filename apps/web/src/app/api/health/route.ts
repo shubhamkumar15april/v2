@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isDemoMode } from "@/lib/data/mode";
+import { isDemoMode } from "@/shared/config/mode";
 
 export const dynamic = "force-dynamic";
 

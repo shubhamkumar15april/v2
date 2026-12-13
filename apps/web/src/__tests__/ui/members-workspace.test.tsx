@@ -11,13 +11,13 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-import { SessionProvider } from "@/lib/auth/session-context";
+import { SessionProvider } from "@/shared/auth/session-context";
 import { DemoStoreProvider } from "@/demo/demo-store";
-import { ThemeProvider } from "@/lib/theme/theme-context";
-import { CustomizationProvider } from "@/lib/customization/preferences";
-import { MemberAddWorkspace } from "@/components/members/member-add-workspace";
-import { MemberEnrollReceiptPanel } from "@/components/members/member-workspace-panels";
-import MembersPage from "@/app/(operations)/members/page";
+import { ThemeProvider } from "@/shared/theme/theme-context";
+import { CustomizationProvider } from "@/shared/customization/preferences";
+import { MemberAddWorkspace } from "@/modules/members/components/member-add-workspace";
+import { MemberEnrollReceiptPanel } from "@/modules/members/components/member-workspace-panels";
+import MembersPage from "@/modules/members/screens/members-screen";
 
 describe("Members Workspace Hub & Live Duplicate Check", () => {
   const originalEnv = process.env.NEXT_PUBLIC_FORGE_MODE;

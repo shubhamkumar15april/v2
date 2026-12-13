@@ -7,8 +7,8 @@ vi.mock("server-only", () => ({}));
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "@/server/api/pagination";
 import type { Context } from "@/server/api/context";
 import { DemoStoreProvider } from "@/demo/demo-store";
-import { SessionProvider } from "@/lib/auth/session-context";
-import { MemberCombobox } from "@/components/members/member-combobox";
+import { SessionProvider } from "@/shared/auth/session-context";
+import { MemberCombobox } from "@/modules/members/components/member-combobox";
 
 function makeContext(overrides: { branchId?: string; cursor?: string | null } = {}): Context {
   const query = new URLSearchParams();

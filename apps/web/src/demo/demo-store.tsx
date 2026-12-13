@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { createInitialDemoState } from "./demo-fixtures";
-import { isDemoMode } from "@/lib/data/mode";
+import { isDemoMode } from "@/shared/config/mode";
 import type {
   DemoBooking,
   DemoClass,
@@ -17,7 +17,7 @@ import type {
   DerivedMemberStatus,
   Role,
 } from "./types";
-import { addDaysIso, diffDaysIso } from "@/lib/format";
+import { addDaysIso, diffDaysIso } from "@/shared/lib/format";
 
 export interface DemoActionResult<T = unknown> {
   ok: boolean;

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
-import { SETTINGS_DYNAMIC_SECTIONS, type SettingsSectionId } from "@/components/settings/sections";
-import { SettingsHub } from "@/components/settings/settings-hub";
+import { SETTINGS_DYNAMIC_SECTIONS, type SettingsSectionId } from "@/modules/organization";
+import { SettingsHub } from "@/modules/organization";
 
 export const dynamic = "force-dynamic";
 

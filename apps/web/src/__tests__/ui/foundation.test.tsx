@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { getForgeMode, isDemoMode } from "@/lib/data/mode";
-import { createForgeApiClient } from "@/lib/api/client";
-import { isCacheableStaticPath } from "@/lib/pwa/sw-rules";
-import { StatusBadge } from "@/components/ui/status-badge";
+import { getForgeMode, isDemoMode } from "@/shared/config/mode";
+import { createForgeApiClient } from "@/shared/api/client";
+import { isCacheableStaticPath } from "@/shared/pwa/sw-rules";
+import { StatusBadge } from "@/shared/ui/status-badge";
 import {
   DEFAULT_GLASS_TRANSPARENCY,
   THEME_COLOR_DEFINITIONS,
@@ -17,12 +17,12 @@ import {
   normalizeThemeAppearance,
   normalizeThemeColor,
   themeColorProperty,
-} from "@/lib/theme/appearance";
+} from "@/shared/theme/appearance";
 import {
   ROLE_PRESETS,
   createDefaultPreferences,
   normalizePreferences,
-} from "@/lib/customization/preferences";
+} from "@/shared/customization/preferences";
 
 describe("M0 Foundation Frontend Guards", () => {
   const originalEnv = process.env.NEXT_PUBLIC_FORGE_MODE;

@@ -1,8 +1,8 @@
 import React from "react";
 import Link from "next/link";
-import { PageHeader } from "@/components/layout/page-header";
-import { Card, CardTitle } from "@/components/ui/card";
-import { StatusBadge } from "@/components/ui/status-badge";
+import { PageHeader } from "@/shared/layout/page-header";
+import { Card, CardTitle } from "@/shared/ui/card";
+import { StatusBadge } from "@/shared/ui/status-badge";
 
 export default function ForbiddenPage() {
   return (

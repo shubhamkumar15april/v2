@@ -9,11 +9,11 @@ import "@fontsource/plus-jakarta-sans/600.css";
 import "@fontsource/plus-jakarta-sans/700.css";
 import "@fontsource/plus-jakarta-sans/800.css";
 import "@/styles/globals.css";
-import { SessionProvider } from "@/lib/auth/session-context";
-import { AppShell } from "@/components/layout/app-shell";
+import { SessionProvider } from "@/shared/auth/session-context";
+import { AppShell } from "@/shared/layout/app-shell";
 import { DemoStoreProvider } from "@/demo/demo-store";
-import { ThemeProvider } from "@/lib/theme/theme-context";
-import { CustomizationProvider } from "@/lib/customization/preferences";
+import { ThemeProvider } from "@/shared/theme/theme-context";
+import { CustomizationProvider } from "@/shared/customization/preferences";
 
 export const metadata: Metadata = {
   title: {

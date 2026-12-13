@@ -1,8 +1,8 @@
 "use client";
 
 import React from "react";
-import { Card, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Card, CardTitle } from "@/shared/ui/card";
+import { Button } from "@/shared/ui/button";
 
 export default function GlobalError({ reset }: { error: Error; reset: () => void }) {
   return (

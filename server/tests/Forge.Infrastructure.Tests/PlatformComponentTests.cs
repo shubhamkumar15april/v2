@@ -45,7 +45,7 @@ public sealed class PlatformComponentTests
         scripts[1].Name.Should().Be("20261207000100_forge_schema.sql");
         scripts.Select(s => s.Name).Should().NotContain("20261207000700_schedule_jobs.sql");
         scripts.Skip(1).Select(s => s.Name).Should().BeInAscendingOrder(StringComparer.Ordinal);
-        scripts.Should().HaveCount(12, "eleven Supabase migrations plus the preamble");
+        scripts.Should().HaveCount(13, "twelve Supabase migrations plus the preamble");
     }
 
     [Fact]

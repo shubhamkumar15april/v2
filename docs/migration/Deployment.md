@@ -1,6 +1,12 @@
-# Docker deployment plan
+# Deployment (Docker)
 
-## 1. Services (`deploy/compose/compose.yaml`)
+Containers, Compose, nginx, configuration mapping and CI/CD for the .NET services.
+
+## Docker deployment plan
+
+> **Status (2026-12-13):** Images, Compose, nginx, migrator and Data Protection key ring done and smoke-tested; images scanned with Trivy in CI. TLS, observability profile and production rollout not done.
+
+### 1. Services (`deploy/compose/compose.yaml`)
 
 | Service | Image | Ports (internal) | Depends on | Notes |
 | --- | --- | --- | --- | --- |
@@ -14,13 +20,13 @@
 
 Networks: `edge` (nginx ↔ web/api), `backend` (api/worker/migrator ↔ postgres; `internal: true`). The worker also needs **egress** (`egress` network) for providers and, for biometrics, the **gym LAN**.
 
-## 2. Images
+### 2. Images
 
 - **API/Worker**: multi-stage build. Stage 1 `mcr.microsoft.com/dotnet/sdk:10.0` with `dotnet restore` (cached via `Directory.Packages.props`), then `dotnet publish -c Release -p:PublishReadyToRun=true` (optionally `InvariantGlobalization=false`, because phone and culture data are needed). Stage 2 is the chiseled runtime, `USER app`. No shell in the final image.
 - **Web**: Stage 1 `node:24-alpine` with `npm ci`, then `NEXT_PUBLIC_FORGE_MODE=server npm run build` (`output: "standalone"`). Stage 2 copies `.next/standalone`, `.next/static` and `public`, then runs `node server.js`, non-root.
 - Tags: `:<git-sha>` and `:<semver>`. SBOM (`docker buildx --sbom`) and provenance. Trivy scan in CI, failing on critical vulnerabilities.
 
-## 3. nginx routing (`deploy/nginx/forge.conf`)
+### 3. nginx routing (`deploy/nginx/forge.conf`)
 
 ```text
 location /api/v1/  → proxy_pass http://api:8080;  client_max_body_size 6m; proxy_request_buffering off (CSV stream);
@@ -32,7 +38,7 @@ security headers   → HSTS, CSP (from next.config.ts), XFO DENY, nosniff, Refer
 
 The existing `deploy/nginx/forge-public.conf` and `forge-lan.conf` are the starting point (LAN and public variants preserved). Caddy and Cloudflare Tunnel configs are kept as alternatives with the same path split.
 
-## 4. Configuration and secrets
+### 4. Configuration and secrets
 
 | Variable (current) | Target (.NET options) | Consumer |
 | --- | --- | --- |
@@ -51,7 +57,7 @@ The existing `deploy/nginx/forge-public.conf` and `forge-lan.conf` are the start
 
 Dev: `.env` files git-ignored, plus `compose.dev.yaml`. Prod: Docker/Swarm secrets or the platform secret manager mounted as files (`Forge__AppSecret_FILE` pattern through a custom configuration provider). Validate all options at startup (`ValidateOnStart`).
 
-## 5. Environments
+### 5. Environments
 
 | Env | Topology |
 | --- | --- |
@@ -63,7 +69,7 @@ Dev: `.env` files git-ignored, plus `compose.dev.yaml`. Prod: Docker/Swarm secre
 
 **LAN biometrics**: when Forge runs in the cloud, iDMS devices on the gym LAN are reachable only through a tunnel (Cloudflare Tunnel or WireGuard) or the iDMS cloud endpoint. When Forge runs on the gym PC, the worker uses the host network route. Document per deployment, because this is a behavior prerequisite.
 
-## 6. CI/CD (GitHub Actions)
+### 6. CI/CD (GitHub Actions)
 
 1. `backend.yml` (paths `server/**`): restore → build (warnings as errors) → `dotnet format --verify-no-changes` → unit tests → Testcontainers integration tests → contract diff (`openapi.json`) → coverage gate (≥ 80% Domain/Application).
 2. `frontend.yml`: the existing lint, typecheck, Vitest and build jobs, plus `gen:api` no-diff check.
@@ -72,7 +78,7 @@ Dev: `.env` files git-ignored, plus `compose.dev.yaml`. Prod: Docker/Swarm secre
 5. `deploy.yml` (manual/env-gated): run the migrator job, then rolling update api/worker/web, then smoke (`/api/v1/health`, sign-in synthetic), then auto-rollback to the previous tag on failure.
 6. Keep the SHA-256 checkout step used by the current CI.
 
-## 7. Operations
+### 7. Operations
 
 - Health: `/healthz` (liveness), `/readyz` (DB + migrations applied), `/api/v1/health` (contract).
 - Logs: JSON to stdout → Loki/ELK/CloudWatch. Retention ≥ 30 days. No bodies or PII.

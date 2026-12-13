@@ -9,7 +9,6 @@ using Forge.Infrastructure;
 using Forge.Infrastructure.Jobs;
 using Forge.Infrastructure.Options;
 using Forge.SharedKernel.Problems;
-using Hangfire;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
@@ -69,8 +68,8 @@ public static class ForgeApiHostingExtensions
             }
         });
 
-        var database = configuration.GetSection($"{ForgeOptions.SectionName}:Database").Get<DatabaseOptions>() ?? new DatabaseOptions();
-        builder.Services.AddHangfire(c => c.UseForgeStorage(database, prepareSchema: false));
+        // No Hangfire client here yet: add `AddHangfire(c => c.UseForgeStorage(..., prepareSchema: false))` together with
+        // the first module that enqueues background work (ArchitectureAudit §2: no foundation without a caller).
 
         builder.Services.AddOpenApi("v1", options =>
         {

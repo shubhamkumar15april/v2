@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddSingleton<ConnectorSecretProtector>();
         services.AddSingleton<MfaSecretProtector>();
         services.AddScoped<IKeysetCursorCodec, KeysetCursorCodec>();
+        services.AddSingleton<IPasswordHasher, Security.Passwords.Argon2idPasswordHasher>();
 
         services.AddHttpContextAccessor();
         services.AddMemoryCache();
@@ -62,7 +63,6 @@ public static class DependencyInjection
 
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
-        services.AddScoped<IJobScheduler, HangfireJobScheduler>();
         services.AddScoped<MaintenanceJob>();
         return services;
     }

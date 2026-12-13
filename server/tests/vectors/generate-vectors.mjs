@@ -1,9 +1,9 @@
 // Generates cross-language parity vectors by executing the real TypeScript BFF code.
 // Run from the repository root:
-//   node --no-warnings --conditions=react-server --import ./server/tests/vectors/register.mjs server/tests/vectors/generate-vectors.mjs
+//   node --no-warnings --experimental-transform-types --conditions=react-server --import ./server/tests/vectors/register.mjs server/tests/vectors/generate-vectors.mjs
 // Output: server/tests/vectors/parity-vectors.json (committed; consumed by the xUnit suites).
 import { writeFileSync } from "node:fs";
-import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { argon2Sync, createCipheriv, createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,6 +15,15 @@ const crypto = await import("../../../client/src/server/platform/crypto.ts");
 const dates = await import("../../../client/src/server/domain/dates.ts");
 const bio = await import("../../../client/src/server/platform/biometric-idms.ts");
 const pagination = await import("../../../client/src/server/api/pagination.ts");
+const credentials = await import("../../../client/src/server/features/identity/credentials.ts");
+
+// --- Argon2id PHC strings from Node's OpenSSL-backed implementation (independent of the .NET library) ---
+function argon2idPhc(password, saltHex, memory, passes, parallelism) {
+  const salt = Buffer.from(saltHex, "hex");
+  const tag = argon2Sync("argon2id", { message: Buffer.from(password, "utf8"), nonce: salt, parallelism, tagLength: 32, memory, passes });
+  const b64 = (b) => b.toString("base64").replace(/=+$/, "");
+  return `$argon2id$v=19$m=${memory},t=${passes},p=${parallelism}$${b64(salt)}$${b64(tag)}`;
+}
 
 // --- services/idempotency.ts canonical() (not exported; copied verbatim) ---
 function canonical(input) {
@@ -80,6 +89,30 @@ const vectors = {
     const text = canonical(parsed);
     return { raw, canonical: text, fingerprint: createHash("sha256").update(`POST|/api/v1/payments|${text}`).digest("hex") };
   }),
+  // identity/credentials.ts providerPassword(): bcrypt input boundary (72 UTF-8 bytes) and the forge-h: prefix rule.
+  providerPassword: [
+    "correct horse battery staple",
+    "a".repeat(72),
+    "a".repeat(73),
+    "पासवर्ड-बहुत-लंबा-है-पासवर्ड-बहुत",
+    "forge-h:looks-already-encoded",
+    "emoji 🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐",
+  ].map((input) => ({ input, bytes: Buffer.byteLength(input, "utf8"), output: credentials.providerPassword(input) })),
+  argon2id: {
+    rfc9106: {
+      password: "01".repeat(32), salt: "02".repeat(16), secret: "03".repeat(8), associatedData: "04".repeat(12),
+      memory: 32, passes: 3, parallelism: 4,
+      tag: argon2Sync("argon2id", {
+        message: Buffer.alloc(32, 1), nonce: Buffer.alloc(16, 2), secret: Buffer.alloc(8, 3), associatedData: Buffer.alloc(12, 4),
+        parallelism: 4, tagLength: 32, memory: 32, passes: 3,
+      }).toString("hex"),
+    },
+    phc: [
+      { password: "correct horse battery staple", phc: argon2idPhc("correct horse battery staple", "000102030405060708090a0b0c0d0e0f", 19456, 2, 1) },
+      { password: "पासवर्ड 🔐 ünïcode", phc: argon2idPhc("पासवर्ड 🔐 ünïcode", "f0e1d2c3b4a5968778695a4b3c2d1e0f", 19456, 2, 1) },
+      { password: "legacy-weaker-params", phc: argon2idPhc("legacy-weaker-params", "1111111111111111aaaaaaaaaaaaaaaa", 4096, 1, 1) },
+    ],
+  },
   numbers: [0, -0, 1, -1, 0.1, 1 / 3, 1e21, 1e20, 123456789012345680000, 1e-6, 1e-7, 1.5e-10, 2 ** 53, 2 ** 53 + 2, 9.999999999999999e22, 5e-324, 1.7976931348623157e308, 100, 0.000123, 123.456]
     .map(n => ({ value: n, text: String(n) })),
   dates: {

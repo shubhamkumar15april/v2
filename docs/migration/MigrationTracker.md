@@ -3,7 +3,7 @@
 The living status of the .NET 10 migration. Update this file in the same PR that changes a module's state.
 Legend: ✅ done and verified · 🟡 in progress · ⏳ pending · ⛔ blocked.
 
-_Last updated: 2026-12-12 (foundation gaps closed; 154 tests; container smoke run clean). Review: [FoundationReview.md](FoundationReview.md)._
+_Last updated: 2026-12-13 (enterprise review; dead code and unused dependencies removed; 171 .NET tests, 69 Vitest; aggregated reads, biometric batching, CI supply chain). Last full review: [reviews/2026-12-13-enterprise-review.md](reviews/2026-12-13-enterprise-review.md)._
 
 ## Foundation (Phases 1–2)
 
@@ -26,7 +26,28 @@ _Last updated: 2026-12-12 (foundation gaps closed; 154 tests; container smoke ru
 | Docker (multi-target .NET image, Next standalone image), Compose (nginx, web, api, worker, migrator, optional local PG 17), nginx config, Data Protection key ring encrypted in PostgreSQL | ✅ | `deploy/docker`, `deploy/compose`, `deploy/nginx` | All 4 images built (api 263 MB, worker 259 MB, tools 218 MB, web 327 MB); fresh-volume smoke run: migrate → roles → api/worker healthy, 0 warnings/errors, non-root, read-only rootfs. **Not run: web + nginx in the stack, TLS** |
 | CI (`.github/workflows/backend.yml`): vectors freshness, build, format, EF model check, tests (incl. PG 17), vulnerable packages, images, Compose validation | 🟡 | `.github/workflows` | Every step run locally; **never run on GitHub** (branch not pushed) |
 
-## Modules (dependency order, ApiMigrationPlan §6)
+## Optimization and security track
+
+| Item | Status | Where | Verification |
+| --- | --- | --- | --- |
+| API inventory with verified frontend usage | ✅ | [Api.md](Api.md) | 161 operations; 12 UI gaps + 1 external webhook verified by hand |
+| Member index cleanup (drop 10 trigram indexes, B-tree phone lookup) | 🟡 written, **not applied to production** | `supabase/migrations/20261213000100_member_index_cleanup.sql` | PG 17 benchmark (−50% member writes, phone check 11.7 → 0.23 ms); integration test on the resulting index set |
+| Argon2id password hasher + Supabase bcrypt fallback + rehash | ✅ (not yet wired: Identity wave) | `Forge.Infrastructure/Security/Passwords` | 16 tests: RFC 9106, byte-identical with Node Argon2id, published bcrypt vector, BFF pre-hash vectors, cost-abuse guard |
+| Aggregated reads (overview, member workspace) | ✅ BFF (port with Insights / Members waves) | `client/src/server/api/workspaces.ts`, Api C1/C2 | Overview 7 → 1, member page 6 → 1 requests; composer + contract tests. Playwright server suite not run |
+| Batched biometric ingestion | ✅ | `features/biometrics.ts` `ingestPunches`, DataAndJobs D3 | Parity test passes on old and new code; queries per pull −50% |
+| CI supply chain (SHA-pinned Actions, Dependabot, npm audit gate, Trivy image scan, npm-free web runtime) | ✅ locally, not yet run on GitHub | `.github/` | actionlint clean; Trivy 0 CRITICAL; web image 22 HIGH → 0 |
+| Shared .NET test support (`tests/Shared/Database`, `tests/Shared/Vectors`) | ✅ | `server/tests/Shared` | 171/171 tests |
+| Documentation consolidated (51 → 23 files; old-backend ledgers and resolved reviews deleted; each section carries an implementation-status line) | ✅ | `docs/README.md` (index + per-file review), `docs/migration/README.md` | All relative links checked |
+| Health-data field encryption (`frg_hd1`) + backfill/re-key script | ✅ BFF; **backfill not run** (operator) | `platform/health-crypto.ts`, `client/scripts/encrypt-health-data.mjs` | 8 Vitest tests incl. script interop |
+| Manager MFA enrollment + Owner MFA-reset screen | ✅ | `identity/mfa.ts`, `app/(admin)/accounts/page.tsx`, settings panel | Route-access tests; typecheck/lint |
+| Deploy workflow (verify → migrations → deploy → smoke → rollback) | ✅ written, **never run** (needs GitHub environment secrets) | `.github/workflows/deploy.yml` | actionlint |
+| Large components split (member detail page, member workspace panels) | 🟡 2 of 7 large files | `components/members/` | Lint/typecheck; demo Playwright |
+| `PATCH /maintenance/{id}` returned 500 (`42P08`, untyped `$2` used twice) | ✅ fixed | `features/operations.ts` | Found by the server browser suite |
+| Dead code / unused dependencies removed (`IJobScheduler`, API Hangfire client, Http.Resilience, FluentValidation DI, npm `zod`) | ✅ | the enterprise review §2 | .NET Release build 0 warnings, 171 tests; frontend lint/typecheck/60 tests/build green |
+| Browser-acceptance CI job | 🟡 mostly fixed, reproduced locally | `.github/workflows/ci.yml` | Root cause found: CSRF rejected `127.0.0.1` under `next start` (fixed + tested). Locally now: demo 9/9; server 4 pass incl. new branch-isolation spec, **1 fails**: CSV import preview (edge function returns 503 in ~20 ms; likely its DB connection in the local stack; not yet diagnosed). Also fixed: `PATCH /maintenance/{id}` 500 |
+| Cross-branch isolation (BOLA) e2e | ✅ | `client/e2e/m4-branch-isolation.spec.ts` | Passed locally: 13 reads + 4 writes on foreign ids all 404 |
+
+## Modules (dependency order, Api §6)
 
 | Wave | Module (source file) | Ops | Status | Notes |
 | --- | --- | --- | --- | --- |
@@ -48,7 +69,7 @@ _Last updated: 2026-12-12 (foundation gaps closed; 154 tests; container smoke ru
 | F | Integrations (`integrations.ts`) | 10 | ⏳ | |
 | G | Accounts / Organization writes (`admin.ts` rest) | ~12 | ⏳ | |
 | G | Identity + MFA (`identity/*`) | 12 | ⏳ | Gate G3; MFA envelope crypto ready and verified |
-| — | Hangfire maintenance cutover (pg_cron → Hangfire) | — | ⏳ | Job ready; needs the cutover window (HangfireMigrationPlan §4) |
+| — | Hangfire maintenance cutover (pg_cron → Hangfire) | — | ⏳ | Job ready; needs the cutover window (DataAndJobs §4) |
 | — | Supabase exit (Phase 6) | — | ⏳ | |
 
 **Served by .NET: 1 / 161 operations.**

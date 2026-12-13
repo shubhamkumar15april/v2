@@ -18,6 +18,7 @@ interface UserRow {
   role: string;
   status: string;
   mustChangePassword: boolean;
+  mfaEnabled?: boolean;
   version: number;
   branchIds?: string[];
 }
@@ -62,6 +63,17 @@ export default function AccountsPage() {
     | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const [mfaResetUser, setMfaResetUser] = useState<UserRow | null>(null);
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpCode, setStepUpCode] = useState("");
+  const [resettingMfa, setResettingMfa] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const closeMfaReset = () => {
+    setMfaResetUser(null);
+    setStepUpPassword("");
+    setStepUpCode("");
+  };
 
   const branchNameById = React.useMemo(
     () => new Map(branches.map((b) => [b.id, b.name])),
@@ -204,6 +216,32 @@ export default function AccountsPage() {
     }
   };
 
+  const handleResetMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaResetUser) return;
+    setError(null);
+    setNotice(null);
+    setResettingMfa(true);
+    const code = stepUpCode.trim();
+    try {
+      await apiFetch(`/api/v1/users/${encodeURIComponent(mfaResetUser.id)}/mfa-reset`, {
+        method: "POST",
+        body: JSON.stringify({
+          currentPassword: stepUpPassword,
+          ...(code ? (/^\d{6}$/.test(code) ? { totpCode: code } : { recoveryCode: code }) : {}),
+        }),
+      });
+      setNotice(`Two-factor authentication was reset for ${mfaResetUser.displayName}. Their sessions were signed out; they can enroll again from Settings.`);
+      closeMfaReset();
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof ApiProblemError ? err.message : "Failed to reset two-factor authentication.");
+    } finally {
+      setStepUpPassword("");
+      setResettingMfa(false);
+    }
+  };
+
   const handleLoadSessions = async (u: UserRow) => {
     setError(null);
     setBusyUserActionId(u.id);
@@ -295,6 +333,11 @@ export default function AccountsPage() {
       {error ? (
         <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
           {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+          {notice}
         </p>
       ) : null}
 
@@ -506,6 +549,18 @@ export default function AccountsPage() {
                                 >
                                   Sessions
                                 </Button>
+                                {u.mfaEnabled && u.id !== currentUser?.id ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    onClick={() => {
+                                      setNotice(null);
+                                      setMfaResetUser(u);
+                                    }}
+                                  >
+                                    Reset MFA
+                                  </Button>
+                                ) : null}
                               </>
                             ) : null}
                           </div>
@@ -571,6 +626,48 @@ export default function AccountsPage() {
             <div className="flex items-center gap-2">
               <Button type="submit" loading={savingBranches}>Save branch access</Button>
             </div>
+          </form>
+        </Card>
+      ) : null}
+
+      {mfaResetUser ? (
+        <Card className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle>Reset two-factor authentication for {mfaResetUser.displayName}</CardTitle>
+            <Button type="button" variant="ghost" onClick={closeMfaReset}>
+              Cancel
+            </Button>
+          </div>
+          <p className="text-xs text-[var(--color-text-secondary)]">
+            Use this when {mfaResetUser.email} has lost their authenticator and recovery codes. It removes their
+            authenticator and recovery codes and signs out all of their sessions. Confirm with your own password and,
+            if your account uses MFA, your authenticator or a recovery code.
+          </p>
+          <form onSubmit={handleResetMfa} className="space-y-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                type="password"
+                aria-label="Your current password"
+                required
+                autoComplete="current-password"
+                placeholder="Your current password"
+                value={stepUpPassword}
+                onChange={(e) => setStepUpPassword(e.target.value)}
+                className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 text-sm text-[var(--color-text-primary)]"
+              />
+              <input
+                aria-label="Your authenticator or recovery code"
+                autoComplete="one-time-code"
+                maxLength={24}
+                placeholder="Authenticator code or recovery code (if your MFA is on)"
+                value={stepUpCode}
+                onChange={(e) => setStepUpCode(e.target.value)}
+                className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 font-mono text-sm text-[var(--color-text-primary)]"
+              />
+            </div>
+            <Button type="submit" variant="danger" loading={resettingMfa} disabled={!stepUpPassword}>
+              Reset MFA and sign out {mfaResetUser.displayName}
+            </Button>
           </form>
         </Card>
       ) : null}

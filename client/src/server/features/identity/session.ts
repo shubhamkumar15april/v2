@@ -48,6 +48,15 @@ export function validateCsrfRequest(request: NextRequest): string | null {
       allowedOrigins.add(`http://${host}`);
     }
   }
+  // `next start -H 127.0.0.1` reports its own origin as http://localhost:<port>, so a browser on
+  // http://127.0.0.1:<port> was rejected (this kept the browser-acceptance CI job red). Accept the loopback alias the
+  // browser actually used, only when the server origin and the Host header are both loopback on the same port.
+  // Public hosts are unaffected, and DNS rebinding cannot use it (the Host header would be the attacker's name).
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d{1,5}))?$/;
+  const hostMatch = host ? loopback.exec(host) : null;
+  if (hostMatch && loopback.test(request.nextUrl.host) && (hostMatch[2] ?? "") === request.nextUrl.port) {
+    allowedOrigins.add(`${request.nextUrl.protocol}//${host}`);
+  }
   const sameOrigin = !origin || allowedOrigins.has(origin);
   const current = request.cookies.get(csrfCookie)?.value;
   if (fetchSite === "cross-site" || !sameOrigin || !current || !/^[\w-]{43}$/.test(current)

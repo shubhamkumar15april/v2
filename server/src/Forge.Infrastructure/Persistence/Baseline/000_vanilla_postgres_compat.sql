@@ -15,7 +15,7 @@ $compat$;
 
 -- Minimal stand-in for Supabase Auth's user table. forge.users.auth_user_id references it and
 -- forge.provisioned_auth_user() reads it. Password hashes are copied here only when users are
--- migrated off Supabase (see docs/migration/DatabaseMigrationPlan.md section 4).
+-- migrated off Supabase (see docs/migration/DataAndJobs.md section 4).
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

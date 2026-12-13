@@ -1,23 +1,21 @@
-# .NET 10 migration blueprint: index
+# .NET 10 migration: index
 
-Status: **foundation implemented** (Phases 1–2), modules in progress — see [MigrationTracker.md](MigrationTracker.md). Baseline commit: `55adb83`.
+**Reality:** production runs on the Next.js BFF + Supabase. The .NET backend in `server/` (`Forge.slnx`) has its foundation built and tested, serves **1 of 163** operations (`/health`), and is not deployed. Live status: [MigrationTracker.md](MigrationTracker.md).
 
-| Read order | Document | Answers |
-| --- | --- | --- |
-| 0 | [MigrationTracker.md](MigrationTracker.md) | Live status: done, pending, blocked, deviations |
-| 0 | [FoundationReview.md](FoundationReview.md) | Security findings, performance numbers, container smoke evidence |
-| 1 | [MigrationRoadmap.md](MigrationRoadmap.md) | Phases, durations, gates, Phase-0 open questions |
-| 2 | [CurrentArchitecture.md](CurrentArchitecture.md) | As-is system and the exact contracts to preserve |
-| 3 | [TargetArchitecture.md](TargetArchitecture.md) | Target design and 20 decisions (T-01…T-20) |
-| 4 | [RiskAssessment.md](RiskAssessment.md) | Risk register, gates, rollback |
-| 5 | [ModuleCatalog.md](ModuleCatalog.md) | Per-module purpose, dependencies, .NET target, PG notes, API mapping, complexity, risks |
-| 6 | [DomainModel.md](DomainModel.md) | Bounded contexts, aggregates, invariants, domain services |
-| 7 | [FolderStructureMapping.md](FolderStructureMapping.md) | Proposed .NET solution tree and file-by-file mapping |
-| 8 | [ApiMigrationPlan.md](ApiMigrationPlan.md) | Strangler mechanics, pipeline order, JSON fidelity, parity testing, waves |
-| 9 | [DatabaseMigrationPlan.md](DatabaseMigrationPlan.md) | EF Core adoption, Supabase neutralization, data move, password hashes |
-| 10 | [HangfireMigrationPlan.md](HangfireMigrationPlan.md) | Background-work inventory, job design, pg_cron cutover |
-| 11 | [FrontendIntegrationPlan.md](FrontendIntegrationPlan.md) | Keeping Next.js unchanged, the few required edits, verification |
-| 12 | [DockerDeploymentPlan.md](DockerDeploymentPlan.md) | Compose services, images, nginx, config mapping, CI/CD |
-| 13 | [DependencyMap.md](DependencyMap.md) | Runtime and module dependencies, npm → NuGet mapping, external systems |
+Each topic document starts every section with a **Status** line (implemented / not implemented, as of the last review). The per-file review that produced this layout is in [../README.md](../README.md#documentation-review-2026-12-13).
 
-The repository guide for future sessions is the root [CLAUDE.md](../../CLAUDE.md) (section "Migration program").
+| Document | Read it for |
+| --- | --- |
+| [MigrationTracker.md](MigrationTracker.md) | **Start here.** What is done, in progress, blocked; verification evidence |
+| [Roadmap.md](Roadmap.md) | Phases P0–P8 and waves, cleanup priorities R1–R13, technical-debt register TD-01–TD-20 |
+| [CurrentArchitecture.md](CurrentArchitecture.md) | The running system as the behavioural source of truth; **§3 lists the contracts a port must reproduce byte for byte**; data flows F1–F7 |
+| [TargetArchitecture.md](TargetArchitecture.md) | Decisions T-01–T-20, domain model, solution layout, dependency and package mapping |
+| [Api.md](Api.md) | All 163 operations with access and UI callers, consolidation decisions, strangler mechanics, per-module porting guide, frontend contract |
+| [DataAndJobs.md](DataAndJobs.md) | EF Core adoption of the Supabase schema, measured index/query work, pg_cron → Hangfire |
+| [Security.md](Security.md) | Controls, OWASP mapping, Argon2id decision, health-data envelope (`frg_hd1`), audit findings, backlog |
+| [CostAndPerformance.md](CostAndPerformance.md) | Cost drivers, hosting options, performance levers (no Redis until more than one API instance) |
+| [Deployment.md](Deployment.md) | Docker images, Compose, nginx, configuration mapping, CI/CD for the .NET services |
+| [RiskAssessment.md](RiskAssessment.md) | Risk register, gates G1–G4, rollback per phase |
+| [reviews/2026-12-13-enterprise-review.md](reviews/2026-12-13-enterprise-review.md) | The last full point-in-time review (scores, verdict, audit evidence). Its open items are tracked in MigrationTracker and Roadmap |
+
+How to port a module, and the rules while porting, are in the root [CLAUDE.md](../../CLAUDE.md) ("Migration program").

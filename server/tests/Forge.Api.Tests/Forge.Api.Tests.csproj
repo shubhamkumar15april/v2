@@ -8,6 +8,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Database\*.cs" Link="Shared\Database\%(Filename)%(Extension)" />
+    <Using Include="Forge.Tests.Support" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\..\docs\openapi.json" Link="contract\openapi.json" CopyToOutputDirectory="PreserveNewest" />

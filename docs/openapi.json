@@ -287,6 +287,68 @@
         }
       }
     },
+    "/api/v1/overview/workspace": {
+      "get": {
+        "tags": [
+          "Forge.Api"
+        ],
+        "operationId": "GetOverviewWorkspace",
+        "summary": "Overview screen in one request: GET /overview plus insights summary (30d), renewals due, open invoices, classes, plans and recent audit, each subject to its own role rule.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Overview screen in one request: GET /overview plus insights summary (30d), renewals due, open invoices, classes, plans and recent audit, each subject to its own role rule.",
+                  "required": [
+                    "overview",
+                    "insights",
+                    "renewals",
+                    "openInvoices",
+                    "classes",
+                    "plans",
+                    "audit",
+                    "unavailable"
+                  ],
+                  "properties": {
+                    "overview": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "insights": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "renewals": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "openInvoices": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "classes": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "plans": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "audit": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "unavailable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Optional feeds that failed and are null."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/branches": {
       "get": {
         "tags": [
@@ -785,6 +847,74 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/members/{id}/workspace": {
+      "get": {
+        "tags": [
+          "Forge.Api"
+        ],
+        "operationId": "GetMemberWorkspace",
+        "summary": "Member screen in one request: GET /members/{id} plus trainers, plans, messaging consent, biometric state and the member's biometric mappings, each subject to its own role rule.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Member screen in one request: GET /members/{id} plus trainers, plans, messaging consent, biometric state and the member's biometric mappings, each subject to its own role rule.",
+                  "required": [
+                    "member",
+                    "trainers",
+                    "plans",
+                    "messagingConsent",
+                    "biometrics",
+                    "biometricMappings",
+                    "unavailable"
+                  ],
+                  "properties": {
+                    "member": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "trainers": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "plans": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "messagingConsent": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "biometrics": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "biometricMappings": {
+                      "description": "Same body as the underlying operation, or null when the caller's role may not read it or it failed."
+                    },
+                    "unavailable": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Optional feeds that failed and are null."
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

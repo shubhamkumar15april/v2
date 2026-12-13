@@ -22,7 +22,7 @@ Prioritized list of what to load, and how to find things cheaply.
 | --- | --- | --- | --- |
 | 1 | `CLAUDE.md` | Repo guide | small |
 | 2 | `docs/ARCHITECTURE.md` | Layers, request lifecycle, flows | small |
-| 3 | `client/src/server/api/registry.ts` | Map of all feature modules | 41 lines |
+| 3 | `client/src/server/api/registry.ts` | Map of all feature modules (+ `workspaces.ts` screen reads) | 44 lines |
 | 4 | `client/src/server/api/context.ts` | Route/Context types, ETag helpers | 87 lines |
 | 5 | `client/src/server/domain/access.ts` | Roles and role groups | 23 lines |
 | 6 | the one feature file you are changing | Its SQL, validation, routes (routes array at bottom) | 100–1200 lines |
@@ -34,8 +34,7 @@ Prioritized list of what to load, and how to find things cheaply.
 | `client/src/lib/api/schema.d.ts` (4.9k, generated) | grep the path or schema name |
 | `docs/openapi.json` (5.1k) | `grep -n '"/members/{id}"' docs/openapi.json` then read ~60 lines |
 | `docs/FORGE_SPEC.md` (2.8k) | grep by requirement ID (`FR-PAY-02`, `AC-113`, `D-25`) |
-| `docs/REQUIREMENT_TRACEABILITY_MATRIX.md`, `STATUS.md`, `DECISIONS.md` | grep by ID; much of it describes the removed .NET backend |
-| Large pages/components (`members/[id]/page.tsx` 1.8k, `member-workspace-panels.tsx` 2.3k, `app-shell.tsx` 1.6k, `settings-hub.tsx` 1.5k, `demo-store.tsx` 1.3k) | grep for the function/section, read a range |
+| Large components (`app-shell.tsx` 1.6k, `settings-hub.tsx` 1.5k, `members/page.tsx` 1.4k, `demo-store.tsx` 1.3k, `member-detail-server.tsx` 1.3k, `command-center.tsx` 1.3k) | grep for the function/section, read a range |
 | `client/node_modules`, `.next*`, `.open-next`, `test-results` | never, except `node_modules/next/dist/docs/` for Next 16 API questions |
 
 ## 5. Retrieval strategy

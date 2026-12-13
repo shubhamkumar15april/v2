@@ -16,8 +16,9 @@ import { portalRoutes } from "../features/portal";
 import { privacyRoutes } from "../features/privacy";
 import { reportRoutes } from "../features/reports";
 import type { Route } from "./context";
+import { workspaceRoutes } from "./workspaces";
 
-export const routes: readonly Route[] = [
+const featureRoutes: readonly Route[] = [
   ...authRoutes,
   ...mfaRoutes,
   ...billingRoutes,
@@ -39,3 +40,6 @@ export const routes: readonly Route[] = [
     return { status: "ok", database: "connected", timestampUtc: new Date().toISOString() };
   } },
 ];
+
+/** Feature operations plus the aggregated screen reads composed from them. */
+export const routes: readonly Route[] = [...featureRoutes, ...workspaceRoutes(featureRoutes)];

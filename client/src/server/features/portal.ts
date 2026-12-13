@@ -5,6 +5,7 @@ import { conflict, forbidden, missing } from "../api/problem";
 import { created, identify, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
+import { openHealth, sealHealth } from "../platform/health-crypto";
 import { insert } from "../platform/postgres";
 import { csvDownload } from "../api/csv";
 import { member, memberAccess, membershipRows } from "./members";
@@ -118,9 +119,15 @@ async function createAssessment(context: Context) {
     `, [a.branchId, m.id]);
     if (!consent) conflict("Active assessment consent is required.", "consent-required");
     const assessmentId = id("asm");
+    // Normalize through jsonb first so reads return exactly the text PostgreSQL used to return, then encrypt.
+    const normalized = await context.db.one<{ text: string }>("SELECT $1::jsonb::text AS text", [measures]);
+    const sealed = sealHealth(
+      { measuresJson: normalized!.text, notes: optional(input.notes, "notes", 2000) },
+      { branchId: m.branchId, memberId: m.id, assessmentId },
+    );
     await insert(context.db, "assessments", {
       id: assessmentId, branch_id: a.branchId, member_id: m.id, assessed_on: assessedOn, assessor_user_id: a.userId,
-      measures, notes: optional(input.notes, "notes", 2000), consent_id: consent.id, created_at: new Date(),
+      measures: sealed, notes: null, consent_id: consent.id, created_at: new Date(),
     });
     await audit(context, "assessment.created", "assessment", assessmentId, { memberId: m.id });
     return created(context, `/members/${m.id}/assessments`, { id: assessmentId, assessedOn, disclaimer: healthDisclaimer });
@@ -209,10 +216,16 @@ export const portalRoutes: Route[] = [
   { method: "GET", path: "/members/{id}/assessments", access: "session", async handler(context) {
     const m = await healthMember(context, context.params.id ?? "");
     const active = await context.db.one("SELECT 1 FROM forge.consents WHERE branch_id=$1 AND member_id=$2 AND purpose='assessments' AND withdrawn_at IS NULL LIMIT 1", [m.branchId, m.id]);
-    const items = await context.db.rows(`
+    const rows = await context.db.rows<{
+      id: string; assessedOn: string; assessorUserId: string; measuresJson: string; notes: string | null; consentId: string;
+    }>(`
       SELECT id,assessed_on AS "assessedOn",assessor_user_id AS "assessorUserId",measures::text AS "measuresJson",notes,consent_id AS "consentId"
       FROM forge.assessments WHERE branch_id=$1 AND member_id=$2 AND deleted_at IS NULL ORDER BY assessed_on DESC,id
     `, [m.branchId, m.id]);
+    const items = rows.map((row) => ({
+      ...row,
+      ...openHealth(row.measuresJson, row.notes, { branchId: m.branchId, memberId: m.id, assessmentId: row.id }),
+    }));
     return { hasActiveConsent: !!active, disclaimer: healthDisclaimer, items };
   } },
   { method: "POST", path: "/members/{id}/assessments", access: "session", handler: createAssessment },

@@ -30,6 +30,38 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
         (await db.ScalarAsync<bool>("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='pg_cron')")).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Member_index_cleanup_leaves_one_trigram_index_and_a_btree_phone_lookup()
+    {
+        const string trigramIndexes = """
+            SELECT string_agg(indexname, ',' ORDER BY indexname) FROM pg_indexes
+            WHERE schemaname='forge' AND tablename='members' AND indexdef ILIKE '%gin_trgm_ops%'
+            """;
+        (await db.ScalarAsync<string>(trigramIndexes)).Should().Be("IX_members_search_text");
+
+        // Small test tables favour sequential scans; disable them so the planner shows which index it would use.
+        await using var connection = new NpgsqlConnection(db.AdminConnection);
+        await connection.OpenAsync();
+        await using (var off = new NpgsqlCommand("SET enable_seqscan = off", connection))
+        {
+            await off.ExecuteNonQueryAsync();
+        }
+
+        await using var explain = new NpgsqlCommand(
+            "EXPLAIN (COSTS OFF) SELECT member_code FROM forge.members WHERE branch_id='br_x' AND phone='+911' AND status<>'anonymized' LIMIT 1",
+            connection);
+        var plan = new System.Text.StringBuilder();
+        await using (var reader = await explain.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                plan.AppendLine(reader.GetString(0));
+            }
+        }
+
+        plan.ToString().Should().Contain("IX_members_branch_id_phone_lookup", "the duplicate-phone check must use the B-tree, not a trigram scan");
+    }
+
     [Theory]
     [InlineData("UPDATE forge.payments SET amount_minor = 0")]
     [InlineData("DELETE FROM forge.audit_events")]

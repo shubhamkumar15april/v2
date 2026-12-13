@@ -26,10 +26,10 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git checkout --force FETCH_HEAD
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: server/global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -85,13 +85,27 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git checkout --force FETCH_HEAD
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build api, worker, tools and web images
         run: |
           for target in api worker tools; do
             docker buildx build -f deploy/docker/Dockerfile.dotnet --target "$target" -t "forge-$target:ci" --load .
           done
           docker buildx build -f deploy/docker/Dockerfile.web -t forge-web:ci --load .
+      - name: Image vulnerability scan (fails on fixable CRITICAL, reports HIGH)
+        env:
+          TRIVY_IMAGE: aquasec/trivy:0.68.1
+        run: |
+          status=0
+          for image in forge-api:ci forge-worker:ci forge-tools:ci forge-web:ci; do
+            echo "::group::Trivy $image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" image \
+              --quiet --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy-cache:/root/.cache" "$TRIVY_IMAGE" image \
+              --quiet --scanners vuln --ignore-unfixed --severity CRITICAL --exit-code 1 --format table "$image" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
       - name: Compose file is valid
         run: |
           cp deploy/compose/.env.example deploy/compose/.env

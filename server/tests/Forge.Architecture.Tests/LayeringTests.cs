@@ -3,7 +3,7 @@ using NetArchTest.Rules;
 
 namespace Forge.Architecture.Tests;
 
-/// <summary>Clean Architecture dependency rules (docs/migration/FolderStructureMapping.md §4).</summary>
+/// <summary>Clean Architecture dependency rules (docs/migration/TargetArchitecture.md §4).</summary>
 public sealed class LayeringTests
 {
     private static readonly Assembly SharedKernel = typeof(Forge.SharedKernel.Problems.ForgeProblemException).Assembly;

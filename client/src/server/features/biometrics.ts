@@ -845,31 +845,58 @@ async function ingestPunches(context: Context) {
       cooldownDuplicates: 0,
     };
 
-    for (const raw of sortedPunches) {
-      const devSerial = String(raw.DeviceID ?? "").trim().slice(0, 128);
-      const extUser = String(raw.UserID ?? "").trim().slice(0, 128);
-      const rawTime = String(raw.PunchTime ?? "").trim().slice(0, 64);
-      if (!devSerial || !extUser || !rawTime) continue;
+    const punches = sortedPunches
+      .map((raw) => ({
+        raw,
+        devSerial: String(raw.DeviceID ?? "").trim().slice(0, 128),
+        extUser: String(raw.UserID ?? "").trim().slice(0, 128),
+        rawTime: String(raw.PunchTime ?? "").trim().slice(0, 64),
+      }))
+      .filter((p) => p.devSerial && p.extUser && p.rawTime);
 
-      const mapped = await context.db.one<{
-        memberId: string;
-        memberStatus: string;
-      }>(
-        `SELECT mp.member_id AS "memberId", m.status AS "memberStatus"
-         FROM forge.biometric_member_mappings mp
-         JOIN forge.members m ON m.id = mp.member_id
-         WHERE mp.branch_id = $1 AND mp.device_serial = $2 AND mp.external_user_id = $3`,
-        [b.id, devSerial, extUser],
-      );
+    // One query for every (device, user) pair in the batch instead of one per punch.
+    const mappingKey = (serial: string, user: string) => `${serial}\u0000${user}`;
+    const pairs = [...new Map(punches.map((p) => [mappingKey(p.devSerial, p.extUser), p])).values()];
+    const mappingRows = pairs.length
+      ? await context.db.rows<{ deviceSerial: string; externalUserId: string; memberId: string; memberStatus: string }>(
+          `SELECT mp.device_serial AS "deviceSerial", mp.external_user_id AS "externalUserId",
+                  mp.member_id AS "memberId", m.status AS "memberStatus"
+           FROM unnest($2::text[], $3::text[]) AS k(device_serial, external_user_id)
+           JOIN forge.biometric_member_mappings mp
+             ON mp.branch_id = $1 AND mp.device_serial = k.device_serial AND mp.external_user_id = k.external_user_id
+           JOIN forge.members m ON m.id = mp.member_id`,
+          [b.id, pairs.map((p) => p.devSerial), pairs.map((p) => p.extUser)],
+        )
+      : [];
+    const mappings = new Map(
+      mappingRows.map((r) => [mappingKey(r.deviceSerial, r.externalUserId), { memberId: r.memberId, memberStatus: r.memberStatus }]),
+    );
+
+    // reconcile_member is idempotent for a fixed day and neither it nor member_access_status reads
+    // attendance or punch rows, so one reconcile per member and one access lookup per (member, day)
+    // give the same answers as doing both for every punch. Sorted ids keep the row-lock order stable.
+    const currentDay = gymDay(b.timeZone, serverNow);
+    for (const memberId of [...new Set([...mappings.values()].map((m) => m.memberId))].sort()) {
+      await reconcileMember(context, b, memberId, currentDay);
+    }
+    const accessByMemberDay = new Map<string, string>();
+
+    for (const { raw, devSerial, extUser, rawTime } of punches) {
+      const mapped = mappings.get(mappingKey(devSerial, extUser));
 
       let accessStatus = "inactive";
       let lastCheckInAt: Date | null = null;
       const parsedPunch = parseDeviceLocalPunchAt(b.timeZone, rawTime);
       if (mapped) {
-        const currentDay = gymDay(b.timeZone, serverNow);
         const punchDay = parsedPunch ? gymDay(b.timeZone, parsedPunch) : currentDay;
-        await reconcileMember(context, b, mapped.memberId, currentDay);
-        accessStatus = await memberAccess(context, mapped.memberId, punchDay);
+        const accessKey = `${mapped.memberId}|${punchDay}`;
+        let cachedAccess = accessByMemberDay.get(accessKey);
+        if (cachedAccess === undefined) {
+          cachedAccess = await memberAccess(context, mapped.memberId, punchDay);
+          accessByMemberDay.set(accessKey, cachedAccess);
+        }
+        accessStatus = cachedAccess;
+        // Stays per punch: an admitted punch earlier in this batch is a prior check-in for the next one.
         const prior = await context.db.one<{ checked_in_at: Date }>(
           `SELECT checked_in_at FROM forge.attendance
            WHERE branch_id = $1 AND member_id = $2 AND checked_in_at <= $3

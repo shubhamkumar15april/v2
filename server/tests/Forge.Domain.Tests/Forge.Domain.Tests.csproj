@@ -5,4 +5,8 @@
   <ItemGroup>
     <None Include="..\vectors\parity-vectors.json" Link="vectors\parity-vectors.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Shared\Vectors\*.cs" Link="Shared\Vectors\%(Filename)%(Extension)" />
+    <Using Include="Forge.Tests.Support" />
+  </ItemGroup>
 </Project>

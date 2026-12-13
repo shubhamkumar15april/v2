@@ -73,6 +73,19 @@ interface AuditApiItem {
   occurredAt: string;
 }
 
+interface OverviewWorkspaceResponse {
+  overview: OverviewApiResponse;
+  insights: InsightsSummaryApiResponse | null;
+  renewals: { items: RenewalMemberItem[] } | null;
+  openInvoices: { items: OpenInvoiceItem[] } | null;
+  classes: { items: ClassApiItem[] } | null;
+  plans: { items: { id: string }[] } | null;
+  audit: { items: AuditApiItem[] } | null;
+  unavailable: string[];
+}
+
+const overviewFeedLabels: Record<string, string> = { insights: "revenue", openInvoices: "invoices" };
+
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function formatRelativeMinutes(iso: string, nowMs: number | null): string {
@@ -149,62 +162,20 @@ function ServerOverviewView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    const failedFeeds: string[] = [];
-    const safeFeed = async <T,>(label: string, promise: Promise<{ data: T }>, fallback: T): Promise<{ data: T }> => {
-      try {
-        return await promise;
-      } catch {
-        failedFeeds.push(label);
-        return { data: fallback };
-      }
-    };
 
-    Promise.all([
-      apiFetch<OverviewApiResponse>("/api/v1/overview"),
-      isOwnerOrManager
-        ? safeFeed<InsightsSummaryApiResponse | null>(
-            "revenue",
-            apiFetch<InsightsSummaryApiResponse>("/api/v1/insights/summary?period=30d"),
-            null,
-          )
-        : Promise.resolve({ data: null as InsightsSummaryApiResponse | null }),
-      safeFeed<{ items: RenewalMemberItem[] }>(
-        "renewals",
-        apiFetch<{ items: RenewalMemberItem[] }>("/api/v1/members?renewalDue=true&limit=10"),
-        { items: [] },
-      ),
-      safeFeed<{ items: OpenInvoiceItem[] }>(
-        "invoices",
-        apiFetch<{ items: OpenInvoiceItem[] }>("/api/v1/invoices?status=open&limit=20"),
-        { items: [] },
-      ),
-      safeFeed<{ items: ClassApiItem[] }>(
-        "classes",
-        apiFetch<{ items: ClassApiItem[] }>("/api/v1/classes"),
-        { items: [] },
-      ),
-      safeFeed<{ items: { id: string }[] }>(
-        "plans",
-        apiFetch<{ items: { id: string }[] }>("/api/v1/plans"),
-        { items: [] },
-      ),
-      user?.role === "owner"
-        ? safeFeed<{ items: AuditApiItem[] }>(
-            "audit",
-            apiFetch<{ items: AuditApiItem[] }>("/api/v1/audit?limit=6"),
-            { items: [] },
-          )
-        : Promise.resolve({ data: { items: [] as AuditApiItem[] } }),
-    ])
-      .then(([ov, ins, ren, inv, cls, pln, aud]) => {
+    // One request for the whole screen (GET /overview/workspace): one auth check and one DB connection
+    // instead of seven. Feeds the role may not read come back null; failed optional feeds are listed.
+    apiFetch<OverviewWorkspaceResponse>("/api/v1/overview/workspace")
+      .then(({ data }) => {
         if (!active) return;
-        setOverview(ov.data);
-        setInsights(ins.data);
-        setRenewals(ren.data.items);
-        setOpenInvoices(inv.data.items.filter((i) => i.outstandingMinor > 0));
-        setClasses(cls.data.items.filter((c) => c.status !== "cancelled"));
-        setPlansCount(pln.data.items.length);
-        setAuditItems(aud.data.items);
+        const failedFeeds = data.unavailable.map((key) => overviewFeedLabels[key] ?? key);
+        setOverview(data.overview);
+        setInsights(data.insights);
+        setRenewals(data.renewals?.items ?? []);
+        setOpenInvoices((data.openInvoices?.items ?? []).filter((i) => i.outstandingMinor > 0));
+        setClasses((data.classes?.items ?? []).filter((c) => c.status !== "cancelled"));
+        setPlansCount(data.plans?.items.length ?? 0);
+        setAuditItems(data.audit?.items ?? []);
         setError(null);
         setPartialWarning(
           failedFeeds.length > 0

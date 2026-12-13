@@ -224,8 +224,8 @@ async function editMaintenance(context: Context) {
     const target = input.assigneeUserId != null && management.some(role => a.role === role)
       ? await assignee(context, input.assigneeUserId) : task.assignee_user_id;
     await context.db.rows(`
-      UPDATE forge.maintenance_tasks SET status=$2,assignee_user_id=$3,version=version+1,
-        completed_at=CASE WHEN $2='done' THEN coalesce(completed_at,now()) END WHERE id=$1
+      UPDATE forge.maintenance_tasks SET status=$2::text,assignee_user_id=$3,version=version+1,
+        completed_at=CASE WHEN $2::text='done' THEN coalesce(completed_at,now()) END WHERE id=$1
     `, [task.id, status, target]);
     await audit(context, "maintenance.updated", "maintenance_task", task.id, { status });
     etag(context, task.version + 1);

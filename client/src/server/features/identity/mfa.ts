@@ -1,6 +1,7 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { identify, type Context, type Route } from "../../api/context";
+import { management } from "../../domain/access";
 import type { Data } from "../../api/input";
 import { json, string } from "../../api/input";
 import { conflict, forbidden, invalid, missing, Problem } from "../../api/problem";
@@ -306,8 +307,8 @@ export const mfaRoutes: Route[] = [
       FROM forge.users u LEFT JOIN forge.mfa_credentials c ON c.user_id=u.id WHERE u.id=$1
     `, [s.userId]);
   } },
-  { method: "POST", path: "/auth/mfa/setup", access: ["owner"], handler: setupMfa },
-  { method: "POST", path: "/auth/mfa/verify", access: ["owner"], handler: verifyMfa },
+  { method: "POST", path: "/auth/mfa/setup", access: management, handler: setupMfa },
+  { method: "POST", path: "/auth/mfa/verify", access: management, handler: verifyMfa },
   { method: "POST", path: "/auth/mfa/challenge", access: "public", handler: completeChallenge },
   { method: "POST", path: "/users/{id}/mfa-reset", access: ["owner"], handler: resetMfa },
 ];

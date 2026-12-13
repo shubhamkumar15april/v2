@@ -256,7 +256,7 @@ async function resetPreferences(context: Context) {
 }
 
 const userProjection = `u.id,u.email,u.display_name AS "displayName",u.role,u.status,
-  u.must_change_password AS "mustChangePassword",u.member_id AS "memberId",u.trainer_id AS "trainerId",u.version`;
+  u.must_change_password AS "mustChangePassword",u.mfa_enabled AS "mfaEnabled",u.member_id AS "memberId",u.trainer_id AS "trainerId",u.version`;
 
 type Account = {
   id: string; displayName: string; role: Role; status: string; version: number;

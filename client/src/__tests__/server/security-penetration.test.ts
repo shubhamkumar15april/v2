@@ -268,6 +268,29 @@ describe("Security penetration, DDoS, CSRF & verified member deletion suite", ()
     expect(() => validateCsrfRequest(crossSiteReq)).toThrow(/security token/i);
   });
 
+  it("accepts the loopback alias a local browser used, and nothing else", () => {
+    const rawCookie = "b".repeat(43);
+    const csrf = signature(`csrf:${rawCookie}`);
+    const post = (url: string, host: string, origin: string) =>
+      new NextRequest(url, {
+        method: "POST",
+        headers: { host, origin, "x-csrf-token": csrf, cookie: `forge_csrf=${rawCookie}` },
+      });
+
+    // `next start -H 127.0.0.1` sees itself as localhost; the browser is on 127.0.0.1 (the CI setup).
+    expect(validateCsrfRequest(post("http://localhost:3005/api/v1/setup", "127.0.0.1:3005", "http://127.0.0.1:3005"))).toBe(csrf);
+    // Different port, a public Host, or a public server origin get no exception.
+    expect(() => validateCsrfRequest(post("http://localhost:3005/api/v1/setup", "127.0.0.1:4000", "http://127.0.0.1:4000"))).toThrow(/security token/i);
+    expect(() => validateCsrfRequest(post("http://localhost:3005/api/v1/setup", "rebind.attacker:3005", "http://rebind.attacker:3005"))).toThrow(/security token/i);
+    expect(() => validateCsrfRequest(post("https://forge.example/api/v1/setup", "127.0.0.1", "http://127.0.0.1"))).toThrow(/security token/i);
+    // The double-submit token is still required.
+    const noToken = new NextRequest("http://localhost:3005/api/v1/setup", {
+      method: "POST",
+      headers: { host: "127.0.0.1:3005", origin: "http://127.0.0.1:3005", cookie: `forge_csrf=${rawCookie}` },
+    });
+    expect(() => validateCsrfRequest(noToken)).toThrow(/security token/i);
+  });
+
   it("stops DDoS floods and invalid SQLi path params in dispatch BEFORE acquiring Postgres connections", async () => {
     const sqliRes = await dispatch(
       new NextRequest("https://forge.example/api/v1/members/1';DROP%20TABLE%20users--"),

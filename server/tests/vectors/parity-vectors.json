@@ -28,12 +28,12 @@
     {
       "plaintext": "idms-api-key-123",
       "aad": null,
-      "ciphertext": "frg_bio1.ctuNUjv8_HIrmy56.IuPyd6HIzVvfoUZz_r_C3w.p67VVnNrC58OnumohLDz1g"
+      "ciphertext": "frg_bio1.x60N0na3BfmO0e-6.PaGQ69j93_MlfXnlkD8QvA.OdEre5_NL1JupLdbZpxZ1Q"
     },
     {
       "plaintext": "secret with ünïcode",
       "aad": "br_1:conn_9",
-      "ciphertext": "frg_bio2.cQFcAmPPCZfl6Kxh.jcag5wsO8nk296fx4OHggw.P9akY2FNDeWx1ZzFAHLd6UXVJy8U"
+      "ciphertext": "frg_bio2.aEczQ3RHDWBsfCvS.2nASHBbUD2aAwB2vuq8CmQ.qoHSBOdbqZLBxsAhhB1s3UOzKQgy"
     }
   ],
   "mask": [
@@ -52,23 +52,23 @@
   ],
   "mfa": {
     "keys": {
-      "mfa-v1": "7ikuvZszienFomaunz5gDo8DRTdCBKu8RisRODms9wU"
+      "mfa-v1": "N4HlLMNq6WBMX_dZwmfbbAuAK9exsbn1-LmDFKo2ZOI"
     },
     "envelopes": [
       {
         "userId": "usr_0123456789abcdef0123456789abcdef",
         "secret": "JBSWY3DPEHPK3PXP",
-        "envelope": "app.r7XqjM6qtJk5-6Ww8Uau5gvlwdU8cXbhabwBCzVQ_SvS0hveHO8sOicCiuQ"
+        "envelope": "app.Eq848ot_aGXcNKziMlVt6GxODv6l36HZpS7D3oeID4G1ffN1LR8Qx4mryQQ"
       },
       {
         "userId": "usr_fedcba9876543210fedcba9876543210",
         "secret": "KRSXG5CTMVRXEZLU",
-        "envelope": "mfa-v1.Tj7B7ug5lz4iJKq4XYOb5b88sT8HRGNjGBDnjJNnwinoHDrkBXl_Dwa2EQg"
+        "envelope": "mfa-v1.I6y8OLKEvj3q784WSqZ7iCAhGzJtTODD2RvWG_jyVA8EOJHU4zDzNdCZwT8"
       },
       {
         "userId": "usr_legacy",
         "secret": "GEZDGNBVGY3TQOJQ",
-        "envelope": "hj9wHFdYYk0-9FJSUqwFWp-LZ1y0sfPu5lAQC0iwMdH9tYKtp9ozaSPHKjI"
+        "envelope": "2f7wl4OXR4EwR_B9WxY_JMHGLSEVVlPr4CJhbtuIne1nLi-lq1OjzTEBgIQ"
       }
     ]
   },
@@ -118,6 +118,64 @@
       "fingerprint": "7af64a4fce3d5bfd89067864f5e01c6933585435882ad51852f7498b0431cd56"
     }
   ],
+  "providerPassword": [
+    {
+      "input": "correct horse battery staple",
+      "bytes": 28,
+      "output": "correct horse battery staple"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bytes": 72,
+      "output": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bytes": 73,
+      "output": "forge-h:HG51uidwNVvb2iA4JFhZQCF4HHizhK9R4QoaOlxFwpNzBEGGfEHEzsX8LG0DPc5I"
+    },
+    {
+      "input": "पासवर्ड-बहुत-लंबा-है-पासवर्ड-बहुत",
+      "bytes": 89,
+      "output": "forge-h:gPfvbfpCGVnRkB47jf5J33hSivcyAGJPkr16E9Rc9v78njdREzjbU3rSwMZEJeyb"
+    },
+    {
+      "input": "forge-h:looks-already-encoded",
+      "bytes": 29,
+      "output": "forge-h:5UO70cGM1Mzxagk02WHmSUjW4MCwuxJdb1BzshnNSF5ui-poeu2gKL__d_UL06XO"
+    },
+    {
+      "input": "emoji 🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐🔐",
+      "bytes": 74,
+      "output": "forge-h:pctUYBsoHIj5AG-2eOL3ADKlBw46XeDWH4pbOAdIvCqcXsxHoQ3ebg-zZVimUx_n"
+    }
+  ],
+  "argon2id": {
+    "rfc9106": {
+      "password": "0101010101010101010101010101010101010101010101010101010101010101",
+      "salt": "02020202020202020202020202020202",
+      "secret": "0303030303030303",
+      "associatedData": "040404040404040404040404",
+      "memory": 32,
+      "passes": 3,
+      "parallelism": 4,
+      "tag": "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+    },
+    "phc": [
+      {
+        "password": "correct horse battery staple",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$AAECAwQFBgcICQoLDA0ODw$gYJZtjEAJqjg26xdLmknq8/bB7MiWPrE9hsYuA+SkIU"
+      },
+      {
+        "password": "पासवर्ड 🔐 ünïcode",
+        "phc": "$argon2id$v=19$m=19456,t=2,p=1$8OHSw7Sllod4aVpLPC0eDw$X+3Aa6s2sSuNd6mOMkoeHHL4eFQYKwhxEu7WaesaOds"
+      },
+      {
+        "password": "legacy-weaker-params",
+        "phc": "$argon2id$v=19$m=4096,t=1,p=1$ERERERERERGqqqqqqqqqqg$NJAqCCgT5TvTBHLFVI0Z7FxYjupppNBB55Cfb1PzEI0"
+      }
+    ]
+  },
   "numbers": [
     {
       "value": 0,

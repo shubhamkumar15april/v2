@@ -27,13 +27,15 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git checkout --force FETCH_HEAD
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: client/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Dependency audit (fails on high or critical advisories)
+        run: npm audit --audit-level=high
       - name: Lint
         run: npm run lint
       - name: Typecheck
@@ -69,7 +71,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
           git checkout --force FETCH_HEAD
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -85,10 +87,10 @@ jobs:
           NEXT_TELEMETRY_DISABLED: "1"
           SUPABASE_TELEMETRY_DISABLED: "1"
         run: |
-          export FORGE_APP_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"
-          export FORGE_RUNTIME_PASSWORD="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"
-          export FORGE_IMPORT_ROLE_PASSWORD="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"
-          export FORGE_IMPORT_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"
+          FORGE_APP_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_APP_SECRET
+          FORGE_RUNTIME_PASSWORD="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_RUNTIME_PASSWORD
+          FORGE_IMPORT_ROLE_PASSWORD="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_IMPORT_ROLE_PASSWORD
+          FORGE_IMPORT_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_IMPORT_SECRET
           umask 077
           printf 'FORGE_IMPORT_SECRET=%s\nFORGE_IMPORT_DATABASE_URL=postgresql://forge_importer:%s@supabase_db_forge:5432/postgres\n' \
             "$FORGE_IMPORT_SECRET" "$FORGE_IMPORT_ROLE_PASSWORD" > supabase/functions/.env

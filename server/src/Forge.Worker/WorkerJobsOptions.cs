@@ -16,7 +16,7 @@ public sealed class WorkerJobsOptions
     {
         /// <summary>
         /// Off by default: enable only in the cutover window after <c>SELECT cron.unschedule('forge-maintenance')</c>
-        /// (docs/migration/HangfireMigrationPlan.md §4). The advisory lock still prevents overlapping runs.
+        /// (docs/migration/DataAndJobs.md §4). The advisory lock still prevents overlapping runs.
         /// </summary>
         public bool Enabled { get; set; }
     }

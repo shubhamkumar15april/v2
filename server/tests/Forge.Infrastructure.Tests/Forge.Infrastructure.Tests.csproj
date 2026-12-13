@@ -10,5 +10,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Database\*.cs" Link="Shared\Database\%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\Vectors\*.cs" Link="Shared\Vectors\%(Filename)%(Extension)" />
+    <Using Include="Forge.Tests.Support" />
   </ItemGroup>
 </Project>

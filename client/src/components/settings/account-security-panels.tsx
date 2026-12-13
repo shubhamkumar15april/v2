@@ -117,7 +117,7 @@ export function AccountSecurityPanels() {
           <StatusBadge tone="neutral" label="Demo mode" />
         </div>
         <p className="text-xs text-[var(--color-text-secondary)]">
-          Passphrase rotation and Owner Two-Factor Authentication (TOTP MFA) run against PostgreSQL in Server Mode.
+          Passphrase rotation and Owner/Manager Two-Factor Authentication (TOTP MFA) run against PostgreSQL in Server Mode.
         </p>
       </Card>
     );
@@ -148,10 +148,10 @@ export function AccountSecurityPanels() {
           </Button>
         </Card>
 
-        {user?.role === "owner" ? (
+        {user?.role === "owner" || user?.role === "manager" ? (
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle>Owner Two-Factor Authentication (TOTP)</CardTitle>
+              <CardTitle>Two-Factor Authentication (TOTP)</CardTitle>
               <StatusBadge
                 tone={mfaStatus?.mfaEnabled ? "active" : "warning"}
                 label={mfaStatus?.mfaEnabled ? "Enabled" : "Not configured"}
@@ -165,7 +165,7 @@ export function AccountSecurityPanels() {
               </p>
             ) : (
               <p className="text-xs text-[var(--color-text-secondary)]">
-                Required for production Owner accounts (Sec 11.1 / Sec 18.4). Enroll an authenticator app and store the 8 recovery codes offline.
+                Required for production Owner accounts (Sec 11.1 / Sec 18.4) and strongly recommended for Managers, who can void invoices and manage accounts. Enroll an authenticator app and store the 8 recovery codes offline.
               </p>
             )}
 

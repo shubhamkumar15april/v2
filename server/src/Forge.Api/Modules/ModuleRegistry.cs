@@ -7,7 +7,7 @@ public static class ModuleRegistry
 {
     public const string FlagSection = "Forge:Migration:Modules";
 
-    /// <summary>Built-in modules in dependency order (see docs/migration/ApiMigrationPlan.md §6).</summary>
+    /// <summary>Built-in modules in dependency order (see docs/migration/Api.md §6).</summary>
     public static IReadOnlyList<IForgeModule> BuiltIn { get; } =
     [
         new Health.HealthModule(),

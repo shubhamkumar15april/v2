@@ -45,9 +45,9 @@ Dependencies flow downward only: `app → server/api → server/features → ser
 | `client/src/components` | UI: `ui/` primitives, `layout/` (`app-shell.tsx` nav/shell), `members/`, `dashboard/`, `settings/`, `billing/` |
 | `client/src/lib` | Client-side: `auth/session-context.tsx` (`useSession`, `apiFetch`, CSRF), `api/` (openapi-fetch + generated `schema.d.ts`), `customization/`, `theme/`, `pwa/`, `data/mode.ts` |
 | `client/src/demo` | Demo-mode store and fixtures (no server writes) |
-| `client/src/server/api` | `dispatch.ts` (pipeline), `router.ts` (specificity matcher), `registry.ts` (all routes), `context.ts` (Context, ETag/If-Match, cookies), `input.ts` (validation), `pagination.ts` (keyset), `problem.ts` (RFC 7807 errors) |
+| `client/src/server/api` | `dispatch.ts` (pipeline), `router.ts` (specificity matcher), `registry.ts` (all routes), `workspaces.ts` (one-request screen reads composed from existing GET handlers), `context.ts` (Context, ETag/If-Match, cookies), `input.ts` (validation), `pagination.ts` (keyset), `problem.ts` (RFC 7807 errors) |
 | `client/src/server/features` | One file per domain exporting `xxxRoutes: Route[]`; owns its SQL, validation, transactions and audit events |
-| `client/src/server/features/identity` | Setup, login, session cookies, CSRF, throttling, password change, branch switch, Owner TOTP MFA |
+| `client/src/server/features/identity` | Setup, login, session cookies, CSRF, throttling, password change, branch switch, Owner/Manager TOTP MFA |
 | `client/src/server/domain` | Roles/role groups (`access.ts`) and branch-local gym-day date math (`dates.ts`) |
 | `client/src/server/services` | Cross-cutting: `audit.ts`, `idempotency.ts` |
 | `client/src/server/platform` | `postgres.ts` (pool/Hyperdrive, nested SAVEPOINT transactions, COPY streams), `supabase-auth.ts`, `supabase-fetch.ts`, `crypto.ts`, `outbound-security.ts` (SSRF guard), `provider-crypto.ts`, `biometric-idms.ts`, `biometric-punches.ts` |
@@ -76,14 +76,16 @@ Dependencies flow downward only: `app → server/api → server/features → ser
 - **Biometrics (M5)**: Owner configures TimeWatch iDMS connector (AES-256-GCM-encrypted API key) → device sync, member↔device-user mappings, punch pull/ingest → `classifyBiometricPunch` → attendance or manual review queue; revoke/reinstate devices; branch reconciliation.
 - **External connectors (M5)**: payment webhooks `POST /webhooks/payments/{branchId}` (public, HMAC-SHA256 verified, replay-safe events → invoice reconciliation); reminder queue (`reminder_jobs`, opt-in `messaging_consents`, exponential backoff, dispatched via `POST /integrations/reminders/dispatch`); accounting CSV export.
 - **Privacy**: member export/anonymize, retention due list + confirm-delete (scrubs assessments, writes `privacy_action_tombstones`), legal holds, data-subject privacy exports by token, portal deletion requests. Tombstones are replayed after backup restore (`client/scripts/backup.mjs`, `supabase/recovery/replay-tombstones.sql`).
+- **Screen reads**: the overview and member screens load with one request each (`GET /overview/workspace`, `GET /members/{id}/workspace`): existing handlers run in-process on one connection, each with its own role rule.
+- **Health data**: assessment measures and notes are stored AES-256-GCM encrypted (`frg_hd1`, `platform/health-crypto.ts`; format in `migration/Security.md` §6).
 - **Client data access**: pages call `useSession().apiFetch` (adds CSRF, handles 401/password-change); in demo mode the same pages read `useDemoStore()`.
 
 ## 5. Key architectural decisions
 
-1. **One origin, one deployable** — UI and BFF in the same Next.js app; no separate API service (the earlier ASP.NET Core backend was removed in commit `f5c50ed`; `DECISIONS.md`/`STATUS.md` still describe it historically).
+1. **One origin, one deployable** — UI and BFF in the same Next.js app; no separate API service (the earlier ASP.NET Core backend was removed in commit `f5c50ed`).
 2. **SQL-first, no ORM** — features write parameterized SQL through a tiny `Database` interface (`rows/one/transaction/copy`). Invariants live in PostgreSQL constraints, triggers and routines.
 3. **Private schema + least-privilege roles** — `forge` schema is revoked from `anon`/`authenticated`; app uses `forge_runtime`, the edge function uses `forge_importer`, operator scripts use the admin URI. Supabase Data API is not used.
-4. **Own session layer on top of Supabase Auth** — Supabase verifies passwords; Forge issues `forge_session` cookies bound to user + branch, enforces idle/absolute expiry, roles, Owner MFA, CSRF.
+4. **Own session layer on top of Supabase Auth** — Supabase verifies passwords; Forge issues `forge_session` cookies bound to user + branch, enforces idle/absolute expiry, roles, Owner/Manager MFA, CSRF.
 5. **Branch scoping everywhere** — every business row carries `branch_id`; queries filter by the session's active branch.
 6. **Safe writes** — `Idempotency-Key` on money/enrollment writes (`services/idempotency.ts`), ETag/`If-Match` optimistic concurrency on mutable records, append-only ledgers, audit events in the same transaction.
 7. **Contract-first API** — `docs/openapi.json` is the contract; `src/lib/api/schema.d.ts` is generated; `__tests__/server/api-contract.test.ts` checks registered routes against it.
@@ -91,4 +93,137 @@ Dependencies flow downward only: `app → server/api → server/features → ser
 9. **Security by default** — strict CSP/HSTS headers (`next.config.ts`), SSRF guard for all outbound connector calls, encrypted provider secrets, service worker never caches API or authenticated HTML.
 10. **Demo mode** — same UI against an in-browser store for sales/demo and E2E regression without a backend.
 
-See [SUPABASE_CLOUDFLARE.md](SUPABASE_CLOUDFLARE.md) (setup/deploy), [HTTPS_DEPLOYMENT.md](HTTPS_DEPLOYMENT.md) (proxies), [RUNBOOK.md](RUNBOOK.md) (operations), [dependency-map.md](dependency-map.md), [business-domains.md](business-domains.md).
+## 6. Technology stack
+
+### Languages
+
+| Language | Where |
+| --- | --- |
+| TypeScript 5.9 (strict) | `client/src` (UI + server BFF), edge function, tests |
+| SQL / PL/pgSQL | `supabase/migrations`, `supabase/recovery` |
+| JavaScript (ESM `.mjs`) | `client/scripts` operator CLIs, `client/public/sw.js` |
+| CSS (Tailwind v4) | `client/src/styles/globals.css` |
+
+### Runtime and frameworks
+
+| Item | Version / notes |
+| --- | --- |
+| Node.js | **24 LTS** (`.nvmrc`, `engines >=24 <25`) |
+| Next.js | **16.4.6**, App Router, built with `--webpack` (not Turbopack). API route uses `runtime = "nodejs"`. Breaking changes vs older Next — see `client/AGENTS.md` |
+| React | 19.3.1 |
+| Tailwind CSS | 4.3 via `@tailwindcss/postcss`; `class-variance-authority`, `clsx`, `tailwind-merge` |
+| UI libs | Radix Dialog/Slot, `lucide-react` icons, local fonts (`@fontsource/inter`, `plus-jakarta-sans`) |
+| Validation | Hand-written validators in `server/api/input.ts` (no schema library; `zod` was removed as unused) |
+| Phone numbers | `libphonenumber-js` (app and edge function) |
+
+### Data and identity
+
+| Item | Notes |
+| --- | --- |
+| Database | Supabase PostgreSQL (local config: major 17). Private `forge` schema. Extensions: `pg_trgm`, `btree_gist`, `pg_cron` |
+| DB driver | `pg` 8 + `pg-copy-streams` (COPY exports). No ORM |
+| Auth | Supabase Auth (`@supabase/supabase-js`, `@supabase/ssr`) for password verification; Forge-owned session cookies, CSRF and TOTP MFA |
+| Scheduler | Supabase Cron (`pg_cron`) job `forge-maintenance`, every 15 min |
+| Edge function | Deno, `forge-csv-preview` (`npm:csv-parse`, `npm:pg`, `npm:libphonenumber-js`) |
+| Message queues | None. Reminder delivery uses a DB-backed queue table (`reminder_jobs`) |
+
+### Infrastructure
+
+| Item | Notes |
+| --- | --- |
+| Cloudflare Workers | Production host via `@opennextjs/cloudflare` + `wrangler` 4; assets binding; `nodejs_compat` |
+| Cloudflare Hyperdrive | Worker → Supabase Postgres pooling (cache disabled) |
+| Self-hosted option | Node `next start` behind Caddy 2 / nginx / Cloudflare Tunnel (`deploy/`) |
+| PWA | Hand-written service worker; never caches API or authenticated HTML |
+| CI/CD | GitHub Actions: `ci.yml` (lint, typecheck, Vitest, npm audit, Cloudflare bundle, browser acceptance), `backend.yml` (.NET build/tests, Trivy image scan), `deploy.yml` (manual release + rollback); Actions pinned by commit SHA; Dependabot |
+
+### Build, test, tooling
+
+| Tool | Use |
+| --- | --- |
+| npm (root proxies to `client/`) | `npm ci --prefix client` to install |
+| ESLint 9 + `eslint-config-next` | `npm run lint` |
+| `tsc --noEmit` | `npm run typecheck` |
+| Vitest 5 + jsdom + Testing Library | `npm test` (`client/src/__tests__`) |
+| Playwright 1.65 + `@axe-core/playwright` | `test:e2e` (demo), `test:e2e:server` (live Supabase, port 3005) |
+| `openapi-typescript` / `openapi-fetch` | `gen:api` regenerates `src/lib/api/schema.d.ts` from `docs/openapi.json` |
+| Supabase CLI v3 | `supabase start`, `db push`, `functions deploy` |
+
+### Major dependencies at a glance
+
+`next`, `react`, `pg`, `@supabase/supabase-js`, `@supabase/ssr`, `openapi-fetch`, `libphonenumber-js`, `lucide-react`, `@radix-ui/*`, `tailwindcss`; dev: `@opennextjs/cloudflare`, `wrangler`, `vitest`, `@playwright/test`, `openapi-typescript`.
+
+## 7. Dependencies
+
+Forge is one deployable (Next.js app) plus database-resident logic and one edge function. "Services" below are runtime components, not microservices.
+
+### Runtime component dependencies
+
+```text
+Browser UI ──► Next.js pages ──► lib/auth/session-context (apiFetch) ──► /api/v1 BFF
+/api/v1 BFF ──► Supabase Postgres (forge_runtime)          [every request except early rejects and anonymous /session probes]
+            ──► Supabase Auth (GoTrue)                     [login, setup, password ops, claim verification]
+            ──► Edge fn forge-csv-preview (HMAC)           [CSV preview only]
+            ──► TimeWatch iDMS HTTP API                    [biometrics, Owner-configured]
+            ──► Payment / SMS / WhatsApp / email providers [reminders dispatch, outbound only]
+Payment provider ──► /api/v1/webhooks/payments/{branchId}  [inbound, HMAC-SHA256]
+Edge fn forge-csv-preview ──► Supabase Postgres (forge_importer)
+pg_cron ──► forge.run_maintenance() (inside Postgres)
+Operator scripts (client/scripts) ──► Postgres admin URI, Supabase Auth admin, pg_dump/psql, wrangler
+Cloudflare Worker ──► Hyperdrive ──► Supabase Postgres
+```
+
+### Internal module dependencies (`client/src/server`)
+
+| Module | Depends on |
+| --- | --- |
+| `api/dispatch` | `api/registry`, `api/router`, `api/context`, `features/identity/session` + `credentials`, `platform/postgres`, `platform/crypto` |
+| `api/registry` | every `features/*` route array |
+| `features/*` | `api/context` (Context, identify, etag/matchVersion), `api/input`, `api/problem`, `api/pagination`, `domain/access`, `domain/dates`, `services/audit`, `services/idempotency`, `platform/postgres` |
+| `features/identity/*` | `platform/supabase-auth`, `platform/crypto`, `platform/postgres` |
+| `features/imports` | `platform/supabase-fetch` (DNS-safe fetch to Supabase) |
+| `features/biometrics` | `platform/biometric-idms`, `platform/biometric-punches`, `platform/outbound-security` |
+| `features/integrations` | `platform/provider-crypto`, `platform/outbound-security` |
+| `services/*` | `api/context`, `platform/postgres`, `platform/crypto` |
+
+**Most referenced internals:** `api/context.ts`, `api/problem.ts`, `api/input.ts`, `domain/access.ts`, `platform/postgres.ts`, `services/audit.ts`, `services/idempotency.ts`.
+
+### Shared libraries (client side)
+
+| Module | Used by |
+| --- | --- |
+| `lib/auth/session-context.tsx` | ~42 pages/components (all server-mode data access) |
+| `demo/demo-store.tsx` | ~46 pages/components (demo mode) |
+| `components/ui/*` | All pages |
+| `components/layout/app-shell.tsx`, `page-header.tsx` | All authenticated pages |
+| `lib/customization/preferences.tsx` | Overview, section customizers, settings |
+| `lib/api/schema.d.ts` (generated) | `lib/api/client.ts`, typed calls |
+
+### Database-resident logic
+
+| Routine | Called by |
+| --- | --- |
+| `forge.run_maintenance()` | pg_cron every 15 min; operator manually |
+| `forge.run_membership_lifecycle()`, `forge.reconcile_member()`, `forge.append_membership_event()`, `forge.cancel_membership()` | maintenance + membership features |
+| `forge.member_access_status()` | check-in |
+| `forge.reconcile_ledgers()` | maintenance, reconciliation run endpoint |
+| `forge.retention_candidates()` | privacy/retention |
+| `forge.create_import_preview()` / `forge.apply_import_preview()` | edge function / imports apply |
+| `forge.provisioned_auth_user()` | identity provisioning |
+
+### External systems
+
+| System | Purpose | Config |
+| --- | --- | --- |
+| Supabase Postgres | System of record | `FORGE_DATABASE_URL` / Hyperdrive; `FORGE_MIGRATION_DATABASE_URL` (operator) |
+| Supabase Auth | Password verification, user provisioning | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` |
+| Supabase Edge Functions | CSV preview | `FORGE_IMPORT_SECRET`, `FORGE_IMPORT_DATABASE_URL` |
+| Supabase Cron | Maintenance scheduling | migration `…0700_schedule_jobs.sql` |
+| Cloudflare Workers + Hyperdrive | Hosting | `FORGE_HYPERDRIVE_ID`, Worker secrets |
+| TimeWatch iDMS | Biometric devices | stored encrypted per branch (`biometric_connectors`) |
+| Payment/SMS/WhatsApp/email providers | Webhooks, reminders | stored encrypted (`provider_connectors`); disconnected by default |
+| GitHub Actions | CI | `.github/workflows/ci.yml` |
+
+Other secrets: `FORGE_APP_SECRET` (signing; also derives the health-data key `app`), `FORGE_HEALTH_KEY_ID`/`FORGE_HEALTH_KEYS`, `FORGE_MFA_KEY_ID`/`FORGE_MFA_KEYS`, `FORGE_BACKUP_KEY_ID`/`FORGE_BACKUP_KEYS`, `FORGE_TRUST_PROXY`, `FORGE_ALLOWED_ORIGINS`, `FORGE_DB_POOL_MAX`, `FORGE_DB_QUERY_TIMEOUT_MS`, `NEXT_PUBLIC_FORGE_MODE`.
+
+See also [SUPABASE_CLOUDFLARE.md](SUPABASE_CLOUDFLARE.md) (setup/deploy), [HTTPS_DEPLOYMENT.md](HTTPS_DEPLOYMENT.md) (proxies), [RUNBOOK.md](RUNBOOK.md) (operations), [business-domains.md](business-domains.md).

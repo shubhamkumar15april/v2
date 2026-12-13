@@ -1,5 +1,7 @@
 # Risk assessment
 
+> **Status (2026-12-13):** Living register. R-24 resolved 2026-12-13; R-22 and R-23 added with the optimisation work.
+
 Scale: Likelihood (L) and Impact (I) from 1 to 5. Score = L×I. ≥ 15 = critical (gate the phase), 8–14 = high, ≤ 7 = moderate.
 
 ## 0. Strategic risk (decide before Phase 1)
@@ -11,7 +13,7 @@ Scale: Likelihood (L) and Impact (I) from 1 to 5. Score = L×I. ≥ 15 = critica
 | ID | Risk | L | I | Score | Mitigation | Owner phase |
 | --- | --- | --- | --- | --- | --- | --- |
 | R-01 | **Behavior drift** in ported endpoints (validation messages, status codes, JSON value types string/number, null vs missing) | 4 | 4 | **16** | Backend-agnostic parity suite frozen against Next BFF first, golden snapshots with type assertions, per-module flags, shadow GET mirroring | P0, P3 |
-| R-02 | **Users locked out** after leaving Supabase Auth (bcrypt format, 72-byte limit, `forge-h:` sha384 pre-hash, case of email) | 3 | 5 | **15** | Test vectors from real hashes on staging, dual verifier (bcrypt then PBKDF2), rehash-on-login, Owner recovery via `Forge.Tools` reset + setup token, Supabase kept read-only 30 days | P5–P6 |
+| R-02 | **Users locked out** after leaving Supabase Auth (bcrypt format, 72-byte limit, `forge-h:` sha384 pre-hash, case of email) | 3 | 5 | **15** | Test vectors from real hashes on staging, dual verifier (bcrypt then Argon2id), rehash-on-login, Owner recovery via `Forge.Tools` reset + setup token, Supabase kept read-only 30 days | P5–P6 |
 | R-03 | **Session and CSRF incompatibility** during coexistence (two backends issuing or validating sessions) | 3 | 5 | **15** | Identity migrates last. .NET validates the same `forge_session` + Supabase JWT binding. Shared `FORGE_APP_SECRET`. Cross-backend login → call tests | P2, P5 |
 | R-04 | **Money errors** (allocation, refund deallocation, currency, idempotency replay) | 2 | 5 | **10** | Port SQL verbatim, property-based tests, idempotency conflict tests, nightly `reconcile_ledgers` must produce zero new incidents during and after Wave D, append-only interceptor + DB grants | P3 (Wave D) |
 | R-05 | **Maintenance double-run or gap** at the pg_cron → Hangfire switch | 2 | 4 | 8 | Advisory lock in the job, unschedule plus enable in one window, 45-min staleness alert, scripted rollback | P4 |
@@ -31,6 +33,9 @@ Scale: Likelihood (L) and Impact (I) from 1 to 5. Score = L×I. ≥ 15 = critica
 | R-19 | **Observability gaps** at cutover (no request-level visibility across YARP) | 2 | 3 | 6 | Correlation ID propagated through YARP, Serilog + OTel from Phase 1, dashboards before Wave A | P1 |
 | R-20 | **Secrets sprawl** (more components, more env vars) | 2 | 4 | 8 | Central secret manager, `ValidateOnStart`, CI secret scanning (gitleaks), no secrets in images | P1 |
 | R-21 | **Next.js standalone and Docker changes** break PWA or headers | 2 | 2 | 4 | Playwright PWA/offline test (existing AC-049) on the Compose stack | P1 |
+| R-22 | **Member index cleanup** (drops 10 trigram indexes) slows a query not found by code search | 1 | 3 | 3 | Every member ILIKE uses `search_text` (grep + EXPLAIN on PG 17); integration test pins the remaining index set; rollback statements in the migration header; watch `pg_stat_statements` after `supabase db push` | Now |
+| R-23 | **Argon2id CPU/memory per sign-in** (19 MiB, 2 passes) on small hosts or under credential stuffing | 2 | 3 | 6 | Runs only in .NET containers (not Workers); DB login throttle + edge rate limits; parameters configurable; dummy verification equalises timing | Wave G |
+| R-24 | **Pre-existing CI failure** in "Browser acceptance with local Supabase" | — | — | **Resolved** | Root cause (2026-12-13): `next start -H 127.0.0.1` reports its origin as `localhost`, so the CSRF origin check rejected the browser on `127.0.0.1`; loopback alias accepted in `identity/session.ts` (tested). Confirm the first green run on GitHub | Done |
 
 ## 2. Critical-risk gates
 

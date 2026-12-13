@@ -26,6 +26,16 @@ _Last updated: 2026-12-13 (enterprise review; dead code and unused dependencies 
 | Docker (multi-target .NET image, Next standalone image), Compose (nginx, web, api, worker, migrator, optional local PG 17), nginx config, Data Protection key ring encrypted in PostgreSQL | ✅ | `infra/proxy/docker`, `infra/proxy/compose`, `infra/proxy/nginx` | All 4 images built (api 263 MB, worker 259 MB, tools 218 MB, web 327 MB); fresh-volume smoke run: migrate → roles → api/worker healthy, 0 warnings/errors, non-root, read-only rootfs. **Not run: web + nginx in the stack, TLS** |
 | CI (`.github/workflows/ci-api.yml`): vectors freshness, build, format, EF model check, tests (incl. PG 17), vulnerable packages, images, Compose validation | 🟡 | `.github/workflows` | Every step run locally; **never run on GitHub** (branch not pushed) |
 
+## Enterprise restructure (phase 1 of the approved plan, 2026-12-13)
+
+| Item | Status | Where | Verification |
+| --- | --- | --- | --- |
+| Monorepo: `apps/web`, `apps/api`, `infra/`, `packages/api-contract`; workflows `ci-web`, `ci-api`, `deploy-web` | ✅ | repo root | Route table identical (163); actionlint clean |
+| .NET regrouped into `Host/`, `BuildingBlocks/` (+ `Forge.Modularity` contract), `Modules/` (`Forge.Modules.Health`) | ✅ | `apps/api` | 175/175 tests incl. 10 architecture rules; EF model unchanged; API image builds |
+| Web reorganized into `modules/<domain>` (17), `shared/`, `generated/`; 37 thin routes; 9 large screens split | ✅ | `apps/web/src` | Typecheck 0, lint clean (with boundary rules), Vitest 81/81, demo browser suite 9/9, server suite 4/5 (pre-existing CSV-import failure) |
+| Docs: `architecture/`, `adr/` (8 ADRs), `runbooks/`, `product/`; CODEOWNERS, PR/issue templates | ✅ | `docs/`, `.github/` | All Markdown links resolve |
+| Remaining large components (app shell, settings hub, members screen, command center, biometric settings) | ⏳ | `apps/web/src` | Need design-level splits |
+
 ## Optimization and security track
 
 | Item | Status | Where | Verification |

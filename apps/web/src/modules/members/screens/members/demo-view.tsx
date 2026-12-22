@@ -12,7 +12,6 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useDemoStore } from "@/demo/demo-store";
 import type { DerivedMemberStatus } from "@/demo/types";
 import { diffDaysIso, formatMoneyMinor, formatDate } from "@/shared/lib/format";
-import type { Trainer } from "@/modules/catalog";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
 import { MembersHubFrame } from "./shared";

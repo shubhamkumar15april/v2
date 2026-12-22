@@ -226,4 +226,4 @@ Cloudflare Worker ──► Hyperdrive ──► Supabase Postgres
 
 Other secrets: `FORGE_APP_SECRET` (signing; also derives the health-data key `app`), `FORGE_HEALTH_KEY_ID`/`FORGE_HEALTH_KEYS`, `FORGE_MFA_KEY_ID`/`FORGE_MFA_KEYS`, `FORGE_BACKUP_KEY_ID`/`FORGE_BACKUP_KEYS`, `FORGE_TRUST_PROXY`, `FORGE_ALLOWED_ORIGINS`, `FORGE_DB_POOL_MAX`, `FORGE_DB_QUERY_TIMEOUT_MS`, `NEXT_PUBLIC_FORGE_MODE`.
 
-See also [SUPABASE_CLOUDFLARE.md](../runbooks/supabase-cloudflare.md) (setup/deploy), [HTTPS_DEPLOYMENT.md](../runbooks/https-proxies.md) (proxies), [RUNBOOK.md](../runbooks/operations.md) (operations), [business-domains.md](domains.md).
+See also [supabase-cloudflare.md](../runbooks/supabase-cloudflare.md) (setup/deploy), [https-proxies.md](../runbooks/https-proxies.md) (proxies), [operations.md](../runbooks/operations.md) (operations), [domains.md](domains.md).

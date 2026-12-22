@@ -66,6 +66,6 @@ shortcuts and onboarding.
 ## 5. Not changed
 
 The API contract, the BFF and .NET handlers, the database, discount rules (WF-22: owner and manager only, the
-server enforces them) and duplicate-phone rules (owner override with a reason). `apps/web/src/modules/members/screens/
-member-enroll-screen.tsx` and `components/panels/enroll-receipt-panel.tsx` were already unused before this change and
-are left for a separate cleanup.
+server enforces them) and duplicate-phone rules (owner override with a reason). The old `apps/web/src/modules/members/screens/
+member-enroll-screen.tsx` and `components/panels/enroll-receipt-panel.tsx` were already unused before this change; they
+were deleted in the repository structure review (`docs/architecture/repo-structure-review.md`).

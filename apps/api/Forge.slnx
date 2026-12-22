@@ -7,24 +7,24 @@
     <Project Path="src/BuildingBlocks/Forge.Infrastructure/Forge.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
-    <Project Path="src/Modules/Forge.Modules.Classes/Forge.Modules.Classes.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Health/Forge.Modules.Health.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Catalog/Forge.Modules.Catalog.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Leads/Forge.Modules.Leads.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Portal/Forge.Modules.Portal.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Workspaces/Forge.Modules.Workspaces.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Biometrics/Forge.Modules.Biometrics.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Integrations/Forge.Modules.Integrations.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Media/Forge.Modules.Media.csproj" />
     <Project Path="src/Modules/Forge.Modules.Billing/Forge.Modules.Billing.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Biometrics/Forge.Modules.Biometrics.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Catalog/Forge.Modules.Catalog.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Classes/Forge.Modules.Classes.csproj" />
     <Project Path="src/Modules/Forge.Modules.CsvImport/Forge.Modules.CsvImport.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Memberships/Forge.Modules.Memberships.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Health/Forge.Modules.Health.csproj" />
     <Project Path="src/Modules/Forge.Modules.Identity/Forge.Modules.Identity.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Organization/Forge.Modules.Organization.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Integrations/Forge.Modules.Integrations.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Leads/Forge.Modules.Leads.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Media/Forge.Modules.Media.csproj" />
     <Project Path="src/Modules/Forge.Modules.Members/Forge.Modules.Members.csproj" />
-    <Project Path="src/Modules/Forge.Modules.Privacy/Forge.Modules.Privacy.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Memberships/Forge.Modules.Memberships.csproj" />
     <Project Path="src/Modules/Forge.Modules.Operations/Forge.Modules.Operations.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Organization/Forge.Modules.Organization.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Portal/Forge.Modules.Portal.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Privacy/Forge.Modules.Privacy.csproj" />
     <Project Path="src/Modules/Forge.Modules.Reports/Forge.Modules.Reports.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Workspaces/Forge.Modules.Workspaces.csproj" />
   </Folder>
   <Folder Name="/src/Host/">
     <Project Path="src/Host/Forge.Api/Forge.Api.csproj" />

@@ -6,6 +6,7 @@ Forge is a multi-branch gym management system: members, memberships and plans, b
 | --- | --- | --- |
 | Frontend (PWA) | Next.js 16, React 19, TypeScript, Tailwind v4 | [`apps/web`](apps/web) |
 | API | C# / ASP.NET Core 10 modular monolith, EF Core + Npgsql, Hangfire | [`apps/api`](apps/api) |
+| Analytics | Python 3.13 reporting service over daily rollups (FastAPI, polars, DuckDB; ADR 0009) | [`apps/analytics`](apps/analytics) |
 | Contract | OpenAPI 3.1 (`/api/v1`) | [`packages/api-contract`](packages/api-contract) |
 | Infrastructure | Docker, PostgreSQL 17, Cloudflare (Workers + Tunnel), nginx/Caddy | [`infra`](infra) |
 | Browser tests | Playwright: page objects, fixtures, Excel test data | [`tests/e2e`](tests/e2e) |
@@ -49,7 +50,7 @@ npm run perf:smoke                     # k6 smoke run against a running server (
 dotnet format apps/api/Forge.slnx --verify-no-changes
 ```
 
-CI: `.github/workflows/ci-web.yml`, `ci-api.yml`. Releases: `deploy-web.yml` (see [docs/runbooks/operations.md](docs/runbooks/operations.md)).
+CI: `.github/workflows/ci-web.yml`, `ci-api.yml`, `nonfunctional.yml` (security and performance). Releases: `deploy-web.yml` (see [docs/runbooks/operations.md](docs/runbooks/operations.md)).
 
 ## Documentation
 

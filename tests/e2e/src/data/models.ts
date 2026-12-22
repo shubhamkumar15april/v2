@@ -34,6 +34,8 @@ export interface LeadData {
   firstName: string;
   lastName: string;
   phone: string;
+  /** Members need an email, so a lead carries one to be converted without asking for it. */
+  email: string;
   stage: string;
   activityNote: string;
 }
@@ -134,7 +136,15 @@ export const sheetSchemas: { [S in SheetName]: Record<Exclude<keyof TestDataShee
   Branches: { key: "text", name: "text" },
   Plans: { key: "text", name: "text", description: "text", durationDays: "number", priceMinor: "number" },
   Members: { key: "text", firstName: "text", lastName: "text", phone: "text", email: "text" },
-  Leads: { key: "text", firstName: "text", lastName: "text", phone: "text", stage: "text", activityNote: "text" },
+  Leads: {
+    key: "text",
+    firstName: "text",
+    lastName: "text",
+    phone: "text",
+    email: "text",
+    stage: "text",
+    activityNote: "text",
+  },
   Trainers: { key: "text", name: "text" },
   Expenses: { key: "text", category: "text", amountMajor: "number", supplier: "text", voidReason: "text" },
   Inventory: { key: "text", name: "text", supplier: "text", movementDelta: "number", unit: "text" },

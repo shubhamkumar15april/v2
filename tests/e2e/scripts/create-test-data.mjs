@@ -44,9 +44,25 @@ const sheets = {
     ["isolation", "Isolated", "Member", "98{{digits:7}}1", "isolated.{{unique}}@example.com"],
   ],
   Leads: [
-    ["key", "firstName", "lastName", "phone", "stage", "activityNote"],
-    ["funnel", "Rohan", "Kulkarni", "9811122334", "contacted", "Confirmed trial preference"],
-    ["isolation", "Isolated", "Lead", "97{{digits:7}}2", "new", "Branch isolation probe"],
+    ["key", "firstName", "lastName", "phone", "email", "stage", "activityNote"],
+    [
+      "funnel",
+      "Rohan",
+      "Kulkarni",
+      "9811122334",
+      "rohan.{{unique}}@example.com",
+      "contacted",
+      "Confirmed trial preference",
+    ],
+    [
+      "isolation",
+      "Isolated",
+      "Lead",
+      "97{{digits:7}}2",
+      "isolated.lead.{{unique}}@example.com",
+      "new",
+      "Branch isolation probe",
+    ],
   ],
   Trainers: [
     ["key", "name"],

@@ -23,6 +23,7 @@ test.describe("Branch isolation", { tag: ["@server", "@security"] }, () => {
           firstName: member.firstName,
           lastName: member.lastName,
           phone: member.phone,
+          email: member.email,
         }),
         plan: await api.create("/plans", {
           name: plan.name,
@@ -30,7 +31,12 @@ test.describe("Branch isolation", { tag: ["@server", "@security"] }, () => {
           priceMinor: plan.priceMinor,
         }),
         trainer: await api.create("/trainers", { name: data.get("Trainers", "isolation").name }),
-        lead: await api.create("/leads", { firstName: lead.firstName, lastName: lead.lastName, phone: lead.phone }),
+        lead: await api.create("/leads", {
+          firstName: lead.firstName,
+          lastName: lead.lastName,
+          phone: lead.phone,
+          email: lead.email,
+        }),
       };
       expect((await api.get(`/members/${created.member}`)).status, "readable in its own branch").toBe(200);
       await api.switchBranch(home);

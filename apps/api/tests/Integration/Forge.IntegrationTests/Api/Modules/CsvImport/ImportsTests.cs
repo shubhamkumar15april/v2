@@ -66,7 +66,15 @@ public sealed class ImportsTests(ApiDatabase database) : IAsyncLifetime
     {
         var (token, _, branchId) = await database.CreateSessionAsync("owner");
         var phone = Phone();
-        var csv = $"first_name,last_name,phone,legacy_reference\nAsha,Rao,{phone},L-{phone}\nRavi,Kumar,{phone},\n,Nameless,,\nMeera,Iyer,,\n";
+        var namelessPhone = Phone();
+        var meeraPhone = Phone();
+
+        // Every imported row needs a mobile number and an email, so only the duplicate phone and the missing name fail.
+        var csv = $"first_name,last_name,phone,email,legacy_reference\n" +
+            $"Asha,Rao,{phone},asha.{phone}@example.com,L-{phone}\n" +
+            $"Ravi,Kumar,{phone},ravi.{phone}@example.com,\n" +
+            $",Nameless,{namelessPhone},nameless.{namelessPhone}@example.com,\n" +
+            $"Meera,Iyer,{meeraPhone},meera.{meeraPhone}@example.com,\n";
 
         var (status, preview) = await PreviewAsync(token, Csv(csv));
         status.Should().Be(HttpStatusCode.OK);
@@ -114,7 +122,7 @@ public sealed class ImportsTests(ApiDatabase database) : IAsyncLifetime
     {
         var (token, _, _) = await database.CreateSessionAsync("manager");
         using var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(Encoding.UTF8.GetBytes("first_name,last_name\nAsha,Rao\n"));
+        var file = new ByteArrayContent(Encoding.UTF8.GetBytes($"first_name,last_name,phone,email\nAsha,Rao,{Phone()},asha@example.com\n"));
         file.Headers.ContentType = new MediaTypeHeaderValue("text/csv");
         form.Add(new StringContent("ignored"), "note");
         form.Add(file, "file", "members.csv");

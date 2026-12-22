@@ -19,11 +19,11 @@ Multi-branch gym business-management app: members, memberships/plans, billing le
 - No Redis (deliberate, until more than one API instance).
 
 ## Repository layout
-Each app and test suite has a README with its folder map: `apps/web/README.md`, `apps/api/README.md`, `apps/analytics/README.md`, `tests/e2e/README.md`, `tests/security/README.md`, `tests/performance/README.md`.
+Each app and test suite has a README with its folder map: `apps/web/README.md`, `apps/api/README.md`, `apps/analytics/README.md`, `infra/README.md`, `tests/e2e/README.md`, `tests/security/README.md`, `tests/performance/README.md`.
 - `apps/web/`: Next.js 16 App Router.
   - `src/app/` is routes only: each `page.tsx` re-exports a screen.
-  - `src/modules/<domain>/` holds `screens/`, `components/`, `lib/` and an `index.ts` (public surface).
-  - `src/shared/` (ui, layout, api client, auth/session, config, customization, lib, pwa, theme); `src/generated/` (API types); `src/demo/` (demo store).
+  - `src/modules/<domain>/` holds `api/`, `screens/`, `components/`, `lib/` and an `index.ts` (public surface). A screen with server and demo variants is a dispatcher `screens/<x>-screen.tsx` plus `screens/<x>/{server-view,demo-view,shared}.tsx`. Keep files under ~800 lines (split along those seams, or move pure data into a `*-model.ts`).
+  - `src/shared/` (ui, layout, navigation, routing, api client, auth/session, config, customization, lib, pwa, theme); `src/generated/` (API types); `src/demo/` (demo store).
   - `src/server/` is the **legacy BFF**, deleted once the .NET port completes.
   - `tests/` holds Vitest suites: `unit/` and `integration/`, folders mirroring `src/`; `scripts/` holds build, setup and lint helpers.
 - `apps/api/`: `Forge.slnx`.
@@ -36,8 +36,8 @@ Each app and test suite has a README with its folder map: `apps/web/README.md`, 
 - `tests/e2e/`: browser acceptance framework (Playwright, own `package.json`): `src/pages` page objects, `src/components`, `src/fixtures` (`app`, `api`, `data`, `signIn`, `a11y`, `apiWrites`), `src/data` (Excel provider + `{{placeholders}}`), `test-data/forge-e2e-data.xlsx`, specs in `tests/demo` and `tests/server`.
 - `tests/security/`: black-box security tests (node:test, own `package.json`): headers, CORS, CSRF, request hardening, anonymous access to every contract operation (`src/public-operations.ts` is the reviewed public list), session management, brute-force throttling; OWASP ZAP scans (`zap/rules.tsv`) and a dependency audit.
 - `tests/performance/`: Grafana k6 load tests in TypeScript (own `package.json`): smoke, load, stress, spike, soak scenarios over a read-only desk journey, with thresholds from the spec A10.2 budgets.
-- `infra/`: `docker/` (Dockerfiles, compose), `proxy/` (nginx, caddy, cloudflared), `supabase/` (migrations, edge function, recovery; coexistence only).
-- `docs/`: `architecture/`, `adr/`, `runbooks/`, `product/spec.md`, `migration/`.
+- `infra/`: `docker/` (Dockerfiles, compose), `proxy/` (nginx, caddy, cloudflared), `observability/` (Grafana dashboards and alerts), `supabase/` (migrations, pending, edge function, recovery; coexistence only).
+- `docs/`: `architecture/`, `adr/`, `runbooks/`, `product/spec.md`, `migration/`, `audit/` (system audit records). Structure audit and open layout proposals: `docs/architecture/repo-structure-review.md`.
 
 **Boundaries (enforced; don't work around them):**
 - **Web (ESLint):** `app/` and modules import another module only via `@/modules/<name>`, never deep paths. UI code never imports `@/server`. `shared/`, `demo/` and `generated/` never import modules or routes.

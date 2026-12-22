@@ -112,16 +112,6 @@ export function themeColorProperty(key: ThemeColor): string {
   return `--color-${key}`;
 }
 
-export function themeDefaultsCss(): string {
-  return (["light", "dark"] as const)
-    .map((mode) => {
-      const selector = mode === "light" ? ":root" : "html.dark";
-      const colors = COLOR_KEYS.map((key) => `${themeColorProperty(key)}:${defaultThemeColor(key, mode)};`);
-      return `${selector}{${colors.join("")}--glass-transparency:${DEFAULT_GLASS_TRANSPARENCY}%;}`;
-    })
-    .join("");
-}
-
 function relativeLuminance(hex: string): number {
   return [0.2126, 0.7152, 0.0722].reduce((luminance, weight, component) => {
     const index = 1 + component * 2;

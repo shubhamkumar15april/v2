@@ -7,7 +7,7 @@ apps/web/
 ├── src/
 │   ├── app/          routes only: each page.tsx re-exports a module screen (app/api/v1 = legacy BFF entry)
 │   ├── modules/      one folder per business domain: screens/, components/, api/, lib/, index.ts
-│   ├── shared/       ui primitives, layout, api client, auth/session, config, customization, lib, pwa, theme
+│   ├── shared/       ui primitives, layout, navigation, routing, api client, auth/session, config, customization, lib, pwa, theme
 │   ├── generated/    api-schema.d.ts from packages/api-contract (never edit)
 │   ├── demo/         demo-mode store and fictional data
 │   ├── server/       legacy BFF (api, features, services, domain, platform), deleted after the .NET port
@@ -18,6 +18,14 @@ apps/web/
 ├── public/           manifest, service worker, icons, Cloudflare _headers
 └── *.config.*        next, eslint, vitest, postcss, open-next, wrangler, tsconfig
 ```
+
+## Screens
+
+A screen that has a server and a demo variant is a small dispatcher, `screens/<x>-screen.tsx`, that renders
+`screens/<x>/server-view.tsx` or `screens/<x>/demo-view.tsx`; code both use goes in `screens/<x>/shared.tsx` (examples:
+`billing`, `classes`, `members`). Keep files under about 800 lines: split along these seams, or move pure data and
+normalisers into a `*-model.ts` next to the component (as `shared/customization/preferences-model.ts`). File and folder
+names are kebab-case in `src/`, `tests/`, `scripts/`, `public/` and `worker/` (`scripts/check-file-names.mjs`).
 
 ## Import rules (enforced by ESLint)
 

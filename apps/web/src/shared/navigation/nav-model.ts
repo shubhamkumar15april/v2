@@ -107,11 +107,6 @@ export function visiblePrimaryGroups(audience: NavAudience): VisibleGroup[] {
   })).filter((g) => g.items.length > 0);
 }
 
-/** The label people read for a group key. */
-export function groupLabel(group: NavGroupName): string {
-  return NAV_GROUP_LABELS[group];
-}
-
 /** The secondary menu's sections an audience may see; empty sections are dropped. */
 export function visibleSections(menu: SecondaryMenu, basePath: string, audience: NavAudience): SecondarySection[] {
   return menu.sections

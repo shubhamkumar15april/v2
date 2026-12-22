@@ -73,24 +73,9 @@ export function formatDateTime(value: string | Date | null | undefined, timeZone
   return `${formatDate(value, timeZone)}, ${formatTime(value, timeZone)}`;
 }
 
-/** "1 Aug 2026 – 31 Jul 2027". */
-export function formatDateRange(start: string | null | undefined, end: string | null | undefined, timeZone?: string) {
-  return `${formatDate(start, timeZone)} – ${formatDate(end, timeZone)}`;
-}
-
 /** "partially_paid" → "Partially paid". Status codes stay lowercase in data; only the label changes. */
 export function formatStatus(status: string | null | undefined): string {
   if (!status) return EMPTY;
   const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-/** 1200 → "20 min", 3900 → "1 h 5 min". */
-export function formatDuration(totalSeconds: number | null | undefined): string {
-  if (totalSeconds == null || !Number.isFinite(totalSeconds) || totalSeconds < 0) return EMPTY;
-  const minutes = Math.round(totalSeconds / 60);
-  if (minutes < 60) return `${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }

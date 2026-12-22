@@ -2,7 +2,7 @@
 
 import React, { useCallback, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useCustomization, useOptionalCustomization } from "../customization/preferences";
+import { useOptionalCustomization } from "../customization/preferences";
 import { cn } from "../lib/utils";
 
 /**
@@ -68,15 +68,5 @@ export function useRailCollapsed(key: string): [boolean, () => void] {
       },
     }));
   }, [key, updatePrefs]);
-  return [collapsed, toggle];
-}
-
-/** The primary sidebar's folded state (`nav.sidebarCollapsed`). */
-export function useSidebarCollapsed(): [boolean, () => void] {
-  const { prefs, updatePrefs } = useCustomization();
-  const collapsed = Boolean(prefs.nav.sidebarCollapsed);
-  const toggle = useCallback(() => {
-    updatePrefs((prev) => ({ ...prev, nav: { ...prev.nav, sidebarCollapsed: !prev.nav.sidebarCollapsed } }));
-  }, [updatePrefs]);
   return [collapsed, toggle];
 }

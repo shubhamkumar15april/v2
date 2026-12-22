@@ -1,7 +1,6 @@
 export { Button } from "./button";
 export { Card, CardTitle } from "./card";
 export { ConfirmDialog } from "./confirm-dialog";
-export { StatCard } from "./stat-card";
 export { StatusBadge, invoicePaymentStatus, membershipStatusTone, type ForgeStatusTone } from "./status-badge";
 export { OwnerStepUpFields, ownerStepUp, type OwnerStepUpInput } from "./owner-step-up-fields";
 export { Notice, fieldClass } from "./notice";

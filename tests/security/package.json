@@ -18,7 +18,7 @@
     "verify": "npm run format:check && npm run typecheck"
   },
   "devDependencies": {
-    "@types/node": "24.19.5",
+    "@types/node": "26.6.12",
     "prettier": "3.10.3",
     "typescript": "5.9.3"
   }

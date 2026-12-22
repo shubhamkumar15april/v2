@@ -4,7 +4,7 @@
 #   docker build -f infra/docker/Dockerfile.dotnet --target worker -t forge-worker .
 #   docker build -f infra/docker/Dockerfile.dotnet --target tools  -t forge-tools .
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /repo
 COPY apps/api/global.json apps/api/Directory.Build.props apps/api/Directory.Packages.props apps/api/.editorconfig apps/api/
 COPY apps/api/src apps/api/src

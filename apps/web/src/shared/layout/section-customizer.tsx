@@ -6,11 +6,7 @@ import { Check, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "../ui/button";
 import { useSession } from "../auth/session-context";
 import { isDemoMode } from "../config/mode";
-import {
-  createDefaultPreferences,
-  useCustomization,
-  type SectionViewKey,
-} from "../customization/preferences";
+import { createDefaultPreferences, useCustomization, type SectionViewKey } from "../customization/preferences";
 
 export interface CustomColumnOption {
   id: string;
@@ -42,14 +38,8 @@ export function ViewCustomizer({
   const [branchSaveErr, setBranchSaveErr] = useState<string | null>(null);
   const { user } = useSession();
   const demo = isDemoMode();
-  const {
-    prefs,
-    branchDefaults,
-    updateSectionView,
-    resetSectionView,
-    saveAsBranchDefaults,
-    savingBranchDefaults,
-  } = useCustomization();
+  const { prefs, branchDefaults, updateSectionView, resetSectionView, saveAsBranchDefaults, savingBranchDefaults } =
+    useCustomization();
 
   const view = prefs.views[sectionKey];
 
@@ -91,7 +81,9 @@ export function ViewCustomizer({
           <div className="mt-4 space-y-4">
             {columns.length > 0 ? (
               <div>
-                <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Visible columns &amp; fields</p>
+                <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">
+                  Visible columns &amp; fields
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {columns.map((col) => {
                     const visible = !view.hiddenColumns.includes(col.id);
@@ -141,15 +133,16 @@ export function ViewCustomizer({
               </div>
 
               <div>
-                <label htmlFor={`cust-size-${sectionKey}`} className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]">
+                <label
+                  htmlFor={`cust-size-${sectionKey}`}
+                  className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]"
+                >
                   Items per load
                 </label>
                 <select
                   id={`cust-size-${sectionKey}`}
                   value={view.pageSize}
-                  onChange={(e) =>
-                    updateSectionView(sectionKey, { pageSize: Number(e.target.value) as 20 | 30 | 50 })
-                  }
+                  onChange={(e) => updateSectionView(sectionKey, { pageSize: Number(e.target.value) as 20 | 30 | 50 })}
                   className="min-h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 text-xs font-medium text-[var(--color-text-primary)]"
                 >
                   {pageSizes.map((sz) => (
@@ -163,7 +156,10 @@ export function ViewCustomizer({
 
             {filterOptions.length > 0 ? (
               <div>
-                <label htmlFor={`cust-filter-${sectionKey}`} className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]">
+                <label
+                  htmlFor={`cust-filter-${sectionKey}`}
+                  className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]"
+                >
                   Default view / filter
                 </label>
                 <select
@@ -203,8 +199,7 @@ export function ViewCustomizer({
               onClick={() => {
                 setBranchSaveMsg(null);
                 setBranchSaveErr(null);
-                const nextDefault =
-                  (branchDefaults ?? createDefaultPreferences()).views[sectionKey].defaultFilter;
+                const nextDefault = (branchDefaults ?? createDefaultPreferences()).views[sectionKey].defaultFilter;
                 resetSectionView(sectionKey);
                 onApplyFilter?.(nextDefault);
               }}

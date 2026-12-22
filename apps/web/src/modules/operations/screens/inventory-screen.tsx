@@ -10,19 +10,13 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
 import { formatMoneyMinor } from "@/shared/lib/format";
-
-interface InventoryRow {
-  id: string;
-  name: string;
-  category: string;
-  unit: string;
-  reorderThreshold: number;
-  supplier: string;
-  unitCostMinor: number;
-  currency: string;
-  onHand: number;
-  status: "ok" | "low" | "out";
-}
+import {
+  createInventoryItem,
+  listInventory,
+  recordInventoryMovement,
+  type InventoryItem as InventoryRow,
+} from "../api/inventory";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function InventoryScreen() {
   const demo = isDemoMode();
@@ -57,12 +51,8 @@ export default function InventoryScreen() {
 
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
-    const qs = new URLSearchParams({ limit: String(invView.pageSize) });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
     try {
-      const { data } = await apiFetch<{ items: InventoryRow[]; nextCursor?: string | null }>(
-        `/api/v1/inventory?${qs.toString()}`,
-      );
+      const data = await listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch });
       setItems(data.items);
       setNextCursor(data.nextCursor ?? null);
       if (data.items[0] && !selectedId) setSelectedId(data.items[0].id);
@@ -76,11 +66,7 @@ export default function InventoryScreen() {
     if (!nextCursor || loadingMore || demo || !authenticated) return;
     setLoadingMore(true);
     try {
-      const qs = new URLSearchParams({ limit: String(invView.pageSize), cursor: nextCursor });
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      const { data } = await apiFetch<{ items: InventoryRow[]; nextCursor?: string | null }>(
-        `/api/v1/inventory?${qs.toString()}`,
-      );
+      const data = await listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch, cursor: nextCursor });
       setItems((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor ?? null);
     } catch (err) {
@@ -93,10 +79,8 @@ export default function InventoryScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    const qs = new URLSearchParams({ limit: String(invView.pageSize) });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
-    void apiFetch<{ items: InventoryRow[]; nextCursor?: string | null }>(`/api/v1/inventory?${qs.toString()}`)
-      .then(({ data }) => {
+    void listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch })
+      .then((data) => {
         if (!active) return;
         setItems(data.items);
         setNextCursor(data.nextCursor ?? null);
@@ -115,16 +99,13 @@ export default function InventoryScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch("/api/v1/inventory", {
-        method: "POST",
-        body: {
-          name: name.trim(),
-          category: category.trim(),
-          unit: unit.trim(),
-          reorderThreshold: threshold,
-          supplier: supplier.trim(),
-          unitCostMinor: Math.round(Number(unitCostMajor) * 100),
-        },
+      await createInventoryItem(apiFetch, {
+        name: name.trim(),
+        category: category.trim(),
+        unit: unit.trim(),
+        reorderThreshold: threshold,
+        supplier: supplier.trim(),
+        unitCostMinor: Math.round(Number(unitCostMajor) * 100),
       });
       setName("");
       setSupplier("");
@@ -141,10 +122,7 @@ export default function InventoryScreen() {
     setError(null);
     setFeedback(null);
     try {
-      const { data } = await apiFetch<{ onHand: number; status: string }>(`/api/v1/inventory/${selectedId}/movements`, {
-        method: "POST",
-        body: { delta, reason, note: note.trim() || null },
-      });
+      const data = await recordInventoryMovement(apiFetch, selectedId, { delta, reason, note: note.trim() || null });
       setNote("");
       setFeedback(`Stock movement recorded (on hand: ${data.onHand}, status: ${data.status}).`);
       await load();
@@ -164,10 +142,12 @@ export default function InventoryScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Inventory" subtitle="Append-only stock movements with row-locked non-negative balance" />
+        <PageHeader title="Inventory" subtitle="Track stock in and out; balances can never go below zero" />
         <Card>
           <CardTitle>Inventory (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Row-locked stock movements run in server mode.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Row-locked stock movements run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -184,7 +164,7 @@ export default function InventoryScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Inventory"
-        subtitle="Append-only stock movements with row-locked non-negative balance"
+        subtitle="Track stock in and out; balances can never go below zero"
         actions={
           <ViewCustomizer
             sectionKey="inventory"
@@ -206,12 +186,18 @@ export default function InventoryScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -223,7 +209,8 @@ export default function InventoryScreen() {
             <form onSubmit={handleCreateItem} className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label htmlFor="inv-name" className="mb-1 block text-xs font-medium">
-                  Item name (required)
+                  Item name
+                  <RequiredMark />
                 </label>
                 <input
                   id="inv-name"
@@ -371,7 +358,7 @@ export default function InventoryScreen() {
 
       <Card>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Stock Items</CardTitle>
+          <CardTitle>Stock items</CardTitle>
           <input
             type="text"
             aria-label="Search stock items"
@@ -409,7 +396,9 @@ export default function InventoryScreen() {
                     ) : null}
                     {showReorderAt ? <td className={`tabular-nums ${cellPad} pr-3`}>{i.reorderThreshold}</td> : null}
                     {showUnitCost ? (
-                      <td className={`tabular-nums ${cellPad} pr-3`}>{formatMoneyMinor(i.unitCostMinor, i.currency)}</td>
+                      <td className={`tabular-nums ${cellPad} pr-3`}>
+                        {formatMoneyMinor(i.unitCostMinor, i.currency)}
+                      </td>
                     ) : null}
                     {showStatus ? (
                       <td className={cellPad}>
@@ -436,4 +425,3 @@ export default function InventoryScreen() {
     </div>
   );
 }
-

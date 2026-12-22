@@ -86,12 +86,26 @@ export const memberWorkspaceFeeds: Feed[] = [
   { key: "plans", path: "/plans" },
   { key: "messagingConsent", path: "/members/{id}/messaging-consent" },
   { key: "biometrics", path: "/integrations/biometrics" },
-  { key: "biometricMappings", path: "/integrations/biometrics/mappings", query: (c) => ({ memberId: c.params.id ?? "" }) },
+  {
+    key: "biometricMappings",
+    path: "/integrations/biometrics/mappings",
+    query: (c) => ({ memberId: c.params.id ?? "" }),
+  },
 ];
 
 export function workspaceRoutes(routes: readonly Route[]): Route[] {
   return [
-    { method: "GET", path: "/overview/workspace", access: desk, handler: compose(resolve(routes, overviewWorkspaceFeeds)) },
-    { method: "GET", path: "/members/{id}/workspace", access: staff, handler: compose(resolve(routes, memberWorkspaceFeeds)) },
+    {
+      method: "GET",
+      path: "/overview/workspace",
+      access: desk,
+      handler: compose(resolve(routes, overviewWorkspaceFeeds)),
+    },
+    {
+      method: "GET",
+      path: "/members/{id}/workspace",
+      access: staff,
+      handler: compose(resolve(routes, memberWorkspaceFeeds)),
+    },
   ];
 }

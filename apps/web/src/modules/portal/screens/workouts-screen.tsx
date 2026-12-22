@@ -8,9 +8,20 @@ import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { MemberCombobox } from "@/modules/members";
+import { VideoLibrary } from "@/modules/media";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import {
+  createWorkoutPlan,
+  createWorkoutPlanVersion,
+  getMemberPortal,
+  getTrainerPortal,
+  listWorkoutPlans,
+  publishWorkoutPlanVersion,
+} from "../api/portal";
+import { formatStatus } from "@/shared/lib/format";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 interface MemberChoice {
   id: string;
@@ -41,9 +52,14 @@ function renderWorkoutSummary(raw: string) {
         return (
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             {entries.map(([k, v]) => (
-              <div key={k} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-xs">
-                <p className="font-semibold text-[var(--color-text-primary)] capitalize">{k.replaceAll("_", " ")}</p>
-                <p className="mt-0.5 text-[var(--color-text-secondary)]">{typeof v === "object" ? JSON.stringify(v) : String(v ?? "—")}</p>
+              <div
+                key={k}
+                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-xs"
+              >
+                <p className="font-semibold text-[var(--color-text-primary)] capitalize">{formatStatus(k)}</p>
+                <p className="mt-0.5 text-[var(--color-text-secondary)]">
+                  {typeof v === "object" ? JSON.stringify(v) : String(v ?? "—")}
+                </p>
               </div>
             ))}
           </div>
@@ -83,17 +99,21 @@ function WorkoutsContent() {
     if (demo || !authenticated || !user) return;
     let active = true;
     if (user.role === "member") {
-      void apiFetch<{ member: { id: string; memberCode: string; firstName: string; lastName: string } }>("/api/v1/portal/member")
-        .then(({ data }) => {
+      void getMemberPortal(apiFetch)
+        .then((data) => {
           if (!active) return;
-          const choice = { id: data.member.id, memberCode: data.member.memberCode, displayName: `${data.member.firstName} ${data.member.lastName}` };
+          const choice = {
+            id: data.member.id,
+            memberCode: data.member.memberCode,
+            displayName: `${data.member.firstName} ${data.member.lastName}`,
+          };
           setMembers([choice]);
           setSelectedMemberId(choice.id);
         })
         .catch(() => {});
     } else if (user.role === "trainer") {
-      void apiFetch<{ assignedMembers: MemberChoice[] }>("/api/v1/portal/trainer")
-        .then(({ data }) => {
+      void getTrainerPortal(apiFetch)
+        .then((data) => {
           if (!active) return;
           setMembers(data.assignedMembers);
           const match = requestedMemberId ? data.assignedMembers.find((m) => m.id === requestedMemberId) : null;
@@ -110,9 +130,7 @@ function WorkoutsContent() {
   const loadPlans = useCallback(async () => {
     if (demo || !authenticated || !selectedMemberId) return;
     try {
-      const { data } = await apiFetch<{ items: WorkoutPlanItem[]; disclaimer: string }>(
-        `/api/v1/members/${selectedMemberId}/workout-plans`,
-      );
+      const data = await listWorkoutPlans(apiFetch, selectedMemberId);
       setPlans(data.items);
       if (data.disclaimer) setDisclaimer(data.disclaimer);
       setError(null);
@@ -125,8 +143,8 @@ function WorkoutsContent() {
   useEffect(() => {
     if (demo || !authenticated || !selectedMemberId) return;
     let active = true;
-    void apiFetch<{ items: WorkoutPlanItem[]; disclaimer: string }>(`/api/v1/members/${selectedMemberId}/workout-plans`)
-      .then(({ data }) => {
+    void listWorkoutPlans(apiFetch, selectedMemberId)
+      .then((data) => {
         if (!active) return;
         setPlans(data.items);
         if (data.disclaimer) setDisclaimer(data.disclaimer);
@@ -149,10 +167,7 @@ function WorkoutsContent() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/members/${selectedMemberId}/workout-plans`, {
-        method: "POST",
-        body: { title: newTitle.trim(), contentJson: newContent.trim() },
-      });
+      await createWorkoutPlan(apiFetch, selectedMemberId, { title: newTitle.trim(), contentJson: newContent.trim() });
       setNewTitle("");
       setFeedback("Draft workout plan created.");
       await loadPlans();
@@ -170,10 +185,7 @@ function WorkoutsContent() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/workout-plans/${planId}/versions`, {
-        method: "POST",
-        body: { contentJson: editContent.trim() },
-      });
+      await createWorkoutPlanVersion(apiFetch, planId, editContent.trim());
       setEditPlanId(null);
       setEditContent("");
       setFeedback("New draft version created without altering published history.");
@@ -191,8 +203,8 @@ function WorkoutsContent() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/workout-plans/${planId}/versions/${versionId}/publish`, { method: "POST", body: {} });
-      setFeedback("Workout plan version published (immutable).");
+      await publishWorkoutPlanVersion(apiFetch, planId, versionId);
+      setFeedback("Workout plan version published.");
       await loadPlans();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to publish version.");
@@ -213,11 +225,14 @@ function WorkoutsContent() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Workout Plans" subtitle="Versioned fitness plans with immutable published snapshots" />
+        <PageHeader title="Workout plans" subtitle="Build workout plans; each published version is kept as-is" />
         <Card>
-          <CardTitle>Workout Plans (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Versioned workout plans run in server mode for assigned Trainers and Members.</p>
+          <CardTitle>Workout plans (Demo)</CardTitle>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Versioned workout plans run in server mode for assigned Trainers and Members.
+          </p>
         </Card>
+        <VideoLibrary kind="exercise" title="Exercise videos" />
       </div>
     );
   }
@@ -225,12 +240,12 @@ function WorkoutsContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Workout Plans"
-        subtitle="Versioned fitness plans with immutable published snapshots"
+        title="Workout plans"
+        subtitle="Build workout plans; each published version is kept as-is"
         actions={
           <ViewCustomizer
             sectionKey="workouts"
-            title="Workout Plans"
+            title="Workout plans"
             filterOptions={[
               { value: "all", label: "All plans" },
               { value: "published", label: "Has published version" },
@@ -241,17 +256,28 @@ function WorkoutsContent() {
         }
       />
 
-      <div role="note" className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]">
+      <div
+        role="note"
+        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
+      >
         {disclaimer}
       </div>
 
+      <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
+
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -285,7 +311,8 @@ function WorkoutsContent() {
               <form onSubmit={handleCreatePlan} className="space-y-3">
                 <div>
                   <label htmlFor="wrk-title" className="mb-1 block text-xs font-medium">
-                    Title (required)
+                    Title
+                    <RequiredMark />
                   </label>
                   <input
                     id="wrk-title"
@@ -337,7 +364,10 @@ function WorkoutsContent() {
                 </div>
 
                 {editPlanId === p.id ? (
-                  <form onSubmit={(e) => void handleCreateVersion(e, p.id)} className="space-y-2 border-t border-[var(--color-border)] pt-3">
+                  <form
+                    onSubmit={(e) => void handleCreateVersion(e, p.id)}
+                    className="space-y-2 border-t border-[var(--color-border)] pt-3"
+                  >
                     <label htmlFor={`wrk-edit-${p.id}`} className="block text-xs font-medium">
                       New version content JSON
                     </label>
@@ -373,7 +403,10 @@ function WorkoutsContent() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="font-mono text-xs font-semibold">v{v.versionNo}</span>
-                          <StatusBadge tone={v.published ? "active" : "warning"} label={v.published ? "Published (immutable)" : "Draft"} />
+                          <StatusBadge
+                            tone={v.published ? "active" : "warning"}
+                            label={v.published ? "Published" : "Draft"}
+                          />
                         </div>
                         {user.role === "trainer" && !v.published ? (
                           <Button type="button" onClick={() => void handlePublish(p.id, v.id)}>

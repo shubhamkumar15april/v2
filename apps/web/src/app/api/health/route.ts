@@ -10,7 +10,9 @@ export async function GET() {
   if (isDemoMode()) {
     return NextResponse.json({ status: "ok", mode: "demo", layer: "web" }, { status: 200 });
   }
-  const hasDatabase = Boolean(process.env.FORGE_DATABASE_URL || (globalThis as Record<symbol, unknown>)[Symbol.for("__cloudflare-context__")]);
+  const hasDatabase = Boolean(
+    process.env.FORGE_DATABASE_URL || (globalThis as Record<symbol, unknown>)[Symbol.for("__cloudflare-context__")],
+  );
   const hasSupabase = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY);
   const ready = hasDatabase && hasSupabase;
   return NextResponse.json(

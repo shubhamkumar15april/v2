@@ -1,5 +1,5 @@
 {
-  "name": "forge-client",
+  "name": "forge-web",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -9,19 +9,23 @@
     "dev": "next dev --webpack --port 3000",
     "dev:demo": "node scripts/dev-demo.mjs",
     "build": "next build --webpack",
+    "build:static": "node scripts/build-static.mjs",
     "start": "next start --port 3000",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-file-names.mjs && node scripts/check-data-flow.mjs && node --no-warnings scripts/gen-headers.mjs --check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "test:e2e:server": "playwright test --config playwright.server.config.ts",
-    "gen:api": "openapi-typescript ../../packages/api-contract/openapi.json -o src/generated/api-schema.d.ts",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "gen:api": "openapi-typescript ../../packages/api-contract/openapi.json -o src/generated/api-schema.d.ts && node scripts/gen-edge-routes.mjs",
     "supabase:setup": "node scripts/supabase-setup.mjs",
     "backup": "node scripts/backup.mjs",
     "cf:build": "node scripts/cloudflare.mjs build",
     "cf:preview": "node scripts/cloudflare.mjs preview",
     "cf:verify": "node scripts/cloudflare.mjs verify",
-    "cf:deploy": "node scripts/cloudflare.mjs deploy"
+    "cf:deploy": "node scripts/cloudflare.mjs deploy",
+    "format": "prettier --ignore-path ../../.prettierignore --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"worker/**/*.{ts,mjs}\" \"*.{ts,mjs,mts}\"",
+    "format:check": "prettier --ignore-path ../../.prettierignore --check \"src/**/*.{ts,tsx,css}\" \"tests/**/*.{ts,tsx}\" \"scripts/**/*.mjs\" \"worker/**/*.{ts,mjs}\" \"*.{ts,mjs,mts}\"",
+    "headers": "node --no-warnings scripts/gen-headers.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",
@@ -44,9 +48,7 @@
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.14.1",
     "@opennextjs/cloudflare": "^1.20.20",
-    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.3",
@@ -60,6 +62,7 @@
     "eslint-config-next": "16.4.6",
     "jsdom": "^28.1.0",
     "openapi-typescript": "^7.13.0",
+    "prettier": "3.10.3",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",

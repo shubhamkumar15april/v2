@@ -30,8 +30,11 @@ function databaseEnvironment(connectionString) {
   const url = new URL(connectionString);
   const env = { ...process.env };
   Object.assign(env, {
-    PGHOST: url.hostname, PGPORT: url.port || "5432", PGDATABASE: decodeURIComponent(url.pathname.slice(1)),
-    PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password),
+    PGHOST: url.hostname,
+    PGPORT: url.port || "5432",
+    PGDATABASE: decodeURIComponent(url.pathname.slice(1)),
+    PGUSER: decodeURIComponent(url.username),
+    PGPASSWORD: decodeURIComponent(url.password),
     PGSSLMODE: url.searchParams.get("sslmode") ?? "verify-full",
     PGCONNECT_TIMEOUT: "10",
   });
@@ -45,7 +48,7 @@ async function run(command, args, env) {
   await new Promise((resolve, reject) => {
     const child = spawn(executable, args, { env, stdio: ["ignore", "ignore", "ignore"], windowsHide: true });
     child.once("error", () => reject(new Error(`${command}_unavailable`)));
-    child.once("exit", code => code === 0 ? resolve() : reject(new Error(`${command}_failed`)));
+    child.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${command}_failed`))));
   });
 }
 
@@ -58,9 +61,13 @@ async function checksum(path) {
 async function encrypt(input, output) {
   const keyId = process.env.FORGE_BACKUP_KEY_ID;
   const key = keyFor(keyId);
-  const header = Buffer.from(JSON.stringify({
-    KeyId: keyId, CreatedAtUtc: new Date().toISOString(), Sha256Hex: await checksum(input),
-  }));
+  const header = Buffer.from(
+    JSON.stringify({
+      KeyId: keyId,
+      CreatedAtUtc: new Date().toISOString(),
+      Sha256Hex: await checksum(input),
+    }),
+  );
   const size = Buffer.alloc(4);
   size.writeInt32BE(header.byteLength);
   const nonce = randomBytes(nonceSize);
@@ -70,7 +77,11 @@ async function encrypt(input, output) {
     await file.writeFile(Buffer.concat([prefix, Buffer.alloc(tagSize)]));
     const cipher = createCipheriv("aes-256-gcm", key, nonce);
     cipher.setAAD(header);
-    await pipeline(createReadStream(input), cipher, createWriteStream(output, { flags: "r+", start: prefix.length + tagSize }));
+    await pipeline(
+      createReadStream(input),
+      cipher,
+      createWriteStream(output, { flags: "r+", start: prefix.length + tagSize }),
+    );
     const tag = cipher.getAuthTag();
     await file.write(tag, 0, tag.length, prefix.length);
   } catch (error) {
@@ -86,13 +97,17 @@ async function decrypt(input, output) {
   const file = await open(input, "r");
   try {
     const prefix = Buffer.alloc(magic.length + 4);
-    if ((await file.read(prefix, 0, prefix.length, 0)).bytesRead !== prefix.length || !prefix.subarray(0, magic.length).equals(magic)) {
+    if (
+      (await file.read(prefix, 0, prefix.length, 0)).bytesRead !== prefix.length ||
+      !prefix.subarray(0, magic.length).equals(magic)
+    ) {
       throw new Error("invalid_format");
     }
     const size = prefix.readInt32BE(magic.length);
     if (size < 1 || size > 4096) throw new Error("invalid_format");
     const buffer = Buffer.alloc(size + nonceSize + tagSize);
-    if ((await file.read(buffer, 0, buffer.length, prefix.length)).bytesRead !== buffer.length) throw new Error("invalid_format");
+    if ((await file.read(buffer, 0, buffer.length, prefix.length)).bytesRead !== buffer.length)
+      throw new Error("invalid_format");
     const header = buffer.subarray(0, size);
     const metadata = JSON.parse(header.toString("utf8"));
     const cipher = createDecipheriv("aes-256-gcm", keyFor(metadata.KeyId), buffer.subarray(size, size + nonceSize));
@@ -100,10 +115,18 @@ async function decrypt(input, output) {
     cipher.setAuthTag(buffer.subarray(size + nonceSize));
     const digest = createHash("sha256");
     const verify = new Transform({
-      transform(chunk, _encoding, callback) { digest.update(chunk); callback(null, chunk); },
+      transform(chunk, _encoding, callback) {
+        digest.update(chunk);
+        callback(null, chunk);
+      },
     });
     try {
-      await pipeline(createReadStream(input, { start: prefix.length + buffer.length }), cipher, verify, createWriteStream(output, { flags: "wx", mode: 0o600 }));
+      await pipeline(
+        createReadStream(input, { start: prefix.length + buffer.length }),
+        cipher,
+        verify,
+        createWriteStream(output, { flags: "wx", mode: 0o600 }),
+      );
     } catch {
       throw new Error("wrong_key_or_corrupt");
     }
@@ -120,7 +143,14 @@ async function saveSnapshot(path, tombstonesOnly) {
   if (tombstonesOnly) args.push("--table=forge.privacy_action_tombstones");
   else {
     args.push("--table=forge.*", "--table=auth.users", "--table=auth.identities");
-    for (const excluded of ["sessions", "setup_tokens", "auth_throttles", "mfa_challenges", "export_artifacts", "import_previews"]) {
+    for (const excluded of [
+      "sessions",
+      "setup_tokens",
+      "auth_throttles",
+      "mfa_challenges",
+      "export_artifacts",
+      "import_previews",
+    ]) {
       args.push(`--exclude-table=forge.${excluded}`);
     }
   }
@@ -132,7 +162,7 @@ async function restore(dump, work, manifests) {
   const source = process.env.FORGE_MIGRATION_DATABASE_URL;
   if (!target || target === source) throw new Error("isolated_restore_database_required");
   if (source) {
-    const endpoint = value => {
+    const endpoint = (value) => {
       const url = new URL(value);
       return [url.hostname, url.port || "5432", url.pathname, url.username.split(".").slice(1).join(".")].join("/");
     };
@@ -144,15 +174,21 @@ async function restore(dump, work, manifests) {
   const preflight = join(work, "preflight.sql");
   await targetClient.connect();
   try {
-    const { rows } = await targetClient.query("SELECT EXISTS (SELECT 1 FROM forge.branches LIMIT 1) OR EXISTS (SELECT 1 FROM auth.users LIMIT 1) AS populated");
+    const { rows } = await targetClient.query(
+      "SELECT EXISTS (SELECT 1 FROM forge.branches LIMIT 1) OR EXISTS (SELECT 1 FROM auth.users LIMIT 1) AS populated",
+    );
     if (rows[0].populated) throw new Error("restore_target_is_not_empty");
   } finally {
     await targetClient.end();
   }
-  await writeFile(preflight, `LOCK TABLE forge.branches IN ACCESS EXCLUSIVE MODE;
+  await writeFile(
+    preflight,
+    `LOCK TABLE forge.branches IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM forge.branches) OR EXISTS (SELECT 1 FROM auth.users)
 THEN RAISE EXCEPTION 'restore target already populated'; END IF; END $$;
-`, { mode: 0o600 });
+`,
+    { mode: 0o600 },
+  );
   const plainSql = join(work, "snapshot.sql");
   await run("pg_restore", ["--data-only", "--no-owner", "--no-privileges", "--file", plainSql, dump], env);
   if (manifests) {
@@ -161,18 +197,57 @@ THEN RAISE EXCEPTION 'restore target already populated'; END IF; END $$;
     const tombstoneSql = join(work, "tombstones.sql");
     // Plain INSERT with ON CONFLICT is used for this append-only watermark merge.
     // Parse only the dump-provided rows through a temporary table populated by pg_restore.
-    await run("pg_restore", ["--data-only", "--table=privacy_action_tombstones", "--no-owner", "--no-privileges", "--file", tombstoneSql, tombstones], env);
+    await run(
+      "pg_restore",
+      [
+        "--data-only",
+        "--table=privacy_action_tombstones",
+        "--no-owner",
+        "--no-privileges",
+        "--file",
+        tombstoneSql,
+        tombstones,
+      ],
+      env,
+    );
     const { readFile } = await import("node:fs/promises");
     const raw = await readFile(tombstoneSql, "utf8");
     const copy = raw.match(/^COPY forge\.privacy_action_tombstones \([^\r\n]+\) FROM stdin;\r?\n[\s\S]*?^\\\.\r?$/m);
     if (!copy) throw new Error("invalid_tombstone_snapshot");
-    await writeFile(after, "CREATE TEMP TABLE forge_restore_tombstones (LIKE forge.privacy_action_tombstones INCLUDING DEFAULTS);\n", { mode: 0o600 });
-    await appendFile(after, copy[0].replace("COPY forge.privacy_action_tombstones", "COPY pg_temp.forge_restore_tombstones") + "\n");
-    await appendFile(after, `INSERT INTO forge.privacy_action_tombstones SELECT * FROM pg_temp.forge_restore_tombstones ON CONFLICT (id) DO NOTHING;\n`);
+    await writeFile(
+      after,
+      "CREATE TEMP TABLE forge_restore_tombstones (LIKE forge.privacy_action_tombstones INCLUDING DEFAULTS);\n",
+      { mode: 0o600 },
+    );
+    await appendFile(
+      after,
+      copy[0].replace("COPY forge.privacy_action_tombstones", "COPY pg_temp.forge_restore_tombstones") + "\n",
+    );
+    await appendFile(
+      after,
+      `INSERT INTO forge.privacy_action_tombstones SELECT * FROM pg_temp.forge_restore_tombstones ON CONFLICT (id) DO NOTHING;\n`,
+    );
   } else throw new Error("independent_tombstone_snapshot_required");
   const replay = fileURLToPath(new URL("../../../infra/supabase/recovery/replay-tombstones.sql", import.meta.url));
-  await run("psql", ["--no-psqlrc", "--no-password", "-v", "ON_ERROR_STOP=1", "--single-transaction",
-    "-f", preflight, "-f", plainSql, "-f", after, "-f", replay], env);
+  await run(
+    "psql",
+    [
+      "--no-psqlrc",
+      "--no-password",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "--single-transaction",
+      "-f",
+      preflight,
+      "-f",
+      plainSql,
+      "-f",
+      after,
+      "-f",
+      replay,
+    ],
+    env,
+  );
 }
 
 if (!archive || !["create", "tombstones", "verify", "restore"].includes(mode)) {
@@ -196,7 +271,10 @@ if (!archive || !["create", "tombstones", "verify", "restore"].includes(mode)) {
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    console.error("Forge backup or recovery failed.", /^[a-z_]+$/.test(message) ? message : "check_configuration_and_database");
+    console.error(
+      "Forge backup or recovery failed.",
+      /^[a-z_]+$/.test(message) ? message : "check_configuration_and_database",
+    );
     process.exitCode = 1;
   } finally {
     await rm(work, { recursive: true, force: true });

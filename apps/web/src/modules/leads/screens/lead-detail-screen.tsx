@@ -1,7 +1,10 @@
 "use client";
 
-import React, { use, useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { WithQueryId } from "@/shared/routing/query-id";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { joinHref } from "@/modules/members";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
@@ -9,28 +12,22 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
+import { describeLeadActivity } from "../lib/activity-text";
+import { addLeadActivity, convertLead, getLead, moveLeadStage, setLeadEmail, type LeadDetail } from "../api/leads";
+import { formatStatus } from "@/shared/lib/format";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { zonedTimestamp } from "@/shared/lib/zoned-time";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
-interface LeadDetail {
-  id: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  email: string | null;
-  source: string;
-  stage: string;
-  trialAt: string | null;
-  followUpOn: string | null;
-  lostReason: string | null;
-  convertedMemberId: string | null;
-  version: number;
-  activities: { id: string; type: string; note: string; occurredAt: string }[];
-  matchingExistingMembers: { id: string; memberCode: string; displayName: string }[];
+export default function LeadDetailScreen() {
+  return <WithQueryId>{(id) => <LeadDetailView id={id} />}</WithQueryId>;
 }
 
-export default function LeadDetailScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+function LeadDetailView({ id }: { id: string }) {
+  const router = useRouter();
   const demo = isDemoMode();
   const { authenticated, apiFetch } = useSession();
+  const timeZone = useBranchTimeZone();
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [nextStage, setNextStage] = useState("contacted");
   const [lostReason, setLostReason] = useState("");
@@ -40,12 +37,13 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
   const [confirmMatchOpen, setConfirmMatchOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A lead may have no email, but a member needs one: asked for on the Convert card and saved to the lead first.
+  const [convertEmail, setConvertEmail] = useState("");
 
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
-      const { data } = await apiFetch<LeadDetail>(`/api/v1/leads/${id}`);
-      setLead(data);
+      setLead(await getLead(apiFetch, id));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load lead.");
@@ -55,8 +53,8 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    void apiFetch<LeadDetail>(`/api/v1/leads/${id}`)
-      .then(({ data }) => {
+    void getLead(apiFetch, id)
+      .then((data) => {
         if (active) setLead(data);
       })
       .catch((err) => {
@@ -84,13 +82,10 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/leads/${id}/stage`, {
-        method: "POST",
-        body: {
-          stage: resolvedNextStage,
-          lostReason: resolvedNextStage === "lost" ? lostReason.trim() : null,
-          trialAt: resolvedNextStage === "trial_booked" && trialAt ? new Date(trialAt).toISOString() : null,
-        },
+      await moveLeadStage(apiFetch, id, {
+        stage: resolvedNextStage,
+        lostReason: resolvedNextStage === "lost" ? lostReason.trim() : null,
+        trialAt: resolvedNextStage === "trial_booked" && trialAt ? new Date(trialAt).toISOString() : null,
       });
       setLostReason("");
       setFeedback(`Stage moved to ${resolvedNextStage.replaceAll("_", " ")}.`);
@@ -104,10 +99,7 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
     e.preventDefault();
     setError(null);
     try {
-      await apiFetch(`/api/v1/leads/${id}/activities`, {
-        method: "POST",
-        body: { type: actType, note: actNote.trim() },
-      });
+      await addLeadActivity(apiFetch, id, actType, actNote.trim());
       setActNote("");
       await load();
     } catch (err) {
@@ -119,18 +111,20 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
     setError(null);
     setFeedback(null);
     try {
-      const { data } = await apiFetch<{ memberId: string; linkedExisting: boolean }>(`/api/v1/leads/${id}/convert`, {
-        method: "POST",
-        idempotencyKey: `conv-${id}-${confirmExistingMemberId ?? "new"}`,
-        body: { confirmExistingMemberId, planVersionId: null, startDate: null },
-      });
+      if (lead && !lead.email && !confirmExistingMemberId) {
+        const email = convertEmail.trim();
+        if (!email) {
+          setError("Add the member's email to convert this lead.");
+          return;
+        }
+        await setLeadEmail(apiFetch, id, lead.version, email);
+        // Keep the new email and version, so a retry after a failed conversion does not re-send a stale version.
+        setLead(await getLead(apiFetch, id));
+      }
+      const data = await convertLead(apiFetch, id, confirmExistingMemberId);
       setConfirmMatchOpen(false);
-      setFeedback(
-        data.linkedExisting
-          ? "Lead linked to existing member record."
-          : "Lead converted cleanly to a new member record.",
-      );
-      await load();
+      // The join flow continues with the plan for the new (or linked) member.
+      router.push(joinHref("plan", { memberId: data.memberId, leadId: id }));
     } catch (err) {
       if (err instanceof ApiProblemError && err.status === 409 && lead?.matchingExistingMembers.length) {
         setConfirmMatchOpen(true);
@@ -143,7 +137,7 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
   if (demo) {
     return (
       <Card>
-        <CardTitle>Lead Detail (Demo)</CardTitle>
+        <CardTitle>Lead detail (Demo)</CardTitle>
         <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Lead conversion runs in server mode.</p>
       </Card>
     );
@@ -152,8 +146,17 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
   if (!lead) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Lead Detail" backHref="/leads" backLabel="Leads" />
-        {error ? <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">{error}</p> : <p className="text-sm">Loading lead...</p>}
+        <PageHeader title="Lead detail" backHref="/leads" />
+        {error ? (
+          <p
+            role="alert"
+            className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+          >
+            {error}
+          </p>
+        ) : (
+          <p className="text-sm">Loading lead...</p>
+        )}
       </div>
     );
   }
@@ -185,35 +188,74 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
     <div className="space-y-6">
       <PageHeader
         title={`${lead.firstName} ${lead.lastName}`}
-        subtitle={`${lead.phone}${lead.email ? ` · ${lead.email}` : ""} · Source: ${lead.source}`}
-        backHref="/leads"
-        backLabel="Leads"
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <StatusBadge tone={lead.stage === "won" ? "active" : lead.stage === "lost" ? "danger" : "scheduled"} label={lead.stage.replaceAll("_", " ")} />
-          </div>
+        subtitle={`${lead.phone}${lead.email ? ` · ${lead.email}` : ""} · Source: ${formatStatus(lead.source)}`}
+        breadcrumbs={[
+          { label: "Members", href: "/members" },
+          { label: "Leads", href: "/leads" },
+          { label: `${lead.firstName} ${lead.lastName}` },
+        ]}
+        status={
+          <StatusBadge
+            tone={lead.stage === "won" ? "active" : lead.stage === "lost" ? "danger" : "scheduled"}
+            label={formatStatus(lead.stage)}
+          />
         }
       />
 
-      {error ? <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">{error}</p> : null}
-      {feedback ? <p role="status" className="rounded-md bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">{feedback}</p> : null}
+      {error ? (
+        <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          {error}
+        </p>
+      ) : null}
+      {feedback ? (
+        <p
+          role="status"
+          className="rounded-md bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
+          {feedback}
+        </p>
+      ) : null}
 
       {lead.convertedMemberId ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-[var(--color-success)]/35 bg-[var(--color-success-bg)]">
           <p className="text-sm font-medium text-[var(--color-success-text)]">Converted to member record.</p>
-          <Button asChild>
-            <Link href={`/members/${lead.convertedMemberId}`}>Open member profile</Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button asChild variant="secondary">
+              <Link href={`/members/view?id=${encodeURIComponent(lead.convertedMemberId)}`}>Open member profile</Link>
+            </Button>
+            <Button asChild>
+              <Link href={joinHref("plan", { memberId: lead.convertedMemberId, leadId: id })}>Enroll in a plan</Link>
+            </Button>
+          </div>
         </Card>
       ) : (
         <Card className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <CardTitle>Convert to Member</CardTitle>
+            <CardTitle>Convert to member</CardTitle>
             <p className="text-xs text-[var(--color-text-secondary)]">
               {matchedMember
                 ? `Existing member phone match detected: ${matchedMember.displayName} (${matchedMember.memberCode}).`
-                : "Creates a new active member record atomically."}
+                : "Creates the member from this lead, then continues to plan, payment and invoice."}
             </p>
+            {!matchedMember && !lead.email ? (
+              <div className="mt-3 max-w-sm">
+                <label htmlFor="convert-email" className="mb-1 block text-xs font-medium">
+                  Member email
+                  <RequiredMark />
+                </label>
+                <input
+                  id="convert-email"
+                  type="email"
+                  value={convertEmail}
+                  onChange={(e) => setConvertEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm"
+                />
+                <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+                  This lead has no email. Members need one; it is saved to the lead too.
+                </p>
+              </div>
+            ) : null}
           </div>
           <Button
             type="button"
@@ -222,68 +264,69 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
               else void handleConvert(null);
             }}
           >
-            {matchedMember ? `Link to ${matchedMember.memberCode}` : "Convert lead"}
+            {matchedMember ? `Link to ${matchedMember.memberCode} & enroll` : "Convert & enroll"}
           </Button>
         </Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {allowedNextStages.length > 0 ? (
-        <Card>
-          <CardTitle className="mb-3">Transition Stage</CardTitle>
-          <form onSubmit={handleStageChange} className="space-y-3">
-            <div>
-              <label htmlFor="stage-sel" className="mb-1 block text-xs font-medium">
-                Target stage
-              </label>
-              <select
-                id="stage-sel"
-                value={effectiveNextStage}
-                onChange={(e) => setNextStage(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-              >
-                {allowedNextStages.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {effectiveNextStage === "trial_booked" ? (
+          <Card>
+            <CardTitle className="mb-3">Transition stage</CardTitle>
+            <form onSubmit={handleStageChange} className="space-y-3">
               <div>
-                <label htmlFor="trial-at" className="mb-1 block text-xs font-medium">
-                  Trial appointment date/time
+                <label htmlFor="stage-sel" className="mb-1 block text-xs font-medium">
+                  Target stage
                 </label>
-                <input
-                  id="trial-at"
-                  type="datetime-local"
-                  value={trialAt}
-                  onChange={(e) => setTrialAt(e.target.value)}
+                <select
+                  id="stage-sel"
+                  value={effectiveNextStage}
+                  onChange={(e) => setNextStage(e.target.value)}
                   className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-                />
+                >
+                  {allowedNextStages.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
-            ) : null}
-            {effectiveNextStage === "lost" ? (
-              <div>
-                <label htmlFor="lost-reason" className="mb-1 block text-xs font-medium">
-                  Lost reason (required)
-                </label>
-                <input
-                  id="lost-reason"
-                  required
-                  value={lostReason}
-                  onChange={(e) => setLostReason(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-                />
-              </div>
-            ) : null}
-            <Button type="submit">Update stage</Button>
-          </form>
-        </Card>
+              {effectiveNextStage === "trial_booked" ? (
+                <div>
+                  <label htmlFor="trial-at" className="mb-1 block text-xs font-medium">
+                    Trial appointment date/time
+                  </label>
+                  <input
+                    id="trial-at"
+                    type="datetime-local"
+                    value={trialAt}
+                    onChange={(e) => setTrialAt(e.target.value)}
+                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  />
+                </div>
+              ) : null}
+              {effectiveNextStage === "lost" ? (
+                <div>
+                  <label htmlFor="lost-reason" className="mb-1 block text-xs font-medium">
+                    Lost reason
+                    <RequiredMark />
+                  </label>
+                  <input
+                    id="lost-reason"
+                    required
+                    value={lostReason}
+                    onChange={(e) => setLostReason(e.target.value)}
+                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  />
+                </div>
+              ) : null}
+              <Button type="submit">Update stage</Button>
+            </form>
+          </Card>
         ) : null}
 
         <Card>
-          <CardTitle className="mb-3">Log Activity</CardTitle>
+          <CardTitle className="mb-3">Log activity</CardTitle>
           <form onSubmit={handleAddActivity} className="space-y-3">
             <div>
               <label htmlFor="act-type" className="mb-1 block text-xs font-medium">
@@ -302,7 +345,8 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
             </div>
             <div>
               <label htmlFor="act-note" className="mb-1 block text-xs font-medium">
-                Note (required)
+                Note
+                <RequiredMark />
               </label>
               <input
                 id="act-note"
@@ -320,15 +364,17 @@ export default function LeadDetailScreen({ params }: { params: Promise<{ id: str
       </div>
 
       <Card>
-        <CardTitle className="mb-3">Activity Timeline</CardTitle>
+        <CardTitle className="mb-3">Activity timeline</CardTitle>
         <ul className="space-y-2 text-sm">
           {lead.activities.map((a) => (
             <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-[var(--color-border)] pb-2">
               <div>
-                <span className="font-semibold capitalize">{a.type.replaceAll("_", " ")}: </span>
-                <span>{a.note}</span>
+                <span className="font-semibold capitalize">{formatStatus(a.type)}: </span>
+                <span>{describeLeadActivity(a.type, a.note)}</span>
               </div>
-              <span className="font-mono text-xs text-[var(--color-text-secondary)]">{a.occurredAt.slice(0, 19).replace("T", " ")}</span>
+              <span className="font-mono text-xs text-[var(--color-text-secondary)]">
+                {zonedTimestamp(a.occurredAt, timeZone)}
+              </span>
             </li>
           ))}
         </ul>

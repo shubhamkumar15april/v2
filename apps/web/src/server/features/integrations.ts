@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { branch } from "./branches";
 import { desk, management, owners, staff } from "../domain/access";
 import { gymDay } from "../domain/dates";
-import { identify, type Context, type Route } from "../api/context";
+import { created, identify, type Context, type Route } from "../api/context";
 import { csvDownload } from "../api/csv";
 import { choice, day, json, limit, object, optional, queryKeys, readBoundedText, string } from "../api/input";
 import { conflict, invalid, Problem } from "../api/problem";
@@ -20,13 +20,78 @@ import {
   encryptProviderSecret,
   maskProviderSecret,
   normalizeProviderEndpointUrl,
-  verifyHmacWebhookSignature,
+  RAZORPAY_SIGNATURE_HEADER,
+  verifyRazorpaySignature,
 } from "../platform/provider-crypto";
 import { audit } from "../services/audit";
 import { throttle } from "./identity/credentials";
 import { member } from "./members";
+import { verifyOwnerStepUp } from "./identity/mfa";
 
 const CATEGORIES = ["payment", "messaging", "accounting"] as const;
+/** Payments are collected through Razorpay only. */
+const PAYMENT_PROVIDER = "razorpay";
+/** Razorpay events that mean money was captured; anything else is recorded as unmatched. */
+const CAPTURE_EVENTS = new Set(["payment.captured", "order.paid", "payment_link.paid"]);
+
+function entity(value: unknown, key: string): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const wrapper = (value as Record<string, unknown>)[key];
+  if (!wrapper || typeof wrapper !== "object" || Array.isArray(wrapper)) return null;
+  const inner = (wrapper as Record<string, unknown>).entity;
+  return inner && typeof inner === "object" && !Array.isArray(inner) ? (inner as Record<string, unknown>) : null;
+}
+
+function text(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed && trimmed.length <= max ? trimmed : null;
+}
+
+/** Razorpay sends `notes` as an object, or as [] when empty. */
+function notesOf(value: Record<string, unknown> | null): Record<string, unknown> {
+  const notes = value?.notes;
+  return notes && typeof notes === "object" && !Array.isArray(notes) ? (notes as Record<string, unknown>) : {};
+}
+
+export interface RazorpayWebhook {
+  event: string;
+  externalEventId: string;
+  paymentReference: string | null;
+  paymentStatus: string | null;
+  amountMinor: number | null;
+  currency: string | null;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+}
+
+/**
+ * Reads a Razorpay webhook body (`{event, payload:{payment|order|payment_link:{entity}}}`). The event id is derived
+ * from the signed body (event + entity id), never from the unsigned `X-Razorpay-Event-Id` header.
+ * Invoice reference: notes.forge_invoice_id, then notes.forge_invoice_number, order.receipt, payment_link.reference_id.
+ */
+export function parseRazorpayWebhook(parsed: Record<string, unknown>): RazorpayWebhook {
+  const event = string(parsed.event, "event", 64);
+  const payment = entity(parsed.payload, "payment");
+  const order = entity(parsed.payload, "order");
+  const link = entity(parsed.payload, "payment_link");
+  const paymentReference = text(payment?.id, 64);
+  const entityId = paymentReference ?? text(order?.id, 64) ?? text(link?.id, 64);
+  if (!entityId) invalid("Webhook payload has no payment, order or payment link entity.");
+  const amount = payment?.amount;
+  const rawCurrency = text(payment?.currency, 3)?.toUpperCase() ?? null;
+  const notes = { ...notesOf(order), ...notesOf(link), ...notesOf(payment) };
+  return {
+    event,
+    externalEventId: `${event}:${entityId}`,
+    paymentReference,
+    paymentStatus: text(payment?.status, 32),
+    amountMinor: typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0 ? amount : null,
+    currency: rawCurrency && /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : null,
+    invoiceId: text(notes.forge_invoice_id, 64),
+    invoiceNumber: text(notes.forge_invoice_number, 64) ?? text(order?.receipt, 64) ?? text(link?.reference_id, 64),
+  };
+}
 type ProviderCategory = (typeof CATEGORIES)[number];
 
 interface ProviderConnectorRow {
@@ -78,6 +143,9 @@ async function upsertProvider(context: Context) {
   const category = choice(context.params.category, "category", CATEGORIES) as ProviderCategory;
   const input = await json(context);
   const provider = string(input.provider, "provider", 64);
+  if (category === "payment" && provider !== PAYMENT_PROVIDER) {
+    invalid("Only razorpay is supported for payment integration.");
+  }
   const enabled = input.enabled === true;
   const rawEndpoint = optional(input.endpointUrl, "endpointUrl", 500);
   const endpointUrl = rawEndpoint ? normalizeProviderEndpointUrl(rawEndpoint) : null;
@@ -91,6 +159,8 @@ async function upsertProvider(context: Context) {
   const validatedSecret = rawSecret
     ? assertStrongConnectorSecret(rawSecret, 24, `${category} signing / API secret`)
     : null;
+  // The payment connector decides which webhooks can settle invoices: changing it needs Owner step-up.
+  if (category === "payment") await verifyOwnerStepUp(context, input, "provider.payment.update");
 
   return context.db.transaction(async () => {
     const existing = await context.db.one<ProviderConnectorRow>(
@@ -98,7 +168,12 @@ async function upsertProvider(context: Context) {
        FROM forge.provider_connectors WHERE branch_id=$1 AND category=$2 FOR UPDATE`,
       [b.id, category],
     );
-    if ((category === "payment" || category === "messaging") && enabled && !validatedSecret && !existing?.secret_ciphertext) {
+    if (
+      (category === "payment" || category === "messaging") &&
+      enabled &&
+      !validatedSecret &&
+      !existing?.secret_ciphertext
+    ) {
       invalid(`A webhook/API signing secret is required to enable ${category} integration.`);
     }
 
@@ -126,7 +201,18 @@ async function upsertProvider(context: Context) {
          updated_at = excluded.updated_at
        RETURNING branch_id, category, provider, endpoint_url, secret_mask, config_json,
          enabled, last_verified_at, last_error, version, updated_at`,
-      [b.id, category, provider, endpointUrl, ciphertext, mask, JSON.stringify(configObj), enabled, (existing?.version ?? 0) + 1, actor.userId],
+      [
+        b.id,
+        category,
+        provider,
+        endpointUrl,
+        ciphertext,
+        mask,
+        JSON.stringify(configObj),
+        enabled,
+        (existing?.version ?? 0) + 1,
+        actor.userId,
+      ],
     );
 
     await audit(context, "integration.provider_updated", "branch", b.id, {
@@ -283,7 +369,8 @@ async function enqueueReminder(context: Context) {
   );
 
   if (!inserted) {
-    return { status: 200, body: { deduplicated: true, idempotencyKey } };
+    // A plain body is a 200; returning a { status, body } object here would be serialized as the body itself.
+    return { deduplicated: true, idempotencyKey };
   }
 
   await audit(context, "reminder.enqueued", "reminder_job", jobId, {
@@ -293,11 +380,7 @@ async function enqueueReminder(context: Context) {
     status: initialStatus,
   });
 
-  return {
-    status: 201,
-    location: `/api/v1/integrations/reminders`,
-    body: { id: jobId, status: initialStatus, optedIn, recipient },
-  };
+  return created(context, "/integrations/reminders", { id: jobId, status: initialStatus, optedIn, recipient });
 }
 
 async function dispatchDueReminders(context: Context) {
@@ -371,7 +454,7 @@ async function dispatchDueReminders(context: Context) {
       const body = await readBoundedJsonResponse<{ deliveryId?: string; id?: string; message?: string }>(
         response,
         65_536,
-      ).catch(() => ({} as { deliveryId?: string; id?: string; message?: string }));
+      ).catch(() => ({}) as { deliveryId?: string; id?: string; message?: string });
       if (!response.ok) {
         throw new Error(body.message || `Gateway returned HTTP ${response.status}`);
       }
@@ -430,29 +513,13 @@ async function receivePaymentWebhook(context: Context) {
     "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='payment'",
     [branchId],
   );
-  if (!connector?.enabled || !connector.secret_ciphertext) {
+  if (!connector?.enabled || !connector.secret_ciphertext || connector.provider !== PAYMENT_PROVIDER) {
     await rejectWebhook();
   }
 
   const activeConnector = connector!;
-  const providerKey = activeConnector.provider.toLowerCase();
-  const signatureHeader =
-    providerKey === "stripe"
-      ? (context.request.headers.get("Stripe-Signature") ?? "")
-      : providerKey === "razorpay"
-        ? (context.request.headers.get("X-Razorpay-Signature") ?? "")
-        : (context.request.headers.get("X-Forge-Signature") ?? "");
-  const timestampHeader = context.request.headers.get("X-Forge-Timestamp");
   const signingSecret = decryptProviderSecret(activeConnector.secret_ciphertext!, `provider:${branchId}:payment`);
-
-  const signatureVerified = verifyHmacWebhookSignature({
-    rawBody,
-    signatureHeader,
-    secret: signingSecret,
-    timestampHeader,
-    requireTimestamp: providerKey !== "razorpay",
-  });
-  if (!signatureVerified) {
+  if (!verifyRazorpaySignature(rawBody, context.request.headers.get(RAZORPAY_SIGNATURE_HEADER), signingSecret)) {
     await rejectWebhook();
   }
 
@@ -463,13 +530,11 @@ async function receivePaymentWebhook(context: Context) {
     invalid("Webhook body must be valid JSON.");
   }
 
-  const externalEventId = string(parsed.eventId ?? parsed.id, "eventId", 128);
-  const eventType = string(parsed.eventType ?? parsed.event ?? "payment.captured", "eventType", 64);
-  const invoiceNumber = optional(parsed.invoiceNumber, "invoiceNumber", 64);
-  const invoiceId = optional(parsed.invoiceId, "invoiceId", 64);
-  const amountMinor = parsed.amountMinor == null ? null : Number(parsed.amountMinor);
-  const currency = parsed.currency ? String(parsed.currency).slice(0, 3).toUpperCase() : null;
-  const externalRef = optional(parsed.paymentReference ?? externalEventId, "paymentReference", 128);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) invalid("Webhook body must be a JSON object.");
+  const hook = parseRazorpayWebhook(parsed);
+  const { externalEventId, invoiceId, invoiceNumber, amountMinor, currency } = hook;
+  const eventType = hook.event;
+  const externalRef = hook.paymentReference;
 
   return context.db.transaction(async () => {
     const webhookId = id("pwh");
@@ -487,7 +552,7 @@ async function receivePaymentWebhook(context: Context) {
         externalEventId,
         eventType,
         invoiceId,
-        Number.isSafeInteger(amountMinor) && amountMinor! > 0 ? amountMinor : null,
+        amountMinor,
         currency,
         JSON.stringify({ eventType, invoiceNumber, invoiceId, externalRef }),
       ],
@@ -499,13 +564,14 @@ async function receivePaymentWebhook(context: Context) {
 
     let matchedInvoiceId: string | null = null;
     let paymentId: string | null = null;
-    let status: "matched" | "unmatched" | "failed" = "unmatched";
+    let status: "matched" | "unmatched" | "duplicate" = "unmatched";
 
     if (
-      (eventType === "payment.captured" || eventType === "payment_intent.succeeded") &&
-      Number.isSafeInteger(amountMinor) &&
-      amountMinor! > 0 &&
-      Boolean(currency) &&
+      CAPTURE_EVENTS.has(eventType) &&
+      hook.paymentStatus === "captured" &&
+      externalRef &&
+      amountMinor !== null &&
+      currency &&
       (invoiceId || invoiceNumber)
     ) {
       const inv = await context.db.one<{
@@ -519,12 +585,24 @@ async function receivePaymentWebhook(context: Context) {
         `SELECT i.id, i.member_id, i.total_minor, i.currency, i.status,
            coalesce((SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.invoice_id=i.id), 0) AS allocated_minor
          FROM forge.invoices i
-         WHERE i.branch_id=$1 AND (i.id=$2 OR i.number=$3)
+         WHERE i.branch_id=$1 AND (($2<>'' AND i.id=$2) OR ($2='' AND i.number=$3))
          FOR UPDATE OF i`,
         [branchId, invoiceId ?? "", invoiceNumber ?? ""],
       );
+      // payment.captured and order.paid both carry the same payment: the invoice lock serializes them, so the
+      // second sees the first's row and records a duplicate instead of a second payment.
+      const recorded = inv
+        ? await context.db.one<{ id: string }>(
+            "SELECT id FROM forge.payments WHERE branch_id=$1 AND method=$2 AND external_reference=$3",
+            [branchId, PAYMENT_PROVIDER, externalRef],
+          )
+        : null;
 
-      if (inv && (inv.status === "open" || inv.status === "partially_paid") && currency === inv.currency) {
+      if (recorded) {
+        paymentId = recorded.id;
+        matchedInvoiceId = inv!.id;
+        status = "duplicate";
+      } else if (inv && (inv.status === "open" || inv.status === "partially_paid") && currency === inv.currency) {
         const remainingDue = BigInt(inv.total_minor) - BigInt(inv.allocated_minor);
         const payAmt = BigInt(amountMinor!);
         const allocAmt = payAmt <= remainingDue ? payAmt : remainingDue;
@@ -536,9 +614,9 @@ async function receivePaymentWebhook(context: Context) {
             id: paymentId,
             branch_id: branchId,
             member_id: inv.member_id,
-            amount_minor: amountMinor!,
+            amount_minor: amountMinor,
             currency: inv.currency,
-            method: activeConnector.provider.slice(0, 64),
+            method: PAYMENT_PROVIDER,
             received_at: new Date(),
             external_reference: externalRef,
             recorded_by: `webhook:${activeConnector.provider}`,

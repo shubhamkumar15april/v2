@@ -6,11 +6,12 @@ import { CreditCard, Printer } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
+import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { useDemoStore } from "@/demo/demo-store";
 import type { DemoPayment } from "@/demo/types";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export function DemoInvoiceDetailView({ id }: { id: string }) {
   const { state, getInvoiceAllocatedMinor, getInvoiceOutstandingMinor, voidInvoice, recordPayment } = useDemoStore();
@@ -24,7 +25,7 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
 
   const inv = state.invoices.find((i) => i.id === id);
   if (!inv) {
-    return <PageHeader title="Invoice not found" backHref="/billing" backLabel="Billing" />;
+    return <PageHeader title="Invoice not found" backHref="/billing" />;
   }
 
   const member = state.members.find((m) => m.id === inv.memberId);
@@ -35,12 +36,11 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={inv.number}
-        subtitle={`${member ? `${member.firstName} ${member.lastName}` : inv.memberId} · Issue ${inv.issueDate} · Due ${inv.dueDate}`}
-        backHref="/billing"
-        backLabel="Billing"
+        subtitle={`${member ? `${member.firstName} ${member.lastName}` : inv.memberId} · Issue ${formatDate(inv.issueDate)} · Due ${formatDate(inv.dueDate)}`}
+        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: inv.number }]}
+        status={<StatusBadge {...invoicePaymentStatus(inv.status, outstanding)} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={outstanding === 0 && inv.status !== "void" ? "active" : inv.status === "void" ? "neutral" : "warning"} label={outstanding === 0 && inv.status !== "void" ? "paid" : inv.status} />
             <Button type="button" size="sm" variant="secondary" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Print invoice</span>
@@ -60,7 +60,7 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
             ) : null}
             {member ? (
               <Button asChild size="sm" variant="secondary">
-                <Link href={`/members/${member.id}`}>Member profile →</Link>
+                <Link href={`/members/view?id=${member.id}`}>Member profile →</Link>
               </Button>
             ) : null}
             {(state.activeRole === "owner" || state.activeRole === "manager") && inv.status !== "void" ? (
@@ -73,7 +73,10 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
       />
 
       {feedback ? (
-        <p role="status" className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]">
+        <p
+          role="status"
+          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -159,7 +162,7 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
       ) : null}
 
       <Card>
-        <CardTitle>Lines &amp; Totals</CardTitle>
+        <CardTitle>Lines &amp; totals</CardTitle>
         <ul className="mt-3 space-y-2 text-sm">
           {inv.lines.map((line) => (
             <li key={line.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
@@ -195,12 +198,13 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
         confirmLabel={`Void ${inv.number}`}
         onConfirm={() => {
           const res = voidInvoice(inv.id, voidReason);
-          setFeedback(res.ok ? "Invoice voided." : res.error ?? "Void rejected.");
+          setFeedback(res.ok ? "Invoice voided." : (res.error ?? "Void rejected."));
           setVoidOpen(false);
         }}
       >
         <label htmlFor="void-reason" className="mb-1 block text-xs font-medium">
-          Void reason (required)
+          Void reason
+          <RequiredMark />
         </label>
         <input
           id="void-reason"

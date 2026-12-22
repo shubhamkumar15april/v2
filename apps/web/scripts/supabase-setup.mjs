@@ -32,11 +32,17 @@ try {
   await client.query("BEGIN");
   await client.query("SELECT pg_advisory_xact_lock(hashtext('forge-initial-setup'))");
   if (configureRuntime) {
-    const { rows } = await client.query("SELECT format('ALTER ROLE forge_runtime LOGIN PASSWORD %L', $1::text) AS ddl", [runtimePassword]);
+    const { rows } = await client.query(
+      "SELECT format('ALTER ROLE forge_runtime LOGIN PASSWORD %L', $1::text) AS ddl",
+      [runtimePassword],
+    );
     await client.query(rows[0].ddl);
   }
   if (configureImport) {
-    const { rows } = await client.query("SELECT format('ALTER ROLE forge_importer LOGIN PASSWORD %L', $1::text) AS ddl", [importPassword]);
+    const { rows } = await client.query(
+      "SELECT format('ALTER ROLE forge_importer LOGIN PASSWORD %L', $1::text) AS ddl",
+      [importPassword],
+    );
     await client.query(rows[0].ddl);
   }
   const { rowCount } = await client.query("SELECT 1 FROM forge.branches LIMIT 1");
@@ -53,7 +59,10 @@ try {
   else console.log("Forge already has a branch. No setup token was issued.");
 } catch (error) {
   await client.query("ROLLBACK").catch(() => {});
-  console.error("Forge setup failed. Verify the admin connection and apply the Supabase migrations first.", error?.code ?? "");
+  console.error(
+    "Forge setup failed. Verify the admin connection and apply the Supabase migrations first.",
+    error?.code ?? "",
+  );
   process.exitCode = 1;
 } finally {
   await client.end().catch(() => {});

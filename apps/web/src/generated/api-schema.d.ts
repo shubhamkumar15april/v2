@@ -4,15 +4,14 @@
  */
 
 export interface paths {
-    "/api/v1/health": {
+    "/api/v1/admin/reconciliation-incidents": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Liveness and database connectivity check */
-        get: operations["GetHealth"];
+        get: operations["ListReconciliationIncidents"];
         put?: never;
         post?: never;
         delete?: never;
@@ -21,23 +20,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/setup/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetSetupStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/setup": {
+    "/api/v1/admin/reconciliation-incidents/{id}/resolve": {
         parameters: {
             query?: never;
             header?: never;
@@ -46,23 +29,151 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CompleteSetup"];
+        post: operations["ResolveReconciliationIncident"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/session": {
+    "/api/v1/admin/reconciliation-incidents/run": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["GetSession"];
+        get?: never;
+        put?: never;
+        post: operations["RunReconciliationCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOwnerAlerts"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/announcements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAnnouncements"];
+        put?: never;
+        post: operations["CreateAnnouncement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/announcements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateAnnouncement"];
+        trace?: never;
+    };
+    "/api/v1/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAssets"];
+        put?: never;
+        post: operations["CreateAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assets/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateAsset"];
+        trace?: never;
+    };
+    "/api/v1/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAttendance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/change-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChangePassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -101,7 +212,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/change-password": {
+    "/api/v1/auth/mfa/challenge": {
         parameters: {
             query?: never;
             header?: never;
@@ -110,39 +221,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["ChangePassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/switch-branch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["SwitchBranch"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/mfa/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMfaStatus"];
-        put?: never;
-        post?: never;
+        post: operations["CompleteMfaChallenge"];
         delete?: never;
         options?: never;
         head?: never;
@@ -165,6 +244,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/mfa/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMfaStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/mfa/verify": {
         parameters: {
             query?: never;
@@ -181,7 +276,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/mfa/challenge": {
+    "/api/v1/auth/switch-branch": {
         parameters: {
             query?: never;
             header?: never;
@@ -190,14 +285,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CompleteMfaChallenge"];
+        post: operations["SwitchBranch"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/mfa-reset": {
+    "/api/v1/bookings": {
         parameters: {
             query?: never;
             header?: never;
@@ -206,40 +301,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["ResetUserMfa"];
+        post: operations["CreateBooking"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/overview": {
+    "/api/v1/bookings/{id}/cancel": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["GetOverview"];
+        get?: never;
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/overview/workspace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Overview screen in one request: GET /overview plus insights summary (30d), renewals due, open invoices, classes, plans and recent audit, each subject to its own role rule. */
-        get: operations["GetOverviewWorkspace"];
-        put?: never;
-        post?: never;
+        post: operations["CancelBooking"];
         delete?: never;
         options?: never;
         head?: never;
@@ -262,87 +340,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetSettings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateSettings"];
-        trace?: never;
-    };
-    "/api/v1/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetWorkspacePreferences"];
-        put: operations["UpdateWorkspacePreferences"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/me/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMyPreferences"];
-        put: operations["UpdateMyPreferences"];
-        post?: never;
-        delete: operations["ResetMyPreferences"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListUsers"];
-        put?: never;
-        post: operations["CreateUser"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{id}/branches": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["UpdateUserBranches"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{id}": {
+    "/api/v1/check-ins": {
         parameters: {
             query?: never;
             header?: never;
@@ -351,14 +349,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
+        post: operations["CheckIn"];
         delete?: never;
         options?: never;
         head?: never;
-        patch: operations["UpdateUser"];
+        patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/disable": {
+    "/api/v1/check-ins/overrides": {
         parameters: {
             query?: never;
             header?: never;
@@ -367,14 +365,62 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["DisableUser"];
+        post: operations["OverrideCheckIn"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/enable": {
+    "/api/v1/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListClasses"];
+        put?: never;
+        post: operations["CreateClass"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetClass"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateClass"];
+        trace?: never;
+    };
+    "/api/v1/classes/{id}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListClassBookings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classes/{id}/cancel": {
         parameters: {
             query?: never;
             header?: never;
@@ -383,14 +429,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["EnableUser"];
+        post: operations["CancelClass"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/reset-password": {
+    "/api/v1/consents/{id}/withdraw": {
         parameters: {
             query?: never;
             header?: never;
@@ -399,328 +445,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["ResetUserPassword"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{id}/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListUserSessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/{id}/sessions/{sessionId}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["RevokeUserSession"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/audit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListAuditEvents"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMembers"];
-        put?: never;
-        post: operations["CreateMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMember"];
-        put?: never;
-        post?: never;
-        delete: operations["DeleteMember"];
-        options?: never;
-        head?: never;
-        patch: operations["UpdateMember"];
-        trace?: never;
-    };
-    "/api/v1/members/{id}/workspace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Member screen in one request: GET /members/{id} plus trainers, plans, messaging consent, biometric state and the member's biometric mappings, each subject to its own role rule. */
-        get: operations["GetMemberWorkspace"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/delete-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["CheckMemberDeleteEligibility"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMemberHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ExportMember"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/deletion-requests": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListDeletionRequests"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/anonymize": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AnonymizeMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/trainer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AssignTrainer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/trainers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListTrainers"];
-        put?: never;
-        post: operations["CreateTrainer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/trainers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetTrainer"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateTrainer"];
-        trace?: never;
-    };
-    "/api/v1/trainers/{id}/availability": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListTrainerAvailability"];
-        put?: never;
-        post: operations["CreateTrainerAvailability"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/trainers/{id}/availability/{availabilityId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["DeleteTrainerAvailability"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListPlans"];
-        put?: never;
-        post: operations["CreatePlan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plans/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetPlan"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdatePlan"];
-        trace?: never;
-    };
-    "/api/v1/plans/{id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CreatePlanVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/plans/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ArchivePlan"];
+        post: operations["WithdrawConsent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -743,23 +468,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/renew": {
+    "/api/v1/expenses": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["ListExpenses"];
         put?: never;
-        post: operations["RenewMembership"];
+        post: operations["CreateExpense"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/freeze": {
+    "/api/v1/expenses/{id}/void": {
         parameters: {
             query?: never;
             header?: never;
@@ -768,30 +493,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["FreezeMembership"];
+        post: operations["VoidExpense"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/resume": {
+    "/api/v1/health": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Liveness and database connectivity check */
+        get: operations["GetHealth"];
         put?: never;
-        post: operations["ResumeMembership"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/freezes/{freezeId}/cancel": {
+    "/api/v1/imports/{id}/apply": {
         parameters: {
             query?: never;
             header?: never;
@@ -800,14 +526,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CancelScheduledFreeze"];
+        post: operations["ApplyMemberCsvImport"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/cancel": {
+    "/api/v1/imports/members/preview": {
         parameters: {
             query?: never;
             header?: never;
@@ -816,7 +542,377 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CancelMembership"];
+        post: operations["PreviewMemberCsvImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/attention-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetInsightsAttentionList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetInsightsSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/accounting/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExportAccountingJournal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetBiometricState"];
+        put: operations["UpsertBiometricConnector"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListBiometricCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/device-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LookupBiometricDeviceUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/devices/{serial}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a device command: sync-time sets its clock; pull-logs uploads punch logs, optionally for a fromDate/toDate range. */
+        post: operations["RunBiometricDeviceCommand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/devices/{serial}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Revoke a lost or compromised device (its punches go to review) or reinstate it (its mappings return to pending). */
+        put: operations["SetBiometricDeviceStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/devices/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SyncBiometricDevices"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/mappings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListBiometricMappings"];
+        put?: never;
+        post: operations["CreateBiometricMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/mappings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteBiometricMapping"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/mappings/{id}/resync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResyncBiometricMapping"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/punches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListBiometricPunches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/punches/{id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResolveBiometricPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/punches/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["IngestBiometricPunches"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/biometrics/reconcile-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReconcileAllBiometricMappings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/payments/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListPaymentWebhooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/providers/{category}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpsertProvider"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListReminders"];
+        put?: never;
+        post: operations["EnqueueReminder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/reminders/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DispatchDueReminders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListInventory"];
+        put?: never;
+        post: operations["CreateInventoryItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{id}/movements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RecordInventoryMovement"];
         delete?: never;
         options?: never;
         head?: never;
@@ -865,6 +961,584 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["VoidInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListLeads"];
+        put?: never;
+        post: operations["CreateLead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetLead"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateLead"];
+        trace?: never;
+    };
+    "/api/v1/leads/{id}/activities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AddLeadActivity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/{id}/convert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConvertLead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/{id}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TransitionLeadStage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMaintenanceTasks"];
+        put?: never;
+        post: operations["CreateMaintenanceTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maintenance/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateMaintenanceTask"];
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMyPreferences"];
+        put: operations["UpdateMyPreferences"];
+        post?: never;
+        delete: operations["ResetMyPreferences"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMediaLibrary"];
+        put: operations["SaveMediaLibrary"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/videos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMediaVideos"];
+        put?: never;
+        post: operations["CreateMediaVideo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/videos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteMediaVideo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/videos/{id}/playback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMediaPlayback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/media/videos/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RefreshMediaVideo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMembers"];
+        put?: never;
+        post: operations["CreateMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMember"];
+        put?: never;
+        post?: never;
+        delete: operations["DeleteMember"];
+        options?: never;
+        head?: never;
+        patch: operations["UpdateMember"];
+        trace?: never;
+    };
+    "/api/v1/members/{id}/anonymize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AnonymizeMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/assessments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMemberAssessments"];
+        put?: never;
+        post: operations["CreateMemberAssessment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMemberConsents"];
+        put?: never;
+        post: operations["GrantConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/delete-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["CheckMemberDeleteEligibility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ExportMember"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMemberHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/messaging-consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetMemberMessagingConsent"];
+        put: operations["UpdateMemberMessagingConsent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/privacy-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CreatePrivacyExportArtifact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/trainer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AssignTrainer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/workout-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListMemberWorkoutPlans"];
+        put?: never;
+        post: operations["CreateWorkoutPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Member screen in one request: GET /members/{id} plus trainers, plans, messaging consent, biometric state and the member's biometric mappings, each subject to its own role rule. */
+        get: operations["GetMemberWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/deletion-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListDeletionRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/follow-ups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CreateRenewalFollowUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/follow-ups/{followUpId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CloseRenewalFollowUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/freeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["FreezeMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/freezes/{freezeId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CancelScheduledFreeze"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RenewMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ResumeMembership"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview screen in one request: GET /overview plus insights summary (30d), renewals due, open invoices, classes, plans and recent audit, each subject to its own role rule. */
+        get: operations["GetOverviewWorkspace"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -935,7 +1609,39 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/check-ins": {
+    "/api/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListPlans"];
+        put?: never;
+        post: operations["CreatePlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdatePlan"];
+        trace?: never;
+    };
+    "/api/v1/plans/{id}/archive": {
         parameters: {
             query?: never;
             header?: never;
@@ -944,14 +1650,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CheckIn"];
+        post: operations["ArchivePlan"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/check-ins/overrides": {
+    "/api/v1/plans/{id}/versions": {
         parameters: {
             query?: never;
             header?: never;
@@ -960,21 +1666,21 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["OverrideCheckIn"];
+        post: operations["CreatePlanVersion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/attendance": {
+    "/api/v1/portal/member": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ListAttendance"];
+        get: operations["GetMemberPortal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -983,39 +1689,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/classes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListClasses"];
-        put?: never;
-        post: operations["CreateClass"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/classes/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetClass"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateClass"];
-        trace?: never;
-    };
-    "/api/v1/classes/{id}/cancel": {
+    "/api/v1/portal/member/deletion-request": {
         parameters: {
             query?: never;
             header?: never;
@@ -1024,21 +1698,21 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["CancelClass"];
+        post: operations["RequestOwnDeletion"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/classes/{id}/bookings": {
+    "/api/v1/portal/member/export": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ListClassBookings"];
+        get: operations["ExportOwnMemberPortalData"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1047,32 +1721,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/bookings": {
+    "/api/v1/portal/trainer": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["GetTrainerPortal"];
         put?: never;
-        post: operations["CreateBooking"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/bookings/{id}/cancel": {
+    "/api/v1/preferences": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["GetWorkspacePreferences"];
+        put: operations["UpdateWorkspacePreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/privacy-exports/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["DownloadPrivacyExportArtifact"];
         put?: never;
-        post: operations["CancelBooking"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1087,406 +1777,6 @@ export interface paths {
             cookie?: never;
         };
         get: operations["ListRenewals"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memberships/{id}/follow-ups": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CreateRenewalFollowUp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memberships/{id}/follow-ups/{followUpId}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CloseRenewalFollowUp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListLeads"];
-        put?: never;
-        post: operations["CreateLead"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leads/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetLead"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateLead"];
-        trace?: never;
-    };
-    "/api/v1/leads/{id}/stage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["TransitionLeadStage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leads/{id}/activities": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AddLeadActivity"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/leads/{id}/convert": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ConvertLead"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/workout-plans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMemberWorkoutPlans"];
-        put?: never;
-        post: operations["CreateWorkoutPlan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workout-plans/{id}/versions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CreateWorkoutPlanVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workout-plans/{id}/versions/{versionId}/publish": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PublishWorkoutPlanVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/consents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMemberConsents"];
-        put?: never;
-        post: operations["GrantConsent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/consents/{id}/withdraw": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["WithdrawConsent"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/assessments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMemberAssessments"];
-        put?: never;
-        post: operations["CreateMemberAssessment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/expenses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListExpenses"];
-        put?: never;
-        post: operations["CreateExpense"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/expenses/{id}/void": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["VoidExpense"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/inventory": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListInventory"];
-        put?: never;
-        post: operations["CreateInventoryItem"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/inventory/{id}/movements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["RecordInventoryMovement"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/assets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListAssets"];
-        put?: never;
-        post: operations["CreateAsset"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/assets/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateAsset"];
-        trace?: never;
-    };
-    "/api/v1/maintenance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMaintenanceTasks"];
-        put?: never;
-        post: operations["CreateMaintenanceTask"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/maintenance/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateMaintenanceTask"];
-        trace?: never;
-    };
-    "/api/v1/announcements": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListAnnouncements"];
-        put?: never;
-        post: operations["CreateAnnouncement"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/announcements/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateAnnouncement"];
-        trace?: never;
-    };
-    "/api/v1/insights/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetInsightsSummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/insights/attention-list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetInsightsAttentionList"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1511,7 +1801,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/imports/members/preview": {
+    "/api/v1/retention/confirm-delete": {
         parameters: {
             query?: never;
             header?: never;
@@ -1520,23 +1810,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["PreviewMemberCsvImport"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/imports/{id}/apply": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ApplyMemberCsvImport"];
+        post: operations["ConfirmRetentionDelete"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1575,46 +1849,14 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/retention/confirm-delete": {
+    "/api/v1/session": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        post: operations["ConfirmRetentionDelete"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/privacy-export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CreatePrivacyExportArtifact"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/privacy-exports/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["DownloadPrivacyExportArtifact"];
+        get: operations["GetSession"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1623,14 +1865,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/reconciliation-incidents": {
+    "/api/v1/settings": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ListReconciliationIncidents"];
+        get: operations["GetSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateSettings"];
+        trace?: never;
+    };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CompleteSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetSetupStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1639,247 +1913,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/reconciliation-incidents/run": {
+    "/api/v1/trainers": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["ListTrainers"];
         put?: never;
-        post: operations["RunReconciliationCheck"];
+        post: operations["CreateTrainer"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/reconciliation-incidents/{id}/resolve": {
+    "/api/v1/trainers/{id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        post: operations["ResolveReconciliationIncident"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/portal/member": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMemberPortal"];
+        get: operations["GetTrainer"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        patch: operations["UpdateTrainer"];
         trace?: never;
     };
-    "/api/v1/portal/member/export": {
+    "/api/v1/trainers/{id}/availability": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ExportOwnMemberPortalData"];
+        get: operations["ListTrainerAvailability"];
         put?: never;
-        post?: never;
+        post: operations["CreateTrainerAvailability"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/portal/member/deletion-request": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["RequestOwnDeletion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/portal/trainer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetTrainerPortal"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetBiometricState"];
-        put: operations["UpsertBiometricConnector"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/devices/sync": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["SyncBiometricDevices"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/devices/{serial}/sync-time": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["SyncBiometricDeviceTime"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/devices/{serial}/pull-logs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["PullBiometricDeviceLogs"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/devices/{serial}/revoke": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["RevokeBiometricDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/devices/{serial}/reinstate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ReinstateBiometricDevice"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/reconcile-all": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ReconcileAllBiometricMappings"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/commands": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListBiometricCommands"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/mappings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListBiometricMappings"];
-        put?: never;
-        post: operations["CreateBiometricMapping"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/biometrics/mappings/{id}": {
+    "/api/v1/trainers/{id}/availability/{availabilityId}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1889,13 +1971,29 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete: operations["DeleteBiometricMapping"];
+        delete: operations["DeleteTrainerAvailability"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/biometrics/mappings/{id}/resync": {
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListUsers"];
+        put?: never;
+        post: operations["CreateUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1904,14 +2002,30 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["ResyncBiometricMapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateUser"];
+        trace?: never;
+    };
+    "/api/v1/users/{id}/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["UpdateUserBranches"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/biometrics/device-users": {
+    "/api/v1/users/{id}/mfa-reset": {
         parameters: {
             query?: never;
             header?: never;
@@ -1920,21 +2034,37 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["LookupBiometricDeviceUsers"];
+        post: operations["ResetUserMfa"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/biometrics/punches": {
+    "/api/v1/users/{id}/reset-password": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ListBiometricPunches"];
+        get?: never;
+        put?: never;
+        post: operations["ResetUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListUserSessions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1943,7 +2073,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/biometrics/punches/ingest": {
+    "/api/v1/users/{id}/sessions/{sessionId}/revoke": {
         parameters: {
             query?: never;
             header?: never;
@@ -1952,14 +2082,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["IngestBiometricPunches"];
+        post: operations["RevokeUserSession"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/biometrics/punches/{id}/resolve": {
+    "/api/v1/users/{id}/status": {
         parameters: {
             query?: never;
             header?: never;
@@ -1967,23 +2097,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        post: operations["ResolveBiometricPunch"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/providers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListProviders"];
-        put?: never;
+        /** Enable an account, or disable it and revoke its sessions (status: active | disabled). */
+        put: operations["SetUserStatus"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1991,55 +2106,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/providers/{category}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["UpsertProvider"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/messaging-consent": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMemberMessagingConsent"];
-        put: operations["UpdateMemberMessagingConsent"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/reminders": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListReminders"];
-        put?: never;
-        post: operations["EnqueueReminder"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/reminders/dispatch": {
+    "/api/v1/webhooks/media/{token}": {
         parameters: {
             query?: never;
             header?: never;
@@ -2048,7 +2115,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["DispatchDueReminders"];
+        post: operations["ReceiveMediaWebhook"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2071,14 +2138,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/payments/webhooks": {
+    "/api/v1/workout-plans/{id}/versions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ListPaymentWebhooks"];
+        get?: never;
+        put?: never;
+        post: operations["CreateWorkoutPlanVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workout-plans/{id}/versions/{versionId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublishWorkoutPlanVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/check-ins/{id}/check-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CheckOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/occupancy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOccupancy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2087,16 +2202,288 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/accounting/export": {
+    "/api/v1/members/{id}/suspensions": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get: operations["ExportAccountingJournal"];
+        get: operations["ListMemberSuspensions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SuspendMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReactivateMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/inactive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListInactiveMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/complaints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListComplaints"];
+        put?: never;
+        post: operations["CreateComplaint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/complaints/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateComplaint"];
+        trace?: never;
+    };
+    "/api/v1/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListShifts"];
+        put?: never;
+        post: operations["CreateShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shifts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["DeleteShift"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-desk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetCashDesk"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-desk/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["OpenCashDesk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cash-desk/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CloseCashDesk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sales/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetSaleCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/{id}/sale-price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SetInventorySalePrice"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["CreateSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/change-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ChangeMembershipPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}/auto-renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SetMembershipAutoRenew"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/renewals/auto-run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RunAutoRenewals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/overdue-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["QueueOverdueReminders"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2330,6 +2717,9 @@ export interface components {
             planVersionId: string;
             startDate: string;
             trainerId: null | string;
+            /** Format: int64 */
+            discountMinor?: null | number;
+            discountReason?: null | string;
         };
         FreezeMembershipRequest: {
             startDate: string;
@@ -2448,10 +2838,15 @@ export interface components {
             amountMinor: number | string;
             reason: string;
             deallocations: null | components["schemas"]["PaymentAllocationInput"][];
+            currentPassword: string;
+            totpCode?: string;
         };
         RenewMembershipRequest: {
             planVersionId: string;
             startDate: null | string;
+            /** Format: int64 */
+            discountMinor?: null | number;
+            discountReason?: null | string;
         };
         ResolveIncidentRequest: {
             resolutionNote: string;
@@ -2459,15 +2854,15 @@ export interface components {
         ResumeMembershipRequest: {
             reason: null | string;
         };
+        /** @description `GET /session`. */
         SessionResponseDto: {
             authenticated: boolean;
             user: null | components["schemas"]["SessionUserDto"];
-            csrfToken: string;
+            branchId: null | string;
+            branchName: null | string;
             expiresAt: null | string;
-            /** @default false */
+            csrfToken: string;
             mustChangePassword: boolean;
-            branchId?: null | string;
-            branchName?: null | string;
         };
         SessionUserDto: {
             id: string;
@@ -2521,6 +2916,2196 @@ export interface components {
         VoidInvoiceRequest: {
             reason: string;
         };
+        ExpenseDto: {
+            id: string;
+            category: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            expenseDate: string;
+            createdAt: string;
+            supplier: string;
+            reference: null | string;
+            reversesExpenseId: null | string;
+            reversalReason: null | string;
+        };
+        ExpensePageDto: {
+            items: components["schemas"]["ExpenseDto"][];
+            /** Format: int64 */
+            netTotalMinor: number;
+            nextCursor: null | string;
+        };
+        ExpenseCreatedDto: {
+            id: string;
+            category: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            expenseDate: string;
+        };
+        ExpenseReversedDto: {
+            id: string;
+            reversesExpenseId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            reversalReason: string;
+        };
+        InventoryItemDto: {
+            id: string;
+            name: string;
+            category: string;
+            unit: string;
+            /** Format: int32 */
+            reorderThreshold: number;
+            supplier: string;
+            /** Format: int64 */
+            unitCostMinor: number;
+            currency: string;
+            /** Format: int32 */
+            version: number;
+            /** Format: int64 */
+            onHand: number;
+            status: string;
+        };
+        InventoryPageDto: {
+            items: components["schemas"]["InventoryItemDto"][];
+            nextCursor: null | string;
+        };
+        InventoryItemCreatedDto: {
+            id: string;
+            name: string;
+            /** Format: int64 */
+            onHand: number;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        InventoryMovementDto: {
+            movementId: string;
+            itemId: string;
+            /** Format: int64 */
+            onHand: number;
+            status: string;
+        };
+        AssetSummaryDto: {
+            id: string;
+            assetTag: string;
+            name: string;
+            location: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            serialNumber: null | string;
+        };
+        AssetPageDto: {
+            items: components["schemas"]["AssetSummaryDto"][];
+            nextCursor: null | string;
+        };
+        AssetDto: {
+            id: string;
+            assetTag: string;
+            name: string;
+            location: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        MaintenanceTaskDto: {
+            id: string;
+            assetId: string;
+            description: string;
+            dueOn: string;
+            status: string;
+            assigneeUserId: null | string;
+            overdue: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        MaintenanceTaskPageDto: {
+            items: components["schemas"]["MaintenanceTaskDto"][];
+            nextCursor: null | string;
+        };
+        MaintenanceTaskCreatedDto: {
+            id: string;
+            assetId: string;
+            description: string;
+            dueOn: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        MaintenanceTaskUpdatedDto: {
+            id: string;
+            status: string;
+            assigneeUserId: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        TrainerDto: {
+            id: string;
+            name: string;
+            specialty: string;
+            phone: null | string;
+            email: null | string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        TrainerPageDto: {
+            items: components["schemas"]["TrainerDto"][];
+            nextCursor: null | string;
+        };
+        TrainerAvailabilityDto: {
+            id: string;
+            startsAt: string;
+            endsAt: string;
+        };
+        TrainerDetailDto: {
+            id: string;
+            name: string;
+            specialty: string;
+            phone: null | string;
+            email: null | string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            availability: components["schemas"]["TrainerAvailabilityDto"][];
+        };
+        TrainerAvailabilityListDto: {
+            items: components["schemas"]["TrainerAvailabilityDto"][];
+        };
+        PlanDto: {
+            id: string;
+            name: string;
+            description: string;
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        PlanVersionDto: {
+            id: string;
+            /** Format: int32 */
+            versionNo: number;
+            /** Format: int32 */
+            durationDays: number;
+            /** Format: double */
+            priceMinor: number;
+            currency: string;
+            freezeAllowed: boolean;
+            /** Format: int32 */
+            maxFreezeDays: number;
+            effectiveFrom: string;
+        };
+        PlanSummaryDto: {
+            id: string;
+            name: string;
+            description: string;
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+            versions: components["schemas"]["PlanVersionDto"][];
+        };
+        PlanPageDto: {
+            items: components["schemas"]["PlanSummaryDto"][];
+            nextCursor: null | string;
+        };
+        PlanDetailDto: {
+            id: string;
+            name: string;
+            description: string;
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+            versions: components["schemas"]["PlanVersionDto"][];
+        };
+        PlanVersionSummaryDto: {
+            id: string;
+            /** Format: int32 */
+            versionNo: number;
+            /** Format: int64 */
+            durationDays: number;
+            /** Format: int64 */
+            priceMinor: number;
+            currency: string;
+        };
+        PlanCreatedDto: {
+            id: string;
+            name: string;
+            active: boolean;
+            /** Format: int32 */
+            version: number;
+            currentVersion: components["schemas"]["PlanVersionSummaryDto"];
+        };
+        PlanVersionCreatedDto: {
+            id: string;
+            planId: string;
+            /** Format: int32 */
+            versionNo: number;
+            /** Format: int64 */
+            durationDays: number;
+            /** Format: int64 */
+            priceMinor: number;
+            currency: string;
+            freezeAllowed: boolean;
+            /** Format: int64 */
+            maxFreezeDays: number;
+            effectiveFrom: string;
+        };
+        PlanArchivedDto: {
+            id: string;
+            active: boolean;
+        };
+        LeadSummaryDto: {
+            id: string;
+            firstName: string;
+            lastName: string;
+            phone: string;
+            email: null | string;
+            source: string;
+            stage: string;
+            followUpOn: null | string;
+            ownerUserId: null | string;
+            convertedMemberId: null | string;
+            /** Format: int32 */
+            version: number;
+            createdAt: string;
+        };
+        LeadPageDto: {
+            items: components["schemas"]["LeadSummaryDto"][];
+            funnel: {
+                [key: string]: number;
+            };
+            nextCursor: null | string;
+        };
+        LeadActivityDto: {
+            id: string;
+            type: string;
+            note: string;
+            occurredAt: string;
+            actorUserId: null | string;
+        };
+        LeadMemberMatchDto: {
+            id: string;
+            memberCode: string;
+            displayName: string;
+        };
+        LeadDetailDto: {
+            id: string;
+            firstName: string;
+            lastName: string;
+            phone: string;
+            email: null | string;
+            source: string;
+            stage: string;
+            followUpOn: null | string;
+            ownerUserId: null | string;
+            convertedMemberId: null | string;
+            /** Format: int32 */
+            version: number;
+            lostReason: null | string;
+            trialAt: null | string;
+            activities: components["schemas"]["LeadActivityDto"][];
+            matchingExistingMembers: components["schemas"]["LeadMemberMatchDto"][];
+        };
+        LeadDto: {
+            id: string;
+            firstName: string;
+            lastName: string;
+            phone: string;
+            email: null | string;
+            source: string;
+            stage: string;
+            /** Format: int32 */
+            version: number;
+        };
+        LeadStageChangedDto: {
+            id: string;
+            stage: string;
+            /** Format: int32 */
+            version: number;
+        };
+        LeadActivityCreatedDto: {
+            id: string;
+            type: string;
+            note: string;
+            occurredAt: string;
+        };
+        RenewalOpenFollowUpDto: {
+            id: string;
+            outcome: string;
+            note: string;
+            followUpOn: null | string;
+        };
+        RenewalDto: {
+            membershipId: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            startDate: string;
+            endDate: string;
+            status: string;
+            openFollowUp: null | components["schemas"]["RenewalOpenFollowUpDto"];
+        };
+        RenewalPageDto: {
+            items: components["schemas"]["RenewalDto"][];
+            nextCursor: null | string;
+        };
+        RenewalFollowUpDto: {
+            id: string;
+            membershipId: string;
+            status: string;
+            outcome: string;
+            note: string;
+        };
+        RenewalFollowUpClosedDto: {
+            id: string;
+            membershipId: string;
+            status: string;
+            closedAt: null | string;
+        };
+        ClassDto: {
+            id: string;
+            name: string;
+            trainerId: null | string;
+            startsAt: string;
+            endsAt: string;
+            /** Format: int32 */
+            capacity: number;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            deliveryMode: string;
+            meetingUrl: null | string;
+            location: null | string;
+        };
+        ClassSummaryDto: {
+            id: string;
+            name: string;
+            trainerId: null | string;
+            startsAt: string;
+            endsAt: string;
+            /** Format: int32 */
+            capacity: number;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            deliveryMode: string;
+            meetingUrl: null | string;
+            location: null | string;
+            /** Format: int32 */
+            bookedCount: number;
+            /** Format: int32 */
+            waitlistCount: number;
+        };
+        ClassPageDto: {
+            items: components["schemas"]["ClassSummaryDto"][];
+            nextCursor: null | string;
+        };
+        ClassCancelledDto: {
+            id: string;
+            status: string;
+            affectedMemberIds: string[];
+        };
+        BookingDto: {
+            id: string;
+            branchId: string;
+            classId: string;
+            memberId: string;
+            status: string;
+            /** Format: int32 */
+            waitlistSeq: null | number;
+            skipReason: null | string;
+            lateCancel: boolean;
+            createdBy: string;
+            createdAt: string;
+            cancelledAt: null | string;
+            memberCode: null | string;
+            memberName: null | string;
+        };
+        BookingListDto: {
+            items: components["schemas"]["BookingDto"][];
+        };
+        BookingCancelledDto: {
+            id: string;
+            status: string;
+            lateCancel: boolean;
+            promotedBookingId: null | string;
+        };
+        AttendanceDto: {
+            id: string;
+            memberId: string;
+            memberCode: null | string;
+            memberName: null | string;
+            checkedInAt: string;
+            gymDay: string;
+            source: string;
+            overrideReason: null | string;
+        };
+        AttendancePageDto: {
+            items: components["schemas"]["AttendanceDto"][];
+            nextCursor: null | string;
+        };
+        AnnouncementDto: {
+            id: string;
+            title: string;
+            body: string;
+            audience: string;
+            publishAt: string;
+            expiresAt: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        AnnouncementPageDto: {
+            items: components["schemas"]["AnnouncementDto"][];
+            nextCursor: null | string;
+        };
+        AnnouncementCreatedDto: {
+            id: string;
+            title: string;
+            audience: string;
+            publishAt: string;
+            /** Format: int32 */
+            version: number;
+        };
+        AnnouncementUpdatedDto: {
+            id: string;
+            title: string;
+            /** Format: int32 */
+            version: number;
+        };
+        AttendancePointDto: {
+            day: string;
+            /** Format: int32 */
+            count: number;
+        };
+        InsightsSummaryDto: {
+            period: string;
+            fromDay: string;
+            toDay: string;
+            currency: string;
+            /** Format: int64 */
+            grossPaymentsMinor: number;
+            /** Format: int64 */
+            refundsMinor: number;
+            /** Format: int64 */
+            netCashCollectedMinor: number;
+            /** Format: int64 */
+            netExpensesMinor: number;
+            /** Format: int32 */
+            checkInsCount: number;
+            attendanceSeries: components["schemas"]["AttendancePointDto"][];
+            source: string;
+            limitations: string;
+        };
+        AttentionListDto: {
+            ruleLabel: string;
+            /** Format: int32 */
+            overdueMaintenanceCount: number;
+            /** Format: int32 */
+            openReconciliationIncidentsCount: number;
+            /** Format: int32 */
+            dueLeadFollowUpsCount: number;
+        };
+        ReconciliationIncidentPageDto: {
+            items: components["schemas"]["ReconciliationIncidentDto"][];
+        };
+        ReconciliationRunDto: {
+            /** Format: int32 */
+            detectedCount: number;
+        };
+        ReconciliationIncidentResolvedDto: {
+            id: string;
+            status: string;
+            resolutionNote: null | string;
+        };
+        RetentionDuePageDto: {
+            items: components["schemas"]["RetentionDueDto"][];
+        };
+        LegalHoldDto: {
+            id: string;
+            memberId: string;
+            active: boolean;
+        };
+        RetentionWipeDto: {
+            /** Format: int32 */
+            wipedAssessmentCount: number;
+        };
+        PrivacyExportDto: {
+            id: string;
+            token: string;
+            expiresAt: string;
+        };
+        ReconciliationIncidentDto: {
+            id: string;
+            detectedAt: string;
+            category: string;
+            entityType: string;
+            entityId: string;
+            detailsJson: string;
+            status: string;
+            resolutionNote: null | string;
+        };
+        RetentionDueDto: {
+            memberId: string;
+            memberCode: string;
+            displayName: string;
+            lastMembershipEndDate: null | string;
+            /** Format: int32 */
+            assessmentCount: number;
+            hasLegalHold: boolean;
+        };
+        /** @description The preview response (create_import_preview's JSON). */
+        ImportPreviewDto: {
+            previewId: string;
+            /** Format: int32 */
+            totalRows: number;
+            /** Format: int32 */
+            validRowCount: number;
+            /** Format: int32 */
+            errorCount: number;
+            errors: components["schemas"]["ImportRowErrorDto"][];
+            expiresAt: string;
+        };
+        /** @description The apply response (apply_import_preview's success JSON). */
+        ImportAppliedDto: {
+            /** Format: int32 */
+            createdCount: number;
+            /** Format: int32 */
+            skippedCount: number;
+            duplicateFile: boolean;
+        };
+        ImportRowErrorDto: {
+            /** Format: int32 */
+            rowNumber: number;
+            reason: string;
+        };
+        /** @description GET /overview response. */
+        OverviewDto: {
+            branchId: string;
+            branchName: string;
+            gymDay: string;
+            currency: string;
+            /** Format: int32 */
+            checkInsToday: number;
+            /** Format: int32 */
+            distinctCheckInsToday: number;
+            /** Format: int32 */
+            activeMembers: number;
+            /** Format: int32 */
+            frozenMembers: number;
+            /** Format: int32 */
+            classesToday: number;
+            /** Format: int32 */
+            unassignedClassesTodayCount: number;
+            /** Format: double */
+            outstandingMinor: number;
+            /** Format: int32 */
+            openInvoicesCount: number;
+            /** Format: int32 */
+            renewalsDueCount: number;
+            /** Format: int32 */
+            plansCount: number;
+            /** Format: int32 */
+            overdueMaintenanceCount: number;
+            /** Format: int32 */
+            followUpsDueTodayCount: number;
+            /** Format: int32 */
+            totalBranches: number;
+            limitations: string;
+        };
+        /** @description GET /branches response. */
+        BranchListDto: {
+            currentBranchId: string;
+            items: components["schemas"]["BranchSummaryDto"][];
+        };
+        /** @description POST /branches response. */
+        BranchCreatedDto: {
+            branch: components["schemas"]["CreatedBranchDto"];
+        };
+        /** @description GET/PATCH /settings response. */
+        BranchSettingsDto: {
+            branch: components["schemas"]["SettingsBranchDto"];
+            policiesJson: string;
+            preferencesJson: string;
+            integrations: components["schemas"]["IntegrationStatusDto"][];
+        };
+        /** @description GET/PUT /preferences: the branch's workspace preferences. */
+        WorkspacePreferencesDto: {
+            branchId: string;
+            preferencesJson: string;
+        };
+        /** @description GET/DELETE /me/preferences: the user's effective preferences and the branch default beneath them. */
+        MyPreferencesDto: {
+            branchId: string;
+            userId: string;
+            hasPersonalOverride: boolean;
+            branchPreferencesJson: string;
+            preferencesJson: string;
+        };
+        /** @description PUT /me/preferences response. */
+        MyPreferencesSavedDto: {
+            branchId: string;
+            userId: string;
+            hasPersonalOverride: boolean;
+            preferencesJson: string;
+        };
+        /** @description GET /audit response. */
+        AuditEventPageDto: {
+            items: components["schemas"]["AuditEventDto"][];
+            nextCursor: null | string;
+        };
+        /** @description A branch the signed-in user can switch to. */
+        BranchSummaryDto: {
+            id: string;
+            name: string;
+            timeZone: string;
+            currency: string;
+            defaultCountryCode: string;
+            /** Format: int32 */
+            financialYearStartMonth: number;
+            isDefault: boolean;
+            /** Format: int32 */
+            version: number;
+            isCurrent: boolean;
+            /** Format: int32 */
+            activeMembers: number;
+            /** Format: int32 */
+            staffCount: number;
+        };
+        /** @description The branch created by POST /branches. */
+        CreatedBranchDto: {
+            id: string;
+            name: string;
+            timeZone: string;
+            currency: string;
+            defaultCountryCode: string;
+            /** Format: int32 */
+            financialYearStartMonth: number;
+            isDefault: boolean;
+            /** Format: int32 */
+            activeMembers: number;
+            /** Format: int32 */
+            staffCount: number;
+            isCurrent: boolean;
+        };
+        /** @description The branch fields shown in settings. */
+        SettingsBranchDto: {
+            id: string;
+            name: string;
+            timeZone: string;
+            currency: string;
+            defaultCountryCode: string;
+            /** Format: int32 */
+            financialYearStartMonth: number;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A connector's status line in settings. */
+        IntegrationStatusDto: {
+            name: string;
+            status: string;
+            missing: null | string;
+        };
+        /** @description One audit event; metadata is the stored jsonb as text. */
+        AuditEventDto: {
+            id: string;
+            occurredAt: string;
+            actorUserId: null | string;
+            actorRole: string;
+            action: string;
+            entityType: string;
+            entityId: string;
+            metadataJson: string;
+            requestId: string;
+        };
+        EnrollmentDto: {
+            member: components["schemas"]["EnrolledMemberDto"];
+            membership: components["schemas"]["MembershipSummaryDto"];
+            invoice: components["schemas"]["RecordedInvoiceDto"];
+        };
+        FreezeCreatedDto: {
+            id: string;
+            status: string;
+            startDate: string;
+            plannedResumeDate: string;
+            /** Format: int32 */
+            remainingDays: number;
+        };
+        MembershipResumedDto: {
+            membership: components["schemas"]["ResumedMembershipDto"];
+            freeze: components["schemas"]["ResumedFreezeDto"];
+        };
+        FreezeCancelledDto: {
+            id: string;
+            status: string;
+        };
+        MembershipCancelledDto: {
+            id: string;
+            status: string;
+            endDate: string;
+            cancelEffectiveDate: null | string;
+        };
+        MemberListDto: {
+            items: components["schemas"]["MemberListItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description A member created by Task&lt;CreatedMember&gt; IMemberRecords.CreateAsync(JsonElement input, CancellationToken cancellationToken) (the 201 body of POST /members). */
+        CreatedMemberDto: {
+            id: string;
+            memberCode: string;
+            firstName: string;
+            lastName: string;
+            phone: null | string;
+            email: null | string;
+            notes: null | string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        DeletionRequestListDto: {
+            items: components["schemas"]["DeletionRequestDto"][];
+        };
+        /** @description GET /members/{id}. Trainers do not receive the two balances. */
+        MemberDetailDto: {
+            id: string;
+            memberCode: string;
+            firstName: string;
+            lastName: string;
+            phone: null | string;
+            email: null | string;
+            notes: null | string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            allowDuplicatePhone: boolean;
+            duplicatePhoneReason: null | string;
+            createdAt: string;
+            accessStatus: string;
+            recentAttendance: components["schemas"]["MemberAttendanceDto"][];
+            trainerHistory: components["schemas"]["MemberTrainerHistoryDto"][];
+            upcomingBookings: components["schemas"]["MemberUpcomingBookingDto"][];
+            /** Format: int64 */
+            outstandingMinor: null | number;
+            /** Format: int64 */
+            unallocatedMinor: null | number;
+            currency: string;
+            memberships: components["schemas"]["MemberMembershipDto"][];
+        };
+        MemberUpdatedDto: {
+            id: string;
+            memberCode: string;
+            firstName: string;
+            lastName: string;
+            phone: null | string;
+            email: null | string;
+            notes: null | string;
+            status: string;
+            allowDuplicatePhone: boolean;
+            duplicatePhoneReason: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        MemberDeletedDto: {
+            id: string;
+            memberCode: string;
+            deleted: boolean;
+        };
+        MemberDeleteCheckDto: {
+            id: string;
+            memberCode: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            hasLegalHold: boolean;
+            /** Format: int32 */
+            activeMembershipCount: number;
+            /** Format: int32 */
+            membershipCount: number;
+            /** Format: int32 */
+            nonVoidInvoiceCount: number;
+            /** Format: int32 */
+            invoiceCount: number;
+            /** Format: int64 */
+            outstandingMinor: number;
+            /** Format: int32 */
+            paymentCount: number;
+            /** Format: int32 */
+            refundCount: number;
+            /** Format: int32 */
+            attendanceCount: number;
+            /** Format: int32 */
+            biometricMappingCount: number;
+            hasLinkedPortalAccount: boolean;
+            ownerMfaEnabled: boolean;
+            blockers: string[];
+            eligibleForHardDelete: boolean;
+            eligibleForAnonymize: boolean;
+        };
+        MemberHistoryDto: {
+            memberships: components["schemas"]["MemberMembershipDto"][];
+            events: components["schemas"]["MembershipEventDto"][];
+        };
+        MemberExportDto: {
+            exportedAt: string;
+            member: components["schemas"]["ExportedMemberDto"];
+            memberships: components["schemas"]["MemberMembershipDto"][];
+            invoices: components["schemas"]["ExportedInvoiceDto"][];
+            attendance: components["schemas"]["ExportedAttendanceDto"][];
+        };
+        MemberAnonymizedDto: {
+            id: string;
+            status: string;
+            memberCode: string;
+        };
+        /** @description A trainer assignment (the 201 body of POST /members/{id}/trainer). */
+        TrainerAssignmentDto: {
+            id: string;
+            trainerId: string;
+            assignedFrom: string;
+        };
+        EnrolledMemberDto: {
+            id: string;
+            memberCode: string;
+        };
+        MembershipSummaryDto: {
+            id: string;
+            startDate: string;
+            endDate: string;
+            status: string;
+        };
+        /** @description The invoice summary returned to callers (enrollment and renewal bodies). */
+        RecordedInvoiceDto: {
+            id: string;
+            number: string;
+            /** Format: int64 */
+            totalMinor: number;
+            currency: string;
+            status: string;
+        };
+        ResumedMembershipDto: {
+            id: string;
+            status: string;
+            endDate: string;
+        };
+        ResumedFreezeDto: {
+            id: string;
+            status: string;
+            resumedOn: string;
+            newEndDate: string;
+        };
+        MemberListItemDto: {
+            id: string;
+            memberCode: string;
+            displayName: string;
+            phone: null | string;
+            accessStatus: string;
+            /** Format: int32 */
+            version: number;
+        };
+        DeletionRequestDto: {
+            id: string;
+            memberId: string;
+            status: string;
+            reason: null | string;
+            createdAt: string;
+        };
+        MemberAttendanceDto: {
+            id: string;
+            checkedInAt: string;
+            gymDay: string;
+            source: string;
+        };
+        MemberTrainerHistoryDto: {
+            id: string;
+            trainerId: string;
+            trainerName: null | string;
+            assignedFrom: string;
+            assignedTo: null | string;
+        };
+        MemberUpcomingBookingDto: {
+            id: string;
+            classId: string;
+            className: string;
+            startsAt: string;
+            status: string;
+            /** Format: int32 */
+            waitlistSeq: null | number;
+        };
+        MemberMembershipDto: {
+            id: string;
+            status: string;
+            startDate: string;
+            endDate: string;
+            planName: string;
+            /** Format: int32 */
+            versionNo: number;
+            /** Format: int64 */
+            priceMinor: number;
+            currency: string;
+            cancelEffectiveDate: null | string;
+        };
+        MembershipEventDto: {
+            id: string;
+            membershipId: string;
+            type: string;
+            occurredOn: string;
+            payloadJson: string;
+        };
+        ExportedMemberDto: {
+            id: string;
+            memberCode: string;
+            firstName: string;
+            lastName: string;
+            phone: null | string;
+            email: null | string;
+            status: string;
+        };
+        ExportedInvoiceDto: {
+            id: string;
+            number: string;
+            status: string;
+            /** Format: int64 */
+            totalMinor: number;
+            currency: string;
+        };
+        ExportedAttendanceDto: {
+            id: string;
+            gymDay: string;
+            source: string;
+        };
+        /** @description One page of invoices. */
+        InvoicePageDto: {
+            items: components["schemas"]["InvoiceListItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description `GET /invoices/{id}`. */
+        InvoiceDetailDto: {
+            id: string;
+            number: string;
+            memberId: string;
+            memberCode: null | string;
+            memberName: null | string;
+            issueDate: string;
+            dueDate: string;
+            status: string;
+            /** Format: int64 */
+            totalMinor: number;
+            /** Format: int64 */
+            allocatedMinor: number;
+            /** Format: int64 */
+            outstandingMinor: number;
+            currency: string;
+            /** Format: int32 */
+            version: number;
+            voidReason: null | string;
+            lines: components["schemas"]["InvoiceLineDto"][];
+        };
+        /** @description `POST /invoices/{id}/void`. */
+        InvoiceVoidedDto: {
+            id: string;
+            number: string;
+            status: string;
+            voidReason: string;
+        };
+        /** @description One page of payments. */
+        PaymentPageDto: {
+            items: components["schemas"]["PaymentListItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description `POST /payments`. */
+        PaymentRecordedDto: {
+            payment: components["schemas"]["RecordedPaymentDto"];
+            allocations: components["schemas"]["AllocationDto"][];
+        };
+        /** @description `GET /payments/{id}`. */
+        PaymentDetailDto: {
+            id: string;
+            memberId: string;
+            memberCode: null | string;
+            memberName: null | string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            netAllocatedMinor: number;
+            /** Format: int64 */
+            refundedMinor: number;
+            /** Format: int64 */
+            unallocatedMinor: number;
+            currency: string;
+            method: string;
+            receivedAt: string;
+            externalReference: null | string;
+            allocations: components["schemas"]["PaymentAllocationDto"][];
+            refunds: components["schemas"]["PaymentRefundDto"][];
+            disclaimer: string;
+        };
+        /** @description `POST /payments/{id}/allocate`. */
+        PaymentAllocatedDto: {
+            paymentId: string;
+            /** Format: int64 */
+            unallocatedMinor: number;
+        };
+        /** @description `POST /payments/{id}/refunds`. */
+        PaymentRefundedDto: {
+            refund: components["schemas"]["RefundDto"];
+            negativeAllocations: components["schemas"]["AllocationDto"][];
+            /** Format: int64 */
+            remainingRefundableMinor: number;
+            /** Format: int64 */
+            unallocatedMinor: number;
+        };
+        /** @description An invoice row of `GET /invoices`. */
+        InvoiceListItemDto: {
+            id: string;
+            number: string;
+            memberId: string;
+            memberCode: null | string;
+            memberName: null | string;
+            issueDate: string;
+            dueDate: string;
+            status: string;
+            /** Format: int64 */
+            totalMinor: number;
+            /** Format: int64 */
+            allocatedMinor: number;
+            /** Format: int64 */
+            outstandingMinor: number;
+            currency: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description An invoice line. */
+        InvoiceLineDto: {
+            id: string;
+            invoiceId: string;
+            description: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: int64 */
+            unitPriceMinor: number;
+            /** Format: int64 */
+            amountMinor: number;
+            planVersionId: null | string;
+        };
+        /** @description A payment row of `GET /payments`. */
+        PaymentListItemDto: {
+            id: string;
+            memberId: string;
+            memberCode: null | string;
+            memberName: null | string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            netAllocatedMinor: number;
+            /** Format: int64 */
+            refundedMinor: number;
+            /** Format: int64 */
+            unallocatedMinor: number;
+            currency: string;
+            method: string;
+            receivedAt: string;
+            externalReference: null | string;
+            disclaimer: string;
+        };
+        /** @description The payment part of the 201 body of `POST /payments`. */
+        RecordedPaymentDto: {
+            id: string;
+            memberId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            /** Format: int64 */
+            netAllocatedMinor: number;
+            /** Format: int64 */
+            unallocatedMinor: number;
+            currency: string;
+            method: string;
+        };
+        /** @description A stored allocation as the write responses return it (negative for refund deallocations). */
+        AllocationDto: {
+            invoiceId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            id: string;
+        };
+        /** @description An allocation row of `GET /payments/{id}`. */
+        PaymentAllocationDto: {
+            id: string;
+            invoiceId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            refundId: null | string;
+            reason: null | string;
+        };
+        /** @description A refund row of `GET /payments/{id}`. */
+        PaymentRefundDto: {
+            id: string;
+            /** Format: int64 */
+            amountMinor: number;
+            reason: string;
+            createdAt: string;
+        };
+        /** @description The refund part of `POST /payments/{id}/refunds`. */
+        RefundDto: {
+            id: string;
+            paymentId: string;
+            /** Format: int64 */
+            amountMinor: number;
+            reason: string;
+        };
+        /** @description `GET /setup/status`. */
+        SetupStatusDto: {
+            initialized: boolean;
+        };
+        /** @description `POST /setup`. */
+        SetupCompletedDto: {
+            branch: components["schemas"]["SetupBranchDto"];
+            owner: components["schemas"]["SetupOwnerDto"];
+        };
+        /** @description `POST /auth/login`: either an MFA challenge or a session. */
+        LoginResultDto: {
+            mfaRequired: boolean;
+            mfaChallengeToken: null | string;
+            user: null | components["schemas"]["SessionUserDto"];
+            mustChangePassword: boolean;
+            expiresAt: null | string;
+            csrfToken: string;
+        };
+        /** @description `POST /auth/logout`. */
+        LoggedOutDto: {
+            csrfToken: string;
+        };
+        /** @description `POST /auth/change-password`. */
+        PasswordChangedDto: {
+            changed: boolean;
+            csrfToken: string;
+        };
+        /** @description `POST /auth/switch-branch`. */
+        BranchSwitchedDto: {
+            branchId: string;
+            branchName: string;
+            currency: string;
+            timeZone: string;
+        };
+        /** @description `GET /auth/mfa/status`. */
+        MfaStatusDto: {
+            mfaEnabled: boolean;
+            verifiedAt: null | string;
+            /** Format: int32 */
+            remainingRecoveryCodes: number;
+        };
+        /** @description `POST /auth/mfa/setup`. */
+        MfaSetupDto: {
+            secretBase32: string;
+            otpauthUri: string;
+        };
+        /** @description `POST /auth/mfa/verify`. */
+        MfaEnabledDto: {
+            enabled: boolean;
+            recoveryCodes: string[];
+            csrfToken: string;
+            expiresAt: string;
+        };
+        /** @description A newly issued session (`issue()`). */
+        IssuedSessionDto: {
+            user: components["schemas"]["SessionUserDto"];
+            mustChangePassword: boolean;
+            expiresAt: string;
+            csrfToken: string;
+        };
+        /** @description `POST /users/{id}/mfa-reset`. */
+        MfaResetDto: {
+            reset: boolean;
+        };
+        UserPageDto: {
+            items: components["schemas"]["UserListItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description `POST /users`. */
+        UserCreatedDto: {
+            user: components["schemas"]["CreatedUserDto"];
+            temporaryPassword: string;
+        };
+        /** @description `PUT /users/{id}/branches`. */
+        UserBranchesChangedDto: {
+            id: string;
+            /** Format: int32 */
+            version: number;
+            branchIds: string[];
+        };
+        /** @description `PATCH /users/{id}`. */
+        UserUpdatedDto: {
+            id: string;
+            displayName: string;
+            role: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description `POST /users/{id}/disable|enable`. */
+        UserStatusChangedDto: {
+            id: string;
+            status: string;
+        };
+        /** @description `POST /users/{id}/reset-password`. */
+        UserPasswordResetDto: {
+            id: string;
+            temporaryPassword: string;
+            mustChangePassword: boolean;
+        };
+        /** @description `GET /users/{id}/sessions`. */
+        UserSessionsDto: {
+            items: components["schemas"]["UserSessionDto"][];
+        };
+        /** @description `POST /users/{id}/sessions/{sessionId}/revoke`. */
+        SessionRevokedDto: {
+            revoked: boolean;
+        };
+        SetupBranchDto: {
+            id: string;
+            name: string;
+        };
+        SetupOwnerDto: {
+            id: string;
+            email: string;
+        };
+        /** @description A row of `GET /users`. */
+        UserListItemDto: {
+            id: string;
+            email: string;
+            displayName: string;
+            role: string;
+            status: string;
+            mustChangePassword: boolean;
+            mfaEnabled: boolean;
+            memberId: null | string;
+            trainerId: null | string;
+            /** Format: int32 */
+            version: number;
+            createdAt: string;
+            branchIds: string[];
+        };
+        CreatedUserDto: {
+            id: string;
+            email: string;
+            displayName: string;
+            role: string;
+            status: string;
+            mustChangePassword: boolean;
+            /** Format: int32 */
+            version: number;
+            branchIds: string[];
+        };
+        UserSessionDto: {
+            id: string;
+            sessionId: string;
+            createdAt: string;
+            lastSeenAt: string;
+            idleExpiresAt: string;
+            absoluteExpiresAt: string;
+            clientSummary: null | string;
+        };
+        /** @description A booking as `POST /bookings` returns it (201 when created, 200 when the member already holds one). */
+        BookingCreatedDto: {
+            id: string;
+            classId: string;
+            memberId: string;
+            status: string;
+            /** Format: int32 */
+            waitlistPosition: null | number;
+        };
+        /** @description The 201 body of `POST /check-ins` and `POST /check-ins/overrides`. */
+        CheckInDto: {
+            id: string;
+            memberId: string;
+            checkedInAt: string;
+            gymDay: string;
+            source: string;
+            accessStatus: string;
+            /** Format: int64 */
+            outstandingMinor: number;
+            currency: string;
+        };
+        /** @description `POST /leads/{id}/convert`. */
+        LeadConvertedDto: {
+            leadId: string;
+            memberId: string;
+            linkedExisting: boolean;
+        };
+        WorkoutPlanListDto: {
+            items: components["schemas"]["WorkoutPlanDto"][];
+            disclaimer: string;
+        };
+        WorkoutPlanCreatedDto: {
+            id: string;
+            title: string;
+            draftVersionId: string;
+            /** Format: int32 */
+            versionNo: number;
+        };
+        WorkoutVersionCreatedDto: {
+            id: string;
+            /** Format: int32 */
+            versionNo: number;
+            published: boolean;
+        };
+        WorkoutVersionPublishedDto: {
+            id: string;
+            /** Format: int32 */
+            versionNo: number;
+            published: boolean;
+            publishedAt: string;
+        };
+        ConsentListDto: {
+            items: components["schemas"]["ConsentDto"][];
+        };
+        ConsentGrantedDto: {
+            id: string;
+            memberId: string;
+            purpose: string;
+            grantedAt: string;
+        };
+        ConsentWithdrawnDto: {
+            id: string;
+            withdrawnAt: string;
+        };
+        AssessmentListDto: {
+            hasActiveConsent: boolean;
+            disclaimer: string;
+            items: components["schemas"]["AssessmentDto"][];
+        };
+        AssessmentCreatedDto: {
+            id: string;
+            assessedOn: string;
+            disclaimer: string;
+        };
+        MemberPortalDto: {
+            member: components["schemas"]["PortalMemberDto"];
+            memberships: components["schemas"]["PortalMembershipDto"][];
+            invoices: components["schemas"]["PortalInvoiceDto"][];
+            recentAttendance: components["schemas"]["PortalAttendanceDto"][];
+            upcomingBookings: components["schemas"]["PortalBookingDto"][];
+            announcements: components["schemas"]["PortalAnnouncementDto"][];
+            timeZone: string;
+        };
+        DeletionRequestedDto: {
+            id: string;
+            status: string;
+        };
+        TrainerPortalDto: {
+            trainerId: string;
+            assignedMembers: components["schemas"]["TrainerPortalMemberDto"][];
+            upcomingClasses: components["schemas"]["TrainerPortalClassDto"][];
+            maintenanceTasks: components["schemas"]["TrainerPortalTaskDto"][];
+            announcements: components["schemas"]["TrainerPortalAnnouncementDto"][];
+            timeZone: string;
+        };
+        WorkoutPlanDto: {
+            id: string;
+            title: string;
+            trainerId: string;
+            versions: components["schemas"]["WorkoutVersionDto"][];
+        };
+        ConsentDto: {
+            id: string;
+            purpose: string;
+            evidenceNote: string;
+            grantedAt: string;
+            withdrawnAt: null | string;
+        };
+        AssessmentDto: {
+            id: string;
+            assessedOn: string;
+            assessorUserId: string;
+            measuresJson: string;
+            notes: null | string;
+            consentId: null | string;
+        };
+        PortalMemberDto: {
+            id: string;
+            memberCode: string;
+            firstName: string;
+            lastName: string;
+            phone: null | string;
+            email: null | string;
+            accessStatus: string;
+            currency: string;
+        };
+        PortalMembershipDto: {
+            id: string;
+            status: string;
+            startDate: string;
+            endDate: string;
+            planName: string;
+            /** Format: int32 */
+            versionNo: number;
+            /** Format: int64 */
+            priceMinor: number;
+            currency: string;
+            cancelEffectiveDate: null | string;
+        };
+        PortalInvoiceDto: {
+            id: string;
+            number: string;
+            status: string;
+            /** Format: int64 */
+            totalMinor: number;
+            currency: string;
+            /** Format: int64 */
+            outstandingMinor: number;
+        };
+        PortalAttendanceDto: {
+            id: string;
+            gymDay: string;
+            source: string;
+        };
+        PortalBookingDto: {
+            id: string;
+            classId: string;
+            className: string;
+            startsAt: string;
+            status: string;
+            deliveryMode: string;
+            meetingUrl: null | string;
+            location: null | string;
+        };
+        PortalAnnouncementDto: {
+            id: string;
+            title: string;
+            body: string;
+        };
+        TrainerPortalMemberDto: {
+            id: string;
+            memberCode: string;
+            displayName: string;
+        };
+        TrainerPortalClassDto: {
+            id: string;
+            name: string;
+            startsAt: string;
+            endsAt: string;
+            /** Format: int32 */
+            capacity: number;
+            deliveryMode: string;
+            meetingUrl: null | string;
+            location: null | string;
+            status: string;
+        };
+        TrainerPortalTaskDto: {
+            id: string;
+            description: string;
+            dueOn: string;
+            status: string;
+            /** Format: int32 */
+            version: number;
+        };
+        TrainerPortalAnnouncementDto: {
+            id: string;
+            title: string;
+            body: string;
+            audience: string;
+        };
+        WorkoutVersionDto: {
+            id: string;
+            /** Format: int32 */
+            versionNo: number;
+            contentJson: string;
+            published: boolean;
+            publishedAt: null | string;
+            createdAt: string;
+        };
+        /** @description Overview screen in one request. */
+        OverviewWorkspaceDto: {
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /overview) */
+            overview: null | components["schemas"]["OverviewDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /insights/summary) */
+            insights: null | components["schemas"]["InsightsSummaryDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members) */
+            renewals: null | components["schemas"]["MemberListDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /invoices) */
+            openInvoices: null | components["schemas"]["InvoicePageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /classes) */
+            classes: null | components["schemas"]["ClassPageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /plans) */
+            plans: null | components["schemas"]["PlanPageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /audit) */
+            audit: null | components["schemas"]["AuditEventPageDto"];
+            /** @description Optional feeds that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description Member screen in one request. */
+        MemberWorkspaceDto: {
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members/{id}) */
+            member: null | components["schemas"]["MemberDetailDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /trainers) */
+            trainers: null | components["schemas"]["TrainerPageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /plans) */
+            plans: null | components["schemas"]["PlanPageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members/{id}/messaging-consent) */
+            messagingConsent: null | components["schemas"]["MessagingConsentDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /integrations/biometrics) */
+            biometrics: null | components["schemas"]["BiometricStateDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /integrations/biometrics/mappings) */
+            biometricMappings: null | components["schemas"]["BiometricMappingListDto"];
+            /** @description Optional feeds that failed and are null. */
+            unavailable: string[];
+        };
+        ProviderConnectorListDto: {
+            items: components["schemas"]["ProviderConnectorDto"][];
+        };
+        ProviderConnectorSavedDto: {
+            item: components["schemas"]["ProviderConnectorDto"];
+        };
+        MessagingConsentDto: {
+            smsOptIn: boolean;
+            whatsappOptIn: boolean;
+            emailOptIn: boolean;
+            updatedSource: string;
+            updatedAt: null | string;
+        };
+        MessagingConsentUpdatedDto: {
+            memberId: string;
+            smsOptIn: boolean;
+            whatsappOptIn: boolean;
+            emailOptIn: boolean;
+            updatedSource: string;
+        };
+        ReminderJobListDto: {
+            items: components["schemas"]["ReminderJobDto"][];
+        };
+        ReminderDeduplicatedDto: {
+            deduplicated: boolean;
+            idempotencyKey: null | string;
+        };
+        ReminderQueuedDto: {
+            id: string;
+            status: string;
+            optedIn: boolean;
+            recipient: string;
+        };
+        ReminderDispatchDto: {
+            /** Format: int32 */
+            processed: number;
+            /** Format: int32 */
+            sent: number;
+            /** Format: int32 */
+            retried: number;
+            /** Format: int32 */
+            failed: number;
+        };
+        /** @description A replayed webhook event (already ingested). */
+        PaymentWebhookDuplicateDto: {
+            accepted: boolean;
+            duplicate: boolean;
+            externalEventId: string;
+        };
+        PaymentWebhookEventListDto: {
+            items: components["schemas"]["PaymentWebhookEventDto"][];
+        };
+        ProviderConnectorDto: {
+            category: string;
+            provider: string;
+            endpointUrl: null | string;
+            secretMask: null | string;
+            config: {
+                [key: string]: unknown;
+            };
+            enabled: boolean;
+            lastVerifiedAt: null | string;
+            lastError: null | string;
+            /** Format: int32 */
+            version: number;
+            updatedAt: string;
+        };
+        ReminderJobDto: {
+            id: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            channel: string;
+            templateKey: string;
+            recipient: string;
+            status: string;
+            /** Format: int32 */
+            attemptCount: number;
+            /** Format: int32 */
+            maxAttempts: number;
+            nextAttemptAt: string;
+            providerDeliveryId: null | string;
+            lastError: null | string;
+            createdAt: string;
+            sentAt: null | string;
+        };
+        PaymentWebhookEventDto: {
+            id: string;
+            provider: string;
+            externalEventId: string;
+            eventType: string;
+            signatureVerified: boolean;
+            invoiceId: null | string;
+            paymentId: null | string;
+            /** Format: int64 */
+            amountMinor: null | number;
+            currency: null | string;
+            reconciliationStatus: string;
+            receivedAt: string;
+            processedAt: null | string;
+        };
+        BiometricStateDto: {
+            connector: null | components["schemas"]["BiometricConnectorDto"];
+            devices: components["schemas"]["BiometricDeviceDto"][];
+        };
+        BiometricDevicesSyncedDto: {
+            message: string;
+            /** Format: int32 */
+            syncedCount: number;
+            devices: components["schemas"]["BiometricDeviceDto"][];
+        };
+        BiometricDeviceMessageDto: {
+            serialNumber: string;
+            message: string;
+        };
+        BiometricDeviceRevocationDto: {
+            serialNumber: string;
+            revoked: boolean;
+        };
+        BiometricReconcileSummaryDto: {
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            synced: number;
+            /** Format: int32 */
+            failed: number;
+        };
+        BiometricCommandListDto: {
+            message: string;
+            items: unknown[];
+        };
+        BiometricMappingListDto: {
+            items: components["schemas"]["BiometricMappingDto"][];
+        };
+        BiometricMappingEnrolledDto: {
+            mapping: components["schemas"]["BiometricMappingDto"];
+            synced: boolean;
+            activeAccess: boolean;
+        };
+        BiometricMappingDeletedDto: {
+            deleted: boolean;
+            id: string;
+        };
+        BiometricMappingSavedDto: {
+            mapping: components["schemas"]["BiometricMappingDto"];
+        };
+        BiometricDeviceUserListDto: {
+            message: string;
+            items: components["schemas"]["BiometricDeviceUserDto"][];
+        };
+        BiometricPunchListDto: {
+            items: components["schemas"]["BiometricPunchDto"][];
+        };
+        BiometricIngestSummaryDto: {
+            message: string;
+            fromDate: string;
+            toDate: string;
+            /** Format: int32 */
+            fetched: number;
+            /** Format: int32 */
+            inserted: number;
+            /** Format: int32 */
+            replayedSkipped: number;
+            /** Format: int32 */
+            admitted: number;
+            /** Format: int32 */
+            needsReview: number;
+            /** Format: int32 */
+            cooldownDuplicates: number;
+        };
+        BiometricPunchDismissedDto: {
+            id: string;
+            ingestStatus: string;
+            attendanceId: null | string;
+        };
+        BiometricConnectorDto: {
+            provider: string;
+            baseUrl: string;
+            apiKeyMask: string;
+            allowLanHttp: boolean;
+            enabled: boolean;
+            lastTestedAt: null | string;
+            lastError: null | string;
+            /** Format: int32 */
+            version: number;
+            updatedAt: string;
+        };
+        BiometricDeviceDto: {
+            id: string;
+            /** Format: int32 */
+            vendorDeviceId: null | number;
+            serialNumber: string;
+            deviceName: string;
+            deviceIp: null | string;
+            status: string;
+            /** Format: int32 */
+            userCount: number;
+            /** Format: int32 */
+            faceCount: number;
+            /** Format: int32 */
+            fingerCount: number;
+            lastConnectedAt: null | string;
+            lastLogAt: null | string;
+            lastSyncedAt: string;
+            revokedAt: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        BiometricMappingDto: {
+            id: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            memberStatus: string;
+            accessStatus: string;
+            deviceSerial: string;
+            deviceName: null | string;
+            deviceRevokedAt: null | string;
+            externalUserId: string;
+            cardNumber: null | string;
+            accessFrom: null | string;
+            accessTo: null | string;
+            syncStatus: string;
+            lastSyncedAt: null | string;
+            lastError: null | string;
+            updatedAt: string;
+        };
+        /** @description A device user as iDMS reports it (vendor field names kept), without the face template itself. */
+        BiometricDeviceUserDto: {
+            /** Format: int64 */
+            RowID: null | number;
+            Name: null | string;
+            UserID: null | string;
+            DeviceID: null | string;
+            AccesstimeFrom: null | string;
+            AccesstimeTo: null | string;
+            UpdatedOn: null | string;
+            hasFaceTemplate: boolean;
+            /** Format: int32 */
+            faceTemplateBytes: number;
+        };
+        BiometricPunchDto: {
+            id: string;
+            deviceSerial: string;
+            deviceName: null | string;
+            externalUserId: string;
+            punchTimeRaw: string;
+            punchAt: string;
+            insertedOnRaw: null | string;
+            inOutMode: null | string;
+            verifyMode: null | string;
+            memberId: null | string;
+            memberCode: null | string;
+            memberName: null | string;
+            attendanceId: null | string;
+            ingestStatus: string;
+            reviewedBy: null | string;
+            reviewedAt: null | string;
+            createdAt: string;
+        };
+        MembershipRenewedDto: {
+            membership: components["schemas"]["MembershipSummaryDto"];
+            invoice: components["schemas"]["RecordedInvoiceDto"];
+        };
+        /** @description GET/PUT /media/library: the branch's Bunny Stream library (keys masked; never returned). */
+        MediaLibraryDto: {
+            configured: boolean;
+            libraryId: null | string;
+            cdnHostname: null | string;
+            apiKeyMask: null | string;
+            tokenKeyMask: null | string;
+            enabled: boolean;
+            webhookConfigured: boolean;
+            /** Format: int32 */
+            version: number;
+            updatedAt: null | string;
+        };
+        /** @description PUT /media/library: string? MediaLibrarySaved.WebhookUrl is returned only when a new webhook token was issued. */
+        MediaLibrarySavedDto: {
+            library: components["schemas"]["MediaLibraryDto"];
+            webhookUrl: null | string;
+        };
+        MediaVideoListDto: {
+            items: components["schemas"]["MediaVideoDto"][];
+        };
+        MediaUploadCreatedDto: {
+            video: components["schemas"]["MediaVideoDto"];
+            upload: components["schemas"]["MediaUploadTicketDto"];
+        };
+        MediaPlaybackDto: {
+            videoId: string;
+            embedUrl: string;
+            expiresAt: string;
+        };
+        MediaVideoDto: {
+            id: string;
+            title: string;
+            kind: string;
+            visibility: string;
+            status: string;
+            /** Format: int32 */
+            durationSeconds: null | number;
+            thumbnailUrl: null | string;
+            createdAt: string;
+            updatedAt: string;
+        };
+        MediaWebhookReceivedDto: {
+            received: boolean;
+        };
+        /** @description The TUS headers the browser sends straight to Bunny (the file never passes through Forge). */
+        MediaUploadTicketDto: {
+            endpoint: string;
+            libraryId: string;
+            videoId: string;
+            /** Format: int64 */
+            expires: number;
+            signature: string;
+        };
+        UserStatusRequest: {
+            /**
+             * @description disabled also revokes the account's sessions.
+             * @enum {string}
+             */
+            status: "active" | "disabled";
+        };
+        BiometricDeviceCommandRequest: {
+            /** @enum {string} */
+            command: "sync-time" | "pull-logs";
+            /** @description pull-logs only: 'YYYY-MM-DD HH:mm' or 'YYYY-MM-DD HH:mm:ss' (device local time). */
+            fromDate?: string | null;
+            /** @description pull-logs only: 'YYYY-MM-DD HH:mm' or 'YYYY-MM-DD HH:mm:ss' (device local time). */
+            toDate?: string | null;
+        };
+        BiometricDeviceStatusRequest: {
+            /** @enum {string} */
+            status: "revoked" | "active";
+            /** @description revoked only; recorded on the device's mappings and in the audit log. */
+            reason?: string | null;
+        };
+        CheckOutDto: {
+            attendanceId: string;
+            memberId: string;
+            checkedInAt: string;
+            checkedOutAt: string;
+        };
+        OccupantDto: {
+            attendanceId: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            checkedInAt: string;
+        };
+        OccupancyDto: {
+            gymDay: string;
+            /** Format: int32 */
+            checkedIn: number;
+            /** Format: int32 */
+            inside: number;
+            present: components["schemas"]["OccupantDto"][];
+        };
+        SuspendMemberRequest: {
+            reason: string;
+        };
+        ReactivateMemberRequest: {
+            note?: null | string;
+        };
+        MemberSuspendedDto: {
+            id: string;
+            memberId: string;
+            reason: string;
+            suspendedAt: string;
+        };
+        MemberReactivatedDto: {
+            id: string;
+            memberId: string;
+            liftedAt: string;
+        };
+        MemberSuspensionDto: {
+            id: string;
+            reason: string;
+            suspendedAt: string;
+            suspendedBy: string;
+            liftedAt: null | string;
+            liftedBy: null | string;
+            liftNote: null | string;
+        };
+        MemberSuspensionsDto: {
+            memberId: string;
+            suspended: boolean;
+            items: components["schemas"]["MemberSuspensionDto"][];
+        };
+        InactiveMemberDto: {
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            phone: null | string;
+            membershipEndDate: string;
+            lastCheckInAt: null | string;
+        };
+        InactiveMembersDto: {
+            gymDay: string;
+            /** Format: int32 */
+            days: number;
+            items: components["schemas"]["InactiveMemberDto"][];
+        };
+        ComplaintDto: {
+            id: string;
+            memberId: null | string;
+            memberName: null | string;
+            memberCode: null | string;
+            category: string;
+            priority: string;
+            subject: string;
+            details: string;
+            status: string;
+            assigneeUserId: null | string;
+            assigneeName: null | string;
+            resolution: null | string;
+            createdBy: string;
+            createdAt: string;
+            updatedAt: string;
+            resolvedAt: null | string;
+            /** Format: int32 */
+            version: number;
+        };
+        ComplaintPageDto: {
+            items: components["schemas"]["ComplaintDto"][];
+        };
+        CreateComplaintRequest: {
+            memberId?: null | string;
+            category: string;
+            priority?: null | string;
+            subject: string;
+            details: string;
+            assigneeUserId?: null | string;
+        };
+        UpdateComplaintRequest: {
+            status?: null | string;
+            priority?: null | string;
+            assigneeUserId?: null | string;
+            resolution?: null | string;
+        };
+        ShiftDto: {
+            id: string;
+            userId: string;
+            userName: string;
+            role: string;
+            startsAt: string;
+            endsAt: string;
+            note: null | string;
+            createdBy: string;
+            createdAt: string;
+        };
+        ShiftPageDto: {
+            from: string;
+            to: string;
+            items: components["schemas"]["ShiftDto"][];
+        };
+        CreateShiftRequest: {
+            userId: string;
+            startsAt: string;
+            endsAt: string;
+            note?: null | string;
+        };
+        CashSessionDto: {
+            id: string;
+            status: string;
+            currency: string;
+            /** Format: int64 */
+            openingFloatMinor: number;
+            openedBy: string;
+            openedAt: string;
+            /** Format: int64 */
+            cashInMinor: number;
+            /** Format: int64 */
+            cashOutMinor: number;
+            /** Format: int64 */
+            expectedMinor: number;
+            /** Format: int64 */
+            countedMinor: null | number;
+            /** Format: int64 */
+            varianceMinor: null | number;
+            closeNote: null | string;
+            closedBy: null | string;
+            closedAt: null | string;
+        };
+        CashDeskDto: {
+            current: null | components["schemas"]["CashSessionDto"];
+            recent: components["schemas"]["CashSessionDto"][];
+        };
+        OpenCashDeskRequest: {
+            /** Format: int64 */
+            openingFloatMinor: number;
+        };
+        CloseCashDeskRequest: {
+            /** Format: int64 */
+            countedMinor: number;
+            note?: null | string;
+        };
+        SaleCatalogItemDto: {
+            id: string;
+            name: string;
+            category: string;
+            unit: string;
+            /** Format: int64 */
+            salePriceMinor: null | number;
+            currency: string;
+            /** Format: int64 */
+            onHand: number;
+        };
+        SaleCatalogDto: {
+            items: components["schemas"]["SaleCatalogItemDto"][];
+        };
+        SetSalePriceRequest: {
+            /** Format: int64 */
+            salePriceMinor: null | number;
+        };
+        SalePriceDto: {
+            itemId: string;
+            /** Format: int64 */
+            salePriceMinor: null | number;
+        };
+        SaleLineRequest: {
+            itemId: string;
+            /** Format: int32 */
+            quantity: number;
+        };
+        CreateSaleRequest: {
+            memberId: string;
+            lines: components["schemas"]["SaleLineRequest"][];
+        };
+        SaleInvoiceDto: {
+            id: string;
+            number: string;
+            /** Format: int64 */
+            totalMinor: number;
+            currency: string;
+            status: string;
+        };
+        SaleCreatedDto: {
+            invoice: components["schemas"]["SaleInvoiceDto"];
+            memberId: string;
+        };
+        ChangePlanRequest: {
+            planVersionId: string;
+            /** Format: int64 */
+            discountMinor?: null | number;
+            discountReason?: null | string;
+        };
+        PreviousMembershipDto: {
+            id: string;
+            status: string;
+            endDate: string;
+        };
+        PlanChangedDto: {
+            previousMembership: components["schemas"]["PreviousMembershipDto"];
+            membership: components["schemas"]["MembershipSummaryDto"];
+            invoice: components["schemas"]["RecordedInvoiceDto"];
+        };
+        SetAutoRenewRequest: {
+            autoRenew: boolean;
+        };
+        AutoRenewDto: {
+            id: string;
+            autoRenew: boolean;
+        };
+        AutoRenewedDto: {
+            membershipId: string;
+            newMembershipId: string;
+            invoiceNumber: string;
+        };
+        AutoRenewSkippedDto: {
+            membershipId: string;
+            reason: string;
+        };
+        AutoRenewRunDto: {
+            gymDay: string;
+            renewed: components["schemas"]["AutoRenewedDto"][];
+            skipped: components["schemas"]["AutoRenewSkippedDto"][];
+        };
+        OverdueRemindersRequest: {
+            channel: string;
+        };
+        OverdueRemindersDto: {
+            gymDay: string;
+            channel: string;
+            /** Format: int32 */
+            queued: number;
+        };
+        ExpiringPlanAlertDto: {
+            membershipId: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            planName: string;
+            endDate: string;
+        };
+        ExpiringPlansAlertDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            windowDays: number;
+            items: components["schemas"]["ExpiringPlanAlertDto"][];
+        };
+        OverdueInvoiceAlertDto: {
+            invoiceId: string;
+            invoiceNumber: string;
+            memberId: string;
+            memberCode: string;
+            memberName: string;
+            dueDate: string;
+            /** Format: int64 */
+            outstandingMinor: number;
+            currency: string;
+        };
+        OverdueDuesAlertDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int64 */
+            outstandingMinor: number;
+            items: components["schemas"]["OverdueInvoiceAlertDto"][];
+        };
+        InactiveMembersAlertDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            expired: number;
+            /** Format: int32 */
+            frozen: number;
+            /** Format: int32 */
+            noPlan: number;
+        };
+        FailedPaymentAlertDto: {
+            id: string;
+            eventType: string;
+            reconciliationStatus: string;
+            /** Format: int64 */
+            amountMinor: null | number;
+            currency: null | string;
+            receivedAt: string;
+        };
+        FailedPaymentsAlertDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            days: number;
+            items: components["schemas"]["FailedPaymentAlertDto"][];
+        };
+        /** @description Owner and manager alerts: plans expiring inside the renewal window, overdue invoices, members without an active plan and payment gateway events that failed or matched no invoice in the last days. */
+        OwnerAlertsDto: {
+            gymDay: string;
+            currency: string;
+            expiringPlans: components["schemas"]["ExpiringPlansAlertDto"];
+            overdueDues: components["schemas"]["OverdueDuesAlertDto"];
+            inactiveMembers: components["schemas"]["InactiveMembersAlertDto"];
+            failedPayments: components["schemas"]["FailedPaymentsAlertDto"];
+        };
     };
     responses: never;
     parameters: never;
@@ -2530,6 +5115,851 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    ListReconciliationIncidents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationIncidentPageDto"];
+                };
+            };
+        };
+    };
+    ResolveReconciliationIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveIncidentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationIncidentResolvedDto"];
+                };
+            };
+        };
+    };
+    RunReconciliationCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReconciliationRunDto"];
+                };
+            };
+        };
+    };
+    GetOwnerAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnerAlertsDto"];
+                };
+            };
+        };
+    };
+    ListAnnouncements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementPageDto"];
+                };
+            };
+        };
+    };
+    CreateAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAnnouncementRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementCreatedDto"];
+                };
+            };
+        };
+    };
+    UpdateAnnouncement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAnnouncementRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementUpdatedDto"];
+                };
+            };
+        };
+    };
+    ListAssets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetPageDto"];
+                };
+            };
+        };
+    };
+    CreateAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAssetRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDto"];
+                };
+            };
+        };
+    };
+    UpdateAsset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAssetRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDto"];
+                };
+            };
+        };
+    };
+    ListAttendance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendancePageDto"];
+                };
+            };
+        };
+    };
+    ListAuditEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEventPageDto"];
+                };
+            };
+        };
+    };
+    ChangePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordChangedDto"];
+                };
+            };
+        };
+    };
+    Login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResultDto"];
+                };
+            };
+        };
+    };
+    Logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoggedOutDto"];
+                };
+            };
+        };
+    };
+    CompleteMfaChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaChallengeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedSessionDto"];
+                };
+            };
+        };
+    };
+    SetupMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaSetupDto"];
+                };
+            };
+        };
+    };
+    GetMfaStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaStatusDto"];
+                };
+            };
+        };
+    };
+    VerifyAndEnableMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyMfaRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnabledDto"];
+                };
+            };
+        };
+    };
+    SwitchBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchBranchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSwitchedDto"];
+                };
+            };
+        };
+    };
+    CreateBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingCreatedDto"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingCreatedDto"];
+                };
+            };
+        };
+    };
+    CancelBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingCancelledDto"];
+                };
+            };
+        };
+    };
+    ListBranches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchListDto"];
+                };
+            };
+        };
+    };
+    CreateBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBranchRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchCreatedDto"];
+                };
+            };
+        };
+    };
+    CheckIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckInRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInDto"];
+                };
+            };
+        };
+    };
+    OverrideCheckIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverrideCheckInRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckInDto"];
+                };
+            };
+        };
+    };
+    ListClasses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassPageDto"];
+                };
+            };
+        };
+    };
+    CreateClass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateClassRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassDto"];
+                };
+            };
+        };
+    };
+    GetClass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassDto"];
+                };
+            };
+        };
+    };
+    UpdateClass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchClassRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassDto"];
+                };
+            };
+        };
+    };
+    ListClassBookings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingListDto"];
+                };
+            };
+        };
+    };
+    CancelClass: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassCancelledDto"];
+                };
+            };
+        };
+    };
+    WithdrawConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentWithdrawnDto"];
+                };
+            };
+        };
+    };
+    CreateEnrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrollmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrollmentDto"];
+                };
+            };
+        };
+    };
+    ListExpenses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpensePageDto"];
+                };
+            };
+        };
+    };
+    CreateExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateExpenseRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseCreatedDto"];
+                };
+            };
+        };
+    };
+    VoidExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidExpenseRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpenseReversedDto"];
+                };
+            };
+        };
+    };
     GetHealth: {
         parameters: {
             query?: never;
@@ -2559,2609 +5989,6 @@ export interface operations {
             };
         };
     };
-    GetSetupStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CompleteSetup: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetupRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionResponseDto"];
-                };
-            };
-        };
-    };
-    Login: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LoginRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    Logout: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ChangePassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChangePasswordRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    SwitchBranch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SwitchBranchRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetMfaStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    SetupMfa: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    VerifyAndEnableMfa: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VerifyMfaRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CompleteMfaChallenge: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MfaChallengeRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ResetUserMfa: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetOverview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetOverviewWorkspace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        overview: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        insights: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        renewals: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        openInvoices: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        classes: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        plans: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        audit: unknown;
-                        /** @description Optional feeds that failed and are null. */
-                        unavailable: string[];
-                    };
-                };
-            };
-        };
-    };
-    ListBranches: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateBranch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateBranchRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateSettingsRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetWorkspacePreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateWorkspacePreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdatePreferencesRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetMyPreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateMyPreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdatePreferencesRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ResetMyPreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListUsers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateUserRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateUserBranches: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateUserBranchesRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchUserRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DisableUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    EnableUser: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ResetUserPassword: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListUserSessions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RevokeUserSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListAuditEvents: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListMembers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DeleteMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeleteMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetMemberWorkspace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        member: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        trainers: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        plans: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        messagingConsent: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        biometrics: unknown;
-                        /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. */
-                        biometricMappings: unknown;
-                        /** @description Optional feeds that failed and are null. */
-                        unavailable: string[];
-                    };
-                };
-            };
-        };
-    };
-    CheckMemberDeleteEligibility: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetMemberHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ExportMember: {
-        parameters: {
-            query?: {
-                format?: string;
-            };
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListDeletionRequests: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AnonymizeMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AnonymizeMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AssignTrainer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignTrainerRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListTrainers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateTrainer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateTrainerRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetTrainer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateTrainer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchTrainerRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAvailabilityRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DeleteTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                availabilityId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListPlans: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreatePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreatePlanRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetPlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdatePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchPlanRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreatePlanVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreatePlanVersionRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ArchivePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateEnrollment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnrollmentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RenewMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RenewMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    FreezeMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FreezeMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ResumeMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResumeMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CancelScheduledFreeze: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                freezeId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CancelMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CancelMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListInvoices: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateInvoice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateInvoiceRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetInvoice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    VoidInvoice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VoidInvoiceRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListPayments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RecordPayment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreatePaymentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetPayment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AllocatePayment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AllocatePaymentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateRefund: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RefundPaymentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CheckIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CheckInRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    OverrideCheckIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OverrideCheckInRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListAttendance: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListClasses: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateClassRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchClassRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CancelClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListClassBookings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateBooking: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateBookingRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CancelBooking: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListRenewals: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateRenewalFollowUp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateFollowUpRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CloseRenewalFollowUp: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                followUpId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListLeads: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateLead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateLeadRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetLead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateLead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchLeadRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    TransitionLeadStage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LeadStageRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    AddLeadActivity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LeadActivityRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ConvertLead: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConvertLeadRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListMemberWorkoutPlans: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateWorkoutPlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateWorkoutPlanRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateWorkoutPlanVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateWorkoutVersionRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PublishWorkoutPlanVersion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                versionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListMemberConsents: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GrantConsent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GrantConsentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    WithdrawConsent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListMemberAssessments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateMemberAssessment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAssessmentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListExpenses: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateExpenseRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    VoidExpense: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["VoidExpenseRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListInventory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateInventoryItem: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateInventoryItemRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RecordInventoryMovement: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InventoryMovementRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListAssets: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateAsset: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAssetRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateAsset: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchAssetRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListMaintenanceTasks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateMaintenanceTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateMaintenanceRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateMaintenanceTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchMaintenanceRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListAnnouncements: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreateAnnouncement: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAnnouncementRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    UpdateAnnouncement: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchAnnouncementRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetInsightsSummary: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetInsightsAttentionList: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GenerateReport: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PreviewMemberCsvImport: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     ApplyMemberCsvImport: {
         parameters: {
             query?: never;
@@ -5182,11 +6009,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ImportAppliedDto"];
+                };
             };
         };
     };
-    ListRetentionDue: {
+    PreviewMemberCsvImport: {
         parameters: {
             query?: never;
             header?: never;
@@ -5200,95 +6029,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    CreateLegalHold: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateLegalHoldRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["ImportPreviewDto"];
                 };
-                content?: never;
             };
         };
     };
-    ConfirmRetentionDelete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ConfirmRetentionDeleteRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    CreatePrivacyExportArtifact: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DownloadPrivacyExportArtifact: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListReconciliationIncidents: {
+    GetInsightsAttentionList: {
         parameters: {
             query?: never;
             header?: never;
@@ -5302,11 +6049,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AttentionListDto"];
+                };
             };
         };
     };
-    RunReconciliationCheck: {
+    GetInsightsSummary: {
         parameters: {
             query?: never;
             header?: never;
@@ -5320,93 +6069,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    ResolveReconciliationIncident: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResolveIncidentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["InsightsSummaryDto"];
                 };
-                content?: never;
             };
         };
     };
-    GetMemberPortal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ExportOwnMemberPortalData: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RequestOwnDeletion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeletionRequestCreate"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    GetTrainerPortal: {
+    ExportAccountingJournal: {
         parameters: {
             query?: never;
             header?: never;
@@ -5438,7 +6107,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BiometricStateDto"];
+                };
             };
         };
     };
@@ -5456,115 +6127,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    SyncBiometricDevices: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["BiometricStateDto"];
                 };
-                content?: never;
-            };
-        };
-    };
-    SyncBiometricDeviceTime: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    PullBiometricDeviceLogs: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    RevokeBiometricDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ReinstateBiometricDevice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ReconcileAllBiometricMappings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -5582,79 +6147,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    ListBiometricMappings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["BiometricCommandListDto"];
                 };
-                content?: never;
-            };
-        };
-    };
-    CreateBiometricMapping: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DeleteBiometricMapping: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ResyncBiometricMapping: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -5672,7 +6167,161 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BiometricDeviceUserListDto"];
+                };
+            };
+        };
+    };
+    RunBiometricDeviceCommand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serial: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BiometricDeviceCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricDeviceMessageDto"];
+                };
+            };
+        };
+    };
+    SetBiometricDeviceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                serial: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BiometricDeviceStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricDeviceRevocationDto"];
+                };
+            };
+        };
+    };
+    SyncBiometricDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricDevicesSyncedDto"];
+                };
+            };
+        };
+    };
+    ListBiometricMappings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricMappingListDto"];
+                };
+            };
+        };
+    };
+    CreateBiometricMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricMappingEnrolledDto"];
+                };
+            };
+        };
+    };
+    DeleteBiometricMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricMappingDeletedDto"];
+                };
+            };
+        };
+    };
+    ResyncBiometricMapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiometricMappingSavedDto"];
+                };
             };
         };
     };
@@ -5690,25 +6339,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    IngestBiometricPunches: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["BiometricPunchListDto"];
                 };
-                content?: never;
             };
         };
     };
@@ -5726,11 +6359,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BiometricPunchDismissedDto"];
+                };
             };
         };
     };
-    ListProviders: {
+    IngestBiometricPunches: {
         parameters: {
             query?: never;
             header?: never;
@@ -5744,11 +6379,13 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BiometricIngestSummaryDto"];
+                };
             };
         };
     };
-    UpsertProvider: {
+    ReconcileAllBiometricMappings: {
         parameters: {
             query?: never;
             header?: never;
@@ -5762,115 +6399,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
-            };
-        };
-    };
-    GetMemberMessagingConsent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
+                content: {
+                    "application/json": components["schemas"]["BiometricReconcileSummaryDto"];
                 };
-                content?: never;
-            };
-        };
-    };
-    UpdateMemberMessagingConsent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ListReminders: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    EnqueueReminder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    DispatchDueReminders: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    ReceivePaymentWebhook: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -5888,11 +6419,1739 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
+                content: {
+                    "application/json": components["schemas"]["PaymentWebhookEventListDto"];
+                };
+            };
+        };
+    };
+    ListProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectorListDto"];
+                };
+            };
+        };
+    };
+    UpsertProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnectorSavedDto"];
+                };
+            };
+        };
+    };
+    ListReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderJobListDto"];
+                };
+            };
+        };
+    };
+    EnqueueReminder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderDeduplicatedDto"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderQueuedDto"];
+                };
+            };
+        };
+    };
+    DispatchDueReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderDispatchDto"];
+                };
+            };
+        };
+    };
+    ListInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryPageDto"];
+                };
+            };
+        };
+    };
+    CreateInventoryItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInventoryItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryItemCreatedDto"];
+                };
+            };
+        };
+    };
+    RecordInventoryMovement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryMovementRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryMovementDto"];
+                };
+            };
+        };
+    };
+    ListInvoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoicePageDto"];
+                };
+            };
+        };
+    };
+    CreateInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedInvoiceDto"];
+                };
+            };
+        };
+    };
+    GetInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceDetailDto"];
+                };
+            };
+        };
+    };
+    VoidInvoice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VoidInvoiceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvoiceVoidedDto"];
+                };
+            };
+        };
+    };
+    ListLeads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadPageDto"];
+                };
+            };
+        };
+    };
+    CreateLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLeadRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadDto"];
+                };
+            };
+        };
+    };
+    GetLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadDetailDto"];
+                };
+            };
+        };
+    };
+    UpdateLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchLeadRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadDto"];
+                };
+            };
+        };
+    };
+    AddLeadActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadActivityRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadActivityCreatedDto"];
+                };
+            };
+        };
+    };
+    ConvertLead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConvertLeadRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadConvertedDto"];
+                };
+            };
+        };
+    };
+    TransitionLeadStage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadStageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadStageChangedDto"];
+                };
+            };
+        };
+    };
+    ListMaintenanceTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTaskPageDto"];
+                };
+            };
+        };
+    };
+    CreateMaintenanceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMaintenanceRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTaskCreatedDto"];
+                };
+            };
+        };
+    };
+    UpdateMaintenanceTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMaintenanceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceTaskUpdatedDto"];
+                };
+            };
+        };
+    };
+    GetMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPreferencesDto"];
+                };
+            };
+        };
+    };
+    UpdateMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPreferencesSavedDto"];
+                };
+            };
+        };
+    };
+    ResetMyPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPreferencesDto"];
+                };
+            };
+        };
+    };
+    GetMediaLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibraryDto"];
+                };
+            };
+        };
+    };
+    SaveMediaLibrary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLibrarySavedDto"];
+                };
+            };
+        };
+    };
+    ListMediaVideos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaVideoListDto"];
+                };
+            };
+        };
+    };
+    CreateMediaVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaUploadCreatedDto"];
+                };
+            };
+        };
+    };
+    DeleteMediaVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content?: never;
             };
         };
     };
-    ExportAccountingJournal: {
+    GetMediaPlayback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaPlaybackDto"];
+                };
+            };
+        };
+    };
+    RefreshMediaVideo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaVideoDto"];
+                };
+            };
+        };
+    };
+    ListMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberListDto"];
+                };
+            };
+        };
+    };
+    CreateMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedMemberDto"];
+                };
+            };
+        };
+    };
+    GetMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberDetailDto"];
+                };
+            };
+        };
+    };
+    DeleteMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberDeletedDto"];
+                };
+            };
+        };
+    };
+    UpdateMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberUpdatedDto"];
+                };
+            };
+        };
+    };
+    AnonymizeMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnonymizeMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberAnonymizedDto"];
+                };
+            };
+        };
+    };
+    ListMemberAssessments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentListDto"];
+                };
+            };
+        };
+    };
+    CreateMemberAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAssessmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentCreatedDto"];
+                };
+            };
+        };
+    };
+    ListMemberConsents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentListDto"];
+                };
+            };
+        };
+    };
+    GrantConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConsentGrantedDto"];
+                };
+            };
+        };
+    };
+    CheckMemberDeleteEligibility: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberDeleteCheckDto"];
+                };
+            };
+        };
+    };
+    ExportMember: {
+        parameters: {
+            query?: {
+                format?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberExportDto"];
+                };
+            };
+        };
+    };
+    GetMemberHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberHistoryDto"];
+                };
+            };
+        };
+    };
+    GetMemberMessagingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagingConsentDto"];
+                };
+            };
+        };
+    };
+    UpdateMemberMessagingConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessagingConsentUpdatedDto"];
+                };
+            };
+        };
+    };
+    CreatePrivacyExportArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrivacyExportDto"];
+                };
+            };
+        };
+    };
+    AssignTrainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignTrainerRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerAssignmentDto"];
+                };
+            };
+        };
+    };
+    ListMemberWorkoutPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkoutPlanListDto"];
+                };
+            };
+        };
+    };
+    CreateWorkoutPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkoutPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkoutPlanCreatedDto"];
+                };
+            };
+        };
+    };
+    GetMemberWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberWorkspaceDto"];
+                };
+            };
+        };
+    };
+    ListDeletionRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionRequestListDto"];
+                };
+            };
+        };
+    };
+    CancelMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipCancelledDto"];
+                };
+            };
+        };
+    };
+    CreateRenewalFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFollowUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalFollowUpDto"];
+                };
+            };
+        };
+    };
+    CloseRenewalFollowUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                followUpId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalFollowUpClosedDto"];
+                };
+            };
+        };
+    };
+    FreezeMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreezeMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreezeCreatedDto"];
+                };
+            };
+        };
+    };
+    CancelScheduledFreeze: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                freezeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreezeCancelledDto"];
+                };
+            };
+        };
+    };
+    RenewMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenewMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipRenewedDto"];
+                };
+            };
+        };
+    };
+    ResumeMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResumeMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipResumedDto"];
+                };
+            };
+        };
+    };
+    GetOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewDto"];
+                };
+            };
+        };
+    };
+    GetOverviewWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewWorkspaceDto"];
+                };
+            };
+        };
+    };
+    ListPayments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentPageDto"];
+                };
+            };
+        };
+    };
+    RecordPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRecordedDto"];
+                };
+            };
+        };
+    };
+    GetPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentDetailDto"];
+                };
+            };
+        };
+    };
+    AllocatePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocatePaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentAllocatedDto"];
+                };
+            };
+        };
+    };
+    CreateRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefundPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRefundedDto"];
+                };
+            };
+        };
+    };
+    ListPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanPageDto"];
+                };
+            };
+        };
+    };
+    CreatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanCreatedDto"];
+                };
+            };
+        };
+    };
+    GetPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanDetailDto"];
+                };
+            };
+        };
+    };
+    UpdatePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchPlanRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanDto"];
+                };
+            };
+        };
+    };
+    ArchivePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanArchivedDto"];
+                };
+            };
+        };
+    };
+    CreatePlanVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlanVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanVersionCreatedDto"];
+                };
+            };
+        };
+    };
+    GetMemberPortal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPortalDto"];
+                };
+            };
+        };
+    };
+    RequestOwnDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletionRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionRequestedDto"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionRequestedDto"];
+                };
+            };
+        };
+    };
+    ExportOwnMemberPortalData: {
         parameters: {
             query?: never;
             header?: never;
@@ -5907,6 +8166,1279 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    GetTrainerPortal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerPortalDto"];
+                };
+            };
+        };
+    };
+    GetWorkspacePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspacePreferencesDto"];
+                };
+            };
+        };
+    };
+    UpdateWorkspacePreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdatePreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspacePreferencesDto"];
+                };
+            };
+        };
+    };
+    DownloadPrivacyExportArtifact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ListRenewals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalPageDto"];
+                };
+            };
+        };
+    };
+    GenerateReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ConfirmRetentionDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRetentionDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionWipeDto"];
+                };
+            };
+        };
+    };
+    ListRetentionDue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionDuePageDto"];
+                };
+            };
+        };
+    };
+    CreateLegalHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateLegalHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldDto"];
+                };
+            };
+        };
+    };
+    GetSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponseDto"];
+                };
+            };
+        };
+    };
+    GetSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSettingsDto"];
+                };
+            };
+        };
+    };
+    UpdateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSettingsDto"];
+                };
+            };
+        };
+    };
+    CompleteSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupCompletedDto"];
+                };
+            };
+        };
+    };
+    GetSetupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupStatusDto"];
+                };
+            };
+        };
+    };
+    ListTrainers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerPageDto"];
+                };
+            };
+        };
+    };
+    CreateTrainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTrainerRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerDto"];
+                };
+            };
+        };
+    };
+    GetTrainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerDetailDto"];
+                };
+            };
+        };
+    };
+    UpdateTrainer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchTrainerRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerDto"];
+                };
+            };
+        };
+    };
+    ListTrainerAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerAvailabilityListDto"];
+                };
+            };
+        };
+    };
+    CreateTrainerAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAvailabilityRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainerAvailabilityDto"];
+                };
+            };
+        };
+    };
+    DeleteTrainerAvailability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                availabilityId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    ListUsers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPageDto"];
+                };
+            };
+        };
+    };
+    CreateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserCreatedDto"];
+                };
+            };
+        };
+    };
+    UpdateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchUserRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserUpdatedDto"];
+                };
+            };
+        };
+    };
+    UpdateUserBranches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserBranchesRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserBranchesChangedDto"];
+                };
+            };
+        };
+    };
+    ResetUserMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaResetDto"];
+                };
+            };
+        };
+    };
+    ResetUserPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserPasswordResetDto"];
+                };
+            };
+        };
+    };
+    ListUserSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserSessionsDto"];
+                };
+            };
+        };
+    };
+    RevokeUserSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRevokedDto"];
+                };
+            };
+        };
+    };
+    SetUserStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserStatusChangedDto"];
+                };
+            };
+        };
+    };
+    ReceiveMediaWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaWebhookReceivedDto"];
+                };
+            };
+        };
+    };
+    ReceivePaymentWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentWebhookDuplicateDto"];
+                };
+            };
+        };
+    };
+    CreateWorkoutPlanVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkoutVersionRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkoutVersionCreatedDto"];
+                };
+            };
+        };
+    };
+    PublishWorkoutPlanVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                versionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkoutVersionPublishedDto"];
+                };
+            };
+        };
+    };
+    CheckOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOutDto"];
+                };
+            };
+        };
+    };
+    GetOccupancy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OccupancyDto"];
+                };
+            };
+        };
+    };
+    ListMemberSuspensions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSuspensionsDto"];
+                };
+            };
+        };
+    };
+    SuspendMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspendMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSuspendedDto"];
+                };
+            };
+        };
+    };
+    ReactivateMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReactivateMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberReactivatedDto"];
+                };
+            };
+        };
+    };
+    ListInactiveMembers: {
+        parameters: {
+            query?: {
+                days?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InactiveMembersDto"];
+                };
+            };
+        };
+    };
+    ListComplaints: {
+        parameters: {
+            query?: {
+                status?: string;
+                limit?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplaintPageDto"];
+                };
+            };
+        };
+    };
+    CreateComplaint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateComplaintRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplaintDto"];
+                };
+            };
+        };
+    };
+    UpdateComplaint: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateComplaintRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplaintDto"];
+                };
+            };
+        };
+    };
+    ListShifts: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftPageDto"];
+                };
+            };
+        };
+    };
+    CreateShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateShiftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShiftDto"];
+                };
+            };
+        };
+    };
+    DeleteShift: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    GetCashDesk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashDeskDto"];
+                };
+            };
+        };
+    };
+    OpenCashDesk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenCashDeskRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSessionDto"];
+                };
+            };
+        };
+    };
+    CloseCashDesk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseCashDeskRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CashSessionDto"];
+                };
+            };
+        };
+    };
+    GetSaleCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaleCatalogDto"];
+                };
+            };
+        };
+    };
+    SetInventorySalePrice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSalePriceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalePriceDto"];
+                };
+            };
+        };
+    };
+    CreateSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SaleCreatedDto"];
+                };
+            };
+        };
+    };
+    ChangeMembershipPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanChangedDto"];
+                };
+            };
+        };
+    };
+    SetMembershipAutoRenew: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAutoRenewRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRenewDto"];
+                };
+            };
+        };
+    };
+    RunAutoRenewals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoRenewRunDto"];
+                };
+            };
+        };
+    };
+    QueueOverdueReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OverdueRemindersRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverdueRemindersDto"];
+                };
             };
         };
     };

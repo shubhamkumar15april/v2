@@ -13,6 +13,8 @@ import {
   getJoinButtonLabel,
   normalizeDeliveryMode,
 } from "../../lib/class-delivery";
+import { formatDate, formatTime } from "@/shared/lib/format";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { cn } from "@/shared/lib/utils";
 
 export interface ClassDisplayItem {
@@ -30,7 +32,6 @@ export interface ClassDisplayItem {
   waitlistCount: number;
 }
 
-
 export function getMonday(baseIso: string): Date {
   const parts = baseIso.split("-").map(Number);
   const d = new Date(Date.UTC(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1));
@@ -40,21 +41,17 @@ export function getMonday(baseIso: string): Date {
   return d;
 }
 
-
 export function addDays(d: Date, days: number): Date {
   const next = new Date(d.getTime());
   next.setUTCDate(next.getUTCDate() + days);
   return next;
 }
 
-
 export function toIsoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-
 export const WEEKDAY_NAMES = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
-
 
 export function ClassesScheduleBoard({
   classes,
@@ -69,16 +66,18 @@ export function ClassesScheduleBoard({
 }) {
   const { prefs } = useCustomization();
   const clsView = prefs.views.classes;
-  const viewMode: "week" | "agenda" =
-    manualViewMode ?? (clsView.defaultFilter === "agenda" ? "agenda" : "week");
+  const viewMode: "week" | "agenda" = manualViewMode ?? (clsView.defaultFilter === "agenda" ? "agenda" : "week");
   const [weekOffset, setWeekOffset] = useState(0);
+  const timeZone = useBranchTimeZone();
+  /** The calendar day a class starts on in the branch time zone (not in UTC). */
+  const localDay = (instant: string) =>
+    new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone }).format(
+      new Date(instant),
+    );
 
   const weekStart = useMemo(() => addDays(getMonday(todayIso), weekOffset * 7), [todayIso, weekOffset]);
-  const weekDays = useMemo(
-    () => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)),
-    [weekStart],
-  );
-  const rangeLabel = `${weekStart.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} – ${addDays(weekStart, 6).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`;
+  const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
+  const rangeLabel = `${formatDate(toIsoDate(weekStart))} – ${formatDate(toIsoDate(addDays(weekStart, 6)))}`;
 
   return (
     <div className="space-y-4">
@@ -145,7 +144,7 @@ export function ClassesScheduleBoard({
           {weekDays.map((dayDate, idx) => {
             const iso = toIsoDate(dayDate);
             const isToday = iso === todayIso;
-            const dayClasses = classes.filter((c) => c.startsAt.slice(0, 10) === iso);
+            const dayClasses = classes.filter((c) => localDay(c.startsAt) === iso);
 
             return (
               <div key={iso} className="flex min-h-[200px] flex-col">
@@ -171,20 +170,21 @@ export function ClassesScheduleBoard({
                   {dayClasses.map((cls) => (
                     <Link
                       key={cls.id}
-                      href={`/classes/${cls.id}`}
+                      href={`/classes/view?id=${cls.id}`}
                       className={cn(
                         "block rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-left transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-hover)]",
                         clsView.density === "compact" ? "p-1.5" : "p-2.5",
                       )}
                     >
                       <p className="tabular-nums text-[11px] text-[var(--color-text-secondary)]">
-                        {cls.startsAt.slice(11, 16)}
+                        {formatTime(cls.startsAt, timeZone)}
                       </p>
                       <p className="mt-0.5 text-xs font-semibold text-[var(--color-text-primary)]">{cls.name}</p>
                       {!clsView.hiddenColumns.includes("trainer") ? (
                         <p className="text-[11px] text-[var(--color-text-secondary)]">{cls.trainerName}</p>
                       ) : null}
-                      {!clsView.hiddenColumns.includes("delivery") || (!clsView.hiddenColumns.includes("location") && cls.location) ? (
+                      {!clsView.hiddenColumns.includes("delivery") ||
+                      (!clsView.hiddenColumns.includes("location") && cls.location) ? (
                         <p className="mt-1 flex items-center gap-1 text-[11px] text-[var(--color-text-secondary)]">
                           {normalizeDeliveryMode(cls.deliveryMode) === "in_person" ? (
                             <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -193,7 +193,11 @@ export function ClassesScheduleBoard({
                           )}
                           <span className="truncate">
                             {!clsView.hiddenColumns.includes("delivery") ? getDeliveryLabel(cls.deliveryMode) : ""}
-                            {!clsView.hiddenColumns.includes("delivery") && cls.location && !clsView.hiddenColumns.includes("location") ? " · " : ""}
+                            {!clsView.hiddenColumns.includes("delivery") &&
+                            cls.location &&
+                            !clsView.hiddenColumns.includes("location")
+                              ? " · "
+                              : ""}
                             {cls.location && !clsView.hiddenColumns.includes("location") ? cls.location : ""}
                           </span>
                         </p>
@@ -226,13 +230,21 @@ export function ClassesScheduleBoard({
               <Card key={cls.id} className={clsView.density === "compact" ? "space-y-2 p-4" : "space-y-3"}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <Link href={`/classes/${cls.id}`} className="text-base font-semibold text-[var(--color-accent-text)] hover:underline">
+                    <Link
+                      href={`/classes/view?id=${cls.id}`}
+                      className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
+                    >
                       {cls.name}
                     </Link>
-                    {!clsView.hiddenColumns.includes("trainer") || (cls.location && !clsView.hiddenColumns.includes("location")) ? (
+                    {!clsView.hiddenColumns.includes("trainer") ||
+                    (cls.location && !clsView.hiddenColumns.includes("location")) ? (
                       <p className="text-xs text-[var(--color-text-secondary)]">
                         {!clsView.hiddenColumns.includes("trainer") ? `Trainer: ${cls.trainerName}` : ""}
-                        {!clsView.hiddenColumns.includes("trainer") && cls.location && !clsView.hiddenColumns.includes("location") ? " · " : ""}
+                        {!clsView.hiddenColumns.includes("trainer") &&
+                        cls.location &&
+                        !clsView.hiddenColumns.includes("location")
+                          ? " · "
+                          : ""}
                         {cls.location && !clsView.hiddenColumns.includes("location") ? cls.location : ""}
                       </p>
                     ) : null}
@@ -252,7 +264,8 @@ export function ClassesScheduleBoard({
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-text-secondary)]">
                   <span className="tabular-nums">
-                    {cls.startsAt.slice(0, 10)} · {cls.startsAt.slice(11, 16)}–{cls.endsAt.slice(11, 16)} UTC
+                    {formatDate(cls.startsAt, timeZone)} · {formatTime(cls.startsAt, timeZone)}–
+                    {formatTime(cls.endsAt, timeZone)}
                   </span>
                   <div className="flex flex-wrap items-center gap-3">
                     {!clsView.hiddenColumns.includes("capacity") ? (

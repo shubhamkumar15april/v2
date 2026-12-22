@@ -23,31 +23,8 @@ import { Button } from "@/shared/ui/button";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
-import { formatMoneyMinor } from "@/shared/lib/format";
-
-interface InsightsSummary {
-  period: string;
-  fromDay: string;
-  toDay: string;
-  currency: string;
-  netCashCollectedMinor: number;
-  grossPaymentsMinor: number;
-  refundsMinor: number;
-  netExpensesMinor: number;
-  checkInsCount: number;
-  attendanceSeries: { day: string; count: number }[];
-  source: string;
-  limitations: string;
-}
-
-
-interface AttentionList {
-  ruleLabel: string;
-  overdueMaintenanceCount: number;
-  openReconciliationIncidentsCount: number;
-  dueLeadFollowUpsCount: number;
-}
-
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { loadInsights, type AttentionList, type InsightsSummary } from "../../api/reports";
 
 export function ServerInsightsView() {
   const { authenticated, apiFetch } = useSession();
@@ -66,14 +43,11 @@ export function ServerInsightsView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    Promise.all([
-      apiFetch<InsightsSummary>(`/api/v1/insights/summary?period=${period}`),
-      apiFetch<AttentionList>("/api/v1/insights/attention-list"),
-    ])
-      .then(([s, a]) => {
+    loadInsights(apiFetch, period)
+      .then(({ summary: s, attention: a }) => {
         if (!active) return;
-        setSummary(s.data);
-        setAttention(a.data);
+        setSummary(s);
+        setAttention(a);
         setError(null);
       })
       .catch((err) => {
@@ -93,9 +67,11 @@ export function ServerInsightsView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Business insights"
+        title="Analytics"
         subtitle={
-          summary ? `${summary.fromDay} to ${summary.toDay} · Your business, at a glance` : "Your business, at a glance"
+          summary
+            ? `${formatDate(summary.fromDay)} to ${formatDate(summary.toDay)} · Your business, at a glance`
+            : "Your business, at a glance"
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -160,15 +136,26 @@ export function ServerInsightsView() {
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-xl border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-xl border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
 
       {!summary && !error ? (
-        <div role="status" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true" aria-label="Loading analytics">
+        <div
+          role="status"
+          className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          aria-busy="true"
+          aria-label="Loading analytics"
+        >
           {[1, 2, 3, 4].map((n) => (
-            <div key={n} className="h-28 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)]" />
+            <div
+              key={n}
+              className="h-28 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)]"
+            />
           ))}
         </div>
       ) : null}
@@ -186,7 +173,11 @@ export function ServerInsightsView() {
               </p>
               <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]">
                 <span>{summary.limitations}</span>
-                <Link href="/billing" aria-label="View billing" className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]">
+                <Link
+                  href="/billing"
+                  aria-label="View billing"
+                  className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]"
+                >
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
@@ -202,9 +193,13 @@ export function ServerInsightsView() {
               </p>
               <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]">
                 <span>
-                  {summary.fromDay} .. {summary.toDay}
+                  {formatDate(summary.fromDay)} .. {formatDate(summary.toDay)}
                 </span>
-                <Link href="/billing" aria-label="View payments" className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]">
+                <Link
+                  href="/billing"
+                  aria-label="View payments"
+                  className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]"
+                >
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
@@ -220,7 +215,11 @@ export function ServerInsightsView() {
               </p>
               <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]">
                 <span>Source: expenses</span>
-                <Link href="/expenses" aria-label="View expenses" className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]">
+                <Link
+                  href="/expenses"
+                  aria-label="View expenses"
+                  className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]"
+                >
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
@@ -236,7 +235,11 @@ export function ServerInsightsView() {
               </p>
               <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)]">
                 <span>Source: attendance</span>
-                <Link href="/attendance" aria-label="View attendance" className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]">
+                <Link
+                  href="/attendance"
+                  aria-label="View attendance"
+                  className="-m-1.5 inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg hover:bg-[var(--color-bg-subtle)]"
+                >
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
@@ -248,7 +251,7 @@ export function ServerInsightsView() {
               <Card className="space-y-4 lg:col-span-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle>Operational Attention List</CardTitle>
+                    <CardTitle>Operational attention list</CardTitle>
                     <p className="text-xs text-[var(--color-text-secondary)]">{attention.ruleLabel}</p>
                   </div>
                   <span className="tabular-nums rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--color-accent-text)]">
@@ -257,7 +260,10 @@ export function ServerInsightsView() {
                 </div>
 
                 <div className="divide-y divide-[var(--color-border)] text-sm">
-                  <Link href="/assets" className="flex items-center justify-between gap-3 py-3 hover:text-[var(--color-accent-text)]">
+                  <Link
+                    href="/assets"
+                    className="flex items-center justify-between gap-3 py-3 hover:text-[var(--color-accent-text)]"
+                  >
                     <div className="flex items-center gap-3">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]">
                         <Calendar className="h-4 w-4" aria-hidden="true" />
@@ -272,7 +278,10 @@ export function ServerInsightsView() {
                     <ChevronRight className="h-4 w-4 text-[var(--color-text-secondary)]" aria-hidden="true" />
                   </Link>
 
-                  <Link href="/admin/reconciliation" className="flex items-center justify-between gap-3 py-3 hover:text-[var(--color-accent-text)]">
+                  <Link
+                    href="/admin/reconciliation"
+                    className="flex items-center justify-between gap-3 py-3 hover:text-[var(--color-accent-text)]"
+                  >
                     <div className="flex items-center gap-3">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
                         <ShieldAlert className="h-4 w-4" aria-hidden="true" />
@@ -287,7 +296,10 @@ export function ServerInsightsView() {
                     <ChevronRight className="h-4 w-4 text-[var(--color-text-secondary)]" aria-hidden="true" />
                   </Link>
 
-                  <Link href="/leads?followUpDue=true" className="flex items-center justify-between gap-3 pt-3 hover:text-[var(--color-accent-text)]">
+                  <Link
+                    href="/leads?followUpDue=true"
+                    className="flex items-center justify-between gap-3 pt-3 hover:text-[var(--color-accent-text)]"
+                  >
                     <div className="flex items-center gap-3">
                       <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--color-success-bg)] text-[var(--color-success-text)]">
                         <Users className="h-4 w-4" aria-hidden="true" />
@@ -309,7 +321,7 @@ export function ServerInsightsView() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <CardTitle>Business Insights</CardTitle>
+                    <CardTitle>Business insights</CardTitle>
                     <p className="text-xs text-[var(--color-text-secondary)]">Transparent signals from your records</p>
                   </div>
                   <Sparkles className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
@@ -342,11 +354,14 @@ export function ServerInsightsView() {
             <div className="flex items-center justify-between">
               <div>
                 <CardTitle>
-                  Daily Check-ins ({summary.fromDay} to {summary.toDay})
+                  Daily Check-ins ({formatDate(summary.fromDay)} to {formatDate(summary.toDay)})
                 </CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">{summary.source}</p>
               </div>
-              <Link href="/reports" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline">
+              <Link
+                href="/reports"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
+              >
                 <span>Reports</span>
                 <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
@@ -358,18 +373,25 @@ export function ServerInsightsView() {
                 <div className="space-y-2" role="img" aria-label="Daily attendance bar chart">
                   {summary.attendanceSeries.map((pt) => (
                     <div key={pt.day} className="flex items-center gap-3 text-xs">
-                      <span className="w-24 shrink-0 font-mono">{pt.day}</span>
+                      <span className="w-24 shrink-0 font-mono">{formatDate(pt.day)}</span>
                       <div className="h-5 flex-1 rounded bg-[var(--color-bg-subtle)]">
                         <div
                           className="h-5 rounded bg-[var(--color-accent)]"
-                          style={{ width: `${pt.count > 0 ? Math.max(4, Math.round((pt.count / maxCount) * 100)) : 0}%` }}
+                          style={{
+                            width: `${pt.count > 0 ? Math.max(4, Math.round((pt.count / maxCount) * 100)) : 0}%`,
+                          }}
                         />
                       </div>
                       <span className="tabular-nums w-10 text-right font-semibold">{pt.count}</span>
                     </div>
                   ))}
                 </div>
-                <div tabIndex={0} role="region" aria-label="Daily check-ins data table container" className="max-h-72 overflow-auto">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Daily check-ins data table container"
+                  className="max-h-72 overflow-auto"
+                >
                   <table className="w-full text-left text-xs" aria-label="Daily check-ins data table">
                     <thead>
                       <tr className="border-b border-[var(--color-border)] text-[var(--color-text-secondary)]">
@@ -380,8 +402,14 @@ export function ServerInsightsView() {
                     <tbody>
                       {summary.attendanceSeries.slice(0, insView.pageSize).map((pt) => (
                         <tr key={pt.day} className="border-b border-[var(--color-border)]">
-                          <td className={`${insView.density === "compact" ? "py-1" : "py-1.5"} pr-4 font-mono`}>{pt.day}</td>
-                          <td className={`tabular-nums ${insView.density === "compact" ? "py-1" : "py-1.5"} font-semibold`}>{pt.count}</td>
+                          <td className={`${insView.density === "compact" ? "py-1" : "py-1.5"} pr-4 font-mono`}>
+                            {formatDate(pt.day)}
+                          </td>
+                          <td
+                            className={`tabular-nums ${insView.density === "compact" ? "py-1" : "py-1.5"} font-semibold`}
+                          >
+                            {pt.count}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

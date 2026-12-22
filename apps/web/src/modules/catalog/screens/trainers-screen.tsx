@@ -12,20 +12,14 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
-
-interface ServerTrainerRow {
-  id: string;
-  name: string;
-  specialty: string;
-  email: string | null;
-  status: string;
-}
+import { createTrainer, listTrainers, type Trainer } from "../api/trainers";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 function ServerTrainersView() {
   const { user, authenticated, apiFetch } = useSession();
   const { getSectionView } = useCustomization();
   const trView = getSectionView("trainers");
-  const [trainers, setTrainers] = useState<ServerTrainerRow[]>([]);
+  const [trainers, setTrainers] = useState<Trainer[]>([]);
   const [name, setName] = useState("");
   const [specialty, setSpecialty] = useState("");
   const [email, setEmail] = useState("");
@@ -36,8 +30,7 @@ function ServerTrainersView() {
 
   const load = useCallback(async () => {
     try {
-      const { data } = await apiFetch<{ items: ServerTrainerRow[] }>("/api/v1/trainers");
-      setTrainers(data.items);
+      setTrainers(await listTrainers(apiFetch));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load trainers.");
@@ -47,10 +40,10 @@ function ServerTrainersView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void apiFetch<{ items: ServerTrainerRow[] }>("/api/v1/trainers")
-      .then(({ data }) => {
+    void listTrainers(apiFetch)
+      .then((items) => {
         if (!active) return;
-        setTrainers(data.items);
+        setTrainers(items);
         setError(null);
       })
       .catch((err) => {
@@ -68,9 +61,11 @@ function ServerTrainersView() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/trainers", {
-        method: "POST",
-        body: { name: name.trim(), specialty: specialty.trim(), phone: phone.trim() || null, email: email.trim() || null },
+      await createTrainer(apiFetch, {
+        name: name.trim(),
+        specialty: specialty.trim(),
+        phone: phone.trim() || null,
+        email: email.trim() || null,
       });
       setName("");
       setSpecialty("");
@@ -104,12 +99,18 @@ function ServerTrainersView() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -124,7 +125,10 @@ function ServerTrainersView() {
             <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-3.5" : "space-y-2")}>
               <div className="flex items-start justify-between">
                 <div>
-                  <Link href={`/trainers/${tr.id}`} className="text-base font-semibold text-[var(--color-accent-text)] hover:underline">
+                  <Link
+                    href={`/trainers/view?id=${tr.id}`}
+                    className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
+                  >
                     {tr.name}
                   </Link>
                   {!trView.hiddenColumns.includes("specialty") ? (
@@ -149,7 +153,8 @@ function ServerTrainersView() {
           <form onSubmit={handleCreate} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <label htmlFor="tr-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Name (required)
+                Name
+                <RequiredMark />
               </label>
               <input
                 id="tr-name"
@@ -162,7 +167,8 @@ function ServerTrainersView() {
             </div>
             <div>
               <label htmlFor="tr-spec" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Specialty (required)
+                Specialty
+                <RequiredMark />
               </label>
               <input
                 id="tr-spec"
@@ -246,7 +252,10 @@ function DemoTrainersView() {
               <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-3.5" : "space-y-2")}>
                 <div className="flex items-start justify-between">
                   <div>
-                    <Link href={`/trainers/${tr.id}`} className="text-base font-semibold text-[var(--color-accent-text)] hover:underline">
+                    <Link
+                      href={`/trainers/view?id=${tr.id}`}
+                      className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
+                    >
                       {tr.name}
                     </Link>
                     {!trView.hiddenColumns.includes("specialty") ? (

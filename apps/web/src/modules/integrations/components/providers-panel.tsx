@@ -5,8 +5,19 @@ import { Copy, CreditCard, FileSpreadsheet, MailCheck, Send, ShieldCheck } from 
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { OwnerStepUpFields, ownerStepUp } from "@/shared/ui/owner-step-up-fields";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
+import {
+  ACCOUNTING_EXPORT_URL,
+  dispatchReminders,
+  listPaymentWebhookEvents,
+  listProviders,
+  listReminderJobs,
+  paymentCallbackUrl,
+  saveProvider as saveProviderConnector,
+  type ProviderInput,
+} from "../api/providers";
 
 interface ProviderItem {
   category: "payment" | "messaging" | "accounting";
@@ -56,6 +67,8 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
   const [payProvider, setPayProvider] = useState("razorpay");
   const [paySecret, setPaySecret] = useState("");
   const [payEnabled, setPayEnabled] = useState(false);
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [ownerTotp, setOwnerTotp] = useState("");
 
   const [msgProvider, setMsgProvider] = useState("webhook");
   const [msgUrl, setMsgUrl] = useState("");
@@ -74,19 +87,15 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
     if (demo || !authenticated) return;
     let active = true;
     void Promise.all([
-      apiFetch<{ items: ProviderItem[] }>("/api/v1/integrations/providers"),
-      apiFetch<{ items: ReminderJobView[] }>("/api/v1/integrations/reminders?limit=15").catch(() => ({
-        data: { items: [] as ReminderJobView[] },
-      })),
-      apiFetch<{ items: WebhookEventView[] }>("/api/v1/integrations/payments/webhooks?limit=15").catch(() => ({
-        data: { items: [] as WebhookEventView[] },
-      })),
+      listProviders(apiFetch).then((items) => ({ items: items as ProviderItem[] })),
+      listReminderJobs(apiFetch, 15).catch(() => [] as ReminderJobView[]),
+      listPaymentWebhookEvents(apiFetch, 15).catch(() => [] as WebhookEventView[]),
     ])
-      .then(([{ data: p }, { data: r }, { data: w }]) => {
+      .then(([p, reminderItems, webhookItems]) => {
         if (!active) return;
         setProviders(p.items);
-        setReminders(r.items);
-        setWebhooks(w.items);
+        setReminders(reminderItems);
+        setWebhooks(webhookItems);
 
         const pay = p.items.find((x) => x.category === "payment");
         if (pay) {
@@ -120,33 +129,31 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
     return (
       <Card className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle>Payment Gateways, Messaging &amp; Accounting Export</CardTitle>
+          <CardTitle>Payment gateways, messaging &amp; accounting export</CardTitle>
           <StatusBadge tone="neutral" label="Server Mode only" />
         </div>
         <p className="text-xs text-[var(--color-text-secondary)]">
-          External payment webhook secrets, SMS/WhatsApp/email dispatch queues, and accounting exports are configured and
-          audited live in Server Mode.
+          External payment webhook secrets, SMS/WhatsApp/email dispatch queues, and accounting exports are configured
+          and audited live in Server Mode.
         </p>
       </Card>
     );
   }
 
-  const saveProvider = async (
-    category: "payment" | "messaging" | "accounting",
-    body: { provider: string; endpointUrl?: string; secret?: string; enabled: boolean },
-  ) => {
+  const saveProvider = async (category: "payment" | "messaging" | "accounting", body: ProviderInput) => {
     setError(null);
     setFeedback(null);
     setBusyCategory(category);
     try {
-      const { data } = await apiFetch<{ item: ProviderItem }>(`/api/v1/integrations/providers/${category}`, {
-        method: "PUT",
-        body,
-      });
-      setProviders((prev) => [data.item, ...prev.filter((p) => p.category !== category)]);
-      if (category === "payment") setPaySecret("");
+      const item = (await saveProviderConnector(apiFetch, category, body)) as ProviderItem;
+      setProviders((prev) => [item, ...prev.filter((p) => p.category !== category)]);
+      if (category === "payment") {
+        setPaySecret("");
+        setOwnerPassword("");
+        setOwnerTotp("");
+      }
       if (category === "messaging") setMsgSecret("");
-      setFeedback(`Saved ${category} connector (${data.item.enabled ? "Connected" : "Disabled"}).`);
+      setFeedback(`Saved ${category} connector (${item.enabled ? "Connected" : "Disabled"}).`);
       onChanged?.();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : `Failed to update ${category} connector.`);
@@ -160,13 +167,9 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
     setFeedback(null);
     setDispatching(true);
     try {
-      const { data } = await apiFetch<{ processed: number; sent: number; retried: number; failed: number }>(
-        "/api/v1/integrations/reminders/dispatch",
-        { method: "POST" },
-      );
+      const data = await dispatchReminders(apiFetch);
       setFeedback(`Dispatched ${data.processed} due reminder(s): ${data.sent} sent, ${data.retried} scheduled retry.`);
-      const { data: refreshed } = await apiFetch<{ items: ReminderJobView[] }>("/api/v1/integrations/reminders?limit=15");
-      setReminders(refreshed.items);
+      setReminders(await listReminderJobs(apiFetch, 15));
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to dispatch reminder queue.");
     } finally {
@@ -181,12 +184,18 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
   return (
     <div className="space-y-4">
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -203,13 +212,16 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
               <div className="flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
                 <div>
-                  <CardTitle>Payment Provider</CardTitle>
+                  <CardTitle>Payment provider</CardTitle>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
                     Automated payment collection sync and instant open-invoice settlement.
                   </p>
                 </div>
               </div>
-              <StatusBadge tone={payItem?.enabled ? "active" : "neutral"} label={payItem?.enabled ? "Connected" : "Not connected"} />
+              <StatusBadge
+                tone={payItem?.enabled ? "active" : "neutral"}
+                label={payItem?.enabled ? "Connected" : "Not connected"}
+              />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -225,13 +237,11 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
                   className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 text-xs"
                 >
                   <option value="razorpay">Razorpay</option>
-                  <option value="stripe">Stripe</option>
-                  <option value="generic_hmac">Custom Signed Gateway</option>
                 </select>
               </div>
               <div>
                 <label htmlFor="m5-pay-secret" className="mb-1 block text-xs font-medium">
-                  Signing Secret (min 24 chars) {payItem?.secretMask ? `(${payItem.secretMask})` : ""}
+                  Razorpay Webhook Secret (min 24 chars) {payItem?.secretMask ? `(${payItem.secretMask})` : ""}
                 </label>
                 <input
                   id="m5-pay-secret"
@@ -239,16 +249,33 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
                   value={paySecret}
                   disabled={!isOwner}
                   onChange={(e) => setPaySecret(e.target.value)}
-                  placeholder={payItem?.secretMask ? "Enter a new 24+ char secret to rotate…" : "Enter 24+ char signing secret…"}
+                  placeholder={
+                    payItem?.secretMask ? "Enter a new 24+ char secret to rotate…" : "Enter 24+ char signing secret…"
+                  }
                   className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 font-mono text-xs"
                 />
               </div>
             </div>
 
+            {isOwner ? (
+              <OwnerStepUpFields
+                idPrefix="m5-pay"
+                password={ownerPassword}
+                totp={ownerTotp}
+                onPasswordChange={setOwnerPassword}
+                onTotpChange={setOwnerTotp}
+              />
+            ) : null}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-3">
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-                  <input type="checkbox" checked={payEnabled} disabled={!isOwner} onChange={(e) => setPayEnabled(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={payEnabled}
+                    disabled={!isOwner}
+                    onChange={(e) => setPayEnabled(e.target.checked)}
+                  />
                   <span>Enable automated payment sync</span>
                 </label>
                 {isOwner && payItem?.enabled && branchId ? (
@@ -257,7 +284,7 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
                     size="sm"
                     variant="secondary"
                     onClick={() => {
-                      const url = `${window.location.origin}/api/v1/webhooks/payments/${branchId}`;
+                      const url = paymentCallbackUrl(window.location.origin, branchId);
                       void navigator.clipboard?.writeText(url).then(() => {
                         setFeedback("Copied branch payment callback URL to clipboard.");
                       });
@@ -278,6 +305,7 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
                       provider: payProvider,
                       ...(paySecret.trim() ? { secret: paySecret.trim() } : {}),
                       enabled: payEnabled,
+                      ...ownerStepUp(ownerPassword, ownerTotp),
                     })
                   }
                 >
@@ -290,11 +318,17 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
             {webhooks.length > 0 ? (
               <ul className="space-y-1.5 border-t border-[var(--color-border)] pt-2 text-xs">
                 {webhooks.slice(0, 8).map((wh) => (
-                  <li key={wh.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--color-bg-subtle)] px-2.5 py-1.5">
+                  <li
+                    key={wh.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--color-bg-subtle)] px-2.5 py-1.5"
+                  >
                     <span className="font-mono">
                       {wh.externalEventId} · {wh.eventType}
                     </span>
-                    <StatusBadge tone={wh.reconciliationStatus === "matched" ? "active" : "warning"} label={wh.reconciliationStatus} />
+                    <StatusBadge
+                      tone={wh.reconciliationStatus === "matched" ? "active" : "warning"}
+                      label={wh.reconciliationStatus}
+                    />
                   </li>
                 ))}
               </ul>
@@ -307,13 +341,17 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
               <div className="flex items-center gap-2">
                 <MailCheck className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
                 <div>
-                  <CardTitle>SMS / WhatsApp / Email &amp; Durable Reminder Queue</CardTitle>
+                  <CardTitle>SMS / WhatsApp / email &amp; durable reminder queue</CardTitle>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                    Respects per-member opt-in consent, persists retries with exponential backoff, and records provider delivery IDs.
+                    Respects per-member opt-in consent, persists retries with exponential backoff, and records provider
+                    delivery IDs.
                   </p>
                 </div>
               </div>
-              <StatusBadge tone={msgItem?.enabled ? "active" : "neutral"} label={msgItem?.enabled ? "Connected" : "Not connected"} />
+              <StatusBadge
+                tone={msgItem?.enabled ? "active" : "neutral"}
+                label={msgItem?.enabled ? "Connected" : "Not connected"}
+              />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
@@ -366,12 +404,23 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium">
-                <input type="checkbox" checked={msgEnabled} disabled={!isOwner} onChange={(e) => setMsgEnabled(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={msgEnabled}
+                  disabled={!isOwner}
+                  onChange={(e) => setMsgEnabled(e.target.checked)}
+                />
                 <span>Enable messaging dispatch</span>
               </label>
               <div className="flex flex-wrap gap-2">
                 {msgItem?.enabled ? (
-                  <Button type="button" variant="secondary" size="sm" loading={dispatching} onClick={() => void handleDispatchReminders()}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={dispatching}
+                    onClick={() => void handleDispatchReminders()}
+                  >
                     <Send className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Dispatch Due Queue</span>
                   </Button>
@@ -399,11 +448,17 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
             {reminders.length > 0 ? (
               <ul className="space-y-1.5 border-t border-[var(--color-border)] pt-2 text-xs">
                 {reminders.slice(0, 8).map((rem) => (
-                  <li key={rem.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--color-bg-subtle)] px-2.5 py-1.5">
+                  <li
+                    key={rem.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--color-bg-subtle)] px-2.5 py-1.5"
+                  >
                     <span>
-                      {rem.memberName} ({rem.channel.toUpperCase()}) · {rem.templateKey}
+                      {rem.memberName} · {rem.memberCode} ({rem.channel.toUpperCase()}) · {rem.templateKey}
                     </span>
-                    <StatusBadge tone={rem.status === "sent" ? "active" : rem.status === "failed" ? "danger" : "neutral"} label={rem.status} />
+                    <StatusBadge
+                      tone={rem.status === "sent" ? "active" : rem.status === "failed" ? "danger" : "neutral"}
+                      label={rem.status}
+                    />
                   </li>
                 ))}
               </ul>
@@ -416,13 +471,16 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
               <div className="flex items-center gap-2">
                 <FileSpreadsheet className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
                 <div>
-                  <CardTitle>Accounting Export Profile</CardTitle>
+                  <CardTitle>Accounting export profile</CardTitle>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
                     Configure accountant ledger CSV profiles with RFC-4180 formula protection &amp; audit logging.
                   </p>
                 </div>
               </div>
-              <StatusBadge tone={accItem?.enabled ? "active" : "neutral"} label={accItem?.enabled ? "Connected" : "Not connected"} />
+              <StatusBadge
+                tone={accItem?.enabled ? "active" : "neutral"}
+                label={accItem?.enabled ? "Connected" : "Not connected"}
+              />
             </div>
 
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -443,13 +501,18 @@ export function M5ProvidersPanel({ onChanged }: { onChanged?: () => void }) {
                 </select>
               </div>
               <label className="inline-flex min-h-10 cursor-pointer items-center gap-2 text-xs font-medium">
-                <input type="checkbox" checked={accEnabled} disabled={!isOwner} onChange={(e) => setAccEnabled(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={accEnabled}
+                  disabled={!isOwner}
+                  onChange={(e) => setAccEnabled(e.target.checked)}
+                />
                 <span>Profile enabled</span>
               </label>
               <div className="flex flex-wrap gap-2">
                 {isOwner && accItem?.enabled ? (
                   <Button asChild size="sm" variant="secondary">
-                    <a href="/api/v1/integrations/accounting/export" download>
+                    <a href={ACCOUNTING_EXPORT_URL} download>
                       Download Journal CSV
                     </a>
                   </Button>

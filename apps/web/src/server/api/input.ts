@@ -8,10 +8,7 @@ export function object(value: unknown): Data {
   return value as Data;
 }
 
-export async function readBoundedText(
-  request: Pick<Request, "headers" | "body">,
-  maxBytes = 262_144,
-): Promise<string> {
+export async function readBoundedText(request: Pick<Request, "headers" | "body">, maxBytes = 262_144): Promise<string> {
   if (Number(request.headers.get("content-length")) > maxBytes) {
     throw new Problem(413, "payload-too-large", `Request exceeds ${Math.floor(maxBytes / 1024)} KB limit.`);
   }
@@ -155,11 +152,19 @@ export function limit(context: Context, fallback = 25, max = 100): number {
 export function jsonObjectString(raw: unknown, field: string): string {
   if (typeof raw !== "string" || !raw || Buffer.byteLength(raw) > 32768) invalid(`${field} must be JSON under 32 KB.`);
   try {
-    object(JSON.parse(raw, (key, value: unknown) => {
-      if (["__proto__", "prototype", "constructor"].includes(key) || key.includes("\0")
-        || (typeof value === "string" && value.includes("\0"))) throw new Error();
-      return value;
-    }));
-  } catch { invalid(`${field} must be a valid JSON object.`); }
+    object(
+      JSON.parse(raw, (key, value: unknown) => {
+        if (
+          ["__proto__", "prototype", "constructor"].includes(key) ||
+          key.includes("\0") ||
+          (typeof value === "string" && value.includes("\0"))
+        )
+          throw new Error();
+        return value;
+      }),
+    );
+  } catch {
+    invalid(`${field} must be a valid JSON object.`);
+  }
   return raw;
 }

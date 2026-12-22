@@ -5,12 +5,16 @@ import {
   CommandCenterView,
   type ActivityFeedItem,
   type AttentionItem,
-  type RevenuePoint,
+  type CheckInPoint,
   type ScheduleItem,
 } from "../../components/command-center";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatTime, formatDateTime } from "@/shared/lib/format";
+import { checkInMember } from "@/modules/classes";
+import { listMembers } from "@/modules/members";
+import { getOverviewWorkspace } from "../../api/overview-workspace";
 import { formatRelativeMinutes, useHydratedNowMs, buildWeeklyAttendance } from "./shared";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 
 interface OverviewApiResponse {
   branchId?: string;
@@ -32,7 +36,6 @@ interface OverviewApiResponse {
   totalBranches?: number;
 }
 
-
 interface InsightsSummaryApiResponse {
   currency: string;
   netCashCollectedMinor: number;
@@ -42,12 +45,10 @@ interface InsightsSummaryApiResponse {
   attendanceSeries: { day: string; count: number }[];
 }
 
-
 interface RenewalMemberItem {
   id: string;
   displayName: string;
 }
-
 
 interface OpenInvoiceItem {
   id: string;
@@ -55,7 +56,6 @@ interface OpenInvoiceItem {
   dueDate: string;
   outstandingMinor: number;
 }
-
 
 interface ClassApiItem {
   id: string;
@@ -68,14 +68,12 @@ interface ClassApiItem {
   status: string;
 }
 
-
 interface AuditApiItem {
   id: string;
   action: string;
   entityType: string;
   occurredAt: string;
 }
-
 
 interface OverviewWorkspaceResponse {
   overview: OverviewApiResponse;
@@ -88,17 +86,11 @@ interface OverviewWorkspaceResponse {
   unavailable: string[];
 }
 
-
 const overviewFeedLabels: Record<string, string> = { insights: "revenue", openInvoices: "invoices" };
-
-
-function formatUtcTimestamp(iso: string): string {
-  return `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
-}
-
 
 export function ServerOverviewView() {
   const { authenticated, user, branchId, branches, apiFetch } = useSession();
+  const timeZone = useBranchTimeZone();
   const isOwnerOrManager = user?.role === "owner" || user?.role === "manager";
   const [overview, setOverview] = useState<OverviewApiResponse | null>(null);
   const [insights, setInsights] = useState<InsightsSummaryApiResponse | null>(null);
@@ -108,13 +100,15 @@ export function ServerOverviewView() {
   const [plansCount, setPlansCount] = useState<number>(0);
   const [auditItems, setAuditItems] = useState<AuditApiItem[]>([]);
   const [quickQuery, setQuickQuery] = useState("");
-  const [quickMatches, setQuickMatches] = useState<{
-    id: string;
-    memberCode: string;
-    displayName: string;
-    phone?: string | null;
-    derivedStatus: string;
-  }[]>([]);
+  const [quickMatches, setQuickMatches] = useState<
+    {
+      id: string;
+      memberCode: string;
+      displayName: string;
+      phone?: string | null;
+      derivedStatus: string;
+    }[]
+  >([]);
   const [reloadTick, setReloadTick] = useState(0);
   const nowMs = useHydratedNowMs();
   const [loading, setLoading] = useState<boolean>(true);
@@ -128,8 +122,9 @@ export function ServerOverviewView() {
 
     // One request for the whole screen (GET /overview/workspace): one auth check and one DB connection
     // instead of seven. Feeds the role may not read come back null; failed optional feeds are listed.
-    apiFetch<OverviewWorkspaceResponse>("/api/v1/overview/workspace")
-      .then(({ data }) => {
+    getOverviewWorkspace(apiFetch)
+      .then((workspace) => {
+        const data = workspace as OverviewWorkspaceResponse;
         if (!active) return;
         const failedFeeds = data.unavailable.map((key) => overviewFeedLabels[key] ?? key);
         setOverview(data.overview);
@@ -141,9 +136,7 @@ export function ServerOverviewView() {
         setAuditItems(data.audit?.items ?? []);
         setError(null);
         setPartialWarning(
-          failedFeeds.length > 0
-            ? `Some live desk feeds (${failedFeeds.join(", ")}) could not refresh cleanly.`
-            : null,
+          failedFeeds.length > 0 ? `Some live desk feeds (${failedFeeds.join(", ")}) could not refresh cleanly.` : null,
         );
         setLoading(false);
       })
@@ -167,28 +160,17 @@ export function ServerOverviewView() {
     }
     let active = true;
     const timer = window.setTimeout(() => {
-      void apiFetch<{
-        items: {
-          id: string;
-          memberCode: string;
-          displayName?: string;
-          firstName?: string;
-          lastName?: string;
-          phone?: string | null;
-          accessStatus?: string;
-          derivedStatus?: string;
-        }[];
-      }>(`/api/v1/members?q=${encodeURIComponent(normalizedQuickQuery)}&limit=5`)
-        .then(({ data }) => {
+      void listMembers(apiFetch, { q: normalizedQuickQuery, limit: 5 })
+        .then((data) => {
           if (!active) return;
           setQuickQueryError(null);
           setQuickMatches(
             data.items.map((m) => ({
               id: m.id,
               memberCode: m.memberCode,
-              displayName: (m.displayName ?? `${m.firstName ?? ""} ${m.lastName ?? ""}`.trim()) || m.memberCode,
+              displayName: m.displayName || m.memberCode,
               phone: m.phone ?? null,
-              derivedStatus: m.accessStatus ?? m.derivedStatus ?? "none",
+              derivedStatus: m.accessStatus || "none",
             })),
           );
         })
@@ -205,18 +187,16 @@ export function ServerOverviewView() {
 
   const handleQuickCheckInSubmit = async (memberId: string, displayName: string) => {
     try {
-      await apiFetch("/api/v1/check-ins", {
-        method: "POST",
-        body: { memberId, overrideReason: null },
-      });
+      await checkInMember(apiFetch, memberId);
       setReloadTick((t) => t + 1);
       return { ok: true, message: `${displayName} checked in successfully.` };
     } catch (err) {
       return {
         ok: false,
-        message: err instanceof ApiProblemError
-          ? err.message
-          : "Unable to check in right now. Open Attendance Desk to verify status or override.",
+        message:
+          err instanceof ApiProblemError
+            ? err.message
+            : "Unable to check in right now. Open Attendance Desk to verify status or override.",
       };
     }
   };
@@ -229,29 +209,12 @@ export function ServerOverviewView() {
   const followUpsDue = overview?.followUpsDueTodayCount ?? 0;
   const overdueMaintenance = overview?.overdueMaintenanceCount ?? 0;
 
-  const revenueSeries: RevenuePoint[] = useMemo(() => {
-    const series = insights?.attendanceSeries ?? [];
-    if (series.length === 0) return [];
-    const avgPerCheckIn =
-      insights && insights.checkInsCount > 0
-        ? Math.round(insights.netCashCollectedMinor / insights.checkInsCount)
-        : 0;
-    return series.map((pt) => {
-      const est = pt.count * avgPerCheckIn;
-      return {
-        label: pt.day.slice(5),
-        revenueMinor: est,
-        membershipSalesMinor: Math.round(est * 0.65),
-        renewalsMinor: Math.round(est * 0.25),
-        personalTrainingMinor: Math.round(est * 0.1),
-      };
-    });
-  }, [insights]);
-
-  const weeklyAttendance = useMemo(
-    () => buildWeeklyAttendance(insights?.attendanceSeries ?? []),
+  const checkInSeries: CheckInPoint[] = useMemo(
+    () => (insights?.attendanceSeries ?? []).map((point) => ({ day: point.day, count: point.count })),
     [insights],
   );
+
+  const weeklyAttendance = useMemo(() => buildWeeklyAttendance(insights?.attendanceSeries ?? []), [insights]);
 
   const unassignedClasses = classes.filter((c) => !c.trainerId && !c.trainerName);
   const openInvoicesTotal = overview?.openInvoicesCount ?? openInvoices.length;
@@ -276,7 +239,13 @@ export function ServerOverviewView() {
             id: "att-renewals",
             severity: "warning" as const,
             title: `${renewalsTotal} membership${renewalsTotal === 1 ? "" : "s"} expiring`,
-            detail: renewals.length > 0 ? renewals.map((r) => r.displayName).slice(0, 2).join(", ") : "Follow up with due members",
+            detail:
+              renewals.length > 0
+                ? renewals
+                    .map((r) => r.displayName)
+                    .slice(0, 2)
+                    .join(", ")
+                : "Follow up with due members",
             actionLabel: "Renew",
             href: "/renewals",
           },
@@ -290,7 +259,7 @@ export function ServerOverviewView() {
             title: `Trainer missing for ${unassignedClasses[0]!.name}`,
             detail: `${unassignedClasses.length} class${unassignedClasses.length === 1 ? "" : "es"} need assignment`,
             actionLabel: "Assign",
-            href: `/classes/${unassignedClasses[0]!.id}`,
+            href: `/classes/view?id=${unassignedClasses[0]!.id}`,
           },
         ]
       : []),
@@ -318,26 +287,20 @@ export function ServerOverviewView() {
 
   const todaySchedule: ScheduleItem[] = classes.slice(0, 4).map((c) => ({
     id: c.id,
-    timeLabel:
-      nowMs !== null && !Number.isNaN(Date.parse(c.startsAt))
-        ? new Date(c.startsAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })
-        : c.startsAt.slice(11, 16) || "07:00",
+    timeLabel: formatTime(c.startsAt, timeZone),
     name: c.name,
     bookedCount: c.bookedCount,
     capacity: c.capacity,
     trainerName: c.trainerName ?? null,
   }));
 
-  const formatAuditLabel = (raw: string) =>
-    raw
-      .replace(/[._-]+/g, " ")
-      .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  const formatAuditLabel = (raw: string) => raw.replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 
   const activityFeed: ActivityFeedItem[] = auditItems.map((a) => ({
     id: a.id,
     timeAgo: formatRelativeMinutes(a.occurredAt, nowMs),
     title: `${formatAuditLabel(a.action)} · ${formatAuditLabel(a.entityType)}`,
-    detail: formatUtcTimestamp(a.occurredAt),
+    detail: formatDateTime(a.occurredAt, timeZone),
     href: "/audit",
   }));
 
@@ -368,7 +331,7 @@ export function ServerOverviewView() {
       checkInsToday={checkInsToday}
       attendanceTrendLabel={checkInsToday > 0 ? "Live" : "0"}
       attendanceTrendPositive={checkInsToday > 0 ? true : null}
-      attendanceContext={overview ? `Gym day ${overview.gymDay}` : "Today's check-ins"}
+      attendanceContext={overview ? `Today, ${formatDate(overview.gymDay)}` : "Today's check-ins"}
       monthlyRevenueMinor={monthlyRevenueMinor}
       revenueTrendLabel="30d"
       revenueTrendPositive={monthlyRevenueMinor > 0 ? true : null}
@@ -379,7 +342,7 @@ export function ServerOverviewView() {
       outstandingContext="Pending member invoices"
       renewalsDueCount={renewalsTotal}
       paymentIssuesCount={openInvoicesTotal}
-      revenueSeries={revenueSeries}
+      checkInSeries={checkInSeries}
       attentionItems={attentionItems}
       todaySchedule={todaySchedule}
       weeklyAttendance={weeklyAttendance}
@@ -391,9 +354,7 @@ export function ServerOverviewView() {
       forecastChurnLabel={`${openInvoicesTotal + renewalsTotal} at risk`}
       insightsObservations={[
         {
-          title: bestClass
-            ? `Top booked class: ${bestClass.name}`
-            : "Class utilization tracking ready",
+          title: bestClass ? `Top booked class: ${bestClass.name}` : "Class utilization tracking ready",
           detail: bestClass
             ? `${bestClass.bookedCount} of ${bestClass.capacity} spots booked.`
             : "Schedule your first group session to track fill rates.",

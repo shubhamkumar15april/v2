@@ -1,0 +1,54 @@
+// Branch settings and audit log API for the organization module. Types come from the generated contract.
+import type { components } from "@/generated/api-schema";
+import type { ApiFetch } from "@/shared/auth/session-context";
+
+export type BranchSettings = components["schemas"]["BranchSettingsDto"];
+export type AuditEvent = components["schemas"]["AuditEventDto"];
+export type AuditEventPage = components["schemas"]["AuditEventPageDto"];
+
+export interface BranchSettingsChange {
+  name: string;
+  timeZone: string;
+  currency: string;
+  defaultCountryCode: string;
+  financialYearStartMonth: number;
+  policiesJson: string;
+}
+
+/** The branch, its policies and preferences JSON, and connector status. */
+export async function getSettings(apiFetch: ApiFetch): Promise<BranchSettings> {
+  const { data } = await apiFetch<BranchSettings>("/api/v1/settings");
+  return data;
+}
+
+/** Saves branch fields and policies against the version the screen loaded. */
+export async function updateSettings(
+  apiFetch: ApiFetch,
+  version: number,
+  change: BranchSettingsChange,
+): Promise<BranchSettings> {
+  const { data } = await apiFetch<BranchSettings>("/api/v1/settings", {
+    method: "PATCH",
+    ifMatch: version,
+    body: change,
+  });
+  return data;
+}
+
+export interface AuditQuery {
+  entity?: string;
+  q?: string;
+  cursor?: string | null;
+  limit: number;
+}
+
+/** One page of the branch audit log, newest first. */
+export async function listAuditEvents(apiFetch: ApiFetch, query: AuditQuery): Promise<AuditEventPage> {
+  const qs = new URLSearchParams();
+  if (query.entity?.trim()) qs.set("entity", query.entity.trim());
+  if (query.q) qs.set("q", query.q);
+  if (query.cursor) qs.set("cursor", query.cursor);
+  qs.set("limit", String(query.limit));
+  const { data } = await apiFetch<AuditEventPage>(`/api/v1/audit?${qs.toString()}`);
+  return data;
+}

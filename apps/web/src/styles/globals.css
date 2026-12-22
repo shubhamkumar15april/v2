@@ -6,38 +6,38 @@
 }
 
 :root {
-  --color-bg-canvas: #EEF0FA;
-  --color-backdrop-primary: #B8ADFF;
-  --color-backdrop-secondary: #A5E5FF;
-  --color-bg-sidebar: #FFFFFF;
-  --color-bg-surface: #FFFFFF;
-  --color-bg-subtle: #EEEDF6;
-  --color-bg-hover: #E5E3F2;
-  --color-border: #DDDDED;
-  --color-border-strong: #C9C7DC;
+  --color-bg-canvas: #eef0fa;
+  --color-backdrop-primary: #b8adff;
+  --color-backdrop-secondary: #a5e5ff;
+  --color-bg-sidebar: #ffffff;
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: #eeedf6;
+  --color-bg-hover: #e5e3f2;
+  --color-border: #dddded;
+  --color-border-strong: #c9c7dc;
   --color-scrim: #151226;
-  --color-text-primary: #14131E;
+  --color-text-primary: #14131e;
   --color-text-secondary: #535268;
-  --color-accent: #5B4FD6;
-  --color-accent-hover: #4A3EC4;
-  --color-accent-ink: #FFFFFF;
-  --color-accent-text: #4B3EC4;
-  --color-accent-tint: #5B4FD6;
-  --color-chart: #5B4FD6;
-  --color-success: #15803D;
-  --color-success-bg: #ECFDF5;
+  --color-accent: #5b4fd6;
+  --color-accent-hover: #4a3ec4;
+  --color-accent-ink: #ffffff;
+  --color-accent-text: #4b3ec4;
+  --color-accent-tint: #5b4fd6;
+  --color-chart: #5b4fd6;
+  --color-success: #15803d;
+  --color-success-bg: #ecfdf5;
   --color-success-text: #047857;
-  --color-warning: #B45309;
-  --color-warning-bg: #FFFBEB;
-  --color-warning-text: #B45309;
-  --color-danger: #B91C1C;
-  --color-danger-bg: #FEF2F2;
-  --color-danger-text: #B91C1C;
-  --color-danger-solid: #DC2626;
-  --color-danger-ink: #FFFFFF;
-  --color-info: #1D4ED8;
-  --color-info-bg: #EFF6FF;
-  --color-info-text: #1D4ED8;
+  --color-warning: #b45309;
+  --color-warning-bg: #fffbeb;
+  --color-warning-text: #b45309;
+  --color-danger: #b91c1c;
+  --color-danger-bg: #fef2f2;
+  --color-danger-text: #b91c1c;
+  --color-danger-solid: #dc2626;
+  --color-danger-ink: #ffffff;
+  --color-info: #1d4ed8;
+  --color-info-bg: #eff6ff;
+  --color-info-text: #1d4ed8;
   --glass-transparency: 56%;
   --accent-tint-opacity: 12%;
   --backdrop-primary-strength: 64%;
@@ -47,44 +47,56 @@
   --glass-shadow: 0 8px 26px color-mix(in srgb, var(--color-scrim) 7%, transparent);
   --color-accent-soft: color-mix(in srgb, var(--color-accent-tint) var(--accent-tint-opacity), transparent);
   --glass-backdrop:
-    radial-gradient(ellipse at 18% 0%, color-mix(in srgb, var(--color-backdrop-primary) var(--backdrop-primary-strength), transparent), transparent 57%),
-    radial-gradient(ellipse at 96% 24%, color-mix(in srgb, var(--color-backdrop-secondary) var(--backdrop-secondary-strength), transparent), transparent 57%),
-    radial-gradient(ellipse at 58% 100%, color-mix(in srgb, var(--color-backdrop-primary) 34%, transparent), transparent 58%);
+    radial-gradient(
+      ellipse at 18% 0%,
+      color-mix(in srgb, var(--color-backdrop-primary) var(--backdrop-primary-strength), transparent),
+      transparent 57%
+    ),
+    radial-gradient(
+      ellipse at 96% 24%,
+      color-mix(in srgb, var(--color-backdrop-secondary) var(--backdrop-secondary-strength), transparent),
+      transparent 57%
+    ),
+    radial-gradient(
+      ellipse at 58% 100%,
+      color-mix(in srgb, var(--color-backdrop-primary) 34%, transparent),
+      transparent 58%
+    );
 }
 
 html.dark {
-  --color-bg-canvas: #10111C;
-  --color-backdrop-primary: #6754D0;
+  --color-bg-canvas: #10111c;
+  --color-backdrop-primary: #6754d0;
   --color-backdrop-secondary: #257589;
   --color-bg-sidebar: #161726;
-  --color-bg-surface: #1B1C2B;
+  --color-bg-surface: #1b1c2b;
   --color-bg-subtle: #242538;
   --color-bg-hover: #303148;
-  --color-border: #37394E;
-  --color-border-strong: #50526B;
+  --color-border: #37394e;
+  --color-border-strong: #50526b;
   --color-scrim: #090912;
-  --color-text-primary: #F4F4F8;
-  --color-text-secondary: #ACADC4;
-  --color-accent: #D9CFFF;
-  --color-accent-hover: #E6DFFF;
+  --color-text-primary: #f4f4f8;
+  --color-text-secondary: #acadc4;
+  --color-accent: #d9cfff;
+  --color-accent-hover: #e6dfff;
   --color-accent-ink: #171422;
-  --color-accent-text: #C5B9FF;
-  --color-accent-tint: #7C6FD6;
-  --color-chart: #D9CFFF;
-  --color-success: #34D399;
-  --color-success-bg: #19332F;
-  --color-success-text: #6EE7B7;
-  --color-warning: #FBBF24;
-  --color-warning-bg: #352C24;
-  --color-warning-text: #FCD34D;
-  --color-danger: #F87171;
-  --color-danger-bg: #35242F;
-  --color-danger-text: #FCA5A5;
-  --color-danger-solid: #DC2626;
-  --color-danger-ink: #FFFFFF;
-  --color-info: #93C5FD;
+  --color-accent-text: #c5b9ff;
+  --color-accent-tint: #7c6fd6;
+  --color-chart: #d9cfff;
+  --color-success: #34d399;
+  --color-success-bg: #19332f;
+  --color-success-text: #6ee7b7;
+  --color-warning: #fbbf24;
+  --color-warning-bg: #352c24;
+  --color-warning-text: #fcd34d;
+  --color-danger: #f87171;
+  --color-danger-bg: #35242f;
+  --color-danger-text: #fca5a5;
+  --color-danger-solid: #dc2626;
+  --color-danger-ink: #ffffff;
+  --color-info: #93c5fd;
   --color-info-bg: #252640;
-  --color-info-text: #D9CFFF;
+  --color-info-text: #d9cfff;
   --glass-transparency: 56%;
   --accent-tint-opacity: 24%;
   --backdrop-primary-strength: 54%;
@@ -99,7 +111,9 @@ html.dark {
   .glass-popover {
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
-    box-shadow: inset 0 1px 0 var(--glass-sheen), var(--glass-shadow);
+    box-shadow:
+      inset 0 1px 0 var(--glass-sheen),
+      var(--glass-shadow);
   }
 
   .glass-panel {
@@ -118,7 +132,9 @@ html.dark {
     border-color: var(--color-border-strong);
     -webkit-backdrop-filter: blur(24px) saturate(140%);
     backdrop-filter: blur(24px) saturate(140%);
-    box-shadow: 0 20px 50px color-mix(in srgb, var(--color-scrim) 22%, transparent), inset 0 1px 0 var(--glass-sheen);
+    box-shadow:
+      0 20px 50px color-mix(in srgb, var(--color-scrim) 22%, transparent),
+      inset 0 1px 0 var(--glass-sheen);
   }
 }
 

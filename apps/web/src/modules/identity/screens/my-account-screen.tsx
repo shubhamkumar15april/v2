@@ -13,7 +13,7 @@ export default function MyAccountScreen() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="My Account"
+        title="My account"
         subtitle="Manage your session, password, and Owner TOTP MFA"
         actions={
           !mustChangePassword ? (
@@ -25,7 +25,10 @@ export default function MyAccountScreen() {
       />
 
       {mustChangePassword ? (
-        <div role="alert" className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-4 text-sm text-[var(--color-warning-text)]">
+        <div
+          role="alert"
+          className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-4 text-sm text-[var(--color-warning-text)]"
+        >
           <p className="font-semibold">Temporary password change required</p>
           <p className="mt-1 text-xs">
             You must set a new password (12+ characters) before accessing other Forge screens.

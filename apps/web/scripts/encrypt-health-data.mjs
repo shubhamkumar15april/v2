@@ -1,4 +1,4 @@
-// Encrypts or re-keys health assessments (SecurityAudit S-02). Format: docs/migration/Security.md §6.
+// Encrypts or re-keys health assessments (SecurityAudit S-02). Format: docs/architecture/security.md §6.
 //
 //   node apps/web/scripts/encrypt-health-data.mjs                  # dry run: counts rows that would change
 //   node apps/web/scripts/encrypt-health-data.mjs --apply          # encrypts plaintext rows (written before S-02)
@@ -23,7 +23,8 @@ function healthKey(keyId, env) {
   }
   const ring = JSON.parse(env.FORGE_HEALTH_KEYS ?? "{}");
   const raw = Object.hasOwn(ring, keyId) ? ring[keyId] : undefined;
-  if (!raw || Buffer.from(raw, "base64url").length !== 32) throw new Error(`Forge health-data key "${keyId}" is not available`);
+  if (!raw || Buffer.from(raw, "base64url").length !== 32)
+    throw new Error(`Forge health-data key "${keyId}" is not available`);
   return Buffer.from(raw, "base64url");
 }
 
@@ -41,8 +42,13 @@ export function sealHealthValue(measuresJson, notes, record, env = process.env) 
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", healthKey(keyId, env), nonce);
   cipher.setAAD(aad(record));
-  const encrypted = Buffer.concat([cipher.update(JSON.stringify({ m: measuresJson, n: notes }), "utf8"), cipher.final()]);
-  return JSON.stringify({ [field]: `${keyId}.${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64url")}` });
+  const encrypted = Buffer.concat([
+    cipher.update(JSON.stringify({ m: measuresJson, n: notes }), "utf8"),
+    cipher.final(),
+  ]);
+  return JSON.stringify({
+    [field]: `${keyId}.${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64url")}`,
+  });
 }
 
 /** Decrypts a stored envelope value (the string inside {"frg_hd1": ...}); throws if it is not valid. */
@@ -77,8 +83,12 @@ async function main() {
   const client = new Client({ connectionString: url, connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
-    const { rows: [{ total }] } = await client.query(
-      `SELECT count(*)::int AS total FROM forge.assessments WHERE deleted_at IS NULL AND ${pending}`, [keyId]);
+    const {
+      rows: [{ total }],
+    } = await client.query(
+      `SELECT count(*)::int AS total FROM forge.assessments WHERE deleted_at IS NULL AND ${pending}`,
+      [keyId],
+    );
     console.log(`${total} assessment(s) to ${rekey ? "encrypt or re-key" : "encrypt"} with key "${keyId}".`);
     if (!apply || total === 0) {
       if (!apply && total > 0) console.log("Dry run. Re-run with --apply.");
@@ -87,10 +97,13 @@ async function main() {
     let done = 0;
     for (;;) {
       await client.query("BEGIN");
-      const { rows } = await client.query(`
+      const { rows } = await client.query(
+        `
         SELECT id, branch_id, member_id, measures::text AS measures, notes, ${isEnvelope} AS sealed
         FROM forge.assessments WHERE deleted_at IS NULL AND ${pending}
-        ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`, [keyId]);
+        ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED`,
+        [keyId],
+      );
       if (rows.length === 0) {
         await client.query("COMMIT");
         break;
@@ -102,10 +115,12 @@ async function main() {
           : { measuresJson: row.measures, notes: row.notes };
         return sealHealthValue(plain.measuresJson, plain.notes, record);
       });
-      await client.query(`
+      await client.query(
+        `
         UPDATE forge.assessments a SET measures=data.sealed::jsonb, notes=NULL
         FROM unnest($1::text[], $2::text[]) AS data(id, sealed) WHERE a.id=data.id`,
-      [rows.map((row) => row.id), values]);
+        [rows.map((row) => row.id), values],
+      );
       await client.query("COMMIT");
       done += rows.length;
       console.log(`Processed ${done}/${total}.`);

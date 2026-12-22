@@ -6,12 +6,14 @@ import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-
-interface MfaStatusResponse {
-  mfaEnabled: boolean;
-  verifiedAt: string | null;
-  remainingRecoveryCodes: number;
-}
+import {
+  changePassword,
+  getMfaStatus,
+  startMfaSetup,
+  verifyMfa,
+  type MfaStatus as MfaStatusResponse,
+} from "../api/auth";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export function AccountSecurityPanels() {
   const demo = isDemoMode();
@@ -33,8 +35,8 @@ export function AccountSecurityPanels() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    void apiFetch<MfaStatusResponse>("/api/v1/auth/mfa/status")
-      .then(({ data }) => {
+    void getMfaStatus(apiFetch)
+      .then((data) => {
         if (active) setMfaStatus(data);
       })
       .catch(() => {});
@@ -49,15 +51,13 @@ export function AccountSecurityPanels() {
     setSuccess(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/auth/change-password", {
-        method: "POST",
-        body: { currentPassword, newPassword },
-      });
+      // Owner decision (audit, 2026-12-22): this session stays signed in; every other session ends.
+      const result = await changePassword(apiFetch, currentPassword, newPassword);
+      if (result.csrfToken) setCsrfToken(result.csrfToken);
       setCurrentPassword("");
       setNewPassword("");
-      setSuccess("Password changed and all sessions revoked. Redirecting to sign in...");
+      setSuccess("Password changed. You stay signed in here; your other sessions were signed out.");
       await refreshSession();
-      window.location.replace("/login");
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to change password.");
     } finally {
@@ -70,11 +70,7 @@ export function AccountSecurityPanels() {
     setMfaError(null);
     setMfaBusy(true);
     try {
-      const { data } = await apiFetch<{ secretBase32: string; otpauthUri: string }>("/api/v1/auth/mfa/setup", {
-        method: "POST",
-        body: {},
-      });
-      setMfaSecret(data);
+      setMfaSecret(await startMfaSetup(apiFetch));
     } catch (err) {
       setMfaError(err instanceof ApiProblemError ? err.message : "Failed to start MFA setup.");
     } finally {
@@ -88,19 +84,12 @@ export function AccountSecurityPanels() {
     setMfaError(null);
     setMfaBusy(true);
     try {
-      const { data } = await apiFetch<{ enabled: boolean; recoveryCodes: string[]; csrfToken: string }>(
-        "/api/v1/auth/mfa/verify",
-        {
-          method: "POST",
-          body: { code: totpCode.trim() },
-        },
-      );
+      const data = await verifyMfa(apiFetch, totpCode.trim());
       if (data.csrfToken) setCsrfToken(data.csrfToken);
       setRecoveryCodes(data.recoveryCodes);
       setMfaSecret(null);
       setTotpCode("");
-      const { data: refreshed } = await apiFetch<MfaStatusResponse>("/api/v1/auth/mfa/status");
-      setMfaStatus(refreshed);
+      setMfaStatus(await getMfaStatus(apiFetch));
       await refreshSession();
     } catch (err) {
       setMfaError(err instanceof ApiProblemError ? err.message : "Invalid TOTP verification code.");
@@ -113,11 +102,12 @@ export function AccountSecurityPanels() {
     return (
       <Card className="space-y-3">
         <div className="flex items-center justify-between">
-          <CardTitle>Account &amp; Security</CardTitle>
+          <CardTitle>Account &amp; security</CardTitle>
           <StatusBadge tone="neutral" label="Demo mode" />
         </div>
         <p className="text-xs text-[var(--color-text-secondary)]">
-          Passphrase rotation and Owner/Manager Two-Factor Authentication (TOTP MFA) run against PostgreSQL in Server Mode.
+          Passphrase rotation and Owner/Manager Two-Factor Authentication (TOTP MFA) run against PostgreSQL in Server
+          Mode.
         </p>
       </Card>
     );
@@ -151,7 +141,7 @@ export function AccountSecurityPanels() {
         {user?.role === "owner" || user?.role === "manager" ? (
           <Card className="space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <CardTitle>Two-Factor Authentication (TOTP)</CardTitle>
+              <CardTitle>Two-factor authentication (TOTP)</CardTitle>
               <StatusBadge
                 tone={mfaStatus?.mfaEnabled ? "active" : "warning"}
                 label={mfaStatus?.mfaEnabled ? "Enabled" : "Not configured"}
@@ -165,12 +155,17 @@ export function AccountSecurityPanels() {
               </p>
             ) : (
               <p className="text-xs text-[var(--color-text-secondary)]">
-                Required for production Owner accounts (Sec 11.1 / Sec 18.4) and strongly recommended for Managers, who can void invoices and manage accounts. Enroll an authenticator app and store the 8 recovery codes offline.
+                Required for production Owner accounts (Sec 11.1 / Sec 18.4) and strongly recommended for Managers, who
+                can void invoices and manage accounts. Enroll an authenticator app and store the 8 recovery codes
+                offline.
               </p>
             )}
 
             {mfaError ? (
-              <p role="alert" className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]">
+              <p
+                role="alert"
+                className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+              >
                 {mfaError}
               </p>
             ) : null}
@@ -182,7 +177,10 @@ export function AccountSecurityPanels() {
             ) : null}
 
             {mfaSecret ? (
-              <form onSubmit={(e) => void handleVerifyMfa(e)} className="space-y-3 border-t border-[var(--color-border)] pt-3">
+              <form
+                onSubmit={(e) => void handleVerifyMfa(e)}
+                className="space-y-3 border-t border-[var(--color-border)] pt-3"
+              >
                 <div className="space-y-1 rounded bg-[var(--color-bg-subtle)] p-3 text-xs">
                   <p className="font-semibold">Manual secret (Base32):</p>
                   <p className="font-mono break-all select-all">{mfaSecret.secretBase32}</p>
@@ -209,13 +207,19 @@ export function AccountSecurityPanels() {
             ) : null}
 
             {recoveryCodes ? (
-              <div role="status" className="space-y-2 rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs">
+              <div
+                role="status"
+                className="space-y-2 rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs"
+              >
                 <p className="font-semibold text-[var(--color-success-text)]">
                   MFA activated. Save these 8 single-use recovery codes offline (shown once):
                 </p>
                 <ul className="grid grid-cols-2 gap-1.5 font-mono">
                   {recoveryCodes.map((c) => (
-                    <li key={c} className="rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 py-1 text-[var(--color-text-primary)]">
+                    <li
+                      key={c}
+                      className="rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 py-1 text-[var(--color-text-primary)]"
+                    >
                       {c}
                     </li>
                   ))}
@@ -231,7 +235,8 @@ export function AccountSecurityPanels() {
         <form onSubmit={handleChangePassword} className="space-y-4">
           <div>
             <label htmlFor="curr-pwd" className="mb-1 block text-sm font-medium">
-              Current password (required)
+              Current password
+              <RequiredMark />
             </label>
             <input
               id="curr-pwd"
@@ -258,12 +263,18 @@ export function AccountSecurityPanels() {
           </div>
 
           {error ? (
-            <p role="alert" className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]">
+            <p
+              role="alert"
+              className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+            >
               {error}
             </p>
           ) : null}
           {success ? (
-            <p role="status" className="rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]">
+            <p
+              role="status"
+              className="rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]"
+            >
               {success}
             </p>
           ) : null}

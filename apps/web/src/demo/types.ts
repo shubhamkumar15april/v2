@@ -1,12 +1,6 @@
 export type Role = "owner" | "manager" | "reception" | "trainer" | "member";
 
-export type DerivedMemberStatus =
-  | "active"
-  | "frozen"
-  | "scheduled"
-  | "expired"
-  | "none"
-  | "anonymized";
+export type DerivedMemberStatus = "active" | "frozen" | "scheduled" | "expired" | "none" | "anonymized";
 
 export interface DemoBranch {
   id: string;
@@ -210,4 +204,31 @@ export interface DemoState {
   bookings: DemoBooking[];
   invoiceSeq: number;
   memberSeq: number;
+  /** Messaging consent per member (optional: sessions saved before it existed have none). */
+  messagingConsents?: DemoMessagingConsent[];
+  /** Queued member messages (POST /integrations/reminders in demo). Optional for older saved sessions. */
+  reminders?: DemoReminder[];
+}
+
+export interface DemoMessagingConsent {
+  memberId: string;
+  smsOptIn: boolean;
+  whatsappOptIn: boolean;
+  emailOptIn: boolean;
+  updatedSource: string;
+  updatedAt: string;
+}
+
+export type DemoReminderChannel = "sms" | "whatsapp" | "email";
+
+export interface DemoReminder {
+  id: string;
+  memberId: string;
+  channel: DemoReminderChannel;
+  templateKey: string;
+  recipient: string;
+  status: "queued" | "skipped_opt_out";
+  payload: Record<string, unknown>;
+  idempotencyKey: string | null;
+  createdAt: string;
 }

@@ -19,12 +19,8 @@ export class ApiProblemError extends Error {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-export function createForgeApiClient(
-  getCsrfToken: () => string | null,
-  baseUrl?: string,
-) {
-  const resolvedBaseUrl =
-    baseUrl ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
+export function createForgeApiClient(getCsrfToken: () => string | null, baseUrl?: string) {
+  const resolvedBaseUrl = baseUrl ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
 
   const csrfMiddleware: Middleware = {
     async onRequest({ request }) {

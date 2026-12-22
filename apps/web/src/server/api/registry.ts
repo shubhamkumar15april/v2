@@ -1,5 +1,10 @@
 import "server-only";
 import { adminRoutes } from "../features/admin";
+import { alertRoutes } from "../features/alerts";
+import { backOfficeRoutes } from "../features/backoffice";
+import { complaintRoutes } from "../features/complaints";
+import { frontDeskRoutes } from "../features/frontdesk";
+import { renewalRoutes } from "../features/renewals";
 import { billingRoutes } from "../features/billing";
 import { biometricRoutes } from "../features/biometrics";
 import { catalogRoutes } from "../features/catalog";
@@ -35,10 +40,20 @@ const featureRoutes: readonly Route[] = [
   ...reportRoutes,
   ...importRoutes,
   ...integrationRoutes,
-  { method: "GET", path: "/health", access: "public", async handler({ db }) {
-    await db.one("SELECT 1");
-    return { status: "ok", database: "connected", timestampUtc: new Date().toISOString() };
-  } },
+  ...frontDeskRoutes,
+  ...complaintRoutes,
+  ...backOfficeRoutes,
+  ...renewalRoutes,
+  ...alertRoutes,
+  {
+    method: "GET",
+    path: "/health",
+    access: "public",
+    async handler({ db }) {
+      await db.one("SELECT 1");
+      return { status: "ok", database: "connected", timestampUtc: new Date().toISOString() };
+    },
+  },
 ];
 
 /** Feature operations plus the aggregated screen reads composed from them. */

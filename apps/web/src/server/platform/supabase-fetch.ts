@@ -190,9 +190,7 @@ async function fetchViaResolvedIp(
     const onAbort = () => {
       cleanup();
       req.destroy(
-        signal?.reason instanceof Error
-          ? signal.reason
-          : new DOMException("The operation was aborted.", "AbortError"),
+        signal?.reason instanceof Error ? signal.reason : new DOMException("The operation was aborted.", "AbortError"),
       );
     };
 

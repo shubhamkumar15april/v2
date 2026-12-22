@@ -9,32 +9,27 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { zonedTimestamp } from "@/shared/lib/zoned-time";
 import { isDemoMode } from "@/shared/config/mode";
-
-interface UserRow {
-  id: string;
-  email: string;
-  displayName: string;
-  role: string;
-  status: string;
-  mustChangePassword: boolean;
-  mfaEnabled?: boolean;
-  version: number;
-  branchIds?: string[];
-}
-
-interface SessionRow {
-  id: string;
-  sessionId: string;
-  createdAt: string;
-  lastSeenAt: string;
-  idleExpiresAt: string;
-  clientSummary: string | null;
-}
+import {
+  createUser,
+  listUserSessions,
+  listUsers,
+  resetUserMfa,
+  resetUserPassword,
+  revokeUserSession,
+  setUserBranches,
+  setUserEnabled,
+  type UserRow,
+  type UserSession as SessionRow,
+} from "../api/users";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function AccountsScreen() {
   const demo = isDemoMode();
   const { user: currentUser, branchId, branches, apiFetch, authenticated } = useSession();
+  const timeZone = useBranchTimeZone();
   const { prefs } = useCustomization();
   const accView = prefs.views.accounts;
   const [users, setUsers] = useState<UserRow[]>([]);
@@ -75,38 +70,41 @@ export default function AccountsScreen() {
     setStepUpCode("");
   };
 
-  const branchNameById = React.useMemo(
-    () => new Map(branches.map((b) => [b.id, b.name])),
-    [branches],
-  );
+  const branchNameById = React.useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 250);
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  const loadUsers = useCallback(async (allBranches = scopeAll) => {
-    if (demo || !authenticated) return;
-    try {
-      const qs = new URLSearchParams({ limit: String(accView.pageSize) });
-      if (allBranches && currentUser?.role === "owner") qs.set("scope", "all");
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      const { data } = await apiFetch<{ items: UserRow[]; nextCursor?: string | null }>(`/api/v1/users?${qs.toString()}`);
-      setUsers(data.items);
-      setNextCursor(data.nextCursor ?? null);
-    } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load accounts.");
-    }
-  }, [accView.pageSize, apiFetch, authenticated, currentUser, debouncedSearch, demo, scopeAll]);
+  const loadUsers = useCallback(
+    async (allBranches = scopeAll) => {
+      if (demo || !authenticated) return;
+      try {
+        const data = await listUsers(apiFetch, {
+          limit: accView.pageSize,
+          allBranches: allBranches && currentUser?.role === "owner",
+          q: debouncedSearch,
+        });
+        setUsers(data.items);
+        setNextCursor(data.nextCursor ?? null);
+      } catch (err) {
+        setError(err instanceof ApiProblemError ? err.message : "Failed to load accounts.");
+      }
+    },
+    [accView.pageSize, apiFetch, authenticated, currentUser, debouncedSearch, demo, scopeAll],
+  );
 
   const loadMoreUsers = async () => {
     if (!nextCursor || loadingMore || demo || !authenticated) return;
     setLoadingMore(true);
     try {
-      const qs = new URLSearchParams({ limit: String(accView.pageSize), cursor: nextCursor });
-      if (scopeAll && currentUser?.role === "owner") qs.set("scope", "all");
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      const { data } = await apiFetch<{ items: UserRow[]; nextCursor?: string | null }>(`/api/v1/users?${qs.toString()}`);
+      const data = await listUsers(apiFetch, {
+        limit: accView.pageSize,
+        cursor: nextCursor,
+        allBranches: scopeAll && currentUser?.role === "owner",
+        q: debouncedSearch,
+      });
       setUsers((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor ?? null);
     } catch (err) {
@@ -119,11 +117,12 @@ export default function AccountsScreen() {
   useEffect(() => {
     let active = true;
     if (!demo && authenticated) {
-      const qs = new URLSearchParams({ limit: String(accView.pageSize) });
-      if (scopeAll && currentUser?.role === "owner") qs.set("scope", "all");
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      void apiFetch<{ items: UserRow[]; nextCursor?: string | null }>(`/api/v1/users?${qs.toString()}`)
-        .then(({ data }) => {
+      void listUsers(apiFetch, {
+        limit: accView.pageSize,
+        allBranches: scopeAll && currentUser?.role === "owner",
+        q: debouncedSearch,
+      })
+        .then((data) => {
           if (!active) return;
           setUsers(data.items);
           setNextCursor(data.nextCursor ?? null);
@@ -142,17 +141,14 @@ export default function AccountsScreen() {
     setRevealedPassword(null);
     setSubmittingCreate(true);
     try {
-      const assignedIds = createBranchIds.length > 0 ? createBranchIds : (branchId ? [branchId] : undefined);
-      const { data } = await apiFetch<{ user: UserRow; temporaryPassword: string }>("/api/v1/users", {
-        method: "POST",
-        body: {
-          email: email.trim(),
-          displayName: displayName.trim(),
-          role,
-          memberId: null,
-          trainerId: null,
-          branchIds: assignedIds,
-        },
+      const assignedIds = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : undefined;
+      const data = await createUser(apiFetch, {
+        email: email.trim(),
+        displayName: displayName.trim(),
+        role,
+        memberId: null,
+        trainerId: null,
+        branchIds: assignedIds,
       });
       setRevealedPassword({ label: `${email.trim()} (${role})`, password: data.temporaryPassword });
       setEmail("");
@@ -172,11 +168,7 @@ export default function AccountsScreen() {
     setError(null);
     setSavingBranches(true);
     try {
-      await apiFetch(`/api/v1/users/${editingBranchUser.id}/branches`, {
-        method: "PUT",
-        ifMatch: editingBranchUser.version,
-        body: { branchIds: editBranchIds },
-      });
+      await setUserBranches(apiFetch, editingBranchUser, editBranchIds);
       setEditingBranchUser(null);
       await loadUsers();
     } catch (err) {
@@ -189,9 +181,8 @@ export default function AccountsScreen() {
   const handleToggleStatus = async (u: UserRow) => {
     setError(null);
     setBusyUserActionId(u.id);
-    const endpoint = u.status === "active" ? `/api/v1/users/${u.id}/disable` : `/api/v1/users/${u.id}/enable`;
     try {
-      await apiFetch(endpoint, { method: "POST" });
+      await setUserEnabled(apiFetch, u.id, u.status !== "active");
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to update account status.");
@@ -204,10 +195,8 @@ export default function AccountsScreen() {
     setError(null);
     setBusyUserActionId(u.id);
     try {
-      const { data } = await apiFetch<{ temporaryPassword: string }>(`/api/v1/users/${u.id}/reset-password`, {
-        method: "POST",
-      });
-      setRevealedPassword({ label: `Password reset for ${u.displayName}`, password: data.temporaryPassword });
+      const temporaryPassword = await resetUserPassword(apiFetch, u.id);
+      setRevealedPassword({ label: `Password reset for ${u.displayName}`, password: temporaryPassword });
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to reset password.");
@@ -224,14 +213,10 @@ export default function AccountsScreen() {
     setResettingMfa(true);
     const code = stepUpCode.trim();
     try {
-      await apiFetch(`/api/v1/users/${encodeURIComponent(mfaResetUser.id)}/mfa-reset`, {
-        method: "POST",
-        body: JSON.stringify({
-          currentPassword: stepUpPassword,
-          ...(code ? (/^\d{6}$/.test(code) ? { totpCode: code } : { recoveryCode: code }) : {}),
-        }),
-      });
-      setNotice(`Two-factor authentication was reset for ${mfaResetUser.displayName}. Their sessions were signed out; they can enroll again from Settings.`);
+      await resetUserMfa(apiFetch, mfaResetUser.id, stepUpPassword, code);
+      setNotice(
+        `Two-factor authentication was reset for ${mfaResetUser.displayName}. Their sessions were signed out; they can enroll again from Settings.`,
+      );
       closeMfaReset();
       await loadUsers();
     } catch (err) {
@@ -246,9 +231,9 @@ export default function AccountsScreen() {
     setError(null);
     setBusyUserActionId(u.id);
     try {
-      const { data } = await apiFetch<{ items: SessionRow[] }>(`/api/v1/users/${u.id}/sessions`);
+      const items = await listUserSessions(apiFetch, u.id);
       setSelectedSessionsUser(u);
-      setSessions(data.items);
+      setSessions(items);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load user sessions.");
     } finally {
@@ -260,7 +245,7 @@ export default function AccountsScreen() {
     setError(null);
     setBusyUserActionId(sessionId);
     try {
-      await apiFetch(`/api/v1/users/${userId}/sessions/${sessionId}/revoke`, { method: "POST" });
+      await revokeUserSession(apiFetch, userId, sessionId);
       if (selectedSessionsUser) await handleLoadSessions(selectedSessionsUser);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to revoke session.");
@@ -272,11 +257,12 @@ export default function AccountsScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Accounts & Roles" subtitle="Provision staff accounts, manage roles, and revoke active sessions" />
+        <PageHeader title="Staff accounts" subtitle="Add staff, set their roles and sign them out of devices" />
         <Card>
-          <CardTitle>Staff Accounts</CardTitle>
+          <CardTitle>Staff accounts</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            User credential and session management is available in server mode. Use the demo banner role switcher to test roles.
+            User credential and session management is available in server mode. Use the demo banner role switcher to
+            test roles.
           </p>
         </Card>
       </div>
@@ -289,18 +275,17 @@ export default function AccountsScreen() {
   const showActions = !accView.hiddenColumns.includes("actions");
   const cellPad = accView.density === "compact" ? "py-1.5" : "py-2.5";
   const displayedUsers = users;
-  const colSpanCount =
-    1 + (showRole ? 1 : 0) + (showBranches ? 1 : 0) + (showStatus ? 1 : 0) + (showActions ? 1 : 0);
+  const colSpanCount = 1 + (showRole ? 1 : 0) + (showBranches ? 1 : 0) + (showStatus ? 1 : 0) + (showActions ? 1 : 0);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Accounts & Roles"
-        subtitle="Provision staff accounts, manage roles, and revoke active sessions"
+        title="Staff accounts"
+        subtitle="Add staff, set their roles and sign them out of devices"
         actions={
           <ViewCustomizer
             sectionKey="accounts"
-            title="Staff Accounts"
+            title="Staff accounts"
             columns={[
               { id: "role", label: "Role" },
               { id: "branches", label: "Branches" },
@@ -321,9 +306,14 @@ export default function AccountsScreen() {
       />
 
       {revealedPassword ? (
-        <div role="status" className="rounded-lg border border-[var(--color-info)]/40 bg-[var(--color-info-bg)] p-4 text-sm text-[var(--color-info-text)]">
+        <div
+          role="status"
+          className="rounded-lg border border-[var(--color-info)]/40 bg-[var(--color-info-bg)] p-4 text-sm text-[var(--color-info-text)]"
+        >
           <p className="font-semibold">One-time temporary password ({revealedPassword.label})</p>
-          <p className="mt-1 font-mono text-base font-bold text-[var(--color-text-primary)]">{revealedPassword.password}</p>
+          <p className="mt-1 font-mono text-base font-bold text-[var(--color-text-primary)]">
+            {revealedPassword.password}
+          </p>
           <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
             Share securely once. The user must change it immediately upon sign-in.
           </p>
@@ -331,12 +321,18 @@ export default function AccountsScreen() {
       ) : null}
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {notice ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {notice}
         </p>
       ) : null}
@@ -347,7 +343,8 @@ export default function AccountsScreen() {
           <form onSubmit={handleCreate} className="space-y-3">
             <div>
               <label htmlFor="acc-name" className="mb-1 block text-xs font-medium">
-                Display name (required)
+                Display name
+                <RequiredMark />
               </label>
               <input
                 id="acc-name"
@@ -359,7 +356,8 @@ export default function AccountsScreen() {
             </div>
             <div>
               <label htmlFor="acc-email" className="mb-1 block text-xs font-medium">
-                Email (required)
+                Email
+                <RequiredMark />
               </label>
               <input
                 id="acc-email"
@@ -392,7 +390,7 @@ export default function AccountsScreen() {
                 <p className="mb-1.5 text-xs font-medium">Branch access</p>
                 <div className="space-y-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5">
                   {branches.map((b) => {
-                    const effectiveIds = createBranchIds.length > 0 ? createBranchIds : (branchId ? [branchId] : []);
+                    const effectiveIds = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
                     const checked = effectiveIds.includes(b.id);
                     const isLastSelected = checked && effectiveIds.length === 1;
                     return (
@@ -402,7 +400,7 @@ export default function AccountsScreen() {
                           checked={checked}
                           disabled={isLastSelected}
                           onChange={(e) => {
-                            const base = createBranchIds.length > 0 ? createBranchIds : (branchId ? [branchId] : []);
+                            const base = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
                             if (e.target.checked) {
                               setCreateBranchIds(Array.from(new Set([...base, b.id])));
                             } else {
@@ -574,7 +572,13 @@ export default function AccountsScreen() {
           </div>
           {nextCursor ? (
             <div className="mt-3 flex justify-center border-t border-[var(--color-border)] pt-3">
-              <Button type="button" variant="secondary" size="sm" loading={loadingMore} onClick={() => void loadMoreUsers()}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={loadingMore}
+                onClick={() => void loadMoreUsers()}
+              >
                 Load more users
               </Button>
             </div>
@@ -624,7 +628,9 @@ export default function AccountsScreen() {
               At least one branch must remain assigned per account.
             </p>
             <div className="flex items-center gap-2">
-              <Button type="submit" loading={savingBranches}>Save branch access</Button>
+              <Button type="submit" loading={savingBranches}>
+                Save branch access
+              </Button>
             </div>
           </form>
         </Card>
@@ -640,8 +646,8 @@ export default function AccountsScreen() {
           </div>
           <p className="text-xs text-[var(--color-text-secondary)]">
             Use this when {mfaResetUser.email} has lost their authenticator and recovery codes. It removes their
-            authenticator and recovery codes and signs out all of their sessions. Confirm with your own password and,
-            if your account uses MFA, your authenticator or a recovery code.
+            authenticator and recovery codes and signs out all of their sessions. Confirm with your own password and, if
+            your account uses MFA, your authenticator or a recovery code.
           </p>
           <form onSubmit={handleResetMfa} className="space-y-3">
             <div className="grid gap-2 sm:grid-cols-2">
@@ -697,7 +703,7 @@ export default function AccountsScreen() {
                   {sessions.map((s) => (
                     <tr key={s.id} className="border-b border-[var(--color-border)]">
                       <td className="py-2 pr-3 font-mono text-xs">{s.id}</td>
-                      <td className="py-2 pr-3 text-xs">{s.lastSeenAt.slice(0, 19).replace("T", " ")}</td>
+                      <td className="py-2 pr-3 text-xs">{zonedTimestamp(s.lastSeenAt, timeZone)}</td>
                       <td className="py-2 pr-3 text-xs">{s.clientSummary ?? "Browser"}</td>
                       <td className="py-2">
                         <Button

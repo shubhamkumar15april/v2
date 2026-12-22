@@ -37,7 +37,7 @@ export function authClient(context: Context) {
       getAll: () => cookies,
       setAll(values) {
         for (const { name, value, options } of values) {
-          const previous = cookies.find(cookie => cookie.name === name);
+          const previous = cookies.find((cookie) => cookie.name === name);
           if (previous) previous.value = value;
           else cookies.push({ name, value });
           context.cookie(name, value, value ? options.maxAge : 0);
@@ -51,10 +51,19 @@ export function authClient(context: Context) {
  * Coalesces concurrent claim verifications / JWT refreshes sharing the exact same auth cookie set
  * so parallel page fetches do not race on Supabase's single-use refresh tokens.
  */
-export async function verifiedAuthClaims(context: Context): Promise<{ authUserId: string; authSessionId: string } | null> {
-  const cookies = context.request.cookies.getAll().filter((c) => c.name === authCookie || c.name.startsWith(`${authCookie}.`));
+export async function verifiedAuthClaims(
+  context: Context,
+): Promise<{ authUserId: string; authSessionId: string } | null> {
+  const cookies = context.request.cookies
+    .getAll()
+    .filter((c) => c.name === authCookie || c.name.startsWith(`${authCookie}.`));
   if (cookies.length === 0) return null;
-  const cookieKey = hash(cookies.map((c) => `${c.name}=${c.value}`).sort().join(";"));
+  const cookieKey = hash(
+    cookies
+      .map((c) => `${c.name}=${c.value}`)
+      .sort()
+      .join(";"),
+  );
 
   let pending = inFlightClaims.get(cookieKey);
   if (!pending) {

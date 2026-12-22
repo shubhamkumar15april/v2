@@ -14,6 +14,7 @@ import {
   type ThemeColor,
   type ThemeColors,
 } from "../theme/appearance";
+import type { AlertKind } from "../api/alerts";
 
 export type AccentPreset = "violet" | "emerald" | "sky" | "amber" | "rose";
 
@@ -62,12 +63,13 @@ export interface WorkspacePreferences {
   accentPreset: AccentPreset;
   theme: ThemeAppearanceByMode;
   brandTagline: string;
-  primaryAddRoute: "/enroll" | "/members/new";
   nav: {
     hiddenHrefs: string[];
     pinnedHrefs: string[];
     collapsedGroups: Record<string, boolean>;
     sidebarCollapsed?: boolean;
+    /** Secondary sidebars folded to icons, by menu key (`SecondaryMenu.key`). */
+    collapsedRails?: Record<string, boolean>;
   };
   dashboard: {
     sectionOrder: DashboardSectionId[];
@@ -76,32 +78,60 @@ export interface WorkspacePreferences {
     quickActionHrefs: string[];
   };
   views: Record<SectionViewKey, SectionViewPreference>;
+  /** Owner/Manager alert kinds shown in the bell and on the dashboard (personal; all on by default). */
+  alerts: Record<AlertKind, boolean>;
 }
 
+export const DEFAULT_ALERT_PREFERENCES: Record<AlertKind, boolean> = {
+  planExpiries: true,
+  dues: true,
+  inactiveMembers: true,
+  failedPayments: true,
+};
+
 export const ALL_DASHBOARD_KPIS: { id: DashboardKpiId; label: string }[] = [
-  { id: "activeMembers", label: "Active Members" },
-  { id: "attendance", label: "Attendance Today" },
-  { id: "revenue", label: "Revenue (Month)" },
-  { id: "outstanding", label: "Pending Dues" },
+  { id: "activeMembers", label: "Active members" },
+  { id: "attendance", label: "Attendance today" },
+  { id: "revenue", label: "Revenue (month)" },
+  { id: "outstanding", label: "Outstanding dues" },
 ];
 
 export const ALL_DASHBOARD_SECTIONS: { id: DashboardSectionId; label: string; description: string }[] = [
-  { id: "kpis", label: "Key Business Metrics (KPIs)", description: "Active members, attendance, revenue, and open dues cards" },
-  { id: "frontDesk", label: "Front-Desk Check-In & Instructions", description: "Live reception member check-in box, instructions, and launch checklist" },
-  { id: "revenueAndAttention", label: "Revenue Chart & Attention Center", description: "Revenue performance graph and follow-up/maintenance alerts" },
-  { id: "scheduleAndAttendance", label: "Today's Schedule & Attendance Trend", description: "Upcoming group sessions and weekly Mon-Sun comparison" },
-  { id: "quickActions", label: "Quick Actions Strip", description: "One-click workflow shortcut bar" },
-  { id: "activity", label: "Live Activity Feed", description: "Recent gym check-ins, payments, and audit events" },
-  { id: "forecastAndInsights", label: "Growth Forecast & Insights", description: "30-day renewal outlook and operational signals" },
+  {
+    id: "kpis",
+    label: "Key business metrics (KPIs)",
+    description: "Active members, attendance, revenue, and open dues cards",
+  },
+  {
+    id: "frontDesk",
+    label: "Front-desk check-in & instructions",
+    description: "Live reception member check-in box, instructions, and launch checklist",
+  },
+  {
+    id: "revenueAndAttention",
+    label: "Check-in trend & attention center",
+    description: "Daily check-ins and follow-up/maintenance alerts",
+  },
+  {
+    id: "scheduleAndAttendance",
+    label: "Today's schedule & attendance trend",
+    description: "Upcoming group sessions and weekly Mon-Sun comparison",
+  },
+  { id: "quickActions", label: "Quick actions strip", description: "One-click workflow shortcut bar" },
+  { id: "activity", label: "Live activity feed", description: "Recent gym check-ins, payments, and audit events" },
+  {
+    id: "forecastAndInsights",
+    label: "Growth forecast & insights",
+    description: "30-day renewal outlook and operational signals",
+  },
 ];
 
 export const ALL_QUICK_ACTIONS: { label: string; href: string }[] = [
-  { label: "Add Member", href: "/enroll" },
-  { label: "New Profile Only", href: "/members/new" },
-  { label: "Check In", href: "/attendance" },
+  { label: "Add member", href: "/members/new" },
+  { label: "Check in", href: "/attendance" },
   { label: "Billing", href: "/billing" },
   { label: "Plans", href: "/plans" },
-  { label: "New Class", href: "/classes/new" },
+  { label: "New class", href: "/classes/new" },
   { label: "Trainers", href: "/trainers" },
   { label: "Renewals", href: "/renewals" },
   { label: "Add lead", href: "/leads" },
@@ -111,7 +141,7 @@ export const ALL_QUICK_ACTIONS: { label: string; href: string }[] = [
 ];
 
 export const DEFAULT_QUICK_ACTION_HREFS = [
-  "/enroll",
+  "/members/new",
   "/attendance",
   "/billing",
   "/classes/new",
@@ -126,7 +156,6 @@ export function createDefaultPreferences(): WorkspacePreferences {
     accentPreset: "violet",
     theme: createDefaultThemeAppearance(),
     brandTagline: "BUSINESS, IN MOTION",
-    primaryAddRoute: "/enroll",
     nav: {
       hiddenHrefs: [],
       pinnedHrefs: [],
@@ -170,6 +199,7 @@ export function createDefaultPreferences(): WorkspacePreferences {
       workouts: { hiddenColumns: [], density: "comfortable", pageSize: 20, defaultFilter: "all" },
       assessments: { hiddenColumns: [], density: "comfortable", pageSize: 20, defaultFilter: "all" },
     },
+    alerts: { ...DEFAULT_ALERT_PREFERENCES },
   };
 }
 
@@ -182,17 +212,18 @@ export const ROLE_PRESETS: Record<
   }
 > = {
   default: {
-    label: "Standard Gym Desk",
+    label: "Standard gym desk",
     description: "Balanced layout for daily gym operations, KPIs, alerts, and full navigation.",
     apply: (current) => ({
       ...createDefaultPreferences(),
       accentPreset: current.accentPreset,
       theme: current.theme,
       brandTagline: current.brandTagline,
+      alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
     }),
   },
   front_desk: {
-    label: "Front Desk & Reception",
+    label: "Front desk & reception",
     description: "Check-in bar, schedule, quick actions, and lead/renewal focus with admin links tucked away.",
     apply: (current) => {
       const base = createDefaultPreferences();
@@ -201,7 +232,7 @@ export const ROLE_PRESETS: Record<
         accentPreset: current.accentPreset,
         theme: current.theme,
         brandTagline: current.brandTagline,
-        primaryAddRoute: "/enroll",
+        alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
         nav: {
           ...base.nav,
           hiddenHrefs: ["/accounts", "/audit", "/expenses"],
@@ -225,13 +256,13 @@ export const ROLE_PRESETS: Record<
           ],
           hiddenSections: ["forecastAndInsights"],
           hiddenKpis: ["revenue"],
-          quickActionHrefs: ["/enroll", "/attendance", "/billing", "/leads", "/renewals"],
+          quickActionHrefs: ["/members/new", "/attendance", "/billing", "/leads", "/renewals"],
         },
       };
     },
   },
   owner_executive: {
-    label: "Owner & Executive",
+    label: "Owner & executive",
     description: "Full KPI visibility, revenue metrics, attention center, growth forecast, and reports upfront.",
     apply: (current) => {
       const base = createDefaultPreferences();
@@ -240,7 +271,7 @@ export const ROLE_PRESETS: Record<
         accentPreset: current.accentPreset,
         theme: current.theme,
         brandTagline: current.brandTagline,
-        primaryAddRoute: "/enroll",
+        alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
         nav: {
           ...base.nav,
           hiddenHrefs: [],
@@ -264,13 +295,13 @@ export const ROLE_PRESETS: Record<
           ],
           hiddenSections: [],
           hiddenKpis: [],
-          quickActionHrefs: ["/billing", "/reports", "/plans", "/leads", "/accounts", "/enroll"],
+          quickActionHrefs: ["/billing", "/reports", "/plans", "/leads", "/accounts", "/members/new"],
         },
       };
     },
   },
   trainer_floor: {
-    label: "Trainer & Floor Coach",
+    label: "Trainer & floor coach",
     description: "Schedule, attendance trend, member check-in, workouts, and body assessments highlighted.",
     apply: (current) => {
       const base = createDefaultPreferences();
@@ -279,7 +310,7 @@ export const ROLE_PRESETS: Record<
         accentPreset: current.accentPreset,
         theme: current.theme,
         brandTagline: current.brandTagline,
-        primaryAddRoute: "/members/new",
+        alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
         nav: {
           ...base.nav,
           hiddenHrefs: ["/billing", "/expenses", "/accounts", "/audit"],
@@ -303,7 +334,7 @@ export const ROLE_PRESETS: Record<
           ],
           hiddenSections: ["revenueAndAttention", "forecastAndInsights"],
           hiddenKpis: ["revenue", "outstanding"],
-          quickActionHrefs: ["/attendance", "/classes/new", "/trainers", "/enroll"],
+          quickActionHrefs: ["/attendance", "/classes/new", "/trainers", "/members/new"],
         },
       };
     },
@@ -412,6 +443,16 @@ export function resolveThemeOverrides(
 const VALID_SECTION_IDS = new Set<DashboardSectionId>(ALL_DASHBOARD_SECTIONS.map((s) => s.id));
 const VALID_KPI_IDS = new Set<DashboardKpiId>(ALL_DASHBOARD_KPIS.map((k) => k.id));
 
+function normalizeFlags(raw: unknown, base: Record<string, boolean> | undefined): Record<string, boolean> {
+  const flags: Record<string, boolean> = { ...(base ?? {}) };
+  if (raw && typeof raw === "object") {
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof value === "boolean") flags[key] = value;
+    }
+  }
+  return flags;
+}
+
 export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePreferences): WorkspacePreferences {
   const base = fallbackBase ?? createDefaultPreferences();
   if (!raw || typeof raw !== "object") return base;
@@ -421,13 +462,7 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
   const accentPreset: AccentPreset =
     typeof rawAccent === "string" && Object.hasOwn(ACCENT_PRESET_TOKENS, rawAccent) ? rawAccent : base.accentPreset;
 
-  const brandTagline =
-    typeof obj.brandTagline === "string"
-      ? obj.brandTagline.slice(0, 48)
-      : base.brandTagline;
-
-  const primaryAddRoute: "/enroll" | "/members/new" =
-    obj.primaryAddRoute === "/members/new" ? "/members/new" : obj.primaryAddRoute === "/enroll" ? "/enroll" : base.primaryAddRoute;
+  const brandTagline = typeof obj.brandTagline === "string" ? obj.brandTagline.slice(0, 48) : base.brandTagline;
 
   const rawNav = obj.nav && typeof obj.nav === "object" ? obj.nav : undefined;
   const navHidden = Array.isArray(rawNav?.hiddenHrefs)
@@ -456,7 +491,10 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
     ? rawDash.hiddenKpis.filter((id): id is DashboardKpiId => VALID_KPI_IDS.has(id as DashboardKpiId))
     : base.dashboard.hiddenKpis;
   const quickActionHrefs = Array.isArray(rawDash?.quickActionHrefs)
-    ? rawDash.quickActionHrefs.filter((h): h is string => typeof h === "string")
+    ? rawDash.quickActionHrefs
+        .filter((h): h is string => typeof h === "string")
+        // "/enroll" was the join flow; Add member (/members/new) is now the one flow.
+        .map((h) => (h === "/enroll" ? "/members/new" : h))
     : base.dashboard.quickActionHrefs;
 
   const rawViews = obj.views && typeof obj.views === "object" ? obj.views : undefined;
@@ -469,14 +507,20 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
           ? incoming.hiddenColumns.filter((c): c is string => typeof c === "string")
           : base.views[key].hiddenColumns,
         density: incoming.density === "compact" ? "compact" : "comfortable",
-        pageSize: incoming.pageSize === 20 || incoming.pageSize === 30 || incoming.pageSize === 50
-          ? incoming.pageSize
-          : base.views[key].pageSize,
-        defaultFilter: typeof incoming.defaultFilter === "string"
-          ? incoming.defaultFilter
-          : base.views[key].defaultFilter,
+        pageSize:
+          incoming.pageSize === 20 || incoming.pageSize === 30 || incoming.pageSize === 50
+            ? incoming.pageSize
+            : base.views[key].pageSize,
+        defaultFilter:
+          typeof incoming.defaultFilter === "string" ? incoming.defaultFilter : base.views[key].defaultFilter,
       };
     }
+  }
+
+  const rawAlerts = obj.alerts && typeof obj.alerts === "object" ? obj.alerts : undefined;
+  const alerts = { ...(base.alerts ?? DEFAULT_ALERT_PREFERENCES) };
+  for (const key of Object.keys(DEFAULT_ALERT_PREFERENCES) as AlertKind[]) {
+    if (typeof rawAlerts?.[key] === "boolean") alerts[key] = rawAlerts[key];
   }
 
   return {
@@ -484,15 +528,13 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
     accentPreset,
     theme: normalizeThemeAppearance(obj.theme, base.theme),
     brandTagline,
-    primaryAddRoute,
     nav: {
       hiddenHrefs: Array.from(new Set(navHidden)),
       pinnedHrefs: Array.from(new Set(navPinned)),
       collapsedGroups: navCollapsed,
       sidebarCollapsed:
-        typeof rawNav?.sidebarCollapsed === "boolean"
-          ? rawNav.sidebarCollapsed
-          : Boolean(base.nav.sidebarCollapsed),
+        typeof rawNav?.sidebarCollapsed === "boolean" ? rawNav.sidebarCollapsed : Boolean(base.nav.sidebarCollapsed),
+      collapsedRails: normalizeFlags(rawNav?.collapsedRails, base.nav.collapsedRails),
     },
     dashboard: {
       sectionOrder: mergedOrder,
@@ -501,6 +543,7 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
       quickActionHrefs: Array.from(new Set(quickActionHrefs)),
     },
     views,
+    alerts,
   };
 }
 
@@ -549,7 +592,9 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   const { resolved: resolvedTheme } = useTheme();
   const demo = isDemoMode();
 
-  const [branchDefaultsState, setBranchDefaultsState] = useState<{ key: string; prefs: WorkspacePreferences } | null>(null);
+  const [branchDefaultsState, setBranchDefaultsState] = useState<{ key: string; prefs: WorkspacePreferences } | null>(
+    null,
+  );
   const [hasOverrideState, setHasOverrideState] = useState<{ key: string; val: boolean } | null>(null);
   const [localOverride, setLocalOverride] = useState<{ key: string; prefs: WorkspacePreferences } | null>(null);
   const [savingBranchDefaults, setSavingBranchDefaults] = useState(false);
@@ -557,7 +602,8 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   const latestStateRef = useRef<{ key: string; prefs: WorkspacePreferences } | null>(null);
 
   const storageKey = getStorageKey(demo ? "demo" : branchId, demo ? "demo" : user?.id);
-  const branchDefaults = branchDefaultsState && branchDefaultsState.key === storageKey ? branchDefaultsState.prefs : null;
+  const branchDefaults =
+    branchDefaultsState && branchDefaultsState.key === storageKey ? branchDefaultsState.prefs : null;
   const hasPersonalOverride = Boolean(
     !demo && authenticated && hasOverrideState && hasOverrideState.key === storageKey && hasOverrideState.val,
   );
@@ -708,14 +754,12 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   const updatePrefs = useCallback(
     (updater: (prev: WorkspacePreferences) => WorkspacePreferences) => {
       const refCurrent =
-        latestStateRef.current && latestStateRef.current.key === storageKey
-          ? latestStateRef.current.prefs
-          : null;
+        latestStateRef.current && latestStateRef.current.key === storageKey ? latestStateRef.current.prefs : null;
       const current =
         refCurrent ??
         (localOverride && localOverride.key === storageKey
           ? localOverride.prefs
-          : branchDefaults ?? createDefaultPreferences());
+          : (branchDefaults ?? createDefaultPreferences()));
       const next = normalizePreferences(updater(current), current);
       persistLocal(next);
     },
@@ -816,10 +860,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     }
   }, [apiFetch, authenticated, demo, effectivePrefs, storageKey, user?.role]);
 
-  const getSectionView = useCallback(
-    (key: SectionViewKey) => effectivePrefs.views[key],
-    [effectivePrefs],
-  );
+  const getSectionView = useCallback((key: SectionViewKey) => effectivePrefs.views[key], [effectivePrefs]);
 
   const value = useMemo<CustomizationContextValue>(
     () => ({
@@ -859,4 +900,9 @@ export function useCustomization(): CustomizationContextValue {
     throw new Error("useCustomization must be used inside CustomizationProvider");
   }
   return ctx;
+}
+
+/** The customization context when a provider is mounted, else null (screens rendered on their own, as in tests). */
+export function useOptionalCustomization(): CustomizationContextValue | null {
+  return useContext(CustomizationContext);
 }

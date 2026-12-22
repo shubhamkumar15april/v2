@@ -10,6 +10,9 @@ import type {
   DemoInvoice,
   DemoMember,
   DemoMembership,
+  DemoMessagingConsent,
+  DemoReminder,
+  DemoReminderChannel,
   DemoPayment,
   DemoPlan,
   DemoState,
@@ -58,7 +61,16 @@ interface DemoContextValue {
     planVersionId: string;
     startDate: string;
     trainerId?: string | null;
-  }) => DemoActionResult<{ member: DemoMember; membership: DemoMembership; invoice: DemoInvoice }>;
+    discountMinor?: number | null;
+    discountReason?: string | null;
+    /** A first payment against the new invoice, recorded in the same update (the join flow's Review step). */
+    payment?: { amountMinor: number; method: DemoPayment["method"]; externalReference: string | null } | null;
+  }) => DemoActionResult<{
+    member: DemoMember;
+    membership: DemoMembership;
+    invoice: DemoInvoice;
+    payment: DemoPayment | null;
+  }>;
   freezeMembership: (input: {
     membershipId: string;
     startDate: string;
@@ -100,6 +112,7 @@ interface DemoContextValue {
     priceMinor: number;
     freezeAllowed: boolean;
     maxFreezeDays: number;
+    effectiveFrom?: string;
   }) => DemoActionResult<void>;
   archivePlan: (planId: string) => DemoActionResult<void>;
   createClass: (input: {
@@ -121,7 +134,24 @@ interface DemoContextValue {
   bookClass: (classId: string, memberId: string) => DemoActionResult<DemoBooking>;
   cancelBooking: (bookingId: string) => DemoActionResult<void>;
   cancelClass: (classId: string) => DemoActionResult<void>;
+  /** PUT /members/{id}/messaging-consent. */
+  setMessagingConsent: (
+    memberId: string,
+    consent: { smsOptIn: boolean; whatsappOptIn: boolean; emailOptIn: boolean; source: string },
+  ) => DemoActionResult<DemoMessagingConsent>;
+  /** POST /integrations/reminders: queued when the member opted in to the channel, else skipped_opt_out. */
+  queueReminder: (input: {
+    memberId: string;
+    channel: DemoReminderChannel;
+    templateKey: string;
+    idempotencyKey: string | null;
+    payload: Record<string, unknown>;
+  }) => DemoActionResult<DemoReminderResult>;
 }
+
+export type DemoReminderResult =
+  | { deduplicated: false; id: string; status: DemoReminder["status"]; optedIn: boolean; recipient: string }
+  | { deduplicated: true };
 
 const DemoStoreContext = createContext<DemoContextValue | null>(null);
 const DEMO_STORAGE_KEY = "forge.demo.state.v1";
@@ -217,9 +247,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
 
   const getInvoiceAllocatedMinor = useCallback(
     (invoiceId: string) =>
-      state.allocations
-        .filter((a) => a.invoiceId === invoiceId)
-        .reduce((sum, a) => sum + a.amountMinor, 0),
+      state.allocations.filter((a) => a.invoiceId === invoiceId).reduce((sum, a) => sum + a.amountMinor, 0),
     [state.allocations],
   );
 
@@ -234,17 +262,13 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
 
   const getPaymentAllocatedMinor = useCallback(
     (paymentId: string) =>
-      state.allocations
-        .filter((a) => a.paymentId === paymentId)
-        .reduce((sum, a) => sum + a.amountMinor, 0),
+      state.allocations.filter((a) => a.paymentId === paymentId).reduce((sum, a) => sum + a.amountMinor, 0),
     [state.allocations],
   );
 
   const getPaymentRefundedMinor = useCallback(
     (paymentId: string) =>
-      state.refunds
-        .filter((r) => r.paymentId === paymentId)
-        .reduce((sum, r) => sum + r.amountMinor, 0),
+      state.refunds.filter((r) => r.paymentId === paymentId).reduce((sum, r) => sum + r.amountMinor, 0),
     [state.refunds],
   );
 
@@ -367,12 +391,29 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       planVersionId: string;
       startDate: string;
       trainerId?: string | null;
-    }): DemoActionResult<{ member: DemoMember; membership: DemoMembership; invoice: DemoInvoice }> => {
+      discountMinor?: number | null;
+      discountReason?: string | null;
+      payment?: { amountMinor: number; method: DemoPayment["method"]; externalReference: string | null } | null;
+    }): DemoActionResult<{
+      member: DemoMember;
+      membership: DemoMembership;
+      invoice: DemoInvoice;
+      payment: DemoPayment | null;
+    }> => {
       const plan = state.plans.find((p) => p.versions.some((v) => v.id === input.planVersionId));
       const version = plan?.versions.find((v) => v.id === input.planVersionId);
       if (!plan || !version || !plan.active) {
         return { ok: false, error: "Select an active plan version." };
       }
+      // WF-22: same rules and messages as the server (the form shows the fields to management only).
+      const discountMinor = input.discountMinor ?? 0;
+      if (discountMinor > 0 && !input.discountReason?.trim()) {
+        return { ok: false, error: "discountReason is required and must be at most 200 characters." };
+      }
+      if (discountMinor > version.priceMinor) {
+        return { ok: false, error: "discountMinor cannot exceed the plan price." };
+      }
+      const chargedMinor = version.priceMinor - discountMinor;
 
       const endDate = addDaysIso(input.startDate, version.durationDays - 1);
       const targetMemberId = input.memberId ?? `m_demo_${state.memberSeq + 1}`;
@@ -421,7 +462,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         endDate,
         status: input.startDate > state.todayGymDay ? "scheduled" : "active",
         cancelEffectiveDate: null,
-        priceMinor: version.priceMinor,
+        priceMinor: chargedMinor,
         currency: version.currency,
       };
       const invoice: DemoInvoice = {
@@ -432,7 +473,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         issueDate: state.todayGymDay,
         dueDate: addDaysIso(state.todayGymDay, 7),
         status: "open",
-        totalMinor: version.priceMinor,
+        totalMinor: chargedMinor,
         currency: version.currency,
         voidReason: null,
         lines: [
@@ -440,15 +481,47 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
             id: `il_demo_${nextInvNum}`,
             description: `${plan.name} (v${version.versionNo})`,
             quantity: 1,
-            unitPriceMinor: version.priceMinor,
-            amountMinor: version.priceMinor,
+            unitPriceMinor: chargedMinor,
+            amountMinor: chargedMinor,
           },
         ],
       };
 
+      const paidMinor = input.payment?.amountMinor ?? 0;
+      if (input.payment && (paidMinor <= 0 || paidMinor > chargedMinor)) {
+        return { ok: false, error: "Payment amount must be greater than zero and at most the invoice total." };
+      }
+      const payment: DemoPayment | null = input.payment
+        ? {
+            id: `pay_${Date.now()}`,
+            memberId: resolvedMember.id,
+            amountMinor: paidMinor,
+            currency: version.currency,
+            method: input.payment.method,
+            receivedAt: new Date().toISOString(),
+            externalReference: input.payment.externalReference?.trim() || null,
+          }
+        : null;
+      if (payment) invoice.status = paidMinor >= chargedMinor ? "paid" : "partially_paid";
+
       const isNewMember = !state.members.some((m) => m.id === resolvedMember.id);
       setState((prev) => ({
         ...prev,
+        payments: payment ? [payment, ...prev.payments] : prev.payments,
+        allocations: payment
+          ? [
+              ...prev.allocations,
+              {
+                id: `al_${Date.now()}_${invoice.id}`,
+                paymentId: payment.id,
+                invoiceId: invoice.id,
+                amountMinor: paidMinor,
+                refundId: null,
+                reason: null,
+                createdAt: payment.receivedAt,
+              },
+            ]
+          : prev.allocations,
         memberSeq: isNewMember ? prev.memberSeq + 1 : prev.memberSeq,
         invoiceSeq: prev.invoiceSeq + 1,
         members: isNewMember ? [resolvedMember, ...prev.members] : prev.members,
@@ -468,9 +541,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         trainerAssignments: input.trainerId
           ? [
               ...prev.trainerAssignments.map((a) =>
-                a.memberId === resolvedMember.id && a.assignedTo === null
-                  ? { ...a, assignedTo: prev.todayGymDay }
-                  : a,
+                a.memberId === resolvedMember.id && a.assignedTo === null ? { ...a, assignedTo: prev.todayGymDay } : a,
               ),
               {
                 id: `ta_${Date.now()}`,
@@ -483,9 +554,17 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
           : prev.trainerAssignments,
       }));
 
-      return { ok: true, data: { member: resolvedMember, membership, invoice } };
+      return { ok: true, data: { member: resolvedMember, membership, invoice, payment } };
     },
-    [state.plans, state.memberships, state.members, state.memberSeq, state.invoiceSeq, state.branch.id, state.todayGymDay],
+    [
+      state.plans,
+      state.memberships,
+      state.members,
+      state.memberSeq,
+      state.invoiceSeq,
+      state.branch.id,
+      state.todayGymDay,
+    ],
   );
 
   const freezeMembership = useCallback(
@@ -516,7 +595,11 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: `Freeze exceeds the maximum allowed ${maxAllowed} days.` };
       }
       const hasLater = state.memberships.some(
-        (other) => other.memberId === ms.memberId && other.id !== ms.id && other.status !== "cancelled" && other.startDate > ms.endDate,
+        (other) =>
+          other.memberId === ms.memberId &&
+          other.id !== ms.id &&
+          other.status !== "cancelled" &&
+          other.startDate > ms.endDate,
       );
       if (hasLater) {
         return { ok: false, error: "Cannot freeze because a later scheduled renewal exists." };
@@ -541,9 +624,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
             reason: input.reason.trim(),
           },
         ],
-        memberships: prev.memberships.map((m) =>
-          m.id === ms.id && freezeNow ? { ...m, status: "frozen" } : m,
-        ),
+        memberships: prev.memberships.map((m) => (m.id === ms.id && freezeNow ? { ...m, status: "frozen" } : m)),
         membershipEvents: [
           {
             id: `me_${Date.now()}`,
@@ -576,9 +657,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
         memberships: prev.memberships.map((m) =>
           m.id === membershipId ? { ...m, status: "active", endDate: newEndDate } : m,
         ),
-        freezes: prev.freezes.map((f) =>
-          f.id === frz.id ? { ...f, status: "resumed", resumedOn: r, newEndDate } : f,
-        ),
+        freezes: prev.freezes.map((f) => (f.id === frz.id ? { ...f, status: "resumed", resumedOn: r, newEndDate } : f)),
         membershipEvents: [
           {
             id: `me_${Date.now()}`,
@@ -753,7 +832,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
             checkedInAt: new Date().toISOString(),
             gymDay: prev.todayGymDay,
             source: status === "active" ? "desk" : "manual_override",
-            overrideReason: status === "active" ? null : overrideReason?.trim() ?? null,
+            overrideReason: status === "active" ? null : (overrideReason?.trim() ?? null),
           },
           ...prev.attendance,
         ],
@@ -814,9 +893,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
           allocations: allAllocations,
           invoices: prev.invoices.map((inv) => {
             if (inv.status === "void") return inv;
-            const net = allAllocations
-              .filter((a) => a.invoiceId === inv.id)
-              .reduce((sum, a) => sum + a.amountMinor, 0);
+            const net = allAllocations.filter((a) => a.invoiceId === inv.id).reduce((sum, a) => sum + a.amountMinor, 0);
             const nextStatus = net <= 0 ? "open" : net >= inv.totalMinor ? "paid" : "partially_paid";
             return { ...inv, status: nextStatus };
           }),
@@ -885,9 +962,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
           allocations: allAllocations,
           invoices: prev.invoices.map((inv) => {
             if (inv.status === "void") return inv;
-            const net = allAllocations
-              .filter((a) => a.invoiceId === inv.id)
-              .reduce((sum, a) => sum + a.amountMinor, 0);
+            const net = allAllocations.filter((a) => a.invoiceId === inv.id).reduce((sum, a) => sum + a.amountMinor, 0);
             const nextStatus = net <= 0 ? "open" : net >= inv.totalMinor ? "paid" : "partially_paid";
             return { ...inv, status: nextStatus };
           }),
@@ -964,6 +1039,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
       priceMinor: number;
       freezeAllowed: boolean;
       maxFreezeDays: number;
+      effectiveFrom?: string;
     }): DemoActionResult<void> => {
       const plan = state.plans.find((p) => p.id === input.planId);
       if (!plan) return { ok: false, error: "Plan not found." };
@@ -986,7 +1062,7 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
                     currency: prev.branch.currency,
                     freezeAllowed: input.freezeAllowed,
                     maxFreezeDays: input.maxFreezeDays,
-                    effectiveFrom: prev.todayGymDay,
+                    effectiveFrom: input.effectiveFrom ?? prev.todayGymDay,
                   },
                 ],
               }
@@ -1006,58 +1082,58 @@ export function DemoStoreProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   }, []);
 
-function normalizeDemoClassDelivery(
-  deliveryMode: DemoClassDeliveryMode | undefined,
-  meetingUrl: string | null | undefined,
-  location: string | null | undefined,
-): DemoActionResult<{ deliveryMode: DemoClassDeliveryMode; meetingUrl: string | null; location: string | null }> {
-  const mode: DemoClassDeliveryMode = deliveryMode ?? "in_person";
-  const trimmedUrl = meetingUrl?.trim() || null;
-  const trimmedLocation = location?.trim() || null;
+  function normalizeDemoClassDelivery(
+    deliveryMode: DemoClassDeliveryMode | undefined,
+    meetingUrl: string | null | undefined,
+    location: string | null | undefined,
+  ): DemoActionResult<{ deliveryMode: DemoClassDeliveryMode; meetingUrl: string | null; location: string | null }> {
+    const mode: DemoClassDeliveryMode = deliveryMode ?? "in_person";
+    const trimmedUrl = meetingUrl?.trim() || null;
+    const trimmedLocation = location?.trim() || null;
 
-  if (mode === "in_person") {
+    if (mode === "in_person") {
+      return {
+        ok: true,
+        data: { deliveryMode: mode, meetingUrl: null, location: trimmedLocation },
+      };
+    }
+
+    if (!trimmedUrl) {
+      return { ok: false, error: "Meeting URL is required for Google Meet, Zoom, and Hybrid classes." };
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmedUrl);
+    } catch {
+      return { ok: false, error: "Meeting URL must be a valid https:// link." };
+    }
+    if (parsed.protocol !== "https:") {
+      return { ok: false, error: "Meeting URL must use https://." };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (mode === "google_meet" && host !== "meet.google.com" && !host.endsWith(".meet.google.com")) {
+      return { ok: false, error: "Google Meet classes must use a meet.google.com link." };
+    }
+    if (
+      mode === "zoom" &&
+      host !== "zoom.us" &&
+      !host.endsWith(".zoom.us") &&
+      host !== "zoom.com" &&
+      !host.endsWith(".zoom.com")
+    ) {
+      return { ok: false, error: "Zoom classes must use a zoom.us or zoom.com link." };
+    }
+
     return {
       ok: true,
-      data: { deliveryMode: mode, meetingUrl: null, location: trimmedLocation },
+      data: {
+        deliveryMode: mode,
+        meetingUrl: trimmedUrl,
+        location: mode === "hybrid" ? trimmedLocation : null,
+      },
     };
   }
-
-  if (!trimmedUrl) {
-    return { ok: false, error: "Meeting URL is required for Google Meet, Zoom, and Hybrid classes." };
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmedUrl);
-  } catch {
-    return { ok: false, error: "Meeting URL must be a valid https:// link." };
-  }
-  if (parsed.protocol !== "https:") {
-    return { ok: false, error: "Meeting URL must use https://." };
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (mode === "google_meet" && host !== "meet.google.com" && !host.endsWith(".meet.google.com")) {
-    return { ok: false, error: "Google Meet classes must use a meet.google.com link." };
-  }
-  if (
-    mode === "zoom" &&
-    host !== "zoom.us" &&
-    !host.endsWith(".zoom.us") &&
-    host !== "zoom.com" &&
-    !host.endsWith(".zoom.com")
-  ) {
-    return { ok: false, error: "Zoom classes must use a zoom.us or zoom.com link." };
-  }
-
-  return {
-    ok: true,
-    data: {
-      deliveryMode: mode,
-      meetingUrl: trimmedUrl,
-      location: mode === "hybrid" ? trimmedLocation : null,
-    },
-  };
-}
 
   const createClass = useCallback(
     (input: {
@@ -1256,6 +1332,92 @@ function normalizeDemoClassDelivery(
     return { ok: true };
   }, []);
 
+  // Consent and reminders written in this tick, read by queueReminder before React re-renders (the join flow records
+  // the desk consent and queues the message in one click).
+  const messagingRef = React.useRef({ consents: state.messagingConsents ?? [], reminders: state.reminders ?? [] });
+  React.useEffect(() => {
+    messagingRef.current = { consents: state.messagingConsents ?? [], reminders: state.reminders ?? [] };
+  }, [state.messagingConsents, state.reminders]);
+
+  const setMessagingConsent = useCallback(
+    (
+      memberId: string,
+      consent: { smsOptIn: boolean; whatsappOptIn: boolean; emailOptIn: boolean; source: string },
+    ): DemoActionResult<DemoMessagingConsent> => {
+      if (!state.members.some((m) => m.id === memberId)) return { ok: false, error: "Member not found." };
+      const row: DemoMessagingConsent = {
+        memberId,
+        smsOptIn: consent.smsOptIn,
+        whatsappOptIn: consent.whatsappOptIn,
+        emailOptIn: consent.emailOptIn,
+        updatedSource: consent.source,
+        updatedAt: new Date().toISOString(),
+      };
+      messagingRef.current = {
+        ...messagingRef.current,
+        consents: [...messagingRef.current.consents.filter((c) => c.memberId !== memberId), row],
+      };
+      setState((prev) => ({
+        ...prev,
+        messagingConsents: [...(prev.messagingConsents ?? []).filter((c) => c.memberId !== memberId), row],
+      }));
+      return { ok: true, data: row };
+    },
+    [state.members],
+  );
+
+  const queueReminder = useCallback(
+    (input: {
+      memberId: string;
+      channel: DemoReminderChannel;
+      templateKey: string;
+      idempotencyKey: string | null;
+      payload: Record<string, unknown>;
+    }): DemoActionResult<DemoReminderResult> => {
+      const member = state.members.find((m) => m.id === input.memberId);
+      if (!member) return { ok: false, error: "Member not found." };
+      if (member.status === "anonymized") return { ok: false, error: "Cannot send reminders to an anonymized member." };
+      if (
+        input.idempotencyKey &&
+        messagingRef.current.reminders.some((r) => r.idempotencyKey === input.idempotencyKey)
+      ) {
+        return { ok: true, data: { deduplicated: true } };
+      }
+      const consent = messagingRef.current.consents.find((c) => c.memberId === member.id);
+      const optedIn =
+        input.channel === "sms"
+          ? Boolean(consent?.smsOptIn)
+          : input.channel === "whatsapp"
+            ? Boolean(consent?.whatsappOptIn)
+            : Boolean(consent?.emailOptIn);
+      const recipient = input.channel === "email" ? (member.email ?? "") : (member.phone ?? "");
+      if (!recipient) {
+        return {
+          ok: false,
+          error: `Member does not have a ${input.channel === "email" ? "valid email address" : "phone number"} on file.`,
+        };
+      }
+      const reminder: DemoReminder = {
+        id: `rem_${Date.now()}`,
+        memberId: member.id,
+        channel: input.channel,
+        templateKey: input.templateKey,
+        recipient,
+        status: optedIn ? "queued" : "skipped_opt_out",
+        payload: input.payload,
+        idempotencyKey: input.idempotencyKey,
+        createdAt: new Date().toISOString(),
+      };
+      messagingRef.current = { ...messagingRef.current, reminders: [reminder, ...messagingRef.current.reminders] };
+      setState((prev) => ({ ...prev, reminders: [reminder, ...(prev.reminders ?? [])] }));
+      return {
+        ok: true,
+        data: { deduplicated: false, id: reminder.id, status: reminder.status, optedIn, recipient },
+      };
+    },
+    [state.members],
+  );
+
   const value = useMemo<DemoContextValue>(
     () => ({
       state,
@@ -1290,6 +1452,8 @@ function normalizeDemoClassDelivery(
       bookClass,
       cancelBooking,
       cancelClass,
+      setMessagingConsent,
+      queueReminder,
     }),
     [
       state,
@@ -1324,10 +1488,17 @@ function normalizeDemoClassDelivery(
       bookClass,
       cancelBooking,
       cancelClass,
+      setMessagingConsent,
+      queueReminder,
     ],
   );
 
   return <DemoStoreContext.Provider value={value}>{children}</DemoStoreContext.Provider>;
+}
+
+/** The demo store, or null outside a DemoStoreProvider. */
+export function useOptionalDemoStore() {
+  return useContext(DemoStoreContext);
 }
 
 export function useDemoStore() {

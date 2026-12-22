@@ -9,33 +9,20 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
-
-interface AssetRow {
-  id: string;
-  assetTag: string;
-  name: string;
-  serialNumber: string | null;
-  location: string;
-  status: "in_service" | "out_of_service" | "retired";
-  version: number;
-}
-
-interface MaintenanceRow {
-  id: string;
-  assetId: string;
-  description: string;
-  dueOn: string;
-  status: "open" | "in_progress" | "done";
-  assigneeUserId: string | null;
-  overdue: boolean;
-  version: number;
-}
-
-interface UserOption {
-  id: string;
-  displayName: string;
-  role: string;
-}
+import {
+  createAsset,
+  createMaintenanceTask,
+  listAssets,
+  listMaintenanceTasks,
+  listStaffOptions,
+  setAssetStatus,
+  setMaintenanceStatus,
+  type Asset as AssetRow,
+  type MaintenanceTask as MaintenanceRow,
+  type StaffOption as UserOption,
+} from "../api/assets";
+import { formatDate, formatStatus } from "@/shared/lib/format";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function AssetsScreen() {
   const demo = isDemoMode();
@@ -67,19 +54,11 @@ export default function AssetsScreen() {
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
-      const [{ data: ast }, { data: mnt }] = await Promise.all([
-        apiFetch<{ items: AssetRow[] }>("/api/v1/assets"),
-        apiFetch<{ items: MaintenanceRow[] }>("/api/v1/maintenance"),
-      ]);
-      setAssets(ast.items);
-      setTasks(mnt.items);
-      if (ast.items[0] && !taskAssetId) setTaskAssetId(ast.items[0].id);
-      if (canManage) {
-        const { data: u } = await apiFetch<{ items: UserOption[] }>("/api/v1/users?limit=100").catch(() => ({
-          data: { items: [] as UserOption[] },
-        }));
-        setUsers(u.items);
-      }
+      const [ast, mnt] = await Promise.all([listAssets(apiFetch), listMaintenanceTasks(apiFetch)]);
+      setAssets(ast);
+      setTasks(mnt);
+      if (ast[0] && !taskAssetId) setTaskAssetId(ast[0].id);
+      if (canManage) setUsers(await listStaffOptions(apiFetch).catch(() => []));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load assets.");
@@ -89,23 +68,20 @@ export default function AssetsScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    Promise.all([
-      apiFetch<{ items: AssetRow[] }>("/api/v1/assets"),
-      apiFetch<{ items: MaintenanceRow[] }>("/api/v1/maintenance"),
-    ])
-      .then(([{ data: ast }, { data: mnt }]) => {
+    Promise.all([listAssets(apiFetch), listMaintenanceTasks(apiFetch)])
+      .then(([ast, mnt]) => {
         if (!active) return;
-        setAssets(ast.items);
-        setTasks(mnt.items);
-        if (ast.items[0]) setTaskAssetId((prev) => prev || ast.items[0]!.id);
+        setAssets(ast);
+        setTasks(mnt);
+        if (ast[0]) setTaskAssetId((prev) => prev || ast[0]!.id);
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load assets.");
       });
     if (canManage) {
-      void apiFetch<{ items: UserOption[] }>("/api/v1/users?limit=100")
-        .then(({ data }) => {
-          if (active) setUsers(data.items);
+      void listStaffOptions(apiFetch)
+        .then((options) => {
+          if (active) setUsers(options);
         })
         .catch(() => {});
     }
@@ -121,16 +97,13 @@ export default function AssetsScreen() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/assets", {
-        method: "POST",
-        body: {
-          assetTag: assetTag.trim(),
-          name: assetName.trim(),
-          serialNumber: serialNumber.trim() || null,
-          location: location.trim(),
-          purchaseDate: null,
-          warrantyUntil: null,
-        },
+      await createAsset(apiFetch, {
+        assetTag: assetTag.trim(),
+        name: assetName.trim(),
+        serialNumber: serialNumber.trim() || null,
+        location: location.trim(),
+        purchaseDate: null,
+        warrantyUntil: null,
       });
       setAssetTag("");
       setAssetName("");
@@ -149,11 +122,7 @@ export default function AssetsScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/assets/${a.id}`, {
-        method: "PATCH",
-        ifMatch: a.version,
-        body: { name: null, location: null, status: nextStatus },
-      });
+      await setAssetStatus(apiFetch, a, nextStatus);
       setFeedback(`Asset ${a.assetTag} updated to ${nextStatus.replaceAll("_", " ")}.`);
       await load();
     } catch (err) {
@@ -168,14 +137,11 @@ export default function AssetsScreen() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/maintenance", {
-        method: "POST",
-        body: {
-          assetId: taskAssetId,
-          description: taskDesc.trim(),
-          dueOn: taskDueOn,
-          assigneeUserId: taskAssignee || null,
-        },
+      await createMaintenanceTask(apiFetch, {
+        assetId: taskAssetId,
+        description: taskDesc.trim(),
+        dueOn: taskDueOn,
+        assigneeUserId: taskAssignee || null,
       });
       setTaskDesc("");
       setFeedback("Maintenance task created.");
@@ -191,11 +157,7 @@ export default function AssetsScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/maintenance/${t.id}`, {
-        method: "PATCH",
-        ifMatch: t.version,
-        body: { status, assigneeUserId: null },
-      });
+      await setMaintenanceStatus(apiFetch, t, status);
       setFeedback(`Maintenance task marked ${status.replaceAll("_", " ")}.`);
       await load();
     } catch (err) {
@@ -204,26 +166,24 @@ export default function AssetsScreen() {
   };
 
   const displayedAssets = useMemo(() => {
-    const filtered = viewFilter === "out_of_service"
-      ? assets.filter((a) => a.status === "out_of_service")
-      : assets;
+    const filtered = viewFilter === "out_of_service" ? assets.filter((a) => a.status === "out_of_service") : assets;
     return filtered.slice(0, astView.pageSize);
   }, [assets, astView.pageSize, viewFilter]);
 
   const displayedTasks = useMemo(() => {
-    const filtered = viewFilter === "overdue_tasks"
-      ? tasks.filter((t) => t.overdue && t.status !== "done")
-      : tasks;
+    const filtered = viewFilter === "overdue_tasks" ? tasks.filter((t) => t.overdue && t.status !== "done") : tasks;
     return filtered.slice(0, astView.pageSize);
   }, [astView.pageSize, tasks, viewFilter]);
 
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Assets & Maintenance" subtitle="Equipment tags, service state, and overdue maintenance tracking" />
+        <PageHeader title="Equipment" subtitle="Track equipment, its condition and overdue servicing" />
         <Card>
-          <CardTitle>Assets &amp; Maintenance (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Equipment registry and maintenance tasks run in server mode.</p>
+          <CardTitle>Assets &amp; maintenance (Demo)</CardTitle>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Equipment registry and maintenance tasks run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -237,12 +197,12 @@ export default function AssetsScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Assets & Maintenance"
-        subtitle="Equipment tags, service state, and overdue maintenance tracking"
+        title="Equipment"
+        subtitle="Track equipment, its condition and overdue servicing"
         actions={
           <ViewCustomizer
             sectionKey="assets"
-            title="Assets & Maintenance"
+            title="Equipment"
             columns={[
               { id: "location", label: "Location" },
               { id: "status", label: "Status" },
@@ -259,12 +219,18 @@ export default function AssetsScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -288,7 +254,8 @@ export default function AssetsScreen() {
               </div>
               <div>
                 <label htmlFor="ast-name" className="mb-1 block text-xs font-medium">
-                  Name (required)
+                  Name
+                  <RequiredMark />
                 </label>
                 <input
                   id="ast-name"
@@ -348,7 +315,8 @@ export default function AssetsScreen() {
               </div>
               <div>
                 <label htmlFor="mnt-desc" className="mb-1 block text-xs font-medium">
-                  Description (required)
+                  Description
+                  <RequiredMark />
                 </label>
                 <input
                   id="mnt-desc"
@@ -383,11 +351,13 @@ export default function AssetsScreen() {
                     className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
                   >
                     <option value="">Unassigned</option>
-                    {users.filter((u) => u.role !== "member").map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.displayName} ({u.role})
-                      </option>
-                    ))}
+                    {users
+                      .filter((u) => u.role !== "member")
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.displayName} ({u.role})
+                        </option>
+                      ))}
                   </select>
                 </div>
               </div>
@@ -405,7 +375,7 @@ export default function AssetsScreen() {
       ) : null}
 
       <Card>
-        <CardTitle className="mb-3">Equipment Registry</CardTitle>
+        <CardTitle className="mb-3">Equipment registry</CardTitle>
         {displayedAssets.length === 0 ? (
           <p className="text-sm text-[var(--color-text-secondary)]">No assets match the selected view.</p>
         ) : (
@@ -429,8 +399,10 @@ export default function AssetsScreen() {
                     {showStatus ? (
                       <td className={`${cellPad} pr-3`}>
                         <StatusBadge
-                          tone={a.status === "in_service" ? "active" : a.status === "out_of_service" ? "danger" : "neutral"}
-                          label={a.status.replaceAll("_", " ")}
+                          tone={
+                            a.status === "in_service" ? "active" : a.status === "out_of_service" ? "danger" : "neutral"
+                          }
+                          label={formatStatus(a.status)}
                         />
                       </td>
                     ) : null}
@@ -438,11 +410,19 @@ export default function AssetsScreen() {
                       <td className={cellPad}>
                         <div className="flex flex-wrap gap-2">
                           {a.status !== "out_of_service" ? (
-                            <Button type="button" variant="danger" onClick={() => void handleToggleAssetStatus(a, "out_of_service")}>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              onClick={() => void handleToggleAssetStatus(a, "out_of_service")}
+                            >
                               Mark out of service
                             </Button>
                           ) : (
-                            <Button type="button" variant="secondary" onClick={() => void handleToggleAssetStatus(a, "in_service")}>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() => void handleToggleAssetStatus(a, "in_service")}
+                            >
                               Return to service
                             </Button>
                           )}
@@ -458,26 +438,41 @@ export default function AssetsScreen() {
       </Card>
 
       <Card>
-        <CardTitle className="mb-3">Maintenance Tasks</CardTitle>
+        <CardTitle className="mb-3">Maintenance tasks</CardTitle>
         {displayedTasks.length === 0 ? (
           <p className="text-sm text-[var(--color-text-secondary)]">No maintenance tasks match the selected view.</p>
         ) : (
           <div className="space-y-2">
             {displayedTasks.map((t) => {
               const canUpdateTask = canManage || (user?.role === "trainer" && t.assigneeUserId === user.id);
+              const asset = assets.find((a) => a.id === t.assetId);
+              const assignee = t.assigneeUserId ? users.find((u) => u.id === t.assigneeUserId) : undefined;
               return (
-                <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-border)] p-3">
+                <div
+                  key={t.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--color-border)] p-3"
+                >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-medium">{t.description}</p>
-                      <StatusBadge tone={t.status === "done" ? "active" : t.overdue ? "danger" : "warning"} label={t.overdue ? "Overdue" : t.status.replaceAll("_", " ")} />
+                      <StatusBadge
+                        tone={t.status === "done" ? "active" : t.overdue ? "danger" : "warning"}
+                        label={t.overdue ? "Overdue" : formatStatus(t.status)}
+                      />
                     </div>
-                    <p className="text-xs text-[var(--color-text-secondary)]">Due {t.dueOn}</p>
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      {asset ? `${asset.assetTag} — ${asset.name} · ` : ""}Due {formatDate(t.dueOn)}
+                      {assignee ? ` · ${assignee.displayName}` : t.assigneeUserId ? "" : " · Unassigned"}
+                    </p>
                   </div>
                   {canUpdateTask && t.status !== "done" ? (
                     <div className="flex flex-wrap gap-2">
                       {t.status === "open" ? (
-                        <Button type="button" variant="secondary" onClick={() => void handleUpdateTaskStatus(t, "in_progress")}>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          onClick={() => void handleUpdateTaskStatus(t, "in_progress")}
+                        >
                           Start
                         </Button>
                       ) : null}

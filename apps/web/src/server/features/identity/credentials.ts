@@ -10,9 +10,20 @@ export function validatePassword(raw: unknown): string {
   if (typeof raw !== "string" || raw.length < 12 || raw.length > 256 || raw.includes("\0")) {
     invalid("Password must be between 12 and 256 characters.");
   }
-  const breached = ["123456789012", "password1234", "password12345", "qwertyuiop12", "letmein12345",
-    "admin1234567", "welcome12345", "forgefitness1", "changeme1234", "iloveyou1234"];
-  if (breached.includes(raw.toLowerCase())) invalid("Password appears in known breached-password lists. Choose a unique password.");
+  const breached = [
+    "123456789012",
+    "password1234",
+    "password12345",
+    "qwertyuiop12",
+    "letmein12345",
+    "admin1234567",
+    "welcome12345",
+    "forgefitness1",
+    "changeme1234",
+    "iloveyou1234",
+  ];
+  if (breached.includes(raw.toLowerCase()))
+    invalid("Password appears in known breached-password lists. Choose a unique password.");
   return raw;
 }
 
@@ -29,19 +40,31 @@ export function normalizedEmail(value: unknown): string {
   return email;
 }
 
-export async function provisionAccount(context: Context, email: string, password: string, operation: string): Promise<string> {
+export async function provisionAccount(
+  context: Context,
+  email: string,
+  password: string,
+  operation: string,
+): Promise<string> {
   const admin = authAdmin();
   const { data, error } = await admin.createUser({
-    email, password: providerPassword(password), email_confirm: true, app_metadata: { forge_operation: operation },
+    email,
+    password: providerPassword(password),
+    email_confirm: true,
+    app_metadata: { forge_operation: operation },
   });
   if (data.user && !error) return data.user.id;
   if (error?.status === 422 || error?.code === "email_exists") {
-    const previous = await context.db.one<{ uid: string | null }>("SELECT forge.provisioned_auth_user($1,$2) AS uid", [email, operation]);
+    const previous = await context.db.one<{ uid: string | null }>("SELECT forge.provisioned_auth_user($1,$2) AS uid", [
+      email,
+      operation,
+    ]);
     if (previous?.uid) {
       const retried = await admin.updateUserById(previous.uid, { password: providerPassword(password) });
       if (!retried.error) return previous.uid;
     }
-    if (error.code === "weak_password" || error.code === "validation_failed") invalid("Supabase rejected the email or password.");
+    if (error.code === "weak_password" || error.code === "validation_failed")
+      invalid("Supabase rejected the email or password.");
     conflict("Email is already registered.", "duplicate-email");
   }
   throw new Problem(503, "auth-unavailable", "Supabase Auth is temporarily unavailable.");
@@ -119,12 +142,15 @@ export async function throttle(
 ): Promise<number> {
   const address = scope === "ip" ? clientAddress(context.request) : "global";
   const cappedLimit = Math.min(10, Math.max(1, maxAttempts));
-  const row = await context.db.one<{ attempts: number }>(`
+  const row = await context.db.one<{ attempts: number }>(
+    `
     INSERT INTO forge.auth_throttles (bucket, minute, attempts)
     VALUES ($1, date_trunc('minute',now()), 1)
     ON CONFLICT (bucket, minute) DO UPDATE SET attempts=least(11,auth_throttles.attempts+1)
     RETURNING attempts
-  `, [signature(`rate:${address}:${key}:${subject}`)]);
+  `,
+    [signature(`rate:${address}:${key}:${subject}`)],
+  );
   const attempts = row?.attempts ?? 1;
   if (attempts > cappedLimit) {
     context.headers.set("Retry-After", "60");
@@ -133,4 +159,6 @@ export async function throttle(
   return attempts;
 }
 
-export function badLogin(): never { throw new Problem(401, "invalid-credentials", "Invalid email, password, or MFA code."); }
+export function badLogin(): never {
+  throw new Problem(401, "invalid-credentials", "Invalid email, password, or MFA code.");
+}

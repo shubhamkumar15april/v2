@@ -9,15 +9,16 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-
-interface RetentionCandidate {
-  memberId: string;
-  memberCode: string;
-  displayName: string;
-  lastMembershipEndDate: string | null;
-  assessmentCount: number;
-  hasLegalHold: boolean;
-}
+import { formatDate } from "@/shared/lib/format";
+import {
+  confirmRetentionDelete,
+  createLegalHold,
+  listRetentionDue,
+  preparePrivacyExport,
+  privacyExportUrl,
+  type RetentionCandidate,
+} from "../api/retention";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function RetentionScreen() {
   const demo = isDemoMode();
@@ -41,8 +42,7 @@ export default function RetentionScreen() {
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
-      const { data } = await apiFetch<{ items: RetentionCandidate[] }>("/api/v1/retention/due");
-      setItems(data.items);
+      setItems(await listRetentionDue(apiFetch));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Retention review requires Owner role.");
@@ -52,9 +52,9 @@ export default function RetentionScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    void apiFetch<{ items: RetentionCandidate[] }>("/api/v1/retention/due")
-      .then(({ data }) => {
-        if (active) setItems(data.items);
+    void listRetentionDue(apiFetch)
+      .then((due) => {
+        if (active) setItems(due);
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiProblemError ? err.message : "Retention review requires Owner role.");
@@ -80,19 +80,15 @@ export default function RetentionScreen() {
     const trimmedCode = stepUpTotp.trim();
     const isTotp = /^\d{6}$/.test(trimmedCode);
     try {
-      const { data } = await apiFetch<{ wipedAssessmentCount: number }>("/api/v1/retention/confirm-delete", {
-        method: "POST",
-        body: {
-          memberIds: selectedIds,
-          currentPassword: stepUpPassword,
-          ...(trimmedCode ? (isTotp ? { totpCode: trimmedCode } : { recoveryCode: trimmedCode }) : {}),
-        },
+      const wipedCount = await confirmRetentionDelete(apiFetch, selectedIds, {
+        currentPassword: stepUpPassword,
+        ...(trimmedCode ? (isTotp ? { totpCode: trimmedCode } : { recoveryCode: trimmedCode }) : {}),
       });
       setConfirmOpen(false);
       setStepUpPassword("");
       setStepUpTotp("");
       setSelectedIds([]);
-      setFeedback(`Retention deletion complete: ${data.wipedAssessmentCount} assessment(s) wiped and tombstoned.`);
+      setFeedback(`Retention deletion complete: ${wipedCount} assessment(s) wiped and tombstoned.`);
       await load();
     } catch (err) {
       setDialogError(err instanceof ApiProblemError ? err.message : "Failed to wipe assessments.");
@@ -110,10 +106,7 @@ export default function RetentionScreen() {
     }
     setHoldingSubmit(true);
     try {
-      await apiFetch("/api/v1/retention/legal-holds", {
-        method: "POST",
-        body: { memberId: holdMemberId.trim(), reason: holdReason.trim() },
-      });
+      await createLegalHold(apiFetch, holdMemberId.trim(), holdReason.trim());
       setHoldMemberId("");
       setHoldReason("");
       setFeedback("Legal hold activated.");
@@ -136,10 +129,7 @@ export default function RetentionScreen() {
     }
     setExportingSubmit(true);
     try {
-      const { data } = await apiFetch<{ token: string; expiresAt: string }>(
-        `/api/v1/members/${exportMemberId.trim()}/privacy-export`,
-        { method: "POST", body: {} },
-      );
+      const data = await preparePrivacyExport(apiFetch, exportMemberId.trim());
       setExportToken(data.token);
       setFeedback(`Privacy export prepared (expires ${data.expiresAt}).`);
     } catch (err) {
@@ -153,12 +143,14 @@ export default function RetentionScreen() {
     return (
       <div className="space-y-6">
         <PageHeader
-          title="Health Retention & Privacy"
-          subtitle="3-year post-membership health record retention review and legal holds"
+          title="Health data & privacy"
+          subtitle="Review health records kept 3 years after membership ends, and legal holds"
         />
         <Card>
-          <CardTitle>Health Data Retention (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Owner retention review and tombstones run in server mode.</p>
+          <CardTitle>Health data retention (Demo)</CardTitle>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Owner retention review and tombstones run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -170,17 +162,23 @@ export default function RetentionScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Health Retention & Privacy"
-        subtitle="3-year post-membership health record retention review and legal holds"
+        title="Health data & privacy"
+        subtitle="Review health records kept 3 years after membership ends, and legal holds"
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -188,18 +186,25 @@ export default function RetentionScreen() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <CardTitle>Due for Retention Erasure</CardTitle>
+            <CardTitle>Due for retention erasure</CardTitle>
             <p className="text-xs text-[var(--color-text-secondary)]">
               Financial and attendance ledgers are legally retained and never listed here.
             </p>
           </div>
-          <Button type="button" variant="danger" disabled={eligibleSelected.length === 0} onClick={() => setConfirmOpen(true)}>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={eligibleSelected.length === 0}
+            onClick={() => setConfirmOpen(true)}
+          >
             Confirm erase ({eligibleSelected.length} members)
           </Button>
         </div>
 
         {items.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">No members currently due for 3-year health retention erasure.</p>
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            No members currently due for 3-year health retention erasure.
+          </p>
         ) : (
           <div tabIndex={0} role="region" aria-label="Retention erasure table" className="overflow-x-auto">
             <table className="w-full text-left text-sm">
@@ -228,10 +233,13 @@ export default function RetentionScreen() {
                     <td className="py-2.5 pr-3 font-medium">
                       {c.displayName} ({c.memberCode})
                     </td>
-                    <td className="py-2.5 pr-3 font-mono text-xs">{c.lastMembershipEndDate ?? "—"}</td>
+                    <td className="py-2.5 pr-3 text-xs tabular-nums">{formatDate(c.lastMembershipEndDate)}</td>
                     <td className="tabular-nums py-2.5 pr-3">{c.assessmentCount}</td>
                     <td className="py-2.5">
-                      <StatusBadge tone={c.hasLegalHold ? "danger" : "warning"} label={c.hasLegalHold ? "Legal Hold" : "Due"} />
+                      <StatusBadge
+                        tone={c.hasLegalHold ? "danger" : "warning"}
+                        label={c.hasLegalHold ? "Legal Hold" : "Due"}
+                      />
                     </td>
                   </tr>
                 ))}
@@ -243,11 +251,11 @@ export default function RetentionScreen() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardTitle className="mb-3">Place Legal Hold</CardTitle>
+          <CardTitle className="mb-3">Place legal hold</CardTitle>
           <form onSubmit={handleCreateHold} className="space-y-3">
             <MemberCombobox
               id="lh-mem"
-              label="Member (required)"
+              label="Member"
               required
               value={holdMemberId}
               onChange={(nextId) => setHoldMemberId(nextId)}
@@ -255,7 +263,8 @@ export default function RetentionScreen() {
             />
             <div>
               <label htmlFor="lh-reason" className="mb-1 block text-xs font-medium">
-                Reason (required)
+                Reason
+                <RequiredMark />
               </label>
               <input
                 id="lh-reason"
@@ -272,11 +281,11 @@ export default function RetentionScreen() {
         </Card>
 
         <Card>
-          <CardTitle className="mb-3">Short-Lived Privacy Export (1h TTL)</CardTitle>
+          <CardTitle className="mb-3">Short-lived privacy export (1h TTL)</CardTitle>
           <form onSubmit={handlePreparePrivacyExport} className="space-y-3">
             <MemberCombobox
               id="px-mem"
-              label="Member (required)"
+              label="Member"
               required
               value={exportMemberId}
               onChange={(nextId) => setExportMemberId(nextId)}
@@ -288,7 +297,11 @@ export default function RetentionScreen() {
           </form>
           {exportToken ? (
             <div className="mt-3 rounded border border-[var(--color-border)] p-3 text-xs">
-              <a href={`/api/v1/privacy-exports/${exportToken}`} download className="font-semibold text-[var(--color-accent-text)] underline">
+              <a
+                href={privacyExportUrl(exportToken)}
+                download
+                className="font-semibold text-[var(--color-accent-text)] underline"
+              >
                 Download temporary privacy CSV
               </a>
             </div>
@@ -314,13 +327,17 @@ export default function RetentionScreen() {
       >
         <div className="space-y-2.5">
           {dialogError ? (
-            <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs text-[var(--color-danger-text)]">
+            <p
+              role="alert"
+              className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs text-[var(--color-danger-text)]"
+            >
               {dialogError}
             </p>
           ) : null}
           <div>
             <label htmlFor="ret-stepup-pw" className="mb-1 block text-xs font-medium text-[var(--color-text-primary)]">
-              Owner password (required)
+              Owner password
+              <RequiredMark />
             </label>
             <input
               id="ret-stepup-pw"
@@ -333,7 +350,10 @@ export default function RetentionScreen() {
             />
           </div>
           <div>
-            <label htmlFor="ret-stepup-totp" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+            <label
+              htmlFor="ret-stepup-totp"
+              className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+            >
               Authenticator code (required if MFA is enabled)
             </label>
             <input

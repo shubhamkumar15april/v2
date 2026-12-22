@@ -2,25 +2,8 @@
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import {
-  ArrowRight,
-  Building2,
-  ChevronLeft,
-  ChevronRight,
-  LayoutGrid,
-  Layers,
-  MapPin,
-  Palette,
-  Pin,
-  Plug,
-  Plus,
-  RotateCcw,
-  Search,
-  Shield,
-  SlidersHorizontal,
-  UserCheck,
-} from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowRight, LayoutGrid, Layers, Palette, Pin, Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
@@ -28,10 +11,13 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { AccountSecurityPanels } from "@/modules/identity";
 import { BiometricSettingsPanel } from "@/modules/biometrics";
 import { M5ProvidersPanel } from "@/modules/integrations";
+import { MediaLibraryPanel } from "@/modules/media";
 import { ThemeControls } from "./theme-controls";
 import { DeskLayoutControls } from "./desk-layout-controls";
-import type { SettingsSectionId } from "./sections";
+import { AlertPreferencesCard } from "./alert-preferences-card";
+import type { SettingsSectionId } from "../lib/settings-sections";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { getSettings, updateSettings, type BranchSettings } from "../api/settings";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import { useTheme } from "@/shared/theme/theme-context";
@@ -43,21 +29,10 @@ import {
   type RolePresetId,
 } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
+import { RequiredMark } from "@/shared/ui/required-mark";
+import { SETTINGS_MENU, SecondaryNav, customizableItems, visibleSections } from "@/shared/navigation";
 
-interface SettingsPayload {
-  branch: {
-    id: string;
-    name: string;
-    timeZone: string;
-    currency: string;
-    defaultCountryCode: string;
-    financialYearStartMonth: number;
-    version: number;
-  };
-  policiesJson: string;
-  preferencesJson?: string;
-  integrations: { name: string; status: string }[];
-}
+type SettingsPayload = BranchSettings;
 
 interface BranchPolicyFields {
   maxFreezeDays: number;
@@ -67,50 +42,48 @@ interface BranchPolicyFields {
   bookingWindowDays: number;
 }
 
-type LeafSectionId = Exclude<SettingsSectionId, "all">;
+/** "team" is only an old address now: it forwards to Staff accounts (docs/architecture/navigation-review.md §5.3). */
+type LeafSectionId = Exclude<SettingsSectionId, "all" | "team">;
 type ActiveSettingsMode = "hub" | SettingsSectionId;
 
-const SECTION_META: Record<
-  SettingsSectionId,
-  { title: string; subtitle: string; href: string }
-> = {
+const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string; href: string }> = {
   all: {
-    title: "All Settings",
-    subtitle: "Complete expanded view of all workspace and personal controls",
+    title: "All settings, expanded",
+    subtitle: "Every workspace and personal control on one page",
     href: "/settings/all",
   },
   branch: {
-    title: "Branch & Policies Settings",
+    title: "Branch & policies",
     subtitle: "Timezone, currency, and attendance, freeze, and booking policies",
     href: "/settings/branch",
   },
   locations: {
-    title: "Locations Settings",
-    subtitle: "Switch active branch or provision additional gym locations",
+    title: "Branches",
+    subtitle: "Switch the active branch or add another gym branch",
     href: "/settings/locations",
   },
   desk: {
-    title: "Gym Desk Settings",
+    title: "Gym desk layout",
     subtitle: "Show, hide, and reorder Gym Desk KPIs, widgets, and Quick Actions",
     href: "/settings/desk",
   },
   appearance: {
-    title: "Appearance & Menu Settings",
+    title: "Appearance & menu",
     subtitle: "Theme palette, glass transparency, role presets, and sidebar pins",
     href: "/settings/appearance",
   },
   integrations: {
-    title: "Integrations Settings",
+    title: "Integrations",
     subtitle: "Payment providers, messaging channels, biometric devices, and accounting exports",
     href: "/settings/integrations",
   },
   team: {
-    title: "Team & Compliance Settings",
-    subtitle: "Staff accounts, CSV imports, audit log, health retention, and ledger checks",
+    title: "Staff accounts",
+    subtitle: "Moved: staff access, imports, audit, privacy and reconciliation each have their own page",
     href: "/settings/team",
   },
   account: {
-    title: "Account & Security Settings",
+    title: "Account & security",
     subtitle: "Password rotation, TOTP multi-factor authentication, and active sessions",
     href: "/settings/account",
   },
@@ -123,32 +96,6 @@ const DEFAULT_POLICIES: BranchPolicyFields = {
   renewalWindowDays: 14,
   bookingWindowDays: 14,
 };
-
-const NAV_CUSTOMIZE_ITEMS: { label: string; href: string; roles?: string[] }[] = [
-  { label: "Gym Desk", href: "/overview", roles: ["owner", "manager", "reception"] },
-  { label: "Portal", href: "/portal", roles: ["trainer", "member"] },
-  { label: "Members", href: "/members", roles: ["owner", "manager", "reception", "trainer"] },
-  { label: "Attendance", href: "/attendance", roles: ["owner", "manager", "reception"] },
-  { label: "Classes", href: "/classes" },
-  { label: "Payments & Invoices", href: "/billing", roles: ["owner", "manager", "reception"] },
-  { label: "Plans", href: "/plans", roles: ["owner", "manager", "reception"] },
-  { label: "Renewals", href: "/renewals", roles: ["owner", "manager", "reception"] },
-  { label: "Expenses", href: "/expenses", roles: ["owner", "manager"] },
-  { label: "Analytics", href: "/insights", roles: ["owner", "manager"] },
-  { label: "Reports", href: "/reports", roles: ["owner", "manager"] },
-  { label: "Leads", href: "/leads", roles: ["owner", "manager", "reception"] },
-  { label: "Trainers", href: "/trainers", roles: ["owner", "manager", "reception", "trainer"] },
-  { label: "Workouts", href: "/workouts", roles: ["trainer", "member"] },
-  { label: "Assessments", href: "/assessments", roles: ["trainer", "member"] },
-  { label: "Inventory", href: "/inventory", roles: ["owner", "manager", "reception"] },
-  { label: "Maintenance", href: "/assets", roles: ["owner", "manager", "trainer"] },
-  { label: "Announcements", href: "/announcements" },
-  { label: "Staff", href: "/accounts", roles: ["owner", "manager"] },
-  { label: "Import CSV", href: "/members/import", roles: ["owner", "manager"] },
-  { label: "Audit", href: "/audit", roles: ["owner"] },
-  { label: "Retention", href: "/retention", roles: ["owner"] },
-  { label: "Reconciliation", href: "/admin/reconciliation", roles: ["owner"] },
-];
 
 const MONTHS = [
   "January",
@@ -237,6 +184,13 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
       ? (requestedSection as SettingsSectionId)
       : "hub";
 
+  // Team & compliance left the Settings menu: its old address opens Staff accounts, where those tools now start.
+  const router = useRouter();
+  const forwardToStaffAccounts = activeMode === "team";
+  useEffect(() => {
+    if (forwardToStaffAccounts) router.replace("/accounts");
+  }, [forwardToStaffAccounts, router]);
+
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [name, setName] = useState("");
   const [timeZone, setTimeZone] = useState("");
@@ -252,7 +206,6 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   const [deskMsg, setDeskMsg] = useState<string | null>(null);
   const [deskErr, setDeskErr] = useState<string | null>(null);
   const [settingsQuery, setSettingsQuery] = useState("");
-  const [railCollapsed, setRailCollapsed] = useState(false);
 
   const [newBranchName, setNewBranchName] = useState("");
   const [newBranchTimeZone, setNewBranchTimeZone] = useState("Asia/Kolkata");
@@ -261,18 +214,12 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   const [branchMsg, setBranchMsg] = useState<string | null>(null);
   const [branchErr, setBranchErr] = useState<string | null>(null);
 
-  const visibleNavItems = NAV_CUSTOMIZE_ITEMS.filter((item) =>
-    demo
-      ? !["/portal", "/members/import", "/retention", "/admin/reconciliation", "/audit", "/reports", "/accounts", "/leads", "/expenses", "/inventory", "/assets", "/announcements", "/workouts", "/assessments"].includes(item.href)
-        && (!item.roles || (effectiveRole ? item.roles.includes(effectiveRole) : false))
-      : !item.roles || (effectiveRole ? item.roles.includes(effectiveRole) : false),
-  );
-
+  // GET /settings is Owner/Manager only; other roles see just their personal sections.
   useEffect(() => {
-    if (demo || !authenticated) return;
+    if (demo || !authenticated || !isOwnerOrManager) return;
     let active = true;
-    void apiFetch<SettingsPayload>("/api/v1/settings")
-      .then(({ data: res }) => {
+    void getSettings(apiFetch)
+      .then((res) => {
         if (!active) return;
         setData(res);
         setName(res.branch.name);
@@ -288,16 +235,16 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, branchId, demo]);
+  }, [apiFetch, authenticated, branchId, demo, isOwnerOrManager]);
 
   const refreshIntegrationsStatus = useCallback(() => {
-    if (demo || !authenticated) return;
-    void apiFetch<SettingsPayload>("/api/v1/settings")
-      .then(({ data: res }) => setData(res))
+    if (demo || !authenticated || !isOwnerOrManager) return;
+    void getSettings(apiFetch)
+      .then((res) => setData(res))
       .catch(() => {
         // Keep existing connector status visible on transient refresh error.
       });
-  }, [apiFetch, authenticated, demo]);
+  }, [apiFetch, authenticated, demo, isOwnerOrManager]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -314,17 +261,13 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     };
     const finalPoliciesJson = JSON.stringify(clampedPolicies);
     try {
-      const { data: refreshed } = await apiFetch<SettingsPayload>("/api/v1/settings", {
-        method: "PATCH",
-        ifMatch: data.branch.version,
-        body: {
-          name: name.trim(),
-          timeZone: timeZone.trim(),
-          currency: currency.trim().toUpperCase(),
-          defaultCountryCode: defaultCountryCode.trim(),
-          financialYearStartMonth: fyStartMonth,
-          policiesJson: finalPoliciesJson,
-        },
+      const refreshed = await updateSettings(apiFetch, data.branch.version, {
+        name: name.trim(),
+        timeZone: timeZone.trim(),
+        currency: currency.trim().toUpperCase(),
+        defaultCountryCode: defaultCountryCode.trim(),
+        financialYearStartMonth: fyStartMonth,
+        policiesJson: finalPoliciesJson,
       });
       setData(refreshed);
       setPolicies(parsePoliciesJson(refreshed.policiesJson));
@@ -359,13 +302,14 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   };
 
   const sectionSearchIndex: Record<LeafSectionId, string> = {
-    branch: "branch identity name timezone currency country financial year policy rules freeze grace duplicate check-in renewal booking horizon json",
+    branch:
+      "branch identity name timezone currency country financial year policy rules freeze grace duplicate check-in renewal booking horizon json",
     locations: "locations branches switch create add gym multi-branch currency",
     desk: "gym desk layout dashboard sections order kpi overview active members attendance revenue outstanding quick actions shortcuts",
     appearance:
       "appearance branding theme color mode dark light system obsidian studio accent palette custom colors hex liquid glass transparency background surface border status tagline add member role presets sidebar modules pins navigation menu reset branch default",
-    integrations: "integrations payments sms whatsapp email biometric access control accounting xero quickbooks not connected",
-    team: "team compliance staff accounts roles csv import audit log retention privacy gdpr reconciliation",
+    integrations:
+      "integrations payments sms whatsapp email biometric access control accounting xero quickbooks not connected",
     account: "account security password passphrase totp mfa two-factor recovery codes sign out session",
   };
 
@@ -378,94 +322,46 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   };
 
   const visibleMatchedCount = (
-    ["branch", "locations", "desk", "appearance", "integrations", "team", "account"] as const
+    ["branch", "locations", "desk", "appearance", "integrations", "account"] as const
   ).filter((id) => {
-    if (id === "branch" || id === "locations" || id === "integrations" || id === "team") {
+    if (id === "branch" || id === "locations" || id === "integrations") {
       return isOwnerOrManager && showSection(id);
     }
     if (id === "desk") return isStaff && showSection(id);
     return showSection(id);
   }).length;
 
-  const railItems: {
-    group: string;
-    items: {
-      id: LeafSectionId;
-      label: string;
-      description: string;
-      badge?: string;
-      icon: React.ComponentType<{ className?: string }>;
-    }[];
-  }[] = [
-    ...(isOwnerOrManager
-      ? [
-          {
-            group: "Workspace",
-            items: [
-              {
-                id: "branch" as const,
-                label: "Branch & Policies",
-                description: data ? `${data.branch.name} · ${data.branch.currency}` : "Timezone, currency & gym rules",
-                icon: Building2,
-              },
-              {
-                id: "locations" as const,
-                label: "Locations",
-                description: !demo && branches.length > 1 ? `${branches.length} accessible locations` : "Switch or add gym locations",
-                badge: !demo && branches.length > 1 ? String(branches.length) : undefined,
-                icon: MapPin,
-              },
-              {
-                id: "integrations" as const,
-                label: "Integrations",
-                description: "Payments, SMS, biometrics & accounting",
-                icon: Plug,
-              },
-              {
-                id: "team" as const,
-                label: "Team & Compliance",
-                description: "Staff access, imports, audit & retention",
-                icon: Shield,
-              },
-            ],
-          },
-        ]
-      : []),
-    {
-      group: "Personal",
-      items: [
-        ...(isStaff
-          ? [
-              {
-                id: "desk" as const,
-                label: "Gym Desk Layout",
-                description: "KPIs, dashboard blocks & shortcuts",
-                icon: LayoutGrid,
-              },
-            ]
-          : []),
-        {
-          id: "appearance" as const,
-          label: "Appearance & Menu",
-          description: "Light/dark glass, palette & sidebar pins",
-          icon: Palette,
-        },
-        {
-          id: "account" as const,
-          label: "Account & Security",
-          description: "Password, TOTP MFA & active sessions",
-          icon: UserCheck,
-        },
-      ],
-    },
-  ];
+  const navAudience = { role: effectiveRole, demo };
+  const visibleNavItems = customizableItems(navAudience);
+  const settingsDecorations: Record<string, { description?: string; badge?: string }> = {
+    branch: data ? { description: `${data.branch.name} · ${data.branch.currency}` } : {},
+    locations:
+      !demo && branches.length > 1
+        ? { description: `${branches.length} accessible locations`, badge: String(branches.length) }
+        : {},
+  };
 
-  const headerMeta = activeMode === "hub"
-    ? {
-        title: "Settings",
-        subtitle: "Organized directory of workspace policies, appearance, integrations, and security",
-      }
-    : SECTION_META[activeMode];
+  // The hub's cards are the rail's sections (nav-config.ts), less the Overview entry the hub itself is.
+  const railItems = visibleSections(SETTINGS_MENU, "/settings", navAudience)
+    .filter((section) => section.title !== "Overview")
+    .map((section) => ({
+      group: section.title,
+      items: section.items.map((item) => ({
+        id: item.id as LeafSectionId,
+        label: item.label,
+        description: settingsDecorations[item.id]?.description ?? item.description ?? "",
+        badge: settingsDecorations[item.id]?.badge,
+        icon: item.icon,
+      })),
+    }));
+
+  const headerMeta =
+    activeMode === "hub"
+      ? {
+          title: "Settings",
+          subtitle: "Organized directory of workspace policies, appearance, integrations, and security",
+        }
+      : SECTION_META[activeMode];
 
   return (
     <div className="space-y-6">
@@ -473,7 +369,6 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
         title={headerMeta.title}
         subtitle={headerMeta.subtitle}
         backHref={activeMode !== "hub" ? "/settings" : undefined}
-        backLabel={activeMode !== "hub" ? "Settings directory" : undefined}
         actions={
           activeMode === "hub" ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -502,127 +397,47 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
         }
       />
 
+      {forwardToStaffAccounts ? (
+        <p className="text-sm text-[var(--color-text-secondary)]">Opening Staff accounts…</p>
+      ) : null}
+
       {isRestrictedSection ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]">
-          The requested settings section is restricted to authorized roles. Showing available sections for your account below.
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]"
+        >
+          The requested settings section is restricted to authorized roles. Showing available sections for your account
+          below.
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {saved ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {saved}
         </p>
       ) : null}
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* Left Settings Navigation Rail */}
-        <aside
-          className={cn(
-            "shrink-0 transition-[width] duration-200 lg:sticky lg:top-20",
-            railCollapsed ? "lg:w-[68px]" : "lg:w-64",
-          )}
-          aria-label="Settings sections"
-        >
-          <div className="glass-panel space-y-3 rounded-2xl border border-[var(--color-border)] p-3">
-            <div className={cn("flex items-center gap-2", railCollapsed ? "justify-center" : "justify-between")}>
-              {!railCollapsed ? (
-                <div className="relative min-w-0 flex-1">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-text-secondary)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    aria-label="Filter settings"
-                    value={settingsQuery}
-                    onChange={(e) => setSettingsQuery(e.target.value)}
-                    placeholder="Filter settings..."
-                    className="min-h-9 w-full rounded-xl border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] py-1.5 pr-2.5 pl-8 text-xs text-[var(--color-text-primary)]"
-                  />
-                </div>
-              ) : null}
-              <button
-                type="button"
-                aria-label={railCollapsed ? "Expand settings menu" : "Collapse settings menu"}
-                aria-expanded={!railCollapsed}
-                title={railCollapsed ? "Expand settings menu" : "Collapse settings menu"}
-                onClick={() => setRailCollapsed((prev) => !prev)}
-                className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] lg:inline-flex"
-              >
-                {railCollapsed ? (
-                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                )}
-              </button>
-            </div>
-
-            <Link
-              href="/settings"
-              onClick={() => setSettingsQuery("")}
-              aria-current={activeMode === "hub" && !normalizedSearch ? "page" : undefined}
-              aria-label={railCollapsed ? "Overview directory" : undefined}
-              title={railCollapsed ? "Overview directory" : undefined}
-              className={cn(
-                "flex min-h-10 w-full items-center rounded-xl py-2 text-xs font-semibold transition-colors",
-                railCollapsed ? "justify-center px-0" : "gap-2 px-3",
-                activeMode === "hub" && !normalizedSearch
-                  ? "bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
-                  : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]",
-              )}
-            >
-              <Layers className="h-4 w-4 shrink-0" aria-hidden="true" />
-              {!railCollapsed ? <span>Overview directory</span> : null}
-            </Link>
-
-            {railItems.map((group) => (
-              <div key={group.group} className="space-y-1 border-t border-[var(--color-border)] pt-2.5">
-                {!railCollapsed ? (
-                  <p className="px-3 pb-0.5 text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                    {group.group}
-                  </p>
-                ) : null}
-                <div className="flex flex-wrap gap-1 lg:flex-col">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const active = !normalizedSearch && activeMode === item.id;
-                    return (
-                      <Link
-                        key={item.id}
-                        href={SECTION_META[item.id].href}
-                        onClick={() => setSettingsQuery("")}
-                        aria-current={active ? "page" : undefined}
-                        aria-label={railCollapsed ? item.label : undefined}
-                        title={railCollapsed ? item.label : undefined}
-                        className={cn(
-                          "flex min-h-9 items-center rounded-xl py-1.5 text-left text-xs font-medium transition-colors lg:w-full",
-                          railCollapsed ? "justify-center px-0" : "justify-between gap-2 px-3",
-                          active
-                            ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent-text)]"
-                            : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]",
-                        )}
-                      >
-                        <span className="flex items-center gap-2">
-                          <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          {!railCollapsed ? <span>{item.label}</span> : null}
-                        </span>
-                        {!railCollapsed && item.badge ? (
-                          <span className="rounded-md bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent-text)] tabular-nums">
-                            {item.badge}
-                          </span>
-                        ) : null}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        </aside>
+        <SecondaryNav
+          menu={SETTINGS_MENU}
+          basePath="/settings"
+          audience={navAudience}
+          filterLabel="Filter settings"
+          query={settingsQuery}
+          onQueryChange={setSettingsQuery}
+          onNavigate={() => setSettingsQuery("")}
+          decorate={settingsDecorations}
+        />
 
         {/* Main Settings Content Column */}
         <div className="min-w-0 flex-1 space-y-6">
@@ -647,9 +462,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                                 <Icon className="h-4 w-4" aria-hidden="true" />
                               </span>
                               <div className="min-w-0">
-                                <p className="text-sm font-semibold text-[var(--color-text-primary)]">
-                                  {item.label}
-                                </p>
+                                <p className="text-sm font-semibold text-[var(--color-text-primary)]">{item.label}</p>
                                 <p className="truncate text-xs text-[var(--color-text-secondary)]">
                                   {item.description}
                                 </p>
@@ -671,9 +484,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                 <Card className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <CardTitle>Connector Readiness</CardTitle>
+                      <CardTitle>Connector readiness</CardTitle>
                       <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                        Active branch: <strong>{data.branch.name}</strong> ({data.branch.timeZone} · {data.branch.currency})
+                        Active branch: <strong>{data.branch.name}</strong> ({data.branch.timeZone} ·{" "}
+                        {data.branch.currency})
                       </p>
                     </div>
                     <Link
@@ -717,7 +531,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle>Branch Identity &amp; Operational Rules</CardTitle>
+                  <CardTitle>Branch identity &amp; operational rules</CardTitle>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
                     Configure timezone, currency, and attendance/renewal policy windows for the active branch.
                   </p>
@@ -728,7 +542,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
               {demo ? (
                 <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-xs text-[var(--color-text-secondary)]">
                   Branch timezone, currency, and operational policies are server-managed in Server Mode. Use{" "}
-                  <Link href="/settings/appearance" className="font-semibold text-[var(--color-accent-text)] hover:underline">
+                  <Link
+                    href="/settings/appearance"
+                    className="font-semibold text-[var(--color-accent-text)] hover:underline"
+                  >
                     Appearance &amp; Menu
                   </Link>{" "}
                   to customize your workspace in Demo Mode.
@@ -930,9 +747,13 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                   </div>
 
                   {user?.role === "owner" ? (
-                    <Button type="submit" loading={savingSettings}>Save branch settings &amp; policies</Button>
+                    <Button type="submit" loading={savingSettings}>
+                      Save branch settings &amp; policies
+                    </Button>
                   ) : (
-                    <p className="text-xs text-[var(--color-text-secondary)]">Only Owners can modify branch settings.</p>
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      Only Owners can modify branch settings.
+                    </p>
                   )}
                 </form>
               )}
@@ -944,11 +765,11 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
             <Card className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <CardTitle>Gym Locations &amp; Branches</CardTitle>
+                  <CardTitle>Your branches</CardTitle>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                    Switch active locations or provision a new gym branch. Assign staff access under{" "}
+                    Switch the active branch or add another gym branch. Assign staff access under{" "}
                     <Link href="/accounts" className="font-semibold text-[var(--color-accent-text)] hover:underline">
-                      Staff Accounts
+                      Staff accounts
                     </Link>
                     .
                   </p>
@@ -957,12 +778,18 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
               </div>
 
               {branchMsg ? (
-                <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-2.5 text-xs text-[var(--color-success-text)]">
+                <p
+                  role="status"
+                  className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-2.5 text-xs text-[var(--color-success-text)]"
+                >
                   {branchMsg}
                 </p>
               ) : null}
               {branchErr ? (
-                <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs text-[var(--color-danger-text)]">
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs text-[var(--color-danger-text)]"
+                >
                   {branchErr}
                 </p>
               ) : null}
@@ -1010,12 +837,19 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                   </div>
 
                   {user?.role === "owner" ? (
-                    <form onSubmit={handleCreateBranch} className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/50 p-3.5">
+                    <form
+                      onSubmit={handleCreateBranch}
+                      className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/50 p-3.5"
+                    >
                       <p className="text-xs font-semibold text-[var(--color-text-primary)]">Add new branch location</p>
                       <div className="grid gap-3 sm:grid-cols-4">
                         <div className="sm:col-span-2">
-                          <label htmlFor="new-loc-name" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                            Location name (required)
+                          <label
+                            htmlFor="new-loc-name"
+                            className="mb-1 block text-xs text-[var(--color-text-secondary)]"
+                          >
+                            Location name
+                            <RequiredMark />
                           </label>
                           <input
                             id="new-loc-name"
@@ -1038,7 +872,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                           />
                         </div>
                         <div>
-                          <label htmlFor="new-loc-curr" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
+                          <label
+                            htmlFor="new-loc-curr"
+                            className="mb-1 block text-xs text-[var(--color-text-secondary)]"
+                          >
                             Currency
                           </label>
                           <input
@@ -1061,6 +898,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
             </Card>
           ) : null}
 
+          {(activeMode !== "hub" || normalizedSearch) && isOwnerOrManager && showSection("desk") ? (
+            <AlertPreferencesCard />
+          ) : null}
+
           {/* 3. Gym Desk Layout, KPI Cards & Quick Actions */}
           {(activeMode !== "hub" || normalizedSearch) && isStaff && showSection("desk") ? (
             <Card className="space-y-5">
@@ -1068,7 +909,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                 <div className="flex items-center gap-2">
                   <LayoutGrid className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
                   <div>
-                    <CardTitle>Gym Desk Layout &amp; Widgets</CardTitle>
+                    <CardTitle>Gym desk layout &amp; widgets</CardTitle>
                     <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
                       Show, hide, and reorder Gym Desk sections, KPI cards, and Quick Action shortcuts.
                     </p>
@@ -1148,7 +989,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <Palette className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
-                  <CardTitle>Appearance, Branding &amp; Sidebar Navigation</CardTitle>
+                  <CardTitle>Appearance, branding &amp; sidebar navigation</CardTitle>
                   {!demo ? (
                     <StatusBadge
                       tone={hasPersonalOverride ? "active" : "neutral"}
@@ -1175,28 +1016,6 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
               <ThemeControls />
 
               <div className="grid gap-4 sm:grid-cols-2">
-                {isStaff ? (
-                  <div>
-                    <label htmlFor="pref-add-route" className="mb-1 block text-xs font-medium">
-                      Top bar &ldquo;+ Add Member&rdquo; target
-                    </label>
-                    <select
-                      id="pref-add-route"
-                      value={prefs.primaryAddRoute}
-                      onChange={(e) =>
-                        updatePrefs((prev) => ({
-                          ...prev,
-                          primaryAddRoute: e.target.value === "/members/new" ? "/members/new" : "/enroll",
-                        }))
-                      }
-                      className="min-h-11 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 text-sm"
-                    >
-                      <option value="/enroll">Full Enrollment (/enroll)</option>
-                      <option value="/members/new">Profile Only (/members/new)</option>
-                    </select>
-                  </div>
-                ) : null}
-
                 <div className="sm:col-span-2">
                   <label htmlFor="pref-tagline" className="mb-1 block text-xs font-medium">
                     Sidebar brand tagline
@@ -1251,13 +1070,14 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--color-accent-text)]" aria-hidden="true" />
                     <p className="text-xs font-semibold text-[var(--color-text-primary)]">
-                      Sidebar modules &amp; pins ({visibleNavItems.filter((item) => !prefs.nav.hiddenHrefs.includes(item.href)).length} visible, {prefs.nav.pinnedHrefs.length} pinned)
+                      Sidebar modules &amp; pins (
+                      {visibleNavItems.filter(({ item }) => !prefs.nav.hiddenHrefs.includes(item.href)).length} visible,{" "}
+                      {prefs.nav.pinnedHrefs.length} pinned)
                     </p>
                   </div>
                 </div>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  {visibleNavItems.map((item) => {
-                    const locked = item.href === "/overview" || item.href === "/portal";
+                  {visibleNavItems.map(({ item, locked }) => {
                     const visible = !prefs.nav.hiddenHrefs.includes(item.href);
                     const pinned = prefs.nav.pinnedHrefs.includes(item.href);
                     return (
@@ -1359,9 +1179,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
               <Card>
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <CardTitle>External Integrations</CardTitle>
+                    <CardTitle>External integrations</CardTitle>
                     <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                      Manage hardware integrations and inspect gateway readiness. Unconfigured connectors remain disconnected by default.
+                      Manage hardware integrations and inspect gateway readiness. Unconfigured connectors remain
+                      disconnected by default.
                     </p>
                   </div>
                 </div>
@@ -1392,76 +1213,8 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
 
               <BiometricSettingsPanel onChanged={refreshIntegrationsStatus} />
               <M5ProvidersPanel onChanged={refreshIntegrationsStatus} />
+              <MediaLibraryPanel />
             </div>
-          ) : null}
-
-          {/* 6. Team, Data & Compliance Directory */}
-          {(activeMode !== "hub" || normalizedSearch) && isOwnerOrManager && showSection("team") ? (
-            <Card className="space-y-3">
-              <div>
-                <CardTitle>Team, Data &amp; Compliance Tools</CardTitle>
-                <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                  Central shortcuts for staff provisioning, audit records, imports, and operational integrity checks.
-                </p>
-              </div>
-              {demo ? (
-                <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-xs text-[var(--color-text-secondary)]">
-                  Staff provisioning, CSV imports, audit ledger, privacy retention, and financial reconciliation run against PostgreSQL in Server Mode.
-                </p>
-              ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Link
-                  href="/accounts"
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3.5 transition-colors hover:border-[var(--color-accent)]"
-                >
-                  <p className="text-sm font-semibold text-[var(--color-text-primary)]">Staff Accounts &amp; Roles</p>
-                  <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                    Create staff logins, assign branches, reset passwords, and revoke sessions.
-                  </p>
-                </Link>
-                <Link
-                  href="/members/import"
-                  className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3.5 transition-colors hover:border-[var(--color-accent)]"
-                >
-                  <p className="text-sm font-semibold text-[var(--color-text-primary)]">Bulk CSV Member Import</p>
-                  <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                    Two-step validated preview and import for migrating existing member rosters.
-                  </p>
-                </Link>
-                {user?.role === "owner" ? (
-                  <>
-                    <Link
-                      href="/audit"
-                      className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3.5 transition-colors hover:border-[var(--color-accent)]"
-                    >
-                      <p className="text-sm font-semibold text-[var(--color-text-primary)]">Audit Log</p>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                        Append-only ledger of security, preference, billing, and membership events.
-                      </p>
-                    </Link>
-                    <Link
-                      href="/retention"
-                      className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3.5 transition-colors hover:border-[var(--color-accent)]"
-                    >
-                      <p className="text-sm font-semibold text-[var(--color-text-primary)]">Health Retention &amp; Privacy</p>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                        Manage member consent, assessment privacy, and GDPR anonymization requests.
-                      </p>
-                    </Link>
-                    <Link
-                      href="/admin/reconciliation"
-                      className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3.5 transition-colors hover:border-[var(--color-accent)] sm:col-span-2"
-                    >
-                      <p className="text-sm font-semibold text-[var(--color-text-primary)]">Financial Reconciliation</p>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                        Inspect ledger invariants, open balance discrepancies, and settlement checks.
-                      </p>
-                    </Link>
-                  </>
-                ) : null}
-              </div>
-              )}
-            </Card>
           ) : null}
 
           {/* 7. Personal Account, Password & Two-Factor Authentication */}

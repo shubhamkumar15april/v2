@@ -1,1 +1,1 @@
-export { EnrollScreen as default } from "@/modules/memberships";
+export { MemberEnrollScreen as default } from "@/modules/members";

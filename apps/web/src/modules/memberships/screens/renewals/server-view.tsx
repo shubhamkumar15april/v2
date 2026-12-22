@@ -10,30 +10,16 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
+import { closeFollowUp, createFollowUp, listRenewals, type Renewal } from "@/modules/leads";
 import { getInitials } from "./shared";
-
-interface RenewalCandidate {
-  membershipId: string;
-  memberId: string;
-  memberCode: string;
-  memberName: string;
-  startDate: string;
-  endDate: string;
-  status: string;
-  openFollowUp: {
-    id: string;
-    outcome: string;
-    note: string;
-    followUpOn: string | null;
-  } | null;
-}
-
+import { RetentionTools } from "./retention-tools";
+import { formatStatus, formatDate } from "@/shared/lib/format";
 
 export function ServerRenewalsView() {
   const { authenticated, apiFetch } = useSession();
   const { getSectionView } = useCustomization();
   const renView = getSectionView("renewals");
-  const [items, setItems] = useState<RenewalCandidate[]>([]);
+  const [items, setItems] = useState<Renewal[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -55,15 +41,12 @@ export function ServerRenewalsView() {
 
   const load = useCallback(async () => {
     if (!authenticated) return;
-    const qs = new URLSearchParams({
-      window: String(windowDays),
-      limit: String(renView.pageSize),
-    });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
     try {
-      const { data } = await apiFetch<{ items: RenewalCandidate[]; nextCursor?: string | null }>(
-        `/api/v1/renewals?${qs.toString()}`,
-      );
+      const data = await listRenewals(apiFetch, {
+        window: windowDays,
+        limit: renView.pageSize,
+        q: debouncedSearch || undefined,
+      });
       setItems(data.items);
       setNextCursor(data.nextCursor ?? null);
       setError(null);
@@ -76,15 +59,12 @@ export function ServerRenewalsView() {
     if (!nextCursor || loadingMore || !authenticated) return;
     setLoadingMore(true);
     try {
-      const qs = new URLSearchParams({
-        window: String(windowDays),
-        limit: String(renView.pageSize),
+      const data = await listRenewals(apiFetch, {
+        window: windowDays,
+        limit: renView.pageSize,
+        q: debouncedSearch || undefined,
         cursor: nextCursor,
       });
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      const { data } = await apiFetch<{ items: RenewalCandidate[]; nextCursor?: string | null }>(
-        `/api/v1/renewals?${qs.toString()}`,
-      );
       setItems((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor ?? null);
     } catch (err) {
@@ -97,13 +77,8 @@ export function ServerRenewalsView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    const qs = new URLSearchParams({
-      window: String(windowDays),
-      limit: String(renView.pageSize),
-    });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
-    void apiFetch<{ items: RenewalCandidate[]; nextCursor?: string | null }>(`/api/v1/renewals?${qs.toString()}`)
-      .then(({ data }) => {
+    void listRenewals(apiFetch, { window: windowDays, limit: renView.pageSize, q: debouncedSearch || undefined })
+      .then((data) => {
         if (active) {
           setItems(data.items);
           setNextCursor(data.nextCursor ?? null);
@@ -123,14 +98,11 @@ export function ServerRenewalsView() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/memberships/${membershipId}/follow-ups`, {
-        method: "POST",
-        body: {
-          outcome,
-          note: note.trim(),
-          followUpOn: followUpOn.trim() || null,
-          closePreviousOpen,
-        },
+      await createFollowUp(apiFetch, membershipId, {
+        outcome,
+        note: note.trim(),
+        followUpOn: followUpOn.trim() || null,
+        closePreviousOpen,
       });
       setNote("");
       setFollowUpOn("");
@@ -146,7 +118,7 @@ export function ServerRenewalsView() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/memberships/${membershipId}/follow-ups/${followUpId}/close`, { method: "POST" });
+      await closeFollowUp(apiFetch, membershipId, followUpId);
       setFeedback("Open follow-up closed.");
       await load();
     } catch (err) {
@@ -184,9 +156,9 @@ export function ServerRenewalsView() {
                 onChange={(e) => setManualWindowDays(Number(e.target.value))}
                 className="min-h-11 rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-text-primary)]"
               >
-                <option value={7}>+/- 7 days</option>
-                <option value={14}>+/- 14 days</option>
-                <option value={30}>+/- 30 days</option>
+                <option value={7}>±7 days</option>
+                <option value={14}>±14 days</option>
+                <option value={30}>±30 days</option>
               </select>
             </label>
           </div>
@@ -194,12 +166,18 @@ export function ServerRenewalsView() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-xl border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-xl border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-xl border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-xl border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -215,9 +193,7 @@ export function ServerRenewalsView() {
               <thead>
                 <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
                   <th className="px-5 py-3 font-medium">Member</th>
-                  {!renView.hiddenColumns.includes("expiry") ? (
-                    <th className="px-4 py-3 font-medium">Expiry</th>
-                  ) : null}
+                  {!renView.hiddenColumns.includes("expiry") ? <th className="px-4 py-3 font-medium">Expiry</th> : null}
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium">Last follow-up</th>
                   <th className="px-5 py-3 text-right font-medium">Actions</th>
@@ -227,140 +203,149 @@ export function ServerRenewalsView() {
                 {items.map((r) => {
                   const cellPad = renView.density === "compact" ? "py-2" : "py-3.5";
                   return (
-                  <React.Fragment key={r.membershipId}>
-                    <tr className="hover:bg-[var(--color-bg-subtle)]/40">
-                      <td className={cn("px-5", cellPad)}>
-                        <div className="flex items-center gap-3">
-                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-bold text-[var(--color-accent-text)]">
-                            {getInitials(r.memberName)}
-                          </span>
-                          <div>
-                            <Link href={`/members/${r.memberId}`} className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline">
-                              {r.memberName}
-                            </Link>
-                            {!renView.hiddenColumns.includes("memberCode") ? (
-                              <p className="font-mono text-xs text-[var(--color-text-secondary)]">{r.memberCode}</p>
-                            ) : null}
+                    <React.Fragment key={r.membershipId}>
+                      <tr className="hover:bg-[var(--color-bg-subtle)]/40">
+                        <td className={cn("px-5", cellPad)}>
+                          <div className="flex items-center gap-3">
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-bold text-[var(--color-accent-text)]">
+                              {getInitials(r.memberName)}
+                            </span>
+                            <div>
+                              <Link
+                                href={`/members/view?id=${r.memberId}`}
+                                className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
+                              >
+                                {r.memberName}
+                              </Link>
+                              {!renView.hiddenColumns.includes("memberCode") ? (
+                                <p className="font-mono text-xs text-[var(--color-text-secondary)]">{r.memberCode}</p>
+                              ) : null}
+                            </div>
                           </div>
-                        </div>
-                      </td>
-                      {!renView.hiddenColumns.includes("expiry") ? (
-                        <td className={cn("tabular-nums px-4 text-xs text-[var(--color-text-primary)]", cellPad)}>
-                          {r.endDate}
                         </td>
-                      ) : null}
-                      <td className={cn("px-4", cellPad)}>
-                        <StatusBadge tone={r.status === "active" ? "active" : "warning"} label={r.status} />
-                      </td>
-                      <td className={cn("px-4 text-xs text-[var(--color-text-secondary)]", cellPad)}>
-                        {r.openFollowUp ? (
-                          <span className="capitalize text-[var(--color-text-primary)]">
-                            {r.openFollowUp.outcome.replaceAll("_", " ")}
-                            {r.openFollowUp.followUpOn ? ` · ${r.openFollowUp.followUpOn}` : ""}
-                          </span>
-                        ) : (
-                          "Not contacted"
-                        )}
-                      </td>
-                      <td className={cn("px-5 text-right", cellPad)}>
-                        <div className="inline-flex flex-wrap justify-end gap-2">
+                        {!renView.hiddenColumns.includes("expiry") ? (
+                          <td className={cn("tabular-nums px-4 text-xs text-[var(--color-text-primary)]", cellPad)}>
+                            {formatDate(r.endDate)}
+                          </td>
+                        ) : null}
+                        <td className={cn("px-4", cellPad)}>
+                          <StatusBadge tone={r.status === "active" ? "active" : "warning"} label={r.status} />
+                        </td>
+                        <td className={cn("px-4 text-xs text-[var(--color-text-secondary)]", cellPad)}>
                           {r.openFollowUp ? (
+                            <span className="capitalize text-[var(--color-text-primary)]">
+                              {formatStatus(r.openFollowUp.outcome)}
+                              {r.openFollowUp.followUpOn ? ` · ${r.openFollowUp.followUpOn}` : ""}
+                            </span>
+                          ) : (
+                            "Not contacted"
+                          )}
+                        </td>
+                        <td className={cn("px-5 text-right", cellPad)}>
+                          <div className="inline-flex flex-wrap justify-end gap-2">
+                            {r.openFollowUp ? (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => void handleCloseFollowUp(r.membershipId, r.openFollowUp!.id)}
+                              >
+                                Close follow-up
+                              </Button>
+                            ) : null}
                             <Button
                               type="button"
                               variant="secondary"
-                              onClick={() => void handleCloseFollowUp(r.membershipId, r.openFollowUp!.id)}
+                              onClick={() => {
+                                setSelectedMsId((prev) => {
+                                  const next = prev === r.membershipId ? null : r.membershipId;
+                                  if (next !== prev) {
+                                    setOutcome("contacted");
+                                    setNote("");
+                                    setFollowUpOn("");
+                                    setClosePreviousOpen(true);
+                                  }
+                                  return next;
+                                });
+                              }}
                             >
-                              Close follow-up
+                              {selectedMsId === r.membershipId ? "Hide form" : "Log follow-up"}
                             </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => {
-                              setSelectedMsId((prev) => {
-                                const next = prev === r.membershipId ? null : r.membershipId;
-                                if (next !== prev) {
-                                  setOutcome("contacted");
-                                  setNote("");
-                                  setFollowUpOn("");
-                                  setClosePreviousOpen(true);
-                                }
-                                return next;
-                              });
-                            }}
-                          >
-                            {selectedMsId === r.membershipId ? "Hide form" : "Log follow-up"}
-                          </Button>
-                          <Button asChild>
-                            <Link href={`/members/${r.memberId}`}>Renew</Link>
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                    {selectedMsId === r.membershipId ? (
-                      <tr>
-                        <td
-                          colSpan={renView.hiddenColumns.includes("expiry") ? 4 : 5}
-                          className="bg-[var(--color-bg-subtle)]/60 px-5 py-4"
-                        >
-                          <form onSubmit={(e) => void handleLogFollowUp(e, r.membershipId)} className="grid gap-3 sm:grid-cols-4">
-                            <div>
-                              <label htmlFor={`fu-outcome-${r.membershipId}`} className="mb-1 block text-xs font-medium">
-                                Outcome
-                              </label>
-                              <select
-                                id={`fu-outcome-${r.membershipId}`}
-                                value={outcome}
-                                onChange={(e) => setOutcome(e.target.value)}
-                                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
-                              >
-                                <option value="contacted">Contacted</option>
-                                <option value="will_renew">Will renew</option>
-                                <option value="declined">Declined</option>
-                                <option value="no_response">No response</option>
-                              </select>
-                            </div>
-                            <div>
-                              <label htmlFor={`fu-date-${r.membershipId}`} className="mb-1 block text-xs font-medium">
-                                Follow-up date
-                              </label>
-                              <input
-                                id={`fu-date-${r.membershipId}`}
-                                type="date"
-                                value={followUpOn}
-                                onChange={(e) => setFollowUpOn(e.target.value)}
-                                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
-                              />
-                            </div>
-                            <div className="sm:col-span-2">
-                              <label htmlFor={`fu-note-${r.membershipId}`} className="mb-1 block text-xs font-medium">
-                                Note
-                              </label>
-                              <input
-                                id={`fu-note-${r.membershipId}`}
-                                value={note}
-                                onChange={(e) => setNote(e.target.value)}
-                                placeholder="Call outcome or renewal plan"
-                                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
-                              />
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-4">
-                              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs">
-                                <input
-                                  type="checkbox"
-                                  checked={closePreviousOpen}
-                                  onChange={(e) => setClosePreviousOpen(e.target.checked)}
-                                  className="h-4 w-4"
-                                />
-                                <span>Close previous open follow-up automatically</span>
-                              </label>
-                              <Button type="submit">Save follow-up</Button>
-                            </div>
-                          </form>
+                            <Button asChild>
+                              <Link href={`/members/view?id=${r.memberId}`}>Renew</Link>
+                            </Button>
+                          </div>
                         </td>
                       </tr>
-                    ) : null}
-                  </React.Fragment>
+                      {selectedMsId === r.membershipId ? (
+                        <tr>
+                          <td
+                            colSpan={renView.hiddenColumns.includes("expiry") ? 4 : 5}
+                            className="bg-[var(--color-bg-subtle)]/60 px-5 py-4"
+                          >
+                            <form
+                              onSubmit={(e) => void handleLogFollowUp(e, r.membershipId)}
+                              className="grid gap-3 sm:grid-cols-4"
+                            >
+                              <div>
+                                <label
+                                  htmlFor={`fu-outcome-${r.membershipId}`}
+                                  className="mb-1 block text-xs font-medium"
+                                >
+                                  Outcome
+                                </label>
+                                <select
+                                  id={`fu-outcome-${r.membershipId}`}
+                                  value={outcome}
+                                  onChange={(e) => setOutcome(e.target.value)}
+                                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+                                >
+                                  <option value="contacted">Contacted</option>
+                                  <option value="will_renew">Will renew</option>
+                                  <option value="declined">Declined</option>
+                                  <option value="no_response">No response</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label htmlFor={`fu-date-${r.membershipId}`} className="mb-1 block text-xs font-medium">
+                                  Follow-up date
+                                </label>
+                                <input
+                                  id={`fu-date-${r.membershipId}`}
+                                  type="date"
+                                  value={followUpOn}
+                                  onChange={(e) => setFollowUpOn(e.target.value)}
+                                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div className="sm:col-span-2">
+                                <label htmlFor={`fu-note-${r.membershipId}`} className="mb-1 block text-xs font-medium">
+                                  Note
+                                </label>
+                                <input
+                                  id={`fu-note-${r.membershipId}`}
+                                  value={note}
+                                  onChange={(e) => setNote(e.target.value)}
+                                  placeholder="Call outcome or renewal plan"
+                                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-4">
+                                <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-xs">
+                                  <input
+                                    type="checkbox"
+                                    checked={closePreviousOpen}
+                                    onChange={(e) => setClosePreviousOpen(e.target.checked)}
+                                    className="h-4 w-4"
+                                  />
+                                  <span>Close previous open follow-up automatically</span>
+                                </label>
+                                <Button type="submit">Save follow-up</Button>
+                              </div>
+                            </form>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -375,6 +360,8 @@ export function ServerRenewalsView() {
           ) : null}
         </Card>
       )}
+
+      <RetentionTools />
     </div>
   );
 }

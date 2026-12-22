@@ -1,98 +1,51 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Clock, Cpu, DownloadCloud, RefreshCw, ShieldCheck, Terminal, Trash2, UserPlus, Users, XCircle } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Cpu,
+  DownloadCloud,
+  RefreshCw,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  UserPlus,
+  Users,
+  XCircle,
+} from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-
-interface BiometricConnectorView {
-  provider: string;
-  baseUrl: string;
-  apiKeyMask: string;
-  allowLanHttp: boolean;
-  enabled: boolean;
-  lastTestedAt: string | null;
-  lastError: string | null;
-  version: number;
-  updatedAt: string;
-}
-
-interface BiometricDeviceView {
-  id: string;
-  vendorDeviceId: number | null;
-  serialNumber: string;
-  deviceName: string;
-  deviceIp: string | null;
-  status: string;
-  userCount: number;
-  faceCount: number;
-  fingerCount: number;
-  lastConnectedAt: string | null;
-  lastLogAt: string | null;
-  lastSyncedAt: string;
-  revokedAt: string | null;
-}
-
-interface BiometricCommandView {
-  CommandId: number;
-  SerialNumber: string;
-  TransferToDevice: string | null;
-  DeviceName: string | null;
-  Executed: boolean;
-  CreatedOn: string | null;
-  ExecutedOn: string | null;
-  CommandData: string | null;
-  UserID: string | null;
-}
-
-interface BiometricMappingView {
-  id: string;
-  memberId: string;
-  memberCode: string;
-  memberName: string;
-  memberStatus: string;
-  accessStatus: string;
-  deviceSerial: string;
-  deviceName: string | null;
-  externalUserId: string;
-  cardNumber: string | null;
-  accessFrom: string | null;
-  accessTo: string | null;
-  syncStatus: string;
-  lastSyncedAt: string | null;
-  lastError: string | null;
-}
-
-interface BiometricDeviceUserView {
-  RowID: number | null;
-  Name: string;
-  UserID: string;
-  DeviceID: string;
-  AccesstimeFrom: string | null;
-  AccesstimeTo: string | null;
-  UpdatedOn: string | null;
-  hasFaceTemplate: boolean;
-  faceTemplateBytes: number;
-}
-
-interface BiometricPunchView {
-  id: string;
-  deviceSerial: string;
-  deviceName: string | null;
-  externalUserId: string;
-  punchTimeRaw: string;
-  punchAt: string;
-  verifyMode: string | null;
-  memberId: string | null;
-  memberCode: string | null;
-  memberName: string | null;
-  attendanceId: string | null;
-  ingestStatus: string;
-}
+import {
+  enrollBiometricMember,
+  getBiometricState,
+  ingestBiometricPunches,
+  listBiometricCommands,
+  listBiometricMappings,
+  listBiometricPunches,
+  lookupDeviceUsers,
+  pullDeviceLogs,
+  reconcileBiometricMappings,
+  removeBiometricMapping,
+  resolveBiometricPunch,
+  resyncBiometricMapping,
+  saveBiometricConnector,
+  setDeviceRevoked,
+  syncBiometricDevices,
+  syncDeviceTime,
+  type BiometricCommand as BiometricCommandView,
+  type BiometricConnector as BiometricConnectorView,
+  type BiometricDevice as BiometricDeviceView,
+  type BiometricDeviceUser as BiometricDeviceUserView,
+  type BiometricMapping as BiometricMappingView,
+  type BiometricPunch as BiometricPunchView,
+} from "../api/biometrics";
+import { formatDateTime } from "@/shared/lib/format";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }) {
   const demo = isDemoMode();
@@ -142,22 +95,15 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
   const loadState = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
-      const [{ data }, mappingsRes, punchesRes] = await Promise.all([
-        apiFetch<{
-          connector: BiometricConnectorView | null;
-          devices: BiometricDeviceView[];
-        }>("/api/v1/integrations/biometrics"),
-        apiFetch<{ items: BiometricMappingView[] }>("/api/v1/integrations/biometrics/mappings").catch(() => ({
-          data: { items: [] as BiometricMappingView[] },
-        })),
-        apiFetch<{ items: BiometricPunchView[] }>(`/api/v1/integrations/biometrics/punches?status=${punchFilter}`).catch(() => ({
-          data: { items: [] as BiometricPunchView[] },
-        })),
+      const [data, mappingItems, punchItems] = await Promise.all([
+        getBiometricState(apiFetch),
+        listBiometricMappings(apiFetch).catch(() => [] as BiometricMappingView[]),
+        listBiometricPunches(apiFetch, punchFilter).catch(() => [] as BiometricPunchView[]),
       ]);
       setConnector(data.connector);
       setDevices(data.devices);
-      setMappings(mappingsRes.data.items);
-      setPunches(punchesRes.data.items);
+      setMappings(mappingItems);
+      setPunches(punchItems);
       if (data.connector) {
         setBaseUrl(data.connector.baseUrl);
         setAllowLanHttp(data.connector.allowLanHttp);
@@ -181,23 +127,16 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     if (demo || !authenticated) return;
     let active = true;
     void Promise.all([
-      apiFetch<{
-        connector: BiometricConnectorView | null;
-        devices: BiometricDeviceView[];
-      }>("/api/v1/integrations/biometrics"),
-      apiFetch<{ items: BiometricMappingView[] }>("/api/v1/integrations/biometrics/mappings").catch(() => ({
-        data: { items: [] as BiometricMappingView[] },
-      })),
-      apiFetch<{ items: BiometricPunchView[] }>(`/api/v1/integrations/biometrics/punches?status=${punchFilter}`).catch(() => ({
-        data: { items: [] as BiometricPunchView[] },
-      })),
+      getBiometricState(apiFetch),
+      listBiometricMappings(apiFetch).catch(() => [] as BiometricMappingView[]),
+      listBiometricPunches(apiFetch, punchFilter).catch(() => [] as BiometricPunchView[]),
     ])
-      .then(([{ data }, mappingsRes, punchesRes]) => {
+      .then(([data, mappingItems, punchItems]) => {
         if (!active) return;
         setConnector(data.connector);
         setDevices(data.devices);
-        setMappings(mappingsRes.data.items);
-        setPunches(punchesRes.data.items);
+        setMappings(mappingItems);
+        setPunches(punchItems);
         if (data.connector) {
           setBaseUrl(data.connector.baseUrl);
           setAllowLanHttp(data.connector.allowLanHttp);
@@ -231,17 +170,11 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setSaving(true);
     try {
-      const { data } = await apiFetch<{
-        connector: BiometricConnectorView | null;
-        devices: BiometricDeviceView[];
-      }>("/api/v1/integrations/biometrics", {
-        method: "PUT",
-        body: {
-          baseUrl: baseUrl.trim(),
-          apiKey: apiKey.trim() || null,
-          allowLanHttp,
-          enabled,
-        },
+      const data = await saveBiometricConnector(apiFetch, {
+        baseUrl: baseUrl.trim(),
+        apiKey: apiKey.trim() || null,
+        allowLanHttp,
+        enabled,
       });
       setConnector(data.connector);
       setDevices(data.devices);
@@ -260,11 +193,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setSyncing(true);
     try {
-      const { data } = await apiFetch<{
-        message: string;
-        syncedCount: number;
-        devices: BiometricDeviceView[];
-      }>("/api/v1/integrations/biometrics/devices/sync", { method: "POST" });
+      const data = await syncBiometricDevices(apiFetch);
       setDevices(data.devices);
       setFeedback(`Synced ${data.syncedCount} TimeWatch device(s): ${data.message}`);
       onChanged?.();
@@ -281,11 +210,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setBusySerial(serial);
     try {
-      const { data } = await apiFetch<{ message: string }>(
-        `/api/v1/integrations/biometrics/devices/${encodeURIComponent(serial)}/sync-time`,
-        { method: "POST" },
-      );
-      setFeedback(`Time sync queued for ${serial}: ${data.message}`);
+      const message = await syncDeviceTime(apiFetch, serial);
+      setFeedback(`Time sync queued for ${serial}: ${message}`);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : `Failed to sync time on ${serial}.`);
     } finally {
@@ -298,11 +224,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setBusySerial(serial);
     try {
-      const { data } = await apiFetch<{ message: string }>(
-        `/api/v1/integrations/biometrics/devices/${encodeURIComponent(serial)}/pull-logs`,
-        { method: "POST", body: {} },
-      );
-      setFeedback(`Log pull command queued for ${serial}: ${data.message}`);
+      const message = await pullDeviceLogs(apiFetch, serial);
+      setFeedback(`Log pull command queued for ${serial}: ${message}`);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : `Failed to queue log pull on ${serial}.`);
     } finally {
@@ -314,10 +237,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setError(null);
     setExecutedFilter(executed);
     try {
-      const { data } = await apiFetch<{ items: BiometricCommandView[] }>(
-        `/api/v1/integrations/biometrics/commands?executed=${executed}`,
-      );
-      setCommands(data.items);
+      setCommands(await listBiometricCommands(apiFetch, executed === "true"));
       setCommandsLoaded(true);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to inspect device command queue.");
@@ -331,18 +251,11 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setEnrolling(true);
     try {
-      const { data } = await apiFetch<{
-        mapping: BiometricMappingView;
-        synced: boolean;
-        activeAccess: boolean;
-      }>("/api/v1/integrations/biometrics/mappings", {
-        method: "POST",
-        body: {
-          memberId: enrollMemberId,
-          serial: enrollSerial,
-          ...(enrollExternalId.trim() ? { externalUserId: enrollExternalId.trim() } : {}),
-          ...(enrollCard.trim() ? { cardNumber: enrollCard.trim() } : {}),
-        },
+      const data = await enrollBiometricMember(apiFetch, {
+        memberId: enrollMemberId,
+        serial: enrollSerial,
+        ...(enrollExternalId.trim() ? { externalUserId: enrollExternalId.trim() } : {}),
+        ...(enrollCard.trim() ? { cardNumber: enrollCard.trim() } : {}),
       });
       setMappings((prev) => [data.mapping, ...prev.filter((m) => m.id !== data.mapping.id)]);
       setEnrollMemberId("");
@@ -366,12 +279,9 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setBusyMappingId(mappingId);
     try {
-      const { data } = await apiFetch<{ mapping: BiometricMappingView }>(
-        `/api/v1/integrations/biometrics/mappings/${mappingId}/resync`,
-        { method: "POST" },
-      );
-      setMappings((prev) => prev.map((m) => (m.id === mappingId ? data.mapping : m)));
-      setFeedback(`Re-synced ${data.mapping.memberName} on ${data.mapping.deviceSerial} (${data.mapping.syncStatus}).`);
+      const mapping = await resyncBiometricMapping(apiFetch, mappingId);
+      setMappings((prev) => prev.map((m) => (m.id === mappingId ? mapping : m)));
+      setFeedback(`Re-synced ${mapping.memberName} on ${mapping.deviceSerial} (${mapping.syncStatus}).`);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to re-sync member access.");
       void loadState();
@@ -385,9 +295,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setBusyMappingId(mappingId);
     try {
-      await apiFetch(`/api/v1/integrations/biometrics/mappings/${mappingId}${force ? "?force=true" : ""}`, {
-        method: "DELETE",
-      });
+      await removeBiometricMapping(apiFetch, mappingId, force);
       setMappings((prev) => prev.filter((m) => m.id !== mappingId));
       setFeedback(force ? "Removed mapping locally." : "Deleted user from device and removed mapping.");
     } catch (err) {
@@ -402,17 +310,11 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setError(null);
     setLookingUpUsers(true);
     try {
-      const { data } = await apiFetch<{ message: string; items: BiometricDeviceUserView[] }>(
-        "/api/v1/integrations/biometrics/device-users",
-        {
-          method: "POST",
-          body: {
-            ...(lookupSerial.trim() ? { serial: lookupSerial.trim() } : {}),
-            ...(lookupUserId.trim() ? { externalUserId: lookupUserId.trim() } : {}),
-          },
-        },
-      );
-      setDeviceUsers(data.items);
+      const items = await lookupDeviceUsers(apiFetch, {
+        ...(lookupSerial.trim() ? { serial: lookupSerial.trim() } : {}),
+        ...(lookupUserId.trim() ? { externalUserId: lookupUserId.trim() } : {}),
+      });
+      setDeviceUsers(items);
       setDeviceUsersLoaded(true);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to query device user directory.");
@@ -427,20 +329,10 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setIngestingPunches(true);
     try {
-      const { data } = await apiFetch<{
-        fetched: number;
-        inserted: number;
-        replayedSkipped: number;
-        admitted: number;
-        needsReview: number;
-        cooldownDuplicates: number;
-      }>("/api/v1/integrations/biometrics/punches/ingest", {
-        method: "POST",
-        body: {
-          fromDate: punchFromDate,
-          toDate: punchToDate,
-          ...(punchSerial ? { serial: punchSerial } : {}),
-        },
+      const data = await ingestBiometricPunches(apiFetch, {
+        fromDate: punchFromDate,
+        toDate: punchToDate,
+        ...(punchSerial ? { serial: punchSerial } : {}),
       });
       setFeedback(
         `Fetched ${data.fetched} punch(es): ${data.admitted} admitted to Attendance, ${data.needsReview} queued for review, ${data.replayedSkipped} replay(s) skipped.`,
@@ -463,13 +355,10 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     try {
       const memberId = assignMemberByPunch[punch.id] || punch.memberId || undefined;
       const reason = overrideReasonByPunch[punch.id]?.trim();
-      await apiFetch(`/api/v1/integrations/biometrics/punches/${punch.id}/resolve`, {
-        method: "POST",
-        body: {
-          action,
-          ...(memberId ? { memberId } : {}),
-          ...(reason ? { reason } : {}),
-        },
+      await resolveBiometricPunch(apiFetch, punch.id, {
+        action,
+        ...(memberId ? { memberId } : {}),
+        ...(reason ? { reason } : {}),
       });
       setPunches((prev) => prev.filter((p) => p.id !== punch.id));
       setFeedback(
@@ -489,11 +378,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setBusySerial(dev.serialNumber);
     try {
-      const action = dev.revokedAt ? "reinstate" : "revoke";
-      await apiFetch(`/api/v1/integrations/biometrics/devices/${encodeURIComponent(dev.serialNumber)}/${action}`, {
-        method: "POST",
-        ...(action === "revoke" ? { body: { reason: "Revoked by Owner in Settings" } } : {}),
-      });
+      await setDeviceRevoked(apiFetch, dev.serialNumber, !dev.revokedAt);
       setFeedback(
         dev.revokedAt
           ? `Reinstated terminal ${dev.serialNumber}. Re-sync members to restore access.`
@@ -512,10 +397,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
     setFeedback(null);
     setReconcilingAll(true);
     try {
-      const { data } = await apiFetch<{ total: number; synced: number; failed: number }>(
-        "/api/v1/integrations/biometrics/reconcile-all",
-        { method: "POST" },
-      );
+      const data = await reconcileBiometricMappings(apiFetch);
       setFeedback(
         `Reconciled ${data.total} member-device mapping(s): ${data.synced} converged, ${data.failed} failed.`,
       );
@@ -533,7 +415,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Cpu className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
-            <CardTitle>Biometric Access Gateway</CardTitle>
+            <CardTitle>Biometric access gateway</CardTitle>
           </div>
           <StatusBadge tone="neutral" label="Server Mode only" />
         </div>
@@ -552,9 +434,10 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
           <div className="flex items-center gap-2">
             <Cpu className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
             <div>
-              <CardTitle>Biometric Access Gateway (TimeWatch iDMS)</CardTitle>
+              <CardTitle>Biometric access gateway (TimeWatch iDMS)</CardTitle>
               <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                Connects securely to your attendance terminals via HTTPS tunnel or local LAN bridge using encrypted gateway credentials.
+                Connects securely to your attendance terminals via HTTPS tunnel or local LAN bridge using encrypted
+                gateway credentials.
               </p>
             </div>
           </div>
@@ -565,12 +448,18 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
         </div>
 
         {error ? (
-          <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]">
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+          >
             {error}
           </p>
         ) : null}
         {feedback ? (
-          <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]">
+          <p
+            role="status"
+            className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]"
+          >
             {feedback}
           </p>
         ) : null}
@@ -582,7 +471,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <label htmlFor="bio-base-url" className="mb-1 block text-xs font-medium">
-                  TimeWatch iDMS Base URL (required)
+                  TimeWatch iDMS Base URL
+                  <RequiredMark />
                 </label>
                 <input
                   id="bio-base-url"
@@ -598,7 +488,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
 
               <div className="sm:col-span-2">
                 <label htmlFor="bio-api-key" className="mb-1 block text-xs font-medium">
-                  X-Api-Key Secret {connector ? `(saved: ${connector.apiKeyMask} — leave blank to keep)` : "(required)"}
+                  X-Api-Key Secret{" "}
+                  {connector ? `(saved: ${connector.apiKeyMask} — leave blank to keep)` : <RequiredMark />}
                 </label>
                 <input
                   id="bio-api-key"
@@ -608,7 +499,11 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                   onChange={(e) => setApiKey(e.target.value)}
                   disabled={!isOwner}
                   required={!connector}
-                  placeholder={connector ? "Enter a new gateway key (min 12 chars)…" : "Enter your TimeWatch X-Api-Key (min 12 chars)…"}
+                  placeholder={
+                    connector
+                      ? "Enter a new gateway key (min 12 chars)…"
+                      : "Enter your TimeWatch X-Api-Key (min 12 chars)…"
+                  }
                   className="min-h-11 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 font-mono text-sm"
                 />
               </div>
@@ -637,9 +532,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             </div>
 
             {connector?.lastError ? (
-              <p className="text-xs text-[var(--color-warning-text)]">
-                Last gateway error: {connector.lastError}
-              </p>
+              <p className="text-xs text-[var(--color-warning-text)]">Last gateway error: {connector.lastError}</p>
             ) : null}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -649,7 +542,9 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                   <span>{connector ? "Update gateway settings" : "Save & encrypt gateway"}</span>
                 </Button>
               ) : (
-                <span className="text-xs text-[var(--color-text-secondary)]">Only Owners can update gateway secrets.</span>
+                <span className="text-xs text-[var(--color-text-secondary)]">
+                  Only Owners can update gateway secrets.
+                </span>
               )}
 
               {connector?.enabled ? (
@@ -669,7 +564,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             <div>
               <CardTitle>Synced Biometric Terminals ({devices.length})</CardTitle>
               <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                Connected biometric terminals with per-device clock synchronization, log pull, and credential revocation controls.
+                Connected biometric terminals with per-device clock synchronization, log pull, and credential revocation
+                controls.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -707,7 +603,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                     </p>
                     <p className="mt-0.5 text-xs text-[var(--color-text-secondary)] tabular-nums">
                       Users: {dev.userCount} · Faces: {dev.faceCount} · Fingers: {dev.fingerCount}
-                      {dev.lastLogAt ? ` · Last punch: ${dev.lastLogAt}` : ""}
+                      {dev.lastLogAt ? ` · Last punch: ${formatDateTime(dev.lastLogAt)}` : ""}
                     </p>
                   </div>
 
@@ -784,25 +680,35 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             <div className="flex items-center gap-2">
               <Users className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
               <div>
-                <CardTitle>Member Access Sync</CardTitle>
+                <CardTitle>Member access sync</CardTitle>
                 <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                  Link members to hardware terminals. Active membership dates automatically grant terminal access; freeze, expiry, cancel, or anonymization automatically revoke access.
+                  Link members to hardware terminals. Active membership dates automatically grant terminal access;
+                  freeze, expiry, cancel, or anonymization automatically revoke access.
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge tone="neutral" label={`${mappings.length} linked`} />
-              <Button type="button" variant="secondary" size="sm" loading={reconcilingAll} onClick={() => void handleReconcileAll()}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={reconcilingAll}
+                onClick={() => void handleReconcileAll()}
+              >
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Reconcile All Access</span>
               </Button>
             </div>
           </div>
 
-          <form onSubmit={handleEnrollMapping} className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/60 p-3.5 sm:grid-cols-2">
+          <form
+            onSubmit={handleEnrollMapping}
+            className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/60 p-3.5 sm:grid-cols-2"
+          >
             <MemberCombobox
               id="bio-enroll-member"
-              label="Member to enroll (required)"
+              label="Member to enroll"
               value={enrollMemberId}
               onChange={(id, opt) => {
                 setEnrollMemberId(id);
@@ -814,7 +720,8 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             />
             <div>
               <label htmlFor="bio-enroll-serial" className="mb-1 block text-xs font-medium">
-                Target device (required)
+                Target device
+                <RequiredMark />
               </label>
               <select
                 id="bio-enroll-serial"
@@ -844,7 +751,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                 id="bio-enroll-userid"
                 value={enrollExternalId}
                 onChange={(e) => setEnrollExternalId(e.target.value)}
-                placeholder="e.g. FG-0001 or 9004"
+                placeholder="e.g. M-000001 or 9004"
                 className="min-h-11 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 font-mono text-sm"
               />
             </div>
@@ -959,7 +866,13 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                   className="min-h-10 w-full rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 font-mono text-xs"
                 />
               </div>
-              <Button type="submit" variant="secondary" size="sm" loading={lookingUpUsers} disabled={!lookupSerial && !lookupUserId}>
+              <Button
+                type="submit"
+                variant="secondary"
+                size="sm"
+                loading={lookingUpUsers}
+                disabled={!lookupSerial && !lookupUserId}
+              >
                 Query Device Users
               </Button>
             </div>
@@ -977,7 +890,9 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                         {u.UserID} ({u.Name || "Unnamed"}) · {u.DeviceID}
                       </span>
                       <span className="text-[var(--color-text-secondary)]">
-                        {u.hasFaceTemplate ? `Face template on file (${u.faceTemplateBytes}B redacted)` : "No face template"}
+                        {u.hasFaceTemplate
+                          ? `Face template on file (${u.faceTemplateBytes}B redacted)`
+                          : "No face template"}
                       </span>
                     </li>
                   ))}
@@ -992,9 +907,10 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle>Attendance Punch Sync &amp; Review Queue</CardTitle>
+              <CardTitle>Attendance punch sync &amp; review queue</CardTitle>
               <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                Pulls hardware attendance punches with replay protection, clock-skew validation, cooldown filtering, and exception review.
+                Pulls hardware attendance punches with replay protection, clock-skew validation, cooldown filtering, and
+                exception review.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -1003,10 +919,11 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
                   key={tab}
                   type="button"
                   onClick={() => setPunchFilter(tab)}
-                  className={`min-h-8 rounded-full px-3 text-xs font-medium transition-colors ${punchFilter === tab
-                    ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
-                    : "border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]"
-                    }`}
+                  className={`min-h-8 rounded-full px-3 text-xs font-medium transition-colors ${
+                    punchFilter === tab
+                      ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)]"
+                      : "border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]"
+                  }`}
                 >
                   {tab === "needs_review" ? "Needs review" : tab === "admitted" ? "Admitted" : "All"}
                 </button>
@@ -1014,7 +931,10 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
             </div>
           </div>
 
-          <form onSubmit={handleIngestPunches} className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/60 p-3.5 sm:grid-cols-4">
+          <form
+            onSubmit={handleIngestPunches}
+            className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/60 p-3.5 sm:grid-cols-4"
+          >
             <div>
               <label htmlFor="bio-punch-from" className="mb-1 block text-xs font-medium">
                 From Date
@@ -1068,9 +988,7 @@ export function BiometricSettingsPanel({ onChanged }: { onChanged?: () => void }
           </form>
 
           {punches.length === 0 ? (
-            <p className="text-xs text-[var(--color-text-secondary)]">
-              No biometric punch events in this queue yet.
-            </p>
+            <p className="text-xs text-[var(--color-text-secondary)]">No biometric punch events in this queue yet.</p>
           ) : (
             <div className="space-y-2">
               {punches.slice(0, 25).map((p) => {

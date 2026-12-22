@@ -1,0 +1,21 @@
+{
+  // FORGE_RENDER_MODE=static (ADR 0005): `npm run build:static` exports to out/, then
+  // `npx wrangler deploy --config wrangler.static.jsonc`. Set FORGE_API_ORIGIN and FORGE_EDGE_SECRET as Worker
+  // variables/secrets: static mode has no BFF, so every /api/* call goes to the Forge API through the tunnel.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "forge",
+  "main": "worker/static.mjs",
+  "compatibility_date": "2026-12-07",
+  "keep_vars": true,
+  "assets": {
+    "directory": "out",
+    "binding": "ASSETS",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+    // /api/* always reaches the edge proxy (worker/edge-proxy.ts), never the asset 404 page.
+    "run_worker_first": ["/api/*"],
+  },
+  "observability": {
+    "enabled": true,
+  },
+}

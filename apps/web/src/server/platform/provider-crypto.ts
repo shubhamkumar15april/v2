@@ -41,64 +41,23 @@ export function normalizeProviderEndpointUrl(rawUrl: string): string {
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
 }
 
-export interface WebhookVerifyInput {
-  rawBody: string;
-  signatureHeader: string;
-  secret: string;
-  timestampHeader?: string | null;
-  toleranceSeconds?: number;
-  requireTimestamp?: boolean;
-  nowMs?: number;
-}
+/** Payment webhooks are Razorpay only: the header carries the hex HMAC-SHA256 of the raw body under the webhook secret. */
+export const RAZORPAY_SIGNATURE_HEADER = "X-Razorpay-Signature";
 
 /**
- * Verifies HMAC-SHA256 payment webhook signatures across common provider header conventions:
- *  - Stripe style: `t=<unix>,v1=<hex>`
- *  - Generic style: `sha256=<hex>` + timestamp header
- *  - Raw lowercase hex digest (e.g., Razorpay X-Razorpay-Signature)
+ * Verifies a Razorpay `X-Razorpay-Signature` header: lowercase/uppercase hex HMAC-SHA256 of the exact raw body,
+ * compared in constant time. Secrets shorter than 24 characters never verify.
  */
-export function verifyHmacWebhookSignature(input: WebhookVerifyInput): boolean {
-  const sig = input.signatureHeader.trim();
-  if (!sig || !input.secret || input.secret.length < 24) return false;
-
-  const nowSec = Math.floor((input.nowMs ?? Date.now()) / 1000);
-  const tolerance = input.toleranceSeconds ?? 300;
-
-  const parts = new Map<string, string>();
-  if (sig.includes(",") && sig.includes("=")) {
-    for (const token of sig.split(",")) {
-      const idx = token.indexOf("=");
-      if (idx > 0) parts.set(token.slice(0, idx).trim(), token.slice(idx + 1).trim());
-    }
-  }
-
-  let payloadToSign = input.rawBody;
-  let candidateHex = sig;
-  const tsValue = parts.get("t") ?? input.timestampHeader?.trim();
-  if (input.requireTimestamp && !tsValue) {
-    return false;
-  }
-  if (tsValue) {
-    if (!/^\d{9,12}$/.test(tsValue)) return false;
-    const tsNum = Number(tsValue);
-    if (!Number.isFinite(tsNum) || Math.abs(nowSec - tsNum) > tolerance) {
-      return false;
-    }
-    if (parts.has("v1")) {
-      payloadToSign = `${tsValue}.${input.rawBody}`;
-      candidateHex = parts.get("v1")!;
-    } else if (input.timestampHeader?.trim()) {
-      payloadToSign = `${tsValue}.${input.rawBody}`;
-      candidateHex = sig.toLowerCase().startsWith("sha256=") ? sig.slice(7).trim() : sig;
-    }
-  } else if (sig.toLowerCase().startsWith("sha256=")) {
-    candidateHex = sig.slice(7).trim();
-  }
-
-  if (!/^[a-fA-F0-9]{64}$/.test(candidateHex)) return false;
-
-  const expectedHex = createHmac("sha256", input.secret).update(payloadToSign, "utf8").digest("hex");
-  return timingSafeEqual(Buffer.from(expectedHex, "hex"), Buffer.from(candidateHex, "hex"));
+export function verifyRazorpaySignature(
+  rawBody: string,
+  signatureHeader: string | null | undefined,
+  secret: string,
+): boolean {
+  const sig = (signatureHeader ?? "").trim();
+  if (!sig || !secret || secret.length < 24) return false;
+  if (!/^[a-fA-F0-9]{64}$/.test(sig)) return false;
+  const expected = createHmac("sha256", secret).update(rawBody, "utf8").digest();
+  return timingSafeEqual(expected, Buffer.from(sig, "hex"));
 }
 
 /**

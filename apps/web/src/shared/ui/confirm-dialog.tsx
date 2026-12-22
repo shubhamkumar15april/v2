@@ -54,7 +54,11 @@ export function ConfirmDialog({
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <AlertTriangle
-                className={destructive ? "h-5 w-5 shrink-0 text-[var(--color-danger)]" : "h-5 w-5 shrink-0 text-[var(--color-warning)]"}
+                className={
+                  destructive
+                    ? "h-5 w-5 shrink-0 text-[var(--color-danger)]"
+                    : "h-5 w-5 shrink-0 text-[var(--color-warning)]"
+                }
                 aria-hidden="true"
               />
               <Dialog.Title className="font-display text-base font-semibold text-[var(--color-text-primary)]">

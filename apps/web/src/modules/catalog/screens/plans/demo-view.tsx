@@ -10,6 +10,7 @@ import { formatMoneyMinor } from "@/shared/lib/format";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
+import { PlanVersionEditor } from "../../components/plan-version-editor";
 
 export function DemoPlansView() {
   const { state, createPlan, createPlanVersion, archivePlan } = useDemoStore();
@@ -32,7 +33,7 @@ export function DemoPlansView() {
       freezeAllowed: maxFreezeDays > 0,
       maxFreezeDays,
     });
-    setFeedback(res.ok ? "Plan created with version v1." : res.error ?? "Failed.");
+    setFeedback(res.ok ? "Plan created with version v1." : (res.error ?? "Failed."));
     if (res.ok) {
       setName("");
       setDescription("");
@@ -42,8 +43,8 @@ export function DemoPlansView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Membership Plans"
-        subtitle="Price changes create new immutable plan versions without altering past invoices"
+        title="Membership plans"
+        subtitle="Changing a price creates a new plan version; past invoices keep their original price"
         actions={
           <ViewCustomizer
             sectionKey="plans"
@@ -57,7 +58,10 @@ export function DemoPlansView() {
       />
 
       {feedback ? (
-        <p role="status" className="rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm text-[var(--color-text-primary)]">
+        <p
+          role="status"
+          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm text-[var(--color-text-primary)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -69,62 +73,66 @@ export function DemoPlansView() {
       ) : (
         <div className="grid gap-4 md:grid-cols-3">
           {state.plans.slice(0, planView.pageSize).map((plan) => {
-          const current = plan.versions.find((v) => v.id === plan.currentVersionId);
-          return (
-            <Card key={plan.id} className={cn("flex flex-col justify-between", planView.density === "compact" ? "space-y-2 p-4" : "space-y-4")}>
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <CardTitle>{plan.name}</CardTitle>
-                  <StatusBadge tone={plan.active ? "active" : "neutral"} label={plan.active ? "Active" : "Archived"} />
+            const current = plan.versions.find((v) => v.id === plan.currentVersionId);
+            return (
+              <Card
+                key={plan.id}
+                className={cn(
+                  "flex flex-col justify-between",
+                  planView.density === "compact" ? "space-y-2 p-4" : "space-y-4",
+                )}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <CardTitle>{plan.name}</CardTitle>
+                    <StatusBadge
+                      tone={plan.active ? "active" : "neutral"}
+                      label={plan.active ? "Active" : "Archived"}
+                    />
+                  </div>
+                  {!planView.hiddenColumns.includes("description") ? (
+                    <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{plan.description}</p>
+                  ) : null}
+                  {current ? (
+                    <p className="tabular-nums mt-3 text-lg font-bold">
+                      {formatMoneyMinor(current.priceMinor, current.currency)} · {current.durationDays} days
+                    </p>
+                  ) : null}
+                  {!planView.hiddenColumns.includes("freezeRule") ? (
+                    <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                      Version v{current?.versionNo} · Max freeze:{" "}
+                      {current?.freezeAllowed ? `${current.maxFreezeDays}d` : "None"}
+                    </p>
+                  ) : null}
                 </div>
-                {!planView.hiddenColumns.includes("description") ? (
-                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{plan.description}</p>
-                ) : null}
-                {current ? (
-                  <p className="tabular-nums mt-3 text-lg font-bold">
-                    {formatMoneyMinor(current.priceMinor, current.currency)} · {current.durationDays} days
-                  </p>
-                ) : null}
-                {!planView.hiddenColumns.includes("freezeRule") ? (
-                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                    Version v{current?.versionNo} · Max freeze: {current?.freezeAllowed ? `${current.maxFreezeDays}d` : "None"}
-                  </p>
-                ) : null}
-              </div>
 
-              {state.activeRole === "owner" && plan.active && current ? (
-                <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      createPlanVersion({
-                        planId: plan.id,
-                        durationDays: current.durationDays,
-                        priceMinor: current.priceMinor + 10000,
-                        freezeAllowed: current.freezeAllowed,
-                        maxFreezeDays: current.maxFreezeDays,
-                      });
-                      setFeedback(`Created immutable v${plan.versions.length + 1} for ${plan.name}.`);
-                    }}
-                  >
-                    +₹100 new version
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      archivePlan(plan.id);
-                      setFeedback(`Archived ${plan.name}.`);
-                    }}
-                  >
-                    Archive
-                  </Button>
-                </div>
-              ) : null}
-            </Card>
-          );
-        })}
+                {state.activeRole === "owner" && plan.active && current ? (
+                  <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
+                    <PlanVersionEditor
+                      planName={plan.name}
+                      current={current}
+                      defaultEffectiveFrom={state.todayGymDay}
+                      onSave={async (draft) => {
+                        const res = createPlanVersion({ planId: plan.id, ...draft });
+                        if (!res.ok) throw new Error(res.error ?? "Failed to create the new version.");
+                      }}
+                      onSaved={setFeedback}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        archivePlan(plan.id);
+                        setFeedback(`Archived ${plan.name}.`);
+                      }}
+                    >
+                      Archive
+                    </Button>
+                  </div>
+                ) : null}
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -133,7 +141,10 @@ export function DemoPlansView() {
           <CardTitle>Create new plan</CardTitle>
           <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div>
-              <label htmlFor="demo-plan-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              <label
+                htmlFor="demo-plan-name"
+                className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+              >
                 Plan name
               </label>
               <input
@@ -147,7 +158,10 @@ export function DemoPlansView() {
               />
             </div>
             <div>
-              <label htmlFor="demo-plan-desc" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              <label
+                htmlFor="demo-plan-desc"
+                className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+              >
                 Plan description
               </label>
               <input
@@ -160,7 +174,10 @@ export function DemoPlansView() {
               />
             </div>
             <div>
-              <label htmlFor="demo-plan-days" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              <label
+                htmlFor="demo-plan-days"
+                className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+              >
                 Duration days
               </label>
               <input
@@ -174,7 +191,10 @@ export function DemoPlansView() {
               />
             </div>
             <div>
-              <label htmlFor="demo-plan-price" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              <label
+                htmlFor="demo-plan-price"
+                className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+              >
                 Price (INR)
               </label>
               <input
@@ -189,7 +209,10 @@ export function DemoPlansView() {
             </div>
             <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-2">
               <div className="flex-1">
-                <label htmlFor="demo-plan-freeze" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+                <label
+                  htmlFor="demo-plan-freeze"
+                  className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
+                >
                   Max freeze days
                 </label>
                 <input

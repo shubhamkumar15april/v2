@@ -8,6 +8,7 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { getForgeMode } from "@/shared/config/mode";
+import { answerMfaChallenge, getSetupStatus, login } from "../api/auth";
 
 function resolvePostLoginPath(role: string, mustChange: boolean): string {
   if (mustChange) return "/my-account";
@@ -41,10 +42,9 @@ export default function LoginScreen() {
   useEffect(() => {
     if (mode !== "server") return;
     let active = true;
-    void fetch("/api/v1/setup/status", { credentials: "include", cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((json: { initialized?: boolean } | null) => {
-        if (active && json && json.initialized === false) {
+    void getSetupStatus()
+      .then((status) => {
+        if (active && status.initialized === false) {
           setSetupRequired(true);
         }
       })
@@ -72,16 +72,7 @@ export default function LoginScreen() {
 
     setSubmitting(true);
     try {
-      const { data } = await apiFetch<{
-        mfaRequired?: boolean;
-        mfaChallengeToken?: string;
-        user: { id: string; role: string; displayName: string } | null;
-        mustChangePassword: boolean;
-        csrfToken: string;
-      }>("/api/v1/auth/login", {
-        method: "POST",
-        body: { email: email.trim(), password },
-      });
+      const data = await login(apiFetch, email.trim(), password);
 
       if (data.csrfToken) setCsrfToken(data.csrfToken);
 
@@ -110,17 +101,10 @@ export default function LoginScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      const { data } = await apiFetch<{
-        user: { id: string; role: string; displayName: string };
-        mustChangePassword: boolean;
-        csrfToken: string;
-      }>("/api/v1/auth/mfa/challenge", {
-        method: "POST",
-        body: {
-          challengeToken: mfaChallengeToken,
-          code: useRecovery ? null : mfaCode.trim(),
-          recoveryCode: useRecovery ? recoveryCode.trim() : null,
-        },
+      const data = await answerMfaChallenge(apiFetch, {
+        challengeToken: mfaChallengeToken,
+        code: useRecovery ? null : mfaCode.trim(),
+        recoveryCode: useRecovery ? recoveryCode.trim() : null,
       });
       await finishAuthenticatedRedirect(data.user.role, data.mustChangePassword, data.csrfToken);
     } catch (err) {
@@ -171,17 +155,18 @@ export default function LoginScreen() {
       ) : null}
 
       <Card className="space-y-5 p-6">
-        {mfaChallengeToken ? (
-          <CardTitle>Two-factor verification</CardTitle>
-        ) : null}
+        {mfaChallengeToken ? <CardTitle>Two-factor verification</CardTitle> : null}
 
         {!mfaChallengeToken ? (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode !== "demo" ? (
               <>
                 <div>
-                  <label htmlFor="login-email" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
-                    Email (required)
+                  <label
+                    htmlFor="login-email"
+                    className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]"
+                  >
+                    Email
                   </label>
                   <input
                     id="login-email"
@@ -196,8 +181,11 @@ export default function LoginScreen() {
                 </div>
 
                 <div>
-                  <label htmlFor="login-password" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
-                    Password (required)
+                  <label
+                    htmlFor="login-password"
+                    className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]"
+                  >
+                    Password
                   </label>
                   <div className="relative">
                     <input
@@ -216,7 +204,11 @@ export default function LoginScreen() {
                       onClick={() => setShowPassword((v) => !v)}
                       className="absolute top-1/2 right-1 inline-flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]"
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -228,7 +220,10 @@ export default function LoginScreen() {
             )}
 
             {error ? (
-              <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]">
+              <p
+                role="alert"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+              >
                 {error}
               </p>
             ) : null}
@@ -246,7 +241,10 @@ export default function LoginScreen() {
 
             {!useRecovery ? (
               <div>
-                <label htmlFor="mfa-code" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
+                <label
+                  htmlFor="mfa-code"
+                  className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]"
+                >
                   Authenticator code (6 digits)
                 </label>
                 <input
@@ -264,7 +262,10 @@ export default function LoginScreen() {
               </div>
             ) : (
               <div>
-                <label htmlFor="mfa-recovery" className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]">
+                <label
+                  htmlFor="mfa-recovery"
+                  className="mb-1.5 block text-xs font-medium text-[var(--color-text-secondary)]"
+                >
                   Single-use recovery code
                 </label>
                 <input
@@ -280,7 +281,10 @@ export default function LoginScreen() {
             )}
 
             {error ? (
-              <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]">
+              <p
+                role="alert"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+              >
                 {error}
               </p>
             ) : null}
@@ -335,7 +339,8 @@ export default function LoginScreen() {
                   <span>Password recovery</span>
                 </p>
                 <p>
-                  Contact your gym Owner or Manager to issue a temporary password reset, or reach out to your workspace administrator.
+                  Contact your gym Owner or Manager to issue a temporary password reset, or reach out to your workspace
+                  administrator.
                 </p>
               </div>
             ) : null}

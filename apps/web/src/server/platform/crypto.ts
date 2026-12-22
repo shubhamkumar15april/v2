@@ -1,9 +1,15 @@
 import "server-only";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
-export function id(prefix: string): string { return `${prefix}_${randomUUID().replaceAll("-", "")}`; }
-export function token(): string { return randomBytes(32).toString("base64url"); }
-export function hash(raw: string): string { return createHash("sha256").update(raw).digest("hex"); }
+export function id(prefix: string): string {
+  return `${prefix}_${randomUUID().replaceAll("-", "")}`;
+}
+export function token(): string {
+  return randomBytes(32).toString("base64url");
+}
+export function hash(raw: string): string {
+  return createHash("sha256").update(raw).digest("hex");
+}
 export function safeEqual(left: string, right: string): boolean {
   const a = Buffer.from(left);
   const b = Buffer.from(right);

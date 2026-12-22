@@ -1,27 +1,17 @@
 "use client";
 
-import React, { use, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { WithQueryId } from "@/shared/routing/query-id";
 import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-
-interface ServerTrainerDetail {
-  id: string;
-  name: string;
-  specialty: string;
-  email: string | null;
-  phone: string | null;
-  status: string;
-}
-
-interface ServerAvailability {
-  id: string;
-  startsAt: string;
-  endsAt: string;
-}
+import { listClasses, type ClassSummary } from "@/modules/classes";
+import { listMembers } from "@/modules/members";
+import { getTrainer, listTrainerAvailability, type TrainerAvailability, type TrainerDetail } from "../api/trainers";
+import { formatDateTime } from "@/shared/lib/format";
 
 interface ServerMemberOpt {
   id: string;
@@ -29,17 +19,13 @@ interface ServerMemberOpt {
   displayName: string;
 }
 
-interface ServerClassOpt {
-  id: string;
-  name: string;
-  startsAt: string;
-}
+type ServerClassOpt = Pick<ClassSummary, "id" | "name" | "startsAt">;
 
 function ServerTrainerDetailView({ id }: { id: string }) {
   const { authenticated, apiFetch } = useSession();
-  const [trainer, setTrainer] = useState<ServerTrainerDetail | null>(null);
+  const [trainer, setTrainer] = useState<TrainerDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [availability, setAvailability] = useState<ServerAvailability[]>([]);
+  const [availability, setAvailability] = useState<TrainerAvailability[]>([]);
   const [assignedMembers, setAssignedMembers] = useState<ServerMemberOpt[]>([]);
   const [classes, setClasses] = useState<ServerClassOpt[]>([]);
 
@@ -47,19 +33,19 @@ function ServerTrainerDetailView({ id }: { id: string }) {
     if (!authenticated) return;
     let active = true;
     Promise.all([
-      apiFetch<ServerTrainerDetail>(`/api/v1/trainers/${id}`),
-      apiFetch<{ items: ServerAvailability[] }>(`/api/v1/trainers/${id}/availability`),
-      apiFetch<{ items: ServerMemberOpt[] }>(`/api/v1/members?trainerId=${id}&limit=50`).catch(() => ({
-        data: { items: [] as ServerMemberOpt[] },
-      })),
-      apiFetch<{ items: ServerClassOpt[] }>(`/api/v1/classes?trainerId=${id}`),
+      getTrainer(apiFetch, id),
+      listTrainerAvailability(apiFetch, id),
+      listMembers(apiFetch, { trainerId: id, limit: 50 })
+        .then((page) => page.items as ServerMemberOpt[])
+        .catch(() => [] as ServerMemberOpt[]),
+      listClasses(apiFetch, { trainerId: id }),
     ])
       .then(([tr, av, mem, cls]) => {
         if (!active) return;
-        setTrainer(tr.data);
-        setAvailability(av.data.items);
-        setAssignedMembers(mem.data.items);
-        setClasses(cls.data.items);
+        setTrainer(tr);
+        setAvailability(av);
+        setAssignedMembers(mem);
+        setClasses(cls.items);
         setLoadError(null);
       })
       .catch((err) => {
@@ -73,9 +59,12 @@ function ServerTrainerDetailView({ id }: { id: string }) {
   if (!trainer) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Trainer" backHref="/trainers" backLabel="Trainers" />
+        <PageHeader title="Trainer" backHref="/trainers" />
         {loadError ? (
-          <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+          >
             {loadError}
           </p>
         ) : (
@@ -93,19 +82,20 @@ function ServerTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email ?? "No email"} · ${trainer.phone ?? "No phone"}`}
         backHref="/trainers"
-        backLabel="Trainers"
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card>
           <CardTitle>Availability windows</CardTitle>
           {availability.length === 0 ? (
-            <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No recurring availability slots published.</p>
+            <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
+              No recurring availability slots published.
+            </p>
           ) : (
             <ul className="mt-3 space-y-2 text-xs">
               {availability.map((av) => (
                 <li key={av.id} className="tabular-nums rounded bg-[var(--color-bg-subtle)] p-2">
-                  {new Date(av.startsAt).toLocaleString()} → {new Date(av.endsAt).toLocaleString()}
+                  {formatDateTime(av.startsAt)} → {formatDateTime(av.endsAt)}
                 </li>
               ))}
             </ul>
@@ -120,7 +110,7 @@ function ServerTrainerDetailView({ id }: { id: string }) {
             <ul className="mt-3 space-y-2 text-sm">
               {assignedMembers.map((m) => (
                 <li key={m.id}>
-                  <Link href={`/members/${m.id}`} className="text-[var(--color-accent-text)] hover:underline">
+                  <Link href={`/members/view?id=${m.id}`} className="text-[var(--color-accent-text)] hover:underline">
                     {m.displayName} ({m.memberCode})
                   </Link>
                 </li>
@@ -134,10 +124,10 @@ function ServerTrainerDetailView({ id }: { id: string }) {
           <ul className="mt-3 space-y-2 text-sm">
             {classes.map((c) => (
               <li key={c.id}>
-                <Link href={`/classes/${c.id}`} className="text-[var(--color-accent)] hover:underline">
+                <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
                   {c.name}
                 </Link>
-                <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{c.startsAt}</p>
+                <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{formatDateTime(c.startsAt)}</p>
               </li>
             ))}
           </ul>
@@ -152,7 +142,7 @@ function DemoTrainerDetailView({ id }: { id: string }) {
   const trainer = state.trainers.find((t) => t.id === id);
 
   if (!trainer) {
-    return <PageHeader title="Trainer not found" backHref="/trainers" backLabel="Trainers" />;
+    return <PageHeader title="Trainer not found" backHref="/trainers" />;
   }
 
   const assigned = state.trainerAssignments
@@ -168,7 +158,6 @@ function DemoTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email} · ${trainer.phone}`}
         backHref="/trainers"
-        backLabel="Trainers"
       />
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -177,7 +166,7 @@ function DemoTrainerDetailView({ id }: { id: string }) {
           <ul className="mt-3 space-y-2 text-xs">
             {trainer.availability.map((av) => (
               <li key={av.id} className="tabular-nums rounded bg-[var(--color-bg-subtle)] p-2">
-                {av.startsAt} → {av.endsAt}
+                {formatDateTime(av.startsAt)} → {formatDateTime(av.endsAt)}
               </li>
             ))}
           </ul>
@@ -189,7 +178,7 @@ function DemoTrainerDetailView({ id }: { id: string }) {
             {assigned.map((m) =>
               m ? (
                 <li key={m.id}>
-                  <Link href={`/members/${m.id}`} className="text-[var(--color-accent)] hover:underline">
+                  <Link href={`/members/view?id=${m.id}`} className="text-[var(--color-accent)] hover:underline">
                     {m.firstName} {m.lastName} ({m.memberCode})
                   </Link>
                 </li>
@@ -203,10 +192,10 @@ function DemoTrainerDetailView({ id }: { id: string }) {
           <ul className="mt-3 space-y-2 text-sm">
             {classes.map((c) => (
               <li key={c.id}>
-                <Link href={`/classes/${c.id}`} className="text-[var(--color-accent)] hover:underline">
+                <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
                   {c.name}
                 </Link>
-                <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{c.startsAt}</p>
+                <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{formatDateTime(c.startsAt)}</p>
               </li>
             ))}
           </ul>
@@ -216,7 +205,10 @@ function DemoTrainerDetailView({ id }: { id: string }) {
   );
 }
 
-export default function TrainerDetailScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
-  return isDemoMode() ? <DemoTrainerDetailView id={id} /> : <ServerTrainerDetailView id={id} />;
+export default function TrainerDetailScreen() {
+  return (
+    <WithQueryId>
+      {(id) => (isDemoMode() ? <DemoTrainerDetailView id={id} /> : <ServerTrainerDetailView id={id} />)}
+    </WithQueryId>
+  );
 }

@@ -7,14 +7,13 @@ import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { useDemoStore } from "@/demo/demo-store";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
 
 export function DemoInsightsView() {
   const { state, getDerivedMemberStatus, getInvoiceOutstandingMinor } = useDemoStore();
   const activeMembers = state.members.filter((m) => getDerivedMemberStatus(m.id) === "active").length;
   const totalPaymentsMinor =
-    state.payments.reduce((s, p) => s + p.amountMinor, 0) -
-    state.refunds.reduce((s, r) => s + r.amountMinor, 0);
+    state.payments.reduce((s, p) => s + p.amountMinor, 0) - state.refunds.reduce((s, r) => s + r.amountMinor, 0);
   const unpaidMinor = state.invoices
     .filter((i) => i.status !== "void")
     .reduce((s, i) => s + getInvoiceOutstandingMinor(i.id), 0);
@@ -29,8 +28,8 @@ export function DemoInsightsView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Business insights"
-        subtitle={`${state.todayGymDay} · Your business, at a glance`}
+        title="Analytics"
+        subtitle={`${formatDate(state.todayGymDay)} · Your business, at a glance`}
         actions={
           <Button asChild>
             <Link href="/members/new">
@@ -104,7 +103,7 @@ export function DemoInsightsView() {
             <div className="space-y-2" role="img" aria-label="Daily attendance bar chart">
               {series.map((pt) => (
                 <div key={pt.day} className="flex items-center gap-3 text-xs">
-                  <span className="w-24 shrink-0 font-mono">{pt.day}</span>
+                  <span className="w-24 shrink-0 font-mono">{formatDate(pt.day)}</span>
                   <div className="h-4 flex-1 rounded bg-[var(--color-bg-subtle)]">
                     <div
                       className="h-4 rounded bg-[var(--color-accent)]"
@@ -115,7 +114,12 @@ export function DemoInsightsView() {
                 </div>
               ))}
             </div>
-            <div tabIndex={0} role="region" aria-label="Daily check-ins data table container" className="max-h-72 overflow-auto">
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label="Daily check-ins data table container"
+              className="max-h-72 overflow-auto"
+            >
               <table className="w-full text-left text-xs" aria-label="Daily check-ins data table">
                 <thead>
                   <tr className="border-b border-[var(--color-border)] text-[var(--color-text-secondary)]">
@@ -126,7 +130,7 @@ export function DemoInsightsView() {
                 <tbody>
                   {series.map((pt) => (
                     <tr key={pt.day} className="border-b border-[var(--color-border)]">
-                      <td className="py-1.5 pr-4 font-mono">{pt.day}</td>
+                      <td className="py-1.5 pr-4 font-mono">{formatDate(pt.day)}</td>
                       <td className="tabular-nums py-1.5 font-semibold">{pt.count}</td>
                     </tr>
                   ))}

@@ -6,46 +6,23 @@ import { ArrowRight, Download, FileText, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
+import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import type { DemoPayment } from "@/demo/types";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatStatus, formatDate } from "@/shared/lib/format";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { getBranchOverview } from "@/shared/api/branch-overview";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { MemberCombobox } from "@/modules/members";
 import { cn } from "@/shared/lib/utils";
-import { InvoiceTab, PAYMENT_METHOD_LABELS, InvoiceTone } from "./shared";
-
-interface ServerInvoiceRow {
-  id: string;
-  number: string;
-  memberId: string;
-  memberName?: string | null;
-  memberCode?: string | null;
-  issueDate: string;
-  dueDate: string;
-  status: string;
-  totalMinor: number;
-  allocatedMinor: number;
-  outstandingMinor: number;
-  currency: string;
-}
-
-
-interface ServerPaymentRow {
-  id: string;
-  memberId: string;
-  memberName?: string | null;
-  memberCode?: string | null;
-  amountMinor: number;
-  refundedMinor: number;
-  allocatedMinor: number;
-  unallocatedMinor: number;
-  currency: string;
-  method: string;
-  externalReference: string | null;
-}
-
+import { InvoiceTab, PAYMENT_METHOD_LABELS } from "./shared";
+import {
+  listInvoices,
+  listPayments,
+  recordPayment,
+  type InvoiceRow as ServerInvoiceRow,
+  type PaymentRow as ServerPaymentRow,
+} from "../../api/ledger";
 
 export function ServerBillingView() {
   const { user, authenticated, apiFetch } = useSession();
@@ -67,7 +44,8 @@ export function ServerBillingView() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [manualTab, setManualTab] = useState<InvoiceTab | null>(null);
   const tab: InvoiceTab =
-    manualTab ?? (bilView.defaultFilter === "paid" || bilView.defaultFilter === "all" ? bilView.defaultFilter : "outstanding");
+    manualTab ??
+    (bilView.defaultFilter === "paid" || bilView.defaultFilter === "all" ? bilView.defaultFilter : "outstanding");
   const [searchInv, setSearchInv] = useState("");
   const [debouncedSearchInv, setDebouncedSearchInv] = useState("");
 
@@ -78,19 +56,17 @@ export function ServerBillingView() {
 
   const loadBilling = useCallback(async () => {
     try {
-      const invQs = new URLSearchParams({ limit: String(bilView.pageSize), status: tab });
-      if (debouncedSearchInv) invQs.set("q", debouncedSearchInv);
       const [i, p, ov] = await Promise.all([
-        apiFetch<{ items: ServerInvoiceRow[]; nextCursor?: string | null }>(`/api/v1/invoices?${invQs.toString()}`),
-        apiFetch<{ items: ServerPaymentRow[]; nextCursor?: string | null }>(`/api/v1/payments?limit=${bilView.pageSize}`),
-        apiFetch<{ currency: string; outstandingMinor?: number }>("/api/v1/overview"),
+        listInvoices(apiFetch, { limit: bilView.pageSize, status: tab, q: debouncedSearchInv }),
+        listPayments(apiFetch, { limit: bilView.pageSize }),
+        getBranchOverview(apiFetch),
       ]);
-      setInvoices(i.data.items);
-      setNextInvCursor(i.data.nextCursor ?? null);
-      setPayments(p.data.items);
-      setNextPayCursor(p.data.nextCursor ?? null);
-      setCurrency(ov.data.currency);
-      if (typeof ov.data.outstandingMinor === "number") setBranchOutstandingMinor(ov.data.outstandingMinor);
+      setInvoices(i.items);
+      setNextInvCursor(i.nextCursor ?? null);
+      setPayments(p.items);
+      setNextPayCursor(p.nextCursor ?? null);
+      setCurrency(ov.currency);
+      if (typeof ov.outstandingMinor === "number") setBranchOutstandingMinor(ov.outstandingMinor);
     } catch {
       // ignore
     }
@@ -99,21 +75,19 @@ export function ServerBillingView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    const invQs = new URLSearchParams({ limit: String(bilView.pageSize), status: tab });
-    if (debouncedSearchInv) invQs.set("q", debouncedSearchInv);
     Promise.all([
-      apiFetch<{ items: ServerInvoiceRow[]; nextCursor?: string | null }>(`/api/v1/invoices?${invQs.toString()}`),
-      apiFetch<{ items: ServerPaymentRow[]; nextCursor?: string | null }>(`/api/v1/payments?limit=${bilView.pageSize}`),
-      apiFetch<{ currency: string; outstandingMinor?: number }>("/api/v1/overview"),
+      listInvoices(apiFetch, { limit: bilView.pageSize, status: tab, q: debouncedSearchInv }),
+      listPayments(apiFetch, { limit: bilView.pageSize }),
+      getBranchOverview(apiFetch),
     ])
       .then(([i, p, ov]) => {
         if (!active) return;
-        setInvoices(i.data.items);
-        setNextInvCursor(i.data.nextCursor ?? null);
-        setPayments(p.data.items);
-        setNextPayCursor(p.data.nextCursor ?? null);
-        setCurrency(ov.data.currency);
-        if (typeof ov.data.outstandingMinor === "number") setBranchOutstandingMinor(ov.data.outstandingMinor);
+        setInvoices(i.items);
+        setNextInvCursor(i.nextCursor ?? null);
+        setPayments(p.items);
+        setNextPayCursor(p.nextCursor ?? null);
+        setCurrency(ov.currency);
+        if (typeof ov.outstandingMinor === "number") setBranchOutstandingMinor(ov.outstandingMinor);
       })
       .catch(() => {});
     return () => {
@@ -125,15 +99,12 @@ export function ServerBillingView() {
     if (!nextInvCursor || loadingMoreInv) return;
     setLoadingMoreInv(true);
     try {
-      const invQs = new URLSearchParams({
-        limit: String(bilView.pageSize),
+      const data = await listInvoices(apiFetch, {
+        limit: bilView.pageSize,
         status: tab,
         cursor: nextInvCursor,
+        q: debouncedSearchInv,
       });
-      if (debouncedSearchInv) invQs.set("q", debouncedSearchInv);
-      const { data } = await apiFetch<{ items: ServerInvoiceRow[]; nextCursor?: string | null }>(
-        `/api/v1/invoices?${invQs.toString()}`,
-      );
       setInvoices((prev) => [...prev, ...data.items]);
       setNextInvCursor(data.nextCursor ?? null);
     } catch {
@@ -147,13 +118,7 @@ export function ServerBillingView() {
     if (!nextPayCursor || loadingMorePay) return;
     setLoadingMorePay(true);
     try {
-      const payQs = new URLSearchParams({
-        limit: String(bilView.pageSize),
-        cursor: nextPayCursor,
-      });
-      const { data } = await apiFetch<{ items: ServerPaymentRow[]; nextCursor?: string | null }>(
-        `/api/v1/payments?${payQs.toString()}`,
-      );
+      const data = await listPayments(apiFetch, { limit: bilView.pageSize, cursor: nextPayCursor });
       setPayments((prev) => [...prev, ...data.items]);
       setNextPayCursor(data.nextCursor ?? null);
     } catch {
@@ -172,22 +137,15 @@ export function ServerBillingView() {
     }
     const amountMinor = Math.round(Number(amountRupees) * 100);
     try {
-      const { data } = await apiFetch<{ payment: { amountMinor: number; currency: string; unallocatedMinor: number } }>(
-        "/api/v1/payments",
-        {
-          method: "POST",
-          idempotencyKey: crypto.randomUUID(),
-          body: {
-            memberId,
-            amountMinor,
-            currency,
-            method,
-            receivedAt: null,
-            externalReference: extRef.trim() || null,
-            allocations: null,
-          },
-        },
-      );
+      const data = await recordPayment(apiFetch, {
+        memberId,
+        amountMinor,
+        currency,
+        method,
+        receivedAt: null,
+        externalReference: extRef.trim() || null,
+        allocations: null,
+      });
       setExtRef("");
       setFeedback(
         `Recorded payment (${formatMoneyMinor(data.payment.amountMinor, data.payment.currency)}). Unallocated credit: ${formatMoneyMinor(data.payment.unallocatedMinor, data.payment.currency)}.`,
@@ -205,7 +163,8 @@ export function ServerBillingView() {
     outstandingMinor + paymentsReceivedMinor,
     invoices.filter((i) => i.status !== "void").reduce((s, i) => s + i.totalMinor, 0),
   );
-  const collectionPct = totalBilledMinor > 0 ? Math.min(100, Math.round((paymentsReceivedMinor / totalBilledMinor) * 100)) : 0;
+  const collectionPct =
+    totalBilledMinor > 0 ? Math.min(100, Math.round((paymentsReceivedMinor / totalBilledMinor) * 100)) : 0;
 
   const filteredInvoices = useMemo(() => {
     const q = searchInv.trim().toLowerCase();
@@ -219,13 +178,13 @@ export function ServerBillingView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Billing"
+        title="Payments & invoices"
         subtitle="Track what is owed and reconcile payments received. Recorded manually. Not verified by a bank or payment provider."
         actions={
           <div className="flex flex-wrap gap-2">
             <ViewCustomizer
               sectionKey="billing"
-              title="Billing"
+              title="Payments & invoices"
               columns={[
                 { id: "issueDate", label: "Issue date" },
                 { id: "status", label: "Status badge" },
@@ -269,14 +228,19 @@ export function ServerBillingView() {
           <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
             {formatMoneyMinor(paymentsReceivedMinor, currency)}
           </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">All recorded payments</p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            {nextPayCursor ? "Payments loaded below (newest first)" : "All recorded payments"}
+          </p>
         </div>
         <div className="p-5">
           <p className="text-xs font-medium text-[var(--color-text-secondary)]">Collection rate</p>
           <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
             {collectionPct}%
           </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">By invoice amount</p>
+          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+            {formatMoneyMinor(paymentsReceivedMinor, currency)} received of{" "}
+            {formatMoneyMinor(totalBilledMinor, currency)} billed{nextPayCursor ? " (payments loaded below)" : ""}
+          </p>
         </div>
       </section>
 
@@ -332,9 +296,7 @@ export function ServerBillingView() {
                 {!bilView.hiddenColumns.includes("issueDate") ? (
                   <th className="py-2.5 pr-4 font-medium">Issue date</th>
                 ) : null}
-                {!bilView.hiddenColumns.includes("status") ? (
-                  <th className="py-2.5 pr-4 font-medium">Status</th>
-                ) : null}
+                {!bilView.hiddenColumns.includes("status") ? <th className="py-2.5 pr-4 font-medium">Status</th> : null}
                 {!bilView.hiddenColumns.includes("amount") ? (
                   <th className="py-2.5 pr-4 text-right font-medium">Amount</th>
                 ) : null}
@@ -381,19 +343,21 @@ export function ServerBillingView() {
                       <td className={cn("pr-4 font-medium text-[var(--color-text-primary)]", cellPad)}>{memberName}</td>
                       {!bilView.hiddenColumns.includes("issueDate") ? (
                         <td className={cn("tabular-nums pr-4 text-xs text-[var(--color-text-secondary)]", cellPad)}>
-                          {inv.issueDate}
+                          {formatDate(inv.issueDate)}
                         </td>
                       ) : null}
                       {!bilView.hiddenColumns.includes("status") ? (
                         <td className={cn("pr-4", cellPad)}>
-                          <StatusBadge
-                            tone={InvoiceTone(inv.status)}
-                            label={inv.status === "open" ? "Pending" : inv.status.replace("_", " ")}
-                          />
+                          <StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor)} />
                         </td>
                       ) : null}
                       {!bilView.hiddenColumns.includes("amount") ? (
-                        <td className={cn("tabular-nums pr-4 text-right font-semibold text-[var(--color-text-primary)]", cellPad)}>
+                        <td
+                          className={cn(
+                            "tabular-nums pr-4 text-right font-semibold text-[var(--color-text-primary)]",
+                            cellPad,
+                          )}
+                        >
                           {formatMoneyMinor(
                             inv.outstandingMinor > 0 ? inv.outstandingMinor : inv.totalMinor,
                             inv.currency,
@@ -402,7 +366,7 @@ export function ServerBillingView() {
                       ) : null}
                       <td className={cn("text-right", cellPad)}>
                         <Link
-                          href={`/billing/invoices/${inv.id}`}
+                          href={`/billing/invoices/view?id=${inv.id}`}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
                         >
                           <span>View invoice</span>
@@ -419,7 +383,13 @@ export function ServerBillingView() {
 
         {nextInvCursor ? (
           <div className="flex justify-center border-t border-[var(--color-border)] pt-3">
-            <Button type="button" variant="secondary" size="sm" loading={loadingMoreInv} onClick={() => void loadMoreInvoices()}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              loading={loadingMoreInv}
+              onClick={() => void loadMoreInvoices()}
+            >
               Load more invoices
             </Button>
           </div>
@@ -480,12 +450,17 @@ export function ServerBillingView() {
                 placeholder="Ref (optional)"
                 className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] px-3 text-sm"
               />
-              <Button type="submit" className="shrink-0">Record</Button>
+              <Button type="submit" className="shrink-0">
+                Record
+              </Button>
             </div>
           </form>
 
           {feedback ? (
-            <p role="status" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5 text-xs">
+            <p
+              role="status"
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5 text-xs"
+            >
               {feedback}
             </p>
           ) : null}
@@ -506,11 +481,15 @@ export function ServerBillingView() {
                 return (
                   <li key={pay.id} className="flex items-center justify-between gap-2 py-2.5">
                     <div className="min-w-0">
-                      <Link href={`/billing/payments/${pay.id}`} className="block truncate font-semibold text-[var(--color-accent-text)] hover:underline">
+                      <Link
+                        href={`/billing/payments/view?id=${pay.id}`}
+                        className="block truncate font-semibold text-[var(--color-accent-text)] hover:underline"
+                      >
                         {memberName}
                       </Link>
                       <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                        {PAYMENT_METHOD_LABELS[pay.method] ?? pay.method.replaceAll("_", " ")} · {pay.externalReference ?? "No ref"}
+                        {PAYMENT_METHOD_LABELS[pay.method] ?? formatStatus(pay.method)} ·{" "}
+                        {pay.externalReference ?? "No ref"}
                       </p>
                     </div>
                     <div className="shrink-0 text-right text-xs">
@@ -526,7 +505,13 @@ export function ServerBillingView() {
           )}
           {nextPayCursor ? (
             <div className="flex justify-center border-t border-[var(--color-border)] pt-3">
-              <Button type="button" variant="secondary" size="sm" loading={loadingMorePay} onClick={() => void loadMorePayments()}>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={loadingMorePay}
+                onClick={() => void loadMorePayments()}
+              >
                 Load more payments
               </Button>
             </div>

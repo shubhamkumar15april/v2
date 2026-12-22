@@ -10,11 +10,13 @@ import { insert } from "../platform/postgres";
 import { csvDownload } from "../api/csv";
 import { member, memberAccess, membershipRows } from "./members";
 
-const healthDisclaimer = "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.";
+const healthDisclaimer =
+  "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.";
 
 async function healthMember(context: Context, memberId: string, trainerOnly = false, lock = false) {
   const a = identify(context);
-  if (a.role !== "trainer" && (trainerOnly || a.role !== "member" || a.memberId !== memberId)) missing("Member not found.");
+  if (a.role !== "trainer" && (trainerOnly || a.role !== "member" || a.memberId !== memberId))
+    missing("Member not found.");
   return member(context, memberId, { active: true, lock });
 }
 
@@ -25,29 +27,52 @@ async function writeWorkout(context: Context, newPlan: boolean) {
   if (a.role !== "trainer" || !a.trainerId) missing("Workout plan not found.");
   const trainerId = a.trainerId;
   return context.db.transaction(async () => {
-    const existing = newPlan ? null : await context.db.one<{ id: string; member_id: string; title: string }>(
-      "SELECT id,title,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE", [context.params.id, a.branchId]);
+    const existing = newPlan
+      ? null
+      : await context.db.one<{ id: string; member_id: string; title: string }>(
+          "SELECT id,title,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+          [context.params.id, a.branchId],
+        );
     if (!newPlan && !existing) missing("Workout plan not found.");
     const m = await healthMember(context, existing?.member_id ?? context.params.id ?? "", true, true);
     const planId = existing?.id ?? id("wp");
     const title = existing?.title ?? string(input.title, "title");
     let versionNo = 1;
-    if (!existing) await insert(context.db, "workout_plans", {
-      id: planId, branch_id: a.branchId, member_id: m.id, trainer_id: trainerId, title, created_at: new Date(),
-    });
+    if (!existing)
+      await insert(context.db, "workout_plans", {
+        id: planId,
+        branch_id: a.branchId,
+        member_id: m.id,
+        trainer_id: trainerId,
+        title,
+        created_at: new Date(),
+      });
     else {
-      const max = await context.db.one<{ last: number }>("SELECT coalesce(max(version_no),0) AS last FROM forge.workout_plan_versions WHERE plan_id=$1", [planId]);
+      const max = await context.db.one<{ last: number }>(
+        "SELECT coalesce(max(version_no),0) AS last FROM forge.workout_plan_versions WHERE plan_id=$1",
+        [planId],
+      );
       versionNo = (max?.last ?? 0) + 1;
     }
     const versionId = id("wpv");
     await insert(context.db, "workout_plan_versions", {
-      id: versionId, plan_id: planId, version_no: versionNo, content,
-      created_by: a.userId, created_at: new Date(),
+      id: versionId,
+      plan_id: planId,
+      version_no: versionNo,
+      content,
+      created_by: a.userId,
+      created_at: new Date(),
     });
-    await audit(context, newPlan ? "workout_plan.created" : "workout_plan.version_created", "workout_plan", planId, { versionNo });
-    return created(context, `/members/${m.id}/workout-plans`, newPlan
-      ? { id: planId, title, draftVersionId: versionId, versionNo }
-      : { id: versionId, versionNo, published: false });
+    await audit(context, newPlan ? "workout_plan.created" : "workout_plan.version_created", "workout_plan", planId, {
+      versionNo,
+    });
+    return created(
+      context,
+      `/members/${m.id}/workout-plans`,
+      newPlan
+        ? { id: planId, title, draftVersionId: versionId, versionNo }
+        : { id: versionId, versionNo, published: false },
+    );
   });
 }
 
@@ -56,16 +81,24 @@ async function publishWorkout(context: Context) {
   if (a.role !== "trainer" || !a.trainerId) missing("Workout plan not found.");
   return context.db.transaction(async () => {
     const plan = await context.db.one<{ id: string; member_id: string }>(
-      "SELECT id,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE", [context.params.id, a.branchId]);
+      "SELECT id,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+      [context.params.id, a.branchId],
+    );
     if (!plan) missing("Workout plan not found.");
     await healthMember(context, plan.member_id, true, true);
-    const version = await context.db.one<{ id: string; version_no: number; published_at: Date | null }>(`
+    const version = await context.db.one<{ id: string; version_no: number; published_at: Date | null }>(
+      `
       SELECT id,version_no,published_at FROM forge.workout_plan_versions WHERE id=$1 AND plan_id=$2 FOR UPDATE
-    `, [context.params.versionId, plan.id]);
+    `,
+      [context.params.versionId, plan.id],
+    );
     if (!version) missing("Workout version not found.");
     if (version.published_at) conflict("Published workout plan versions are immutable.");
     const publishedAt = new Date();
-    await context.db.rows("UPDATE forge.workout_plan_versions SET published_at=$2 WHERE id=$1", [version.id, publishedAt]);
+    await context.db.rows("UPDATE forge.workout_plan_versions SET published_at=$2 WHERE id=$1", [
+      version.id,
+      publishedAt,
+    ]);
     await audit(context, "workout_plan.published", "workout_plan", plan.id, { versionNo: version.version_no });
     return { id: version.id, versionNo: version.version_no, published: true, publishedAt };
   });
@@ -81,8 +114,14 @@ async function grantConsent(context: Context) {
     const m = await healthMember(context, context.params.id ?? "", false, true);
     const record = { id: id("cns"), memberId: m.id, purpose, grantedAt: new Date() };
     await insert(context.db, "consents", {
-      id: record.id, branch_id: a.branchId, member_id: m.id, purpose, granted_at: record.grantedAt,
-      evidence_note: evidenceNote, recorded_by: a.userId, created_at: record.grantedAt,
+      id: record.id,
+      branch_id: a.branchId,
+      member_id: m.id,
+      purpose,
+      granted_at: record.grantedAt,
+      evidence_note: evidenceNote,
+      recorded_by: a.userId,
+      created_at: record.grantedAt,
     });
     await audit(context, "consent.granted", "consent", record.id, { purpose });
     return created(context, `/members/${m.id}/assessments`, record);
@@ -94,13 +133,18 @@ async function withdrawConsent(context: Context) {
   if (a.role === "trainer") forbidden("Only the member may withdraw health consent.");
   return context.db.transaction(async () => {
     const item = await context.db.one<{ member_id: string; id: string }>(
-      "SELECT id,member_id FROM forge.consents WHERE id=$1 AND branch_id=$2", [context.params.id, a.branchId]);
+      "SELECT id,member_id FROM forge.consents WHERE id=$1 AND branch_id=$2",
+      [context.params.id, a.branchId],
+    );
     if (!item) missing("Consent not found.");
     await healthMember(context, item.member_id, false, true);
-    const result = await context.db.one(`
+    const result = await context.db.one(
+      `
       UPDATE forge.consents SET withdrawn_at=coalesce(withdrawn_at,now()) WHERE id=$1 AND branch_id=$2
       RETURNING id,withdrawn_at AS "withdrawnAt"
-    `, [item.id, a.branchId]);
+    `,
+      [item.id, a.branchId],
+    );
     await audit(context, "consent.withdrawn", "consent", item.id);
     return result;
   });
@@ -113,10 +157,13 @@ async function createAssessment(context: Context) {
   const assessedOn = input.assessedOn ? day(input.assessedOn, "assessedOn") : gymDay((await branch(context)).timeZone);
   return context.db.transaction(async () => {
     const m = await healthMember(context, context.params.id ?? "", true, true);
-    const consent = await context.db.one<{ id: string }>(`
+    const consent = await context.db.one<{ id: string }>(
+      `
       SELECT id FROM forge.consents WHERE branch_id=$1 AND member_id=$2 AND purpose='assessments' AND withdrawn_at IS NULL
       ORDER BY granted_at DESC,id LIMIT 1 FOR UPDATE
-    `, [a.branchId, m.id]);
+    `,
+      [a.branchId, m.id],
+    );
     if (!consent) conflict("Active assessment consent is required.", "consent-required");
     const assessmentId = id("asm");
     // Normalize through jsonb first so reads return exactly the text PostgreSQL used to return, then encrypt.
@@ -126,11 +173,22 @@ async function createAssessment(context: Context) {
       { branchId: m.branchId, memberId: m.id, assessmentId },
     );
     await insert(context.db, "assessments", {
-      id: assessmentId, branch_id: a.branchId, member_id: m.id, assessed_on: assessedOn, assessor_user_id: a.userId,
-      measures: sealed, notes: null, consent_id: consent.id, created_at: new Date(),
+      id: assessmentId,
+      branch_id: a.branchId,
+      member_id: m.id,
+      assessed_on: assessedOn,
+      assessor_user_id: a.userId,
+      measures: sealed,
+      notes: null,
+      consent_id: consent.id,
+      created_at: new Date(),
     });
     await audit(context, "assessment.created", "assessment", assessmentId, { memberId: m.id });
-    return created(context, `/members/${m.id}/assessments`, { id: assessmentId, assessedOn, disclaimer: healthDisclaimer });
+    return created(context, `/members/${m.id}/assessments`, {
+      id: assessmentId,
+      assessedOn,
+      disclaimer: healthDisclaimer,
+    });
   });
 }
 
@@ -145,33 +203,54 @@ async function memberPortal(context: Context) {
   const b = await branch(context);
   const { id, memberCode, firstName, lastName, phone, email } = m;
   const values = [b.id, id];
-  const invoices = await context.db.rows(`
+  const invoices = await context.db.rows(
+    `
     SELECT i.id,i.number,i.status,i.total_minor::float8 AS "totalMinor",i.currency,
       (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::float8 AS "outstandingMinor"
     FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void' ORDER BY i.issue_date DESC,i.id
-  `, values);
-  const recentAttendance = await context.db.rows(`
+  `,
+    values,
+  );
+  const recentAttendance = await context.db.rows(
+    `
     SELECT id,gym_day AS "gymDay",source FROM forge.attendance WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10
-  `, values);
-  const upcomingBookings = await context.db.rows(`
+  `,
+    values,
+  );
+  const upcomingBookings = await context.db.rows(
+    `
     SELECT b.id,b.class_id AS "classId",c.name AS "className",c.starts_at AS "startsAt",b.status,
       c.delivery_mode AS "deliveryMode",c.meeting_url AS "meetingUrl",c.location
     FROM forge.bookings b JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
     WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now() ORDER BY c.starts_at,b.id
-  `, values);
-  const announcements = await context.db.rows(`
+  `,
+    values,
+  );
+  const announcements = await context.db.rows(
+    `
     SELECT id,title,body FROM forge.announcements WHERE branch_id=$1 AND audience='members'
       AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC
-  `, [b.id]);
+  `,
+    [b.id],
+  );
   const accessStatus = await memberAccess(context, id, gymDay(b.timeZone));
-  return { member: { id, memberCode, firstName, lastName, phone, email, accessStatus, currency: b.currency },
-    memberships: await membershipRows(context, m), invoices, recentAttendance, upcomingBookings, announcements };
+  return {
+    member: { id, memberCode, firstName, lastName, phone, email, accessStatus, currency: b.currency },
+    memberships: await membershipRows(context, m),
+    invoices,
+    recentAttendance,
+    upcomingBookings,
+    announcements,
+    // The branch's IANA zone, so the portal shows class times in branch time.
+    timeZone: b.timeZone,
+  };
 }
 
 async function trainerPortal(context: Context) {
   const a = identify(context);
   if (a.role !== "trainer" || !a.trainerId) forbidden("Trainer portal requires a linked Trainer account.");
-  return context.db.one(`
+  const portal = await context.db.one<Record<string, unknown>>(
+    `
     SELECT $2::text AS "trainerId",
       coalesce((SELECT jsonb_agg(t) FROM (SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS "displayName"
         FROM forge.members m JOIN forge.trainer_assignments a ON a.member_id=m.id AND a.branch_id=m.branch_id
@@ -183,74 +262,145 @@ async function trainerPortal(context: Context) {
         WHERE branch_id=$1 AND assignee_user_id=$3 AND status<>'done' ORDER BY due_on,id) t),'[]') AS "maintenanceTasks",
       coalesce((SELECT jsonb_agg(t) FROM (SELECT id,title,body,audience FROM forge.announcements WHERE branch_id=$1 AND audience IN ('trainers','all_staff')
         AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC,id) t),'[]') AS announcements
-  `, [a.branchId, a.trainerId, a.userId]);
+  `,
+    [a.branchId, a.trainerId, a.userId],
+  );
+  return { ...portal, timeZone: (await branch(context)).timeZone };
 }
 
 const portalRoles = ["trainer", "member"] as const;
 export const portalRoutes: Route[] = [
-  { method: "GET", path: "/members/{id}/workout-plans", access: "session", async handler(context) {
-    const a = identify(context);
-    const m = await healthMember(context, context.params.id ?? "");
-    const items = await context.db.rows(`
+  {
+    method: "GET",
+    path: "/members/{id}/workout-plans",
+    access: "session",
+    async handler(context) {
+      const a = identify(context);
+      const m = await healthMember(context, context.params.id ?? "");
+      const items = await context.db.rows(
+        `
       SELECT p.id,p.title,p.trainer_id AS "trainerId",coalesce((SELECT jsonb_agg(t ORDER BY t."versionNo") FROM
         (SELECT v.id,v.version_no AS "versionNo",v.content::text AS "contentJson",v.published_at IS NOT NULL AS published,
           v.published_at AS "publishedAt",v.created_at AS "createdAt" FROM forge.workout_plan_versions v
           WHERE v.plan_id=p.id AND (NOT $3::bool OR v.published_at IS NOT NULL)) t),'[]') AS versions
       FROM forge.workout_plans p WHERE p.branch_id=$1 AND p.member_id=$2 ORDER BY p.created_at DESC,p.id
-    `, [m.branchId, m.id, a.role === "member"]);
-    return { items, disclaimer: healthDisclaimer };
-  } },
-  { method: "POST", path: "/members/{id}/workout-plans", access: "session", handler: context => writeWorkout(context, true) },
-  { method: "POST", path: "/workout-plans/{id}/versions", access: "session", handler: context => writeWorkout(context, false) },
-  { method: "POST", path: "/workout-plans/{id}/versions/{versionId}/publish", access: "session", handler: publishWorkout },
-  { method: "GET", path: "/members/{id}/consents", access: "session", async handler(context) {
-    const m = await healthMember(context, context.params.id ?? "");
-    const items = await context.db.rows(`
+    `,
+        [m.branchId, m.id, a.role === "member"],
+      );
+      return { items, disclaimer: healthDisclaimer };
+    },
+  },
+  {
+    method: "POST",
+    path: "/members/{id}/workout-plans",
+    access: "session",
+    handler: (context) => writeWorkout(context, true),
+  },
+  {
+    method: "POST",
+    path: "/workout-plans/{id}/versions",
+    access: "session",
+    handler: (context) => writeWorkout(context, false),
+  },
+  {
+    method: "POST",
+    path: "/workout-plans/{id}/versions/{versionId}/publish",
+    access: "session",
+    handler: publishWorkout,
+  },
+  {
+    method: "GET",
+    path: "/members/{id}/consents",
+    access: "session",
+    async handler(context) {
+      const m = await healthMember(context, context.params.id ?? "");
+      const items = await context.db.rows(
+        `
       SELECT id,purpose,evidence_note AS "evidenceNote",granted_at AS "grantedAt",withdrawn_at AS "withdrawnAt"
       FROM forge.consents WHERE branch_id=$1 AND member_id=$2 ORDER BY granted_at DESC,id
-    `, [m.branchId, m.id]);
-    return { items };
-  } },
+    `,
+        [m.branchId, m.id],
+      );
+      return { items };
+    },
+  },
   { method: "POST", path: "/members/{id}/consents", access: "session", handler: grantConsent },
   { method: "POST", path: "/consents/{id}/withdraw", access: "session", handler: withdrawConsent },
-  { method: "GET", path: "/members/{id}/assessments", access: "session", async handler(context) {
-    const m = await healthMember(context, context.params.id ?? "");
-    const active = await context.db.one("SELECT 1 FROM forge.consents WHERE branch_id=$1 AND member_id=$2 AND purpose='assessments' AND withdrawn_at IS NULL LIMIT 1", [m.branchId, m.id]);
-    const rows = await context.db.rows<{
-      id: string; assessedOn: string; assessorUserId: string; measuresJson: string; notes: string | null; consentId: string;
-    }>(`
+  {
+    method: "GET",
+    path: "/members/{id}/assessments",
+    access: "session",
+    async handler(context) {
+      const m = await healthMember(context, context.params.id ?? "");
+      const active = await context.db.one(
+        "SELECT 1 FROM forge.consents WHERE branch_id=$1 AND member_id=$2 AND purpose='assessments' AND withdrawn_at IS NULL LIMIT 1",
+        [m.branchId, m.id],
+      );
+      const rows = await context.db.rows<{
+        id: string;
+        assessedOn: string;
+        assessorUserId: string;
+        measuresJson: string;
+        notes: string | null;
+        consentId: string;
+      }>(
+        `
       SELECT id,assessed_on AS "assessedOn",assessor_user_id AS "assessorUserId",measures::text AS "measuresJson",notes,consent_id AS "consentId"
       FROM forge.assessments WHERE branch_id=$1 AND member_id=$2 AND deleted_at IS NULL ORDER BY assessed_on DESC,id
-    `, [m.branchId, m.id]);
-    const items = rows.map((row) => ({
-      ...row,
-      ...openHealth(row.measuresJson, row.notes, { branchId: m.branchId, memberId: m.id, assessmentId: row.id }),
-    }));
-    return { hasActiveConsent: !!active, disclaimer: healthDisclaimer, items };
-  } },
+    `,
+        [m.branchId, m.id],
+      );
+      const items = rows.map((row) => ({
+        ...row,
+        ...openHealth(row.measuresJson, row.notes, { branchId: m.branchId, memberId: m.id, assessmentId: row.id }),
+      }));
+      return { hasActiveConsent: !!active, disclaimer: healthDisclaimer, items };
+    },
+  },
   { method: "POST", path: "/members/{id}/assessments", access: "session", handler: createAssessment },
   { method: "GET", path: "/portal/member", access: portalRoles, handler: memberPortal },
-  { method: "GET", path: "/portal/member/export", access: portalRoles, async handler(context) {
-    const m = await ownMember(context);
-    await audit(context, "portal.member_exported", "member", m.id);
-    return csvDownload(context, `forge-my-data-${m.memberCode}.csv`, [
-      ["member_code", "first_name", "last_name", "phone", "email", "status"],
-      [m.memberCode, m.firstName, m.lastName, m.phone, m.email, m.status],
-    ]);
-  } },
-  { method: "POST", path: "/portal/member/deletion-request", access: portalRoles, async handler(context) {
-    const a = identify(context);
-    const reason = string((await json(context)).reason, "reason", 500);
-    return context.db.transaction(async () => {
-      const m = await ownMember(context, true);
-      const requestId = id("dsr");
-      await insert(context.db, "deletion_requests", {
-        id: requestId, branch_id: a.branchId, member_id: m.id, requested_by_user_id: a.userId,
-        reason, status: "pending", created_at: new Date(),
+  {
+    method: "GET",
+    path: "/portal/member/export",
+    access: portalRoles,
+    async handler(context) {
+      const m = await ownMember(context);
+      await audit(context, "portal.member_exported", "member", m.id);
+      return csvDownload(context, `forge-my-data-${m.memberCode}.csv`, [
+        ["member_code", "first_name", "last_name", "phone", "email", "status"],
+        [m.memberCode, m.firstName, m.lastName, m.phone, m.email, m.status],
+      ]);
+    },
+  },
+  {
+    method: "POST",
+    path: "/portal/member/deletion-request",
+    access: portalRoles,
+    async handler(context) {
+      const a = identify(context);
+      const reason = string((await json(context)).reason, "reason", 500);
+      return context.db.transaction(async () => {
+        const m = await ownMember(context, true);
+        // F-10 (owner decision): while a request is pending, asking again returns it instead of filing another.
+        const pending = await context.db.one<{ id: string }>(
+          "SELECT id FROM forge.deletion_requests WHERE branch_id=$1 AND member_id=$2 AND status='pending' ORDER BY created_at,id LIMIT 1",
+          [a.branchId, m.id],
+        );
+        if (pending) return context.respond({ id: pending.id, status: "pending" }, 200);
+        const requestId = id("dsr");
+        await insert(context.db, "deletion_requests", {
+          id: requestId,
+          branch_id: a.branchId,
+          member_id: m.id,
+          requested_by_user_id: a.userId,
+          reason,
+          status: "pending",
+          created_at: new Date(),
+        });
+        await audit(context, "member.deletion_requested", "member", m.id);
+        return created(context, "/portal/member", { id: requestId, status: "pending" });
       });
-      await audit(context, "member.deletion_requested", "member", m.id);
-      return created(context, "/portal/member", { id: requestId, status: "pending" });
-    });
-  } },
+    },
+  },
   { method: "GET", path: "/portal/trainer", access: portalRoles, handler: trainerPortal },
 ];

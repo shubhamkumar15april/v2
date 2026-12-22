@@ -9,17 +9,11 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
 import { cn } from "@/shared/lib/utils";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { zonedTimestamp } from "@/shared/lib/zoned-time";
+import { listAuditEvents, type AuditEvent } from "../api/settings";
 
-interface AuditRow {
-  id: string;
-  occurredAt: string;
-  actorUserId: string | null;
-  actorRole: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  metadataJson: string;
-}
+type AuditRow = AuditEvent;
 
 function renderMetadataEntries(raw: string) {
   try {
@@ -49,6 +43,7 @@ function renderMetadataEntries(raw: string) {
 export default function AuditScreen() {
   const demo = isDemoMode();
   const { authenticated, apiFetch } = useSession();
+  const timeZone = useBranchTimeZone();
   const { prefs } = useCustomization();
   const audView = prefs.views.audit;
   const [items, setItems] = useState<AuditRow[]>([]);
@@ -66,12 +61,12 @@ export default function AuditScreen() {
 
   const load = async (cursor?: string | null) => {
     try {
-      const qs = new URLSearchParams();
-      if (entityFilter.trim()) qs.set("entity", entityFilter.trim());
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      if (cursor) qs.set("cursor", cursor);
-      qs.set("limit", String(audView.pageSize));
-      const { data } = await apiFetch<{ items: AuditRow[]; nextCursor: string | null }>(`/api/v1/audit?${qs.toString()}`);
+      const data = await listAuditEvents(apiFetch, {
+        entity: entityFilter,
+        q: debouncedSearch,
+        cursor,
+        limit: audView.pageSize,
+      });
       setItems((prev) => (cursor ? [...prev, ...data.items] : data.items));
       setNextCursor(data.nextCursor);
       setError(null);
@@ -83,12 +78,8 @@ export default function AuditScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    const qs = new URLSearchParams();
-    if (entityFilter.trim()) qs.set("entity", entityFilter.trim());
-    if (debouncedSearch) qs.set("q", debouncedSearch);
-    qs.set("limit", String(audView.pageSize));
-    void apiFetch<{ items: AuditRow[]; nextCursor: string | null }>(`/api/v1/audit?${qs.toString()}`)
-      .then(({ data }) => {
+    void listAuditEvents(apiFetch, { entity: entityFilter, q: debouncedSearch, limit: audView.pageSize })
+      .then((data) => {
         if (!active) return;
         setItems(data.items);
         setNextCursor(data.nextCursor);
@@ -105,9 +96,9 @@ export default function AuditScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Immutable Audit Log" subtitle="Metadata-only operational audit events (zero PII/health data)" />
+        <PageHeader title="Audit log" subtitle="Who did what and when (no personal or health data)" />
         <Card>
-          <CardTitle>Audit Log (Demo)</CardTitle>
+          <CardTitle>Audit log (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
             Append-only PostgreSQL audit logging is active in server mode.
           </p>
@@ -119,12 +110,12 @@ export default function AuditScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Immutable Audit Log"
-        subtitle="Metadata-only operational audit events (zero PII/health data)"
+        title="Audit log"
+        subtitle="Who did what and when (no personal or health data)"
         actions={
           <ViewCustomizer
             sectionKey="audit"
-            title="Audit Log"
+            title="Audit log"
             columns={[
               { id: "actor", label: "Actor role" },
               { id: "entity", label: "Entity reference" },
@@ -148,7 +139,10 @@ export default function AuditScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
@@ -184,7 +178,7 @@ export default function AuditScreen() {
           />
         </div>
 
-        <div tabIndex={0} role="region" aria-label="Immutable audit log table" className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label="Audit log table" className="overflow-x-auto">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead>
               <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
@@ -218,21 +212,21 @@ export default function AuditScreen() {
                   return (
                     <tr key={row.id} className="border-b border-[var(--color-border)]">
                       <td className={cn("pr-3 font-mono text-xs whitespace-nowrap", pad)}>
-                        {row.occurredAt.slice(0, 19).replace("T", " ")}
+                        {zonedTimestamp(row.occurredAt, timeZone)}
                       </td>
-                    {!audView.hiddenColumns.includes("actor") ? (
-                      <td className={cn("pr-3 capitalize", pad)}>{row.actorRole}</td>
-                    ) : null}
-                    <td className={cn("pr-3 font-mono text-xs", pad)}>{row.action}</td>
-                    {!audView.hiddenColumns.includes("entity") ? (
-                      <td className={cn("pr-3", pad)}>
-                        {row.entityType}:{row.entityId.slice(0, 10)}
-                      </td>
-                    ) : null}
-                    {!audView.hiddenColumns.includes("metadata") ? (
-                      <td className={pad}>{renderMetadataEntries(row.metadataJson)}</td>
-                    ) : null}
-                  </tr>
+                      {!audView.hiddenColumns.includes("actor") ? (
+                        <td className={cn("pr-3 capitalize", pad)}>{row.actorRole}</td>
+                      ) : null}
+                      <td className={cn("pr-3 font-mono text-xs", pad)}>{row.action}</td>
+                      {!audView.hiddenColumns.includes("entity") ? (
+                        <td className={cn("pr-3", pad)}>
+                          {row.entityType}:{row.entityId.slice(0, 10)}
+                        </td>
+                      ) : null}
+                      {!audView.hiddenColumns.includes("metadata") ? (
+                        <td className={pad}>{renderMetadataEntries(row.metadataJson)}</td>
+                      ) : null}
+                    </tr>
                   );
                 })
               )}

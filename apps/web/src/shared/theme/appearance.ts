@@ -62,10 +62,10 @@ export interface ThemeAppearance {
 
 export type ThemeAppearanceByMode = Record<ResolvedForgeTheme, ThemeAppearance>;
 
-export const THEME_COLOR_DEFINITIONS = Object.assign(
-  {},
-  ...THEME_COLOR_GROUPS.map(({ colors }) => colors),
-) as Record<ThemeColor, readonly [label: string, light: string, dark: string]>;
+export const THEME_COLOR_DEFINITIONS = Object.assign({}, ...THEME_COLOR_GROUPS.map(({ colors }) => colors)) as Record<
+  ThemeColor,
+  readonly [label: string, light: string, dark: string]
+>;
 
 const COLOR_KEYS = Object.keys(THEME_COLOR_DEFINITIONS) as ThemeColor[];
 export const DEFAULT_GLASS_TRANSPARENCY = 56;
@@ -81,10 +81,7 @@ export function normalizeThemeColor(value: unknown): string | undefined {
   return typeof value === "string" && /^#[\da-f]{6}$/i.test(value) ? value.toUpperCase() : undefined;
 }
 
-export function normalizeThemeAppearance(
-  raw: unknown,
-  fallback: ThemeAppearanceByMode,
-): ThemeAppearanceByMode {
+export function normalizeThemeAppearance(raw: unknown, fallback: ThemeAppearanceByMode): ThemeAppearanceByMode {
   const value = raw as Partial<ThemeAppearanceByMode> | null | undefined;
   const result = { ...fallback };
   for (const mode of ["light", "dark"] as const) {
@@ -98,9 +95,10 @@ export function normalizeThemeAppearance(
     const transparency = profile.transparency;
     result[mode] = {
       colors,
-      transparency: typeof transparency === "number" && Number.isFinite(transparency)
-        ? Math.round(Math.min(100, Math.max(0, transparency)))
-        : undefined,
+      transparency:
+        typeof transparency === "number" && Number.isFinite(transparency)
+          ? Math.round(Math.min(100, Math.max(0, transparency)))
+          : undefined,
     };
   }
   return result;
@@ -115,11 +113,13 @@ export function themeColorProperty(key: ThemeColor): string {
 }
 
 export function themeDefaultsCss(): string {
-  return (["light", "dark"] as const).map((mode) => {
-    const selector = mode === "light" ? ":root" : "html.dark";
-    const colors = COLOR_KEYS.map((key) => `${themeColorProperty(key)}:${defaultThemeColor(key, mode)};`);
-    return `${selector}{${colors.join("")}--glass-transparency:${DEFAULT_GLASS_TRANSPARENCY}%;}`;
-  }).join("");
+  return (["light", "dark"] as const)
+    .map((mode) => {
+      const selector = mode === "light" ? ":root" : "html.dark";
+      const colors = COLOR_KEYS.map((key) => `${themeColorProperty(key)}:${defaultThemeColor(key, mode)};`);
+      return `${selector}{${colors.join("")}--glass-transparency:${DEFAULT_GLASS_TRANSPARENCY}%;}`;
+    })
+    .join("");
 }
 
 function relativeLuminance(hex: string): number {
@@ -141,10 +141,14 @@ export function accentColors(custom: ThemeColors): ThemeColors {
   const accent = custom.accent;
   if (!accent) return {};
   const whiteInk = colorContrast(accent, "#FFFFFF") >= 4.5;
-  const hover = [1, 3, 5].map((index) => {
-    const channel = Number.parseInt(accent.slice(index, index + 2), 16);
-    return Math.round(channel * 0.86 + (whiteInk ? 0 : 255) * 0.14).toString(16).padStart(2, "0");
-  }).join("");
+  const hover = [1, 3, 5]
+    .map((index) => {
+      const channel = Number.parseInt(accent.slice(index, index + 2), 16);
+      return Math.round(channel * 0.86 + (whiteInk ? 0 : 255) * 0.14)
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("");
   return {
     "accent-tint": accent,
     "accent-hover": `#${hover.toUpperCase()}`,

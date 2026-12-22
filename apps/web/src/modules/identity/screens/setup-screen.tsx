@@ -8,6 +8,8 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
+import { completeSetup, getSetupStatus } from "../api/auth";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function SetupScreen() {
   const router = useRouter();
@@ -32,10 +34,9 @@ export default function SetupScreen() {
   useEffect(() => {
     if (demo) return;
     let active = true;
-    void fetch("/api/v1/setup/status", { credentials: "include" })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("Status check failed"))))
-      .then((json: { initialized?: boolean } | null) => {
-        if (active && json) setInitialized(Boolean(json.initialized));
+    void getSetupStatus()
+      .then((status) => {
+        if (active) setInitialized(Boolean(status.initialized));
       })
       .catch(() => {
         if (active) setStatusError("Unable to check server setup status. Verify the Forge server is running.");
@@ -50,22 +51,19 @@ export default function SetupScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/setup", {
-        method: "POST",
-        body: {
-          setupToken: setupToken.trim(),
-          branch: {
-            name: branchName.trim(),
-            timeZone: timeZone.trim(),
-            currency: currency.trim().toUpperCase(),
-            defaultCountryCode: defaultCountryCode.trim(),
-            financialYearStartMonth: Number(fyStartMonth),
-          },
-          owner: {
-            displayName: ownerName.trim(),
-            email: ownerEmail.trim(),
-            password: ownerPassword,
-          },
+      await completeSetup(apiFetch, {
+        setupToken: setupToken.trim(),
+        branch: {
+          name: branchName.trim(),
+          timeZone: timeZone.trim(),
+          currency: currency.trim().toUpperCase(),
+          defaultCountryCode: defaultCountryCode.trim(),
+          financialYearStartMonth: Number(fyStartMonth),
+        },
+        owner: {
+          displayName: ownerName.trim(),
+          email: ownerEmail.trim(),
+          password: ownerPassword,
         },
       });
       router.push("/login");
@@ -95,7 +93,7 @@ export default function SetupScreen() {
   return (
     <div className="mx-auto w-full max-w-xl space-y-6">
       <PageHeader
-        title="Initial Forge Setup"
+        title="Initial Forge setup"
         subtitle="Configure your gym branch, local timezone, currency, and primary Owner account"
       />
 
@@ -127,7 +125,8 @@ export default function SetupScreen() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label htmlFor="setup-token" className="mb-1 block text-sm font-medium">
-                One-time setup token (required)
+                One-time setup token
+                <RequiredMark />
               </label>
               <input
                 id="setup-token"
@@ -141,7 +140,8 @@ export default function SetupScreen() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="branch-name" className="mb-1 block text-sm font-medium">
-                  Branch name (required)
+                  Branch name
+                  <RequiredMark />
                 </label>
                 <input
                   id="branch-name"
@@ -153,7 +153,8 @@ export default function SetupScreen() {
               </div>
               <div>
                 <label htmlFor="branch-tz" className="mb-1 block text-sm font-medium">
-                  IANA Time zone (required)
+                  IANA Time zone
+                  <RequiredMark />
                 </label>
                 <input
                   id="branch-tz"
@@ -202,8 +203,18 @@ export default function SetupScreen() {
                   className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
                 >
                   {[
-                    "January", "February", "March", "April", "May", "June",
-                    "July", "August", "September", "October", "November", "December",
+                    "January",
+                    "February",
+                    "March",
+                    "April",
+                    "May",
+                    "June",
+                    "July",
+                    "August",
+                    "September",
+                    "October",
+                    "November",
+                    "December",
                   ].map((m, idx) => (
                     <option key={m} value={idx + 1}>
                       {idx + 1} — {m}
@@ -216,7 +227,8 @@ export default function SetupScreen() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="owner-name" className="mb-1 block text-sm font-medium">
-                  Owner display name (required)
+                  Owner display name
+                  <RequiredMark />
                 </label>
                 <input
                   id="owner-name"
@@ -228,7 +240,8 @@ export default function SetupScreen() {
               </div>
               <div>
                 <label htmlFor="owner-email" className="mb-1 block text-sm font-medium">
-                  Owner email (required)
+                  Owner email
+                  <RequiredMark />
                 </label>
                 <input
                   id="owner-email"
@@ -266,7 +279,10 @@ export default function SetupScreen() {
             </div>
 
             {error ? (
-              <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]">
+              <p
+                role="alert"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+              >
                 {error}
               </p>
             ) : null}

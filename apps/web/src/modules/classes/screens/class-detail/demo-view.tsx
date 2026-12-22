@@ -8,11 +8,11 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { useDemoStore } from "@/demo/demo-store";
 import { ClassDeliveryCard } from "./shared";
+import { formatDateTime } from "@/shared/lib/format";
 
 export function DemoClassDetailView({ id }: { id: string }) {
   const { state, updateClassDelivery, bookClass, cancelBooking, cancelClass } = useDemoStore();
-  const isDesk =
-    state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
+  const isDesk = state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
@@ -21,7 +21,7 @@ export function DemoClassDetailView({ id }: { id: string }) {
   if (!cls) {
     return (
       <div>
-        <PageHeader title="Class not found" backHref="/classes" backLabel="Classes" />
+        <PageHeader title="Class not found" backHref="/classes" />
       </div>
     );
   }
@@ -29,16 +29,18 @@ export function DemoClassDetailView({ id }: { id: string }) {
   const trainer = state.trainers.find((t) => t.id === cls.trainerId);
   const classBookings = state.bookings.filter((b) => b.classId === cls.id);
   const booked = classBookings.filter((b) => b.status === "booked");
-  const waitlisted = classBookings.filter((b) => b.status === "waitlisted").sort((a, b) => (a.waitlistSeq ?? 0) - (b.waitlistSeq ?? 0));
+  const waitlisted = classBookings
+    .filter((b) => b.status === "waitlisted")
+    .sort((a, b) => (a.waitlistSeq ?? 0) - (b.waitlistSeq ?? 0));
   const skipped = classBookings.filter((b) => b.status === "skipped");
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={cls.name}
-        subtitle={`Trainer: ${trainer?.name ?? "Unassigned"} · ${new Date(cls.startsAt).toLocaleString()} · Capacity ${booked.length}/${cls.capacity}`}
+        subtitle={`Trainer: ${trainer?.name ?? "Unassigned"} · ${formatDateTime(cls.startsAt, state.branch.timeZone)} · Capacity ${booked.length}/${cls.capacity}`}
         backHref="/classes"
-        backLabel="Classes"
+
         actions={
           <div className="flex items-center gap-2">
             <StatusBadge
@@ -55,7 +57,10 @@ export function DemoClassDetailView({ id }: { id: string }) {
       />
 
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm"
+        >
           {feedback}
         </p>
       ) : null}
@@ -65,17 +70,21 @@ export function DemoClassDetailView({ id }: { id: string }) {
         meetingUrl={cls.meetingUrl ?? null}
         location={cls.location ?? null}
         scheduled={isDesk && cls.status === "scheduled"}
-        onSave={isDesk ? (next) => {
-          const res = updateClassDelivery({
-            classId: cls.id,
-            deliveryMode: next.deliveryMode,
-            meetingUrl: next.meetingUrl,
-            location: next.location,
-          });
-          if (!res.ok) return res.error ?? "Failed to update class format.";
-          setFeedback("Class format and meeting link updated.");
-          return null;
-        } : undefined}
+        onSave={
+          isDesk
+            ? (next) => {
+                const res = updateClassDelivery({
+                  classId: cls.id,
+                  deliveryMode: next.deliveryMode,
+                  meetingUrl: next.meetingUrl,
+                  location: next.location,
+                });
+                if (!res.ok) return res.error ?? "Failed to update class format.";
+                setFeedback("Class format and meeting link updated.");
+                return null;
+              }
+            : undefined
+        }
       />
 
       {isDesk && cls.status === "scheduled" ? (
@@ -89,11 +98,13 @@ export function DemoClassDetailView({ id }: { id: string }) {
               className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm text-[var(--color-text-primary)]"
             >
               <option value="">Select member...</option>
-              {state.members.filter((m) => m.status !== "anonymized").map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.firstName} {m.lastName} ({m.memberCode})
-                </option>
-              ))}
+              {state.members
+                .filter((m) => m.status !== "anonymized")
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.firstName} {m.lastName} ({m.memberCode})
+                  </option>
+                ))}
             </select>
             <Button
               type="button"
@@ -103,7 +114,7 @@ export function DemoClassDetailView({ id }: { id: string }) {
                 setFeedback(
                   res.ok && res.data
                     ? `Booking status: ${res.data.status}${res.data.waitlistSeq ? ` (#${res.data.waitlistSeq})` : ""}`
-                    : res.error ?? "Booking failed.",
+                    : (res.error ?? "Booking failed."),
                 );
               }}
             >
@@ -123,16 +134,16 @@ export function DemoClassDetailView({ id }: { id: string }) {
                 <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
                   <span>{m ? `${m.firstName} ${m.lastName}` : b.memberId}</span>
                   {isDesk ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      cancelBooking(b.id);
-                      setFeedback("Booking cancelled; FIFO waitlist evaluated.");
-                    }}
-                    className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
-                  >
-                    Cancel
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cancelBooking(b.id);
+                        setFeedback("Booking cancelled; FIFO waitlist evaluated.");
+                      }}
+                      className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
+                    >
+                      Cancel
+                    </button>
                   ) : null}
                 </li>
               );

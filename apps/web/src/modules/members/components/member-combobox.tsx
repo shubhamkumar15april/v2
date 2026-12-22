@@ -2,8 +2,10 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "@/shared/auth/session-context";
+import { getMember, listMembers } from "../api/members";
 import { isDemoMode } from "@/shared/config/mode";
 import { useDemoStore } from "@/demo/demo-store";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export interface MemberComboboxOption {
   id: string;
@@ -29,30 +31,13 @@ export interface MemberComboboxProps {
   selectedHint?: MemberComboboxOption | null;
 }
 
-interface ServerMemberRow {
-  id: string;
-  memberCode?: string | null;
-  displayName: string;
-  phone?: string | null;
-  accessStatus?: string | null;
-}
-
-interface ServerMemberProfile {
-  id: string;
-  memberCode?: string | null;
-  firstName: string;
-  lastName: string;
-  phone?: string | null;
-  accessStatus?: string | null;
-}
-
 export function MemberCombobox({
   id,
   label,
   value,
   onChange,
   required = false,
-  placeholder = "Search by name, code (FG-0001), or phone…",
+  placeholder = "Search by name, code (M-000001), or phone…",
   disabled = false,
   className = "",
   helperText,
@@ -117,15 +102,15 @@ export function MemberCombobox({
     if (selectedHint?.id === value || cachedById[value]) return;
 
     let cancelled = false;
-    apiFetch<ServerMemberProfile>(`/api/v1/members/${encodeURIComponent(value)}`)
-      .then((res) => {
+    getMember(apiFetch, value)
+      .then((member) => {
         if (cancelled) return;
         const opt: MemberComboboxOption = {
-          id: res.data.id,
-          displayName: `${res.data.firstName} ${res.data.lastName}`.trim() || res.data.id,
-          memberCode: res.data.memberCode ?? null,
-          phone: res.data.phone ?? null,
-          accessStatus: res.data.accessStatus ?? null,
+          id: member.id,
+          displayName: `${member.firstName} ${member.lastName}`.trim() || member.id,
+          memberCode: member.memberCode ?? null,
+          phone: member.phone ?? null,
+          accessStatus: member.accessStatus ?? null,
         };
         setCachedById((prev) => ({ ...prev, [opt.id]: opt }));
       })
@@ -146,16 +131,10 @@ export function MemberCombobox({
     const timer = setTimeout(() => {
       setLoading(true);
       setFetchError(null);
-      const qs = new URLSearchParams();
-      if (query.trim()) {
-        qs.set("q", query.trim());
-      }
-      qs.set("limit", "12");
-
-      apiFetch<{ items: ServerMemberRow[] }>(`/api/v1/members?${qs.toString()}`)
+      listMembers(apiFetch, { q: query.trim(), limit: 12 })
         .then((res) => {
           if (cancelled) return;
-          const mapped: MemberComboboxOption[] = res.data.items.map((item) => ({
+          const mapped: MemberComboboxOption[] = res.items.map((item) => ({
             id: item.id,
             displayName: item.displayName,
             memberCode: item.memberCode ?? null,
@@ -248,9 +227,7 @@ export function MemberCombobox({
         setEditing(true);
         return;
       }
-      setActiveIndex((prev) =>
-        options.length > 0 ? (prev - 1 + options.length) % options.length : 0,
-      );
+      setActiveIndex((prev) => (options.length > 0 ? (prev - 1 + options.length) % options.length : 0));
     } else if (e.key === "Enter" && open && options.length > 0) {
       e.preventDefault();
       const target = options[activeIndex] ?? options[0];
@@ -264,14 +241,14 @@ export function MemberCombobox({
     }
   };
 
-  const activeDescendantId =
-    open && options[activeIndex] ? `${listboxId}-opt-${options[activeIndex].id}` : undefined;
+  const activeDescendantId = open && options[activeIndex] ? `${listboxId}-opt-${options[activeIndex].id}` : undefined;
 
   return (
     <div ref={containerRef} className={`relative ${className}`}>
       <div className="mb-1 flex items-center justify-between gap-2">
         <label htmlFor={inputId} className="block text-sm font-medium text-[var(--color-text)]">
           {label}
+          {required ? <RequiredMark /> : null}
         </label>
         {value && !disabled ? (
           <button
@@ -313,14 +290,10 @@ export function MemberCombobox({
         className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-60"
       />
 
-      {helperText ? (
-        <p className="mt-1 text-xs text-[var(--color-text-muted)]">{helperText}</p>
-      ) : null}
+      {helperText ? <p className="mt-1 text-xs text-[var(--color-text-muted)]">{helperText}</p> : null}
 
       {editing && !open && query.trim().length > 0 && !value ? (
-        <p className="mt-1 text-xs text-[var(--color-danger)]">
-          Pick a member from the dropdown list to select them.
-        </p>
+        <p className="mt-1 text-xs text-[var(--color-danger)]">Pick a member from the dropdown list to select them.</p>
       ) : null}
 
       {open ? (
@@ -331,9 +304,7 @@ export function MemberCombobox({
           className="absolute z-40 mt-1 max-h-64 w-full overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] p-1 shadow-[var(--shadow-md)]"
         >
           {loading ? (
-            <li className="px-3 py-2 text-xs text-[var(--color-text-muted)]">
-              Searching members…
-            </li>
+            <li className="px-3 py-2 text-xs text-[var(--color-text-muted)]">Searching members…</li>
           ) : fetchError ? (
             <li className="px-3 py-2 text-xs text-[var(--color-danger)]">{fetchError}</li>
           ) : options.length === 0 ? (
@@ -363,18 +334,13 @@ export function MemberCombobox({
                   }`}
                 >
                   <div className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-[var(--color-text)]">
-                      {opt.displayName}
-                    </span>
+                    <span className="block truncate font-medium text-[var(--color-text)]">{opt.displayName}</span>
                     <span className="block truncate text-xs text-[var(--color-text-muted)]">
-                      {[opt.memberCode, opt.phone, opt.accessStatus].filter(Boolean).join(" · ") ||
-                        opt.id}
+                      {[opt.memberCode, opt.phone, opt.accessStatus].filter(Boolean).join(" · ") || opt.id}
                     </span>
                   </div>
                   {isSelected ? (
-                    <span className="shrink-0 text-xs font-medium text-[var(--color-accent-text)]">
-                      Selected
-                    </span>
+                    <span className="shrink-0 text-xs font-medium text-[var(--color-accent-text)]">Selected</span>
                   ) : null}
                 </li>
               );

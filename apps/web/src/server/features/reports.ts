@@ -7,6 +7,7 @@ import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
 import { invalid } from "../api/problem";
 import { identify, type Context, type Route } from "../api/context";
+import { analyticsDailyTotals, analyticsEnabled } from "../platform/analytics";
 
 const cashRollup = `
   SELECT coalesce((SELECT sum(amount_minor) FROM forge.payments WHERE branch_id=$1
@@ -21,25 +22,75 @@ async function insights(context: Context) {
   const period = choice(context.query.get("period") || "30d", "period", ["7d", "30d", "90d", "ytd"]);
   const toDay = gymDay(b.timeZone);
   const year = +toDay.slice(0, 4) - (+toDay.slice(5, 7) < b.financialYearStartMonth ? 1 : 0);
-  const fromDay = period === "ytd" ? `${year}-${String(b.financialYearStartMonth).padStart(2, "0")}-01` : addDays(toDay, 1 - parseInt(period));
-  const totals = await context.db.one<{ grossPaymentsMinor: number; refundsMinor: number }>(cashRollup, [b.id, fromDay, toDay, b.timeZone]);
-  const attendanceSeries = await context.db.rows<{ day: string; count: number }>(`
+  const fromDay =
+    period === "ytd"
+      ? `${year}-${String(b.financialYearStartMonth).padStart(2, "0")}-01`
+      : addDays(toDay, 1 - parseInt(period));
+  if (analyticsEnabled("insights")) {
+    // ADR 0009: served from the daily rollups by the analytics service; any failure falls through to SQL.
+    const rollup = await analyticsDailyTotals(identify(context), fromDay, toDay, context.traceId);
+    if (rollup) {
+      return {
+        period,
+        fromDay,
+        toDay,
+        currency: b.currency,
+        grossPaymentsMinor: rollup.grossPaymentsMinor,
+        refundsMinor: rollup.refundsMinor,
+        netCashCollectedMinor: rollup.grossPaymentsMinor - rollup.refundsMinor,
+        netExpensesMinor: rollup.netExpensesMinor,
+        checkInsCount: rollup.checkInsCount,
+        attendanceSeries: rollup.attendanceSeries,
+        source: "payments, refunds, expenses, attendance",
+        limitations: `As recorded in Forge; excludes external bank reconciliation. From analytics rollups refreshed at ${rollup.rolledUpAt}.`,
+      };
+    }
+  }
+  const totals = await context.db.one<{ grossPaymentsMinor: number; refundsMinor: number }>(cashRollup, [
+    b.id,
+    fromDay,
+    toDay,
+    b.timeZone,
+  ]);
+  const attendanceSeries = await context.db.rows<{ day: string; count: number }>(
+    `
     SELECT gym_day AS day,count(*)::int AS count FROM forge.attendance WHERE branch_id=$1 AND gym_day BETWEEN $2 AND $3
     GROUP BY gym_day ORDER BY gym_day
-  `, [b.id, fromDay, toDay]);
+  `,
+    [b.id, fromDay, toDay],
+  );
   const expense = await context.db.one<{ amount: number }>(
     "SELECT coalesce(sum(amount_minor),0)::float8 AS amount FROM forge.expenses WHERE branch_id=$1 AND expense_date BETWEEN $2 AND $3",
-    [b.id, fromDay, toDay]);
+    [b.id, fromDay, toDay],
+  );
   const grossPaymentsMinor = totals?.grossPaymentsMinor ?? 0;
   const refundsMinor = totals?.refundsMinor ?? 0;
-  return { period, fromDay, toDay, currency: b.currency, grossPaymentsMinor, refundsMinor,
-    netCashCollectedMinor: grossPaymentsMinor - refundsMinor, netExpensesMinor: expense?.amount ?? 0,
-    checkInsCount: attendanceSeries.reduce((sum, point) => sum + point.count, 0), attendanceSeries,
-    source: "payments, refunds, expenses, attendance", limitations: "As recorded in Forge; excludes external bank reconciliation." };
+  return {
+    period,
+    fromDay,
+    toDay,
+    currency: b.currency,
+    grossPaymentsMinor,
+    refundsMinor,
+    netCashCollectedMinor: grossPaymentsMinor - refundsMinor,
+    netExpensesMinor: expense?.amount ?? 0,
+    checkInsCount: attendanceSeries.reduce((sum, point) => sum + point.count, 0),
+    attendanceSeries,
+    source: "payments, refunds, expenses, attendance",
+    limitations: "As recorded in Forge; excludes external bank reconciliation.",
+  };
 }
 
 type ReportRow = Record<string, unknown>;
-type Report = { sql: string; values: unknown[]; columns: string[]; keys: string[]; filename: string; extra: ReportRow; array?: string };
+type Report = {
+  sql: string;
+  values: unknown[];
+  columns: string[];
+  keys: string[];
+  filename: string;
+  extra: ReportRow;
+  array?: string;
+};
 
 async function report(context: Context) {
   queryKeys(context, ["from", "to", "format"]);
@@ -60,20 +111,34 @@ async function report(context: Context) {
   let config: Report;
   switch (name) {
     case "cash_summary": {
-      const rollup = await context.db.one<{ grossPaymentsMinor: number; refundsMinor: number }>(cashRollup, [...period, b.timeZone]);
+      const rollup = await context.db.one<{ grossPaymentsMinor: number; refundsMinor: number }>(cashRollup, [
+        ...period,
+        b.timeZone,
+      ]);
       const grossPaymentsMinor = rollup?.grossPaymentsMinor ?? 0;
       const refundsMinor = rollup?.refundsMinor ?? 0;
       config = {
         sql: `SELECT 'payment' AS kind,id,amount_minor::float8 AS "amountMinor",method,received_at AS timestamp,${format === "csv" ? "currency" : "NULL::text AS currency"}
           FROM forge.payments WHERE branch_id=$1 AND received_at >= ($2::timestamp AT TIME ZONE $4)
             AND received_at < (($3::date+1)::timestamp AT TIME ZONE $4)
-          ${format === "csv" ? `UNION ALL SELECT 'refund',id,-amount_minor::float8,reason,created_at,$5::text FROM forge.refunds
-            WHERE branch_id=$1 AND created_at >= ($2::timestamp AT TIME ZONE $4) AND created_at < (($3::date+1)::timestamp AT TIME ZONE $4)` : ""}
+          ${
+            format === "csv"
+              ? `UNION ALL SELECT 'refund',id,-amount_minor::float8,reason,created_at,$5::text FROM forge.refunds
+            WHERE branch_id=$1 AND created_at >= ($2::timestamp AT TIME ZONE $4) AND created_at < (($3::date+1)::timestamp AT TIME ZONE $4)`
+              : ""
+          }
           ORDER BY kind,timestamp,id`,
         values: [...period, b.timeZone, ...(format === "csv" ? [b.currency] : [])],
         columns: ["type", "id", "amount_minor", "currency", "method_or_reason", "timestamp"],
-        keys: ["kind", "id", "amountMinor", "currency", "method", "timestamp"], filename: `forge-cash-summary-${from}.csv`,
-        extra: { ...temporal, currency: b.currency, grossPaymentsMinor, refundsMinor, netCashMinor: grossPaymentsMinor - refundsMinor },
+        keys: ["kind", "id", "amountMinor", "currency", "method", "timestamp"],
+        filename: `forge-cash-summary-${from}.csv`,
+        extra: {
+          ...temporal,
+          currency: b.currency,
+          grossPaymentsMinor,
+          refundsMinor,
+          netCashMinor: grossPaymentsMinor - refundsMinor,
+        },
       };
       break;
     }
@@ -83,61 +148,121 @@ async function report(context: Context) {
           (i.total_minor-a.net)::float8 AS "outstandingMinor",i.currency FROM forge.invoices i
           CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a
           WHERE i.branch_id=$1 AND i.status<>'void' AND i.total_minor>a.net ORDER BY i.due_date,i.id`,
-        values: [b.id], columns: ["invoice_number", "member_id", "due_date", "total_minor", "outstanding_minor", "currency"],
+        values: [b.id],
+        columns: ["invoice_number", "member_id", "due_date", "total_minor", "outstanding_minor", "currency"],
         keys: ["number", "memberId", "dueDate", "totalMinor", "outstandingMinor", "currency"],
-        filename: "forge-outstanding-balances.csv", extra: { timeZone: b.timeZone, currency: b.currency },
+        filename: "forge-outstanding-balances.csv",
+        extra: { timeZone: b.timeZone, currency: b.currency },
       };
       break;
     case "lead_funnel": {
-      const counts = await context.db.one<{ count: number }>("SELECT count(*)::int AS count FROM forge.lead_activities WHERE branch_id=$1", [b.id]);
-      config = { sql: "SELECT stage,count(*)::int AS count FROM forge.leads WHERE branch_id=$1 GROUP BY stage ORDER BY stage",
-        values: [b.id], columns: ["stage", "count"], keys: ["stage", "count"], filename: `forge-lead-funnel-${from}-to-${to}.csv`,
-        extra: { activitiesCount: counts?.count ?? 0 }, array: "stages" };
+      // F-16 (owner decision): leads created and activities logged inside the From–To window (branch-local days),
+      // like the other reports. Each lead is counted at its current stage.
+      const counts = await context.db.one<{ count: number }>(
+        `SELECT count(*)::int AS count FROM forge.lead_activities WHERE branch_id=$1
+          AND occurred_at >= ($2::timestamp AT TIME ZONE $4) AND occurred_at < (($3::date+1)::timestamp AT TIME ZONE $4)`,
+        [...period, b.timeZone],
+      );
+      config = {
+        sql: `SELECT stage,count(*)::int AS count FROM forge.leads WHERE branch_id=$1
+          AND created_at >= ($2::timestamp AT TIME ZONE $4) AND created_at < (($3::date+1)::timestamp AT TIME ZONE $4)
+          GROUP BY stage ORDER BY stage`,
+        values: [...period, b.timeZone],
+        columns: ["stage", "count"],
+        keys: ["stage", "count"],
+        filename: `forge-lead-funnel-${from}-to-${to}.csv`,
+        extra: { activitiesCount: counts?.count ?? 0 },
+        array: "stages",
+      };
       break;
     }
     case "membership_status":
-      config = { sql: `SELECT id,member_code AS "memberCode",first_name||' '||last_name AS name,
+      config = {
+        sql: `SELECT id,member_code AS "memberCode",first_name||' '||last_name AS name,
         forge.member_access_status(branch_id,id,$2) AS "accessStatus" FROM forge.members
         WHERE branch_id=$1 AND status<>'anonymized' ORDER BY member_code,id`,
-        values: [b.id, today], columns: ["member_code", "member_name", "access_status"], keys: ["memberCode", "name", "accessStatus"],
-        filename: `forge-membership-status-${today}.csv`, extra: { timeZone: b.timeZone, asOf: today } };
+        values: [b.id, today],
+        columns: ["member_code", "member_name", "access_status"],
+        keys: ["memberCode", "name", "accessStatus"],
+        filename: `forge-membership-status-${today}.csv`,
+        extra: { timeZone: b.timeZone, asOf: today },
+      };
       break;
     case "renewals":
-      config = { sql: `SELECT s.id AS "membershipId",m.id AS "memberId",m.member_code AS "memberCode",
+      config = {
+        sql: `SELECT s.id AS "membershipId",m.id AS "memberId",m.member_code AS "memberCode",
         m.first_name||' '||m.last_name AS "memberName",s.end_date AS "endDate",s.status
         FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
         WHERE s.branch_id=$1 AND m.status<>'anonymized' AND s.status IN ('active','expired')
-          AND s.cancel_effective_date IS NULL AND s.end_date BETWEEN $2 AND $3 ORDER BY s.end_date,s.id`,
-        values: [b.id, addDays(today, -14), addDays(today, 14)], columns: ["member_code", "member_name", "end_date", "status"],
-        keys: ["memberCode", "memberName", "endDate", "status"], filename: `forge-renewals-${today}.csv`, extra: { timeZone: b.timeZone } };
+          AND s.cancel_effective_date IS NULL
+          AND s.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+        ORDER BY s.end_date,s.id`,
+        values: [b.id, today],
+        columns: ["member_code", "member_name", "end_date", "status"],
+        keys: ["memberCode", "memberName", "endDate", "status"],
+        filename: `forge-renewals-${today}.csv`,
+        extra: { timeZone: b.timeZone },
+      };
       break;
     case "attendance":
-      config = { sql: `SELECT a.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS "memberName",
+      config = {
+        sql: `SELECT a.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS "memberName",
         a.gym_day AS "gymDay",a.source,a.checked_in_at AS "checkedInAt"
         FROM forge.attendance a JOIN forge.members m ON m.id=a.member_id AND m.branch_id=a.branch_id
         WHERE a.branch_id=$1 AND a.gym_day BETWEEN $2 AND $3 ORDER BY a.checked_in_at DESC,a.id`,
-        values: period, columns: ["member_code", "member_name", "gym_day", "source", "checked_in_at"],
+        values: period,
+        columns: ["member_code", "member_name", "gym_day", "source", "checked_in_at"],
         keys: ["memberCode", "memberName", "gymDay", "source", "checkedInAt"],
-        filename: `forge-attendance-${from}-to-${to}.csv`, extra: temporal };
+        filename: `forge-attendance-${from}-to-${to}.csv`,
+        extra: temporal,
+      };
       break;
     case "class_bookings":
-      config = { sql: `SELECT b.id,c.name AS "className",c.starts_at AS "startsAt",m.member_code AS "memberCode",
+      config = {
+        sql: `SELECT b.id,c.name AS "className",c.starts_at AS "startsAt",m.member_code AS "memberCode",
         m.first_name||' '||m.last_name AS "memberName",b.status FROM forge.bookings b
         JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
         JOIN forge.members m ON m.id=b.member_id AND m.branch_id=b.branch_id
         WHERE b.branch_id=$1 AND c.starts_at >= ($2::timestamp AT TIME ZONE $4)
           AND c.starts_at < (($3::date+1)::timestamp AT TIME ZONE $4) ORDER BY c.starts_at,b.id`,
-        values: [...period, b.timeZone], columns: ["class_name", "starts_at", "member_code", "member_name", "status"],
+        values: [...period, b.timeZone],
+        columns: ["class_name", "starts_at", "member_code", "member_name", "status"],
         keys: ["className", "startsAt", "memberCode", "memberName", "status"],
-        filename: `forge-class-bookings-${from}-to-${to}.csv`, extra: temporal };
+        filename: `forge-class-bookings-${from}-to-${to}.csv`,
+        extra: temporal,
+      };
       break;
     case "expenses":
-      config = { sql: `SELECT id,category,amount_minor::float8 AS "amountMinor",currency,expense_date AS "expenseDate",
+      config = {
+        sql: `SELECT id,category,amount_minor::float8 AS "amountMinor",currency,expense_date AS "expenseDate",
         supplier,reference,reverses_expense_id AS "reversesExpenseId",reversal_reason AS "reversalReason"
         FROM forge.expenses WHERE branch_id=$1 AND expense_date BETWEEN $2 AND $3 ORDER BY expense_date,id`,
-        values: period, columns: ["id", "category", "amount_minor", "currency", "expense_date", "supplier", "reference", "reverses_expense_id", "reversal_reason"],
-        keys: ["id", "category", "amountMinor", "currency", "expenseDate", "supplier", "reference", "reversesExpenseId", "reversalReason"],
-        filename: `forge-expenses-${from}-to-${to}.csv`, extra: { timeZone: b.timeZone, currency: b.currency } };
+        values: period,
+        columns: [
+          "id",
+          "category",
+          "amount_minor",
+          "currency",
+          "expense_date",
+          "supplier",
+          "reference",
+          "reverses_expense_id",
+          "reversal_reason",
+        ],
+        keys: [
+          "id",
+          "category",
+          "amountMinor",
+          "currency",
+          "expenseDate",
+          "supplier",
+          "reference",
+          "reversesExpenseId",
+          "reversalReason",
+        ],
+        filename: `forge-expenses-${from}-to-${to}.csv`,
+        extra: { timeZone: b.timeZone, currency: b.currency },
+      };
       break;
     default:
       invalid("Unknown report.");
@@ -167,15 +292,22 @@ async function report(context: Context) {
       TO STDOUT WITH (FORMAT CSV, HEADER TRUE, FORCE_QUOTE *)`);
     return new Response(stream, { headers });
   }
-  const aggregate = name === "expenses" ? ",'netExpensesMinor',coalesce(sum(r.\"amountMinor\"),0)"
-    : name === "outstanding_balances" ? ",'totalOutstandingMinor',coalesce(sum(r.\"outstandingMinor\"),0)" : "";
-  const row = await context.db.one<{ response: string; count: number }>(`
+  const aggregate =
+    name === "expenses"
+      ? ",'netExpensesMinor',coalesce(sum(r.\"amountMinor\"),0)"
+      : name === "outstanding_balances"
+        ? ",'totalOutstandingMinor',coalesce(sum(r.\"outstandingMinor\"),0)"
+        : "";
+  const row = await context.db.one<{ response: string; count: number }>(
+    `
     WITH full_rows AS (${config.sql}),
          capped AS (SELECT * FROM full_rows LIMIT 2000)
     SELECT (jsonb_build_object('${config.array ?? "rows"}',coalesce((SELECT jsonb_agg(
       ${name === "cash_summary" ? "to_jsonb(c)-'currency'" : "to_jsonb(c)"}) FROM capped c),'[]')${aggregate}) || $${config.values.length + 1}::jsonb)::text AS response,
       count(*)::int AS count FROM full_rows r
-  `, [...config.values, JSON.stringify({ report: name, ...config.extra })]);
+  `,
+    [...config.values, JSON.stringify({ report: name, ...config.extra })],
+  );
   await audit(context, "report.exported", "report", name, { format, rowCount: row?.count ?? 0 });
   const headers = new Headers(context.headers);
   headers.set("Content-Type", "application/json");
@@ -184,14 +316,22 @@ async function report(context: Context) {
 
 export const reportRoutes: Route[] = [
   { method: "GET", path: "/insights/summary", access: management, handler: insights },
-  { method: "GET", path: "/insights/attention-list", access: management, async handler(context) {
-    const b = await branch(context);
-    return context.db.one(`
+  {
+    method: "GET",
+    path: "/insights/attention-list",
+    access: management,
+    async handler(context) {
+      const b = await branch(context);
+      return context.db.one(
+        `
       SELECT 'Rule-based operational attention checklist (no AI/ML predictions)' AS "ruleLabel",
         (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status<>'done' AND due_on<$2) AS "overdueMaintenanceCount",
         (SELECT count(*)::int FROM forge.reconciliation_incidents WHERE branch_id=$1 AND status='open') AS "openReconciliationIncidentsCount",
         (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on<=$2 AND stage NOT IN ('won','lost')) AS "dueLeadFollowUpsCount"
-    `, [b.id, gymDay(b.timeZone)]);
-  } },
+    `,
+        [b.id, gymDay(b.timeZone)],
+      );
+    },
+  },
   { method: "GET", path: "/reports/{name}", access: management, handler: report },
 ];

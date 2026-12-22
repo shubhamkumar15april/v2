@@ -5,12 +5,12 @@ import {
   CommandCenterView,
   type ActivityFeedItem,
   type AttentionItem,
-  type RevenuePoint,
+  type CheckInPoint,
   type ScheduleItem,
   type WeeklyAttendanceDay,
 } from "../../components/command-center";
 import { useDemoStore } from "@/demo/demo-store";
-import { diffDaysIso, formatMoneyMinor } from "@/shared/lib/format";
+import { diffDaysIso, formatMoneyMinor, formatDate, formatTime } from "@/shared/lib/format";
 import { formatRelativeMinutes, useHydratedNowMs, buildWeeklyAttendance } from "./shared";
 
 export function DemoOverviewView() {
@@ -21,16 +21,10 @@ export function DemoOverviewView() {
 
   const activeMembers = state.members.filter((m) => getDerivedMemberStatus(m.id) === "active").length;
   const checkInsToday = state.attendance.filter((a) => a.gymDay === today).length;
-  const openInvoices = state.invoices.filter(
-    (inv) => inv.status !== "void" && getInvoiceOutstandingMinor(inv.id) > 0,
-  );
-  const totalOutstandingMinor = openInvoices.reduce(
-    (sum, inv) => sum + getInvoiceOutstandingMinor(inv.id),
-    0,
-  );
+  const openInvoices = state.invoices.filter((inv) => inv.status !== "void" && getInvoiceOutstandingMinor(inv.id) > 0);
+  const totalOutstandingMinor = openInvoices.reduce((sum, inv) => sum + getInvoiceOutstandingMinor(inv.id), 0);
   const monthlyRevenueMinor =
-    state.payments.reduce((s, p) => s + p.amountMinor, 0) -
-    state.refunds.reduce((s, r) => s + r.amountMinor, 0);
+    state.payments.reduce((s, p) => s + p.amountMinor, 0) - state.refunds.reduce((s, r) => s + r.amountMinor, 0);
 
   const renewalsDue = state.memberships.filter((enr) => {
     if (enr.status === "cancelled" || enr.status === "expired") return false;
@@ -40,31 +34,18 @@ export function DemoOverviewView() {
 
   const upcomingClasses = state.classes.filter((c) => c.status !== "cancelled");
 
-  const revenueSeries: RevenuePoint[] = useMemo(() => {
+  const checkInSeries: CheckInPoint[] = useMemo(() => {
     const byDay = new Map<string, number>();
-    for (const p of state.payments) {
-      const day = p.receivedAt.slice(5, 10);
-      byDay.set(day, (byDay.get(day) ?? 0) + p.amountMinor);
-    }
-    return Array.from(byDay.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([label, total]) => ({
-        label,
-        revenueMinor: total,
-        membershipSalesMinor: Math.round(total * 0.65),
-        renewalsMinor: Math.round(total * 0.25),
-        personalTrainingMinor: Math.round(total * 0.1),
-      }));
-  }, [state.payments]);
+    for (const a of state.attendance) byDay.set(a.gymDay, (byDay.get(a.gymDay) ?? 0) + 1);
+    return Array.from(byDay, ([day, count]) => ({ day, count }));
+  }, [state.attendance]);
 
   const weeklyAttendance: WeeklyAttendanceDay[] = useMemo(() => {
     const dayCounts = new Map<string, number>();
     for (const a of state.attendance) {
       dayCounts.set(a.gymDay, (dayCounts.get(a.gymDay) ?? 0) + 1);
     }
-    return buildWeeklyAttendance(
-      Array.from(dayCounts.entries()).map(([day, count]) => ({ day, count })),
-    );
+    return buildWeeklyAttendance(Array.from(dayCounts.entries()).map(([day, count]) => ({ day, count })));
   }, [state.attendance]);
 
   const trainerById = new Map(state.trainers.map((t) => [t.id, t.name]));
@@ -90,11 +71,11 @@ export function DemoOverviewView() {
 
   const todaySchedule: ScheduleItem[] = upcomingClasses.slice(0, 4).map((cls) => ({
     id: cls.id,
-    timeLabel: cls.startsAt.slice(11, 16),
+    timeLabel: formatTime(cls.startsAt, state.branch.timeZone),
     name: cls.name,
     bookedCount: state.bookings.filter((b) => b.classId === cls.id && b.status === "booked").length,
     capacity: cls.capacity,
-    trainerName: cls.trainerId ? trainerById.get(cls.trainerId) ?? null : null,
+    trainerName: cls.trainerId ? (trainerById.get(cls.trainerId) ?? null) : null,
   }));
 
   const activityFeed: ActivityFeedItem[] = [
@@ -105,8 +86,8 @@ export function DemoOverviewView() {
         id: a.id,
         timeAgo: formatRelativeMinutes(a.checkedInAt, nowMs),
         title: `${memberName} checked in`,
-        detail: `Gym day ${a.gymDay}`,
-        href: m ? `/members/${m.id}` : "/attendance",
+        detail: `Today, ${formatDate(a.gymDay)}`,
+        href: m ? `/members/view?id=${m.id}` : "/attendance",
       };
     }),
     ...state.payments.slice(0, 3).map((p) => ({
@@ -122,9 +103,7 @@ export function DemoOverviewView() {
     const q = quickQuery.trim().toLowerCase();
     if (q.length < 2) return [];
     return state.members
-      .filter((m) =>
-        `${m.firstName} ${m.lastName} ${m.memberCode} ${m.phone ?? ""}`.toLowerCase().includes(q),
-      )
+      .filter((m) => `${m.firstName} ${m.lastName} ${m.memberCode} ${m.phone ?? ""}`.toLowerCase().includes(q))
       .slice(0, 5)
       .map((m) => ({
         id: m.id,
@@ -149,7 +128,7 @@ export function DemoOverviewView() {
       checkInsToday={checkInsToday}
       attendanceTrendLabel="Today"
       attendanceTrendPositive={checkInsToday > 0 ? true : null}
-      attendanceContext={`Gym day ${today}`}
+      attendanceContext={`Today, ${formatDate(today)}`}
       monthlyRevenueMinor={monthlyRevenueMinor}
       revenueTrendLabel="Collected"
       revenueTrendPositive={true}
@@ -160,7 +139,7 @@ export function DemoOverviewView() {
       outstandingContext="Pending member invoices"
       renewalsDueCount={renewalsDue.length}
       paymentIssuesCount={openInvoices.length}
-      revenueSeries={revenueSeries}
+      checkInSeries={checkInSeries}
       attentionItems={attentionItems}
       todaySchedule={todaySchedule}
       weeklyAttendance={weeklyAttendance}

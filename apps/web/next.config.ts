@@ -1,59 +1,32 @@
 import type { NextConfig } from "next";
+import { securityHeaderRules } from "./security-headers";
 
 const isDev = process.env.NODE_ENV !== "production";
 
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'self'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "object-src 'none'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  "style-src 'self' 'unsafe-inline'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "connect-src 'self'",
-  "worker-src 'self'",
-].join("; ");
-
-const BASE_SECURITY_HEADERS = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
-  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
-  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
-];
+/**
+ * FORGE_RENDER_MODE (ADR 0005): `server` (default) builds the SSR app with the legacy BFF route handlers (OpenNext
+ * on Cloudflare, or the Docker image); `static` builds a plain export to `out/` served by Cloudflare static assets,
+ * with `/api/*` sent to the Forge API by the Worker. Route handlers are `.ts` files, so static mode compiles `.tsx`
+ * pages only (two extensions: Next 16 serializes a one-item list to a string and fails), and headers come from public/_headers (generated from the same security-headers.ts).
+ */
+const renderMode = process.env.FORGE_RENDER_MODE === "static" ? "static" : "server";
 
 const nextConfig: NextConfig = {
   ...(process.env.FORGE_NEXT_DIST_DIR ? { distDir: process.env.FORGE_NEXT_DIST_DIR } : {}),
   // Docker image (infra/docker/Dockerfile.web) only; OpenNext/Cloudflare and dev builds are unaffected.
-  ...(process.env.FORGE_NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
+  ...(renderMode === "server" && process.env.FORGE_NEXT_OUTPUT === "standalone"
+    ? { output: "standalone" as const }
+    : {}),
+  ...(renderMode === "static"
+    ? { output: "export" as const, pageExtensions: ["tsx", "jsx"], images: { unoptimized: true } }
+    : {
+        async headers() {
+          return securityHeaderRules(isDev);
+        },
+      }),
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   reactStrictMode: true,
   poweredByHeader: false,
-  async headers() {
-    return [
-      {
-        source: "/(.*)",
-        headers: BASE_SECURITY_HEADERS,
-      },
-      {
-        source: "/sw.js",
-        headers: [
-          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
-          { key: "Service-Worker-Allowed", value: "/" },
-        ],
-      },
-      {
-        source: "/((?!_next/static|_next/image|icons|manifest\\.webmanifest|sw\\.js|offline).*)",
-        headers: [
-          { key: "Cache-Control", value: "no-store, no-cache, must-revalidate, private" },
-          { key: "Pragma", value: "no-cache" },
-        ],
-      },
-    ];
-  },
 };
 
 export default nextConfig;

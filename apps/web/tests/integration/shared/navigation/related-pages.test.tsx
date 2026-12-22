@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import React from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+
+let pathname = "/attendance";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), prefetch: vi.fn() }),
+  usePathname: () => pathname,
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { SessionProvider } from "@/shared/auth/session-context";
+import { DemoStoreProvider } from "@/demo/demo-store";
+import { PageHeader } from "@/shared/layout/page-header";
+
+async function renderHeader(at: string, props: { relatedTo?: string } = {}, providers = true) {
+  pathname = at;
+  const header = <PageHeader title="Page" {...props} />;
+  render(
+    providers ? (
+      <SessionProvider>
+        <DemoStoreProvider>{header}</DemoStoreProvider>
+      </SessionProvider>
+    ) : (
+      header
+    ),
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+describe("Related links under the page title (demo, owner)", () => {
+  const originalMode = process.env.NEXT_PUBLIC_FORGE_MODE;
+
+  beforeAll(() => {
+    if (typeof window.matchMedia !== "function") {
+      Object.defineProperty(window, "matchMedia", {
+        writable: true,
+        value: vi.fn().mockImplementation((query: string) => ({
+          matches: false,
+          media: query,
+          onchange: null,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+          addListener: vi.fn(),
+          removeListener: vi.fn(),
+          dispatchEvent: vi.fn(),
+        })),
+      });
+    }
+  });
+
+  beforeEach(() => {
+    process.env.NEXT_PUBLIC_FORGE_MODE = "demo";
+    window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+    if (originalMode === undefined) delete process.env.NEXT_PUBLIC_FORGE_MODE;
+    else process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
+  });
+
+  it("links Attendance to the other door-access pages", async () => {
+    await renderHeader("/attendance");
+    const related = screen.getByRole("navigation", { name: "Related pages" });
+    expect(within(related).getByRole("link", { name: "Integrations" })).toHaveAttribute(
+      "href",
+      "/settings/integrations",
+    );
+    expect(within(related).getByRole("link", { name: "Needs attention" })).toHaveAttribute(
+      "href",
+      "/members?tab=issues",
+    );
+  });
+
+  it("uses the tab a Members page passes", async () => {
+    await renderHeader("/members", { relatedTo: "/members?tab=issues" });
+    const related = screen.getByRole("navigation", { name: "Related pages" });
+    expect(within(related).getByRole("link", { name: "Attendance" })).toHaveAttribute("href", "/attendance");
+  });
+
+  it("shows nothing on pages outside a workflow, or without a signed-in role", async () => {
+    await renderHeader("/overview");
+    expect(screen.queryByRole("navigation", { name: "Related pages" })).not.toBeInTheDocument();
+    cleanup();
+    await renderHeader("/attendance", {}, false);
+    expect(screen.queryByRole("navigation", { name: "Related pages" })).not.toBeInTheDocument();
+  });
+});

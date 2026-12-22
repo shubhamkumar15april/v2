@@ -8,7 +8,10 @@ import { Button } from "@/shared/ui/button";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { listInvoices } from "@/modules/billing";
+import { listBiometricMappings, resyncBiometricMapping } from "@/modules/biometrics";
+import { listDeletionRequests } from "../../api/members";
 
 /* -------------------------------------------------------------------------- */
 /* 5. HANDLE MEMBER ISSUES                                                    */
@@ -28,7 +31,7 @@ interface DeletionRequestRow {
   id: string;
   memberId: string;
   status: string;
-  reason: string;
+  reason: string | null;
   createdAt: string;
 }
 
@@ -44,7 +47,16 @@ export function MemberIssuesPanel({
   const { state: demoState, getInvoiceOutstandingMinor } = useDemoStore();
 
   const [serverOverdueInvoices, setServerOverdueInvoices] = useState<
-    { id: string; number: string; memberId: string; memberName: string; memberCode: string; outstandingMinor: number; currency: string; dueDate: string }[]
+    {
+      id: string;
+      number: string;
+      memberId: string;
+      memberName: string;
+      memberCode: string;
+      outstandingMinor: number;
+      currency: string;
+      dueDate: string;
+    }[]
   >([]);
   const [failedBio, setFailedBio] = useState<BioFailedMapping[]>([]);
   const [deletionRequests, setDeletionRequests] = useState<DeletionRequestRow[]>([]);
@@ -81,21 +93,23 @@ export function MemberIssuesPanel({
     if (demo || !authenticated) return;
     let active = true;
     void Promise.all([
-      apiFetch<{ items: { id: string; number: string; memberId: string; memberName: string; memberCode: string; outstandingMinor: number; currency: string; dueDate: string }[] }>(
-        "/api/v1/invoices?status=outstanding&limit=20",
-      ),
+      listInvoices(apiFetch, { status: "outstanding", limit: 20 }),
       isManagement
-        ? apiFetch<{ items: BioFailedMapping[] }>("/api/v1/integrations/biometrics/mappings").catch(() => ({ data: { items: [] as BioFailedMapping[] } }))
-        : Promise.resolve({ data: { items: [] as BioFailedMapping[] } }),
+        ? listBiometricMappings(apiFetch).catch(() => [] as BioFailedMapping[])
+        : Promise.resolve([] as BioFailedMapping[]),
       isOwner
-        ? apiFetch<{ items: DeletionRequestRow[] }>("/api/v1/members/deletion-requests?limit=20").catch(() => ({ data: { items: [] as DeletionRequestRow[] } }))
-        : Promise.resolve({ data: { items: [] as DeletionRequestRow[] } }),
+        ? listDeletionRequests(apiFetch, 20).catch(() => [] as DeletionRequestRow[])
+        : Promise.resolve([] as DeletionRequestRow[]),
     ])
-      .then(([invRes, bioRes, delRes]) => {
+      .then(([invoicePage, mappings, deletionRequests]) => {
         if (!active) return;
-        setServerOverdueInvoices(invRes.data.items.filter((i) => i.outstandingMinor > 0));
-        setFailedBio(bioRes.data.items.filter((mp) => mp.syncStatus === "failed"));
-        setDeletionRequests(delRes.data.items.filter((r) => r.status === "pending"));
+        setServerOverdueInvoices(
+          invoicePage.items
+            .filter((i) => i.outstandingMinor > 0)
+            .map((i) => ({ ...i, memberName: i.memberName ?? "", memberCode: i.memberCode ?? "" })),
+        );
+        setFailedBio(mappings.filter((mp) => mp.syncStatus === "failed"));
+        setDeletionRequests(deletionRequests.filter((r) => r.status === "pending"));
         setError(null);
       })
       .catch((err) => {
@@ -113,9 +127,7 @@ export function MemberIssuesPanel({
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/integrations/biometrics/mappings/${encodeURIComponent(mappingId)}/resync`, {
-        method: "POST",
-      });
+      await resyncBiometricMapping(apiFetch, mappingId);
       setFeedback("Biometric device sync retried.");
       setIssuesTick((t) => t + 1);
     } catch (err) {
@@ -128,12 +140,18 @@ export function MemberIssuesPanel({
   return (
     <div className="space-y-5">
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs font-medium text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs font-medium text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-2.5 text-xs font-medium text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-2.5 text-xs font-medium text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -146,7 +164,7 @@ export function MemberIssuesPanel({
               <AlertTriangle className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>
-              <CardTitle className="text-base">Unpaid Balances & Fee Issues</CardTitle>
+              <CardTitle className="text-base">Unpaid balances & fee issues</CardTitle>
               <p className="text-xs text-[var(--color-text-secondary)]">
                 Resolve open dues with immediate fee collection or inspect member ledger notes.
               </p>
@@ -172,10 +190,10 @@ export function MemberIssuesPanel({
                     onClick={() => onOpenAccount(inv.memberId)}
                     className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
                   >
-                    {inv.memberName}
+                    {inv.memberName} ({inv.memberCode})
                   </button>
                   <p className="text-xs text-[var(--color-text-secondary)]">
-                    {inv.memberCode} · Invoice {inv.number} · Due {inv.dueDate}
+                    {inv.memberCode} · Invoice {inv.number} · Due {formatDate(inv.dueDate)}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -201,13 +219,16 @@ export function MemberIssuesPanel({
                 <Fingerprint className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <CardTitle className="text-base">Biometric Door Access Issues</CardTitle>
+                <CardTitle className="text-base">Biometric door access issues</CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   Members with failed terminal synchronization needing retry or credential inspection.
                 </p>
               </div>
             </div>
-            <Link href="/settings/integrations" className="text-xs font-medium text-[var(--color-accent-text)] hover:underline">
+            <Link
+              href="/settings/integrations"
+              className="text-xs font-medium text-[var(--color-accent-text)] hover:underline"
+            >
               Biometric console →
             </Link>
           </div>
@@ -255,7 +276,7 @@ export function MemberIssuesPanel({
                 <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               </span>
               <div>
-                <CardTitle className="text-base">Privacy & Deletion Requests</CardTitle>
+                <CardTitle className="text-base">Privacy & deletion requests</CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   Pending member erasure requests requiring Owner review on the member profile.
                 </p>
@@ -279,7 +300,7 @@ export function MemberIssuesPanel({
                     </p>
                   </div>
                   <Button asChild size="sm" variant="secondary">
-                    <Link href={`/members/${req.memberId}`}>Review & action →</Link>
+                    <Link href={`/members/view?id=${req.memberId}`}>Review & action →</Link>
                   </Button>
                 </div>
               ))}

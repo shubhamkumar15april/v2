@@ -1,11 +1,14 @@
 "use client";
 
-import React, { use, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
+import { WithQueryId } from "@/shared/routing/query-id";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { getMemberHistory } from "../api/members";
+import { formatStatus, formatDate } from "@/shared/lib/format";
 
 interface ServerHistoryResponse {
   memberships: { id: string; startDate: string; endDate: string; status: string }[];
@@ -20,8 +23,8 @@ function ServerMemberHistoryView({ id }: { id: string }) {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void apiFetch<ServerHistoryResponse>(`/api/v1/members/${id}/history`)
-      .then(({ data }) => {
+    void getMemberHistory(apiFetch, id)
+      .then((data) => {
         if (active) setHistory(data);
       })
       .catch((err) => {
@@ -34,8 +37,17 @@ function ServerMemberHistoryView({ id }: { id: string }) {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Membership & Event History" subtitle={`Member #${id.slice(0, 8)}`} backHref={`/members/${id}`} backLabel="Member profile" />
-      {error ? <p role="alert" className="rounded bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">{error}</p> : null}
+      <PageHeader
+        title="Membership & event history"
+        subtitle={`Member #${id.slice(0, 8)}`}
+        backHref={`/members/view?id=${id}`}
+        backLabel="Member profile"
+      />
+      {error ? (
+        <p role="alert" className="rounded bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          {error}
+        </p>
+      ) : null}
 
       <Card>
         <CardTitle>Memberships</CardTitle>
@@ -46,7 +58,7 @@ function ServerMemberHistoryView({ id }: { id: string }) {
             {history.memberships.map((m) => (
               <li key={m.id} className="flex justify-between rounded bg-[var(--color-bg-subtle)] p-2.5">
                 <span className="tabular-nums">
-                  {m.startDate} → {m.endDate}
+                  {formatDate(m.startDate)} → {formatDate(m.endDate)}
                 </span>
                 <span className="font-medium capitalize">{m.status}</span>
               </li>
@@ -64,7 +76,7 @@ function ServerMemberHistoryView({ id }: { id: string }) {
             {history.events.map((ev) => (
               <li key={ev.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
                 <span>
-                  <strong className="capitalize">{ev.type.replaceAll("_", " ")}</strong>{" "}
+                  <strong className="capitalize">{formatStatus(ev.type)}</strong>{" "}
                   <span className="text-xs text-[var(--color-text-secondary)]">
                     {(() => {
                       try {
@@ -98,10 +110,16 @@ function DemoMemberHistoryView({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Membership & Event History"
+        title="Membership & event history"
         subtitle={member ? `${member.firstName} ${member.lastName} (${member.memberCode})` : id}
-        backHref={`/members/${id}`}
-        backLabel="Member profile"
+        breadcrumbs={[
+          { label: "Members", href: "/members" },
+          {
+            label: member ? `${member.firstName} ${member.lastName}` : "Member",
+            href: `/members/view?id=${encodeURIComponent(id)}`,
+          },
+          { label: "History" },
+        ]}
       />
 
       <Card>
@@ -113,7 +131,7 @@ function DemoMemberHistoryView({ id }: { id: string }) {
             {memberships.map((m) => (
               <li key={m.id} className="flex justify-between rounded bg-[var(--color-bg-subtle)] p-2.5">
                 <span className="tabular-nums">
-                  {m.startDate} → {m.endDate}
+                  {formatDate(m.startDate)} → {formatDate(m.endDate)}
                 </span>
                 <span className="font-medium capitalize">{m.status}</span>
               </li>
@@ -143,7 +161,10 @@ function DemoMemberHistoryView({ id }: { id: string }) {
   );
 }
 
-export default function MemberHistoryScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function MemberHistoryScreen() {
+  return <WithQueryId>{(id) => <MemberHistoryView id={id} />}</WithQueryId>;
+}
+
+function MemberHistoryView({ id }: { id: string }) {
   return isDemoMode() ? <DemoMemberHistoryView id={id} /> : <ServerMemberHistoryView id={id} />;
 }

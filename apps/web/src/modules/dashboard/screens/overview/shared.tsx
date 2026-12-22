@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { type WeeklyAttendanceDay } from "../../components/command-center";
+import { formatTime } from "@/shared/lib/format";
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-
 export function formatRelativeMinutes(iso: string, nowMs: number | null): string {
-  if (nowMs === null) return iso.slice(11, 16);
+  if (nowMs === null) return formatTime(iso);
   const diffMs = Math.max(0, nowMs - new Date(iso).getTime());
   const mins = Math.floor(diffMs / 60_000);
   if (mins < 1) return "now";
@@ -17,7 +17,6 @@ export function formatRelativeMinutes(iso: string, nowMs: number | null): string
   return `${Math.floor(hrs / 24)}d`;
 }
 
-
 export function useHydratedNowMs(): number | null {
   const [nowMs, setNowMs] = useState<number | null>(null);
   useEffect(() => {
@@ -26,7 +25,6 @@ export function useHydratedNowMs(): number | null {
   }, []);
   return nowMs;
 }
-
 
 export function buildWeeklyAttendance(series: { day: string; count: number }[]): WeeklyAttendanceDay[] {
   const cur = [0, 0, 0, 0, 0, 0, 0];

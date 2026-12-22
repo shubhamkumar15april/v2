@@ -59,10 +59,18 @@ export function makeContext(request: NextRequest, db: Database, params: Record<s
   const traceId = randomUUID();
   headers.set("X-Correlation-ID", traceId);
   return {
-    db, request, headers, params, query: request.nextUrl.searchParams, session: null,
-    csrfToken: "", traceId,
+    db,
+    request,
+    headers,
+    params,
+    query: request.nextUrl.searchParams,
+    session: null,
+    csrfToken: "",
+    traceId,
     respond(body, status = 200) {
-      return status === 204 ? new NextResponse(null, { status, headers }) : NextResponse.json(body ?? null, { status, headers });
+      return status === 204
+        ? new NextResponse(null, { status, headers })
+        : NextResponse.json(body ?? null, { status, headers });
     },
     finalize(result) {
       for (const value of response.headers.getSetCookie()) result.headers.append("Set-Cookie", value);
@@ -75,7 +83,9 @@ export function makeContext(request: NextRequest, db: Database, params: Record<s
         : undefined;
       const isLocalHost = ["127.0.0.1", "localhost"].includes(request.nextUrl.hostname);
       response.cookies.set(name, value, {
-        path: "/", httpOnly: true, sameSite: "lax",
+        path: "/",
+        httpOnly: true,
+        sameSite: "lax",
         secure:
           request.nextUrl.protocol === "https:" ||
           forwardedProto === "https" ||

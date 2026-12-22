@@ -9,6 +9,7 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
 import { formatMoneyMinor } from "@/shared/lib/format";
+import { reportCsvUrl, runReport as fetchReport } from "../api/reports";
 
 function humanizeReportKey(key: string): string {
   const clean = key.replace(/Minor$/, "");
@@ -52,8 +53,7 @@ export default function ReportsScreen() {
     if (demo || !authenticated) return;
     setLoadingReport(true);
     try {
-      const qs = new URLSearchParams({ from: fromDay, to: toDay, format: "json" });
-      const { data } = await apiFetch<Record<string, unknown>>(`/api/v1/reports/${reportName}?${qs.toString()}`);
+      const data = await fetchReport(apiFetch, { name: reportName, fromDay, toDay });
       setResult(data);
       setError(null);
     } catch (err) {
@@ -64,20 +64,19 @@ export default function ReportsScreen() {
     }
   }, [apiFetch, authenticated, demo, fromDay, reportName, toDay]);
 
+  // The lead funnel uses the From–To window (F-16), so it is not a snapshot.
   const isSnapshotReport =
-    reportName === "outstanding_balances" ||
-    reportName === "lead_funnel" ||
-    reportName === "membership_status" ||
-    reportName === "renewals";
+    reportName === "outstanding_balances" || reportName === "membership_status" || reportName === "renewals";
 
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    const qs = new URLSearchParams({ from: fromDay, to: toDay, format: "json" });
-    void Promise.resolve().then(() => {
-      if (active) setLoadingReport(true);
-    }).then(() => apiFetch<Record<string, unknown>>(`/api/v1/reports/${reportName}?${qs.toString()}`))
-      .then(({ data }) => {
+    void Promise.resolve()
+      .then(() => {
+        if (active) setLoadingReport(true);
+      })
+      .then(() => fetchReport(apiFetch, { name: reportName, fromDay, toDay }))
+      .then((data) => {
         if (active) {
           setResult(data);
           setError(null);
@@ -100,16 +99,18 @@ export default function ReportsScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Reports & Exports" subtitle="Filterable branch-scoped reports with audited CSV exports" />
+        <PageHeader title="Reports & exports" subtitle="Filter this branch's reports and export them as CSV" />
         <Card>
-          <CardTitle>Reports & Exports (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Audited SQL-reconciled reports and CSV exports run in server mode.</p>
+          <CardTitle>Reports & exports (Demo)</CardTitle>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Audited SQL-reconciled reports and CSV exports run in server mode.
+          </p>
         </Card>
       </div>
     );
   }
 
-  const csvUrl = `/api/v1/reports/${reportName}?from=${encodeURIComponent(fromDay)}&to=${encodeURIComponent(toDay)}&format=csv`;
+  const csvUrl = reportCsvUrl({ name: reportName, fromDay, toDay });
   const rows = Array.isArray(result?.rows)
     ? (result.rows as Record<string, unknown>[])
     : Array.isArray(result?.stages)
@@ -134,8 +135,8 @@ export default function ReportsScreen() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Reports & Exports"
-        subtitle="Filterable branch-scoped reports with audited CSV exports"
+        title="Reports & exports"
+        subtitle="Filter this branch's reports and export them as CSV"
         actions={
           <ViewCustomizer
             sectionKey="reports"
@@ -147,7 +148,10 @@ export default function ReportsScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
@@ -301,9 +305,7 @@ export default function ReportsScreen() {
                       key={key}
                       className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4"
                     >
-                      <p className="text-xs font-medium text-[var(--color-text-secondary)]">
-                        {humanizeReportKey(key)}
-                      </p>
+                      <p className="text-xs font-medium text-[var(--color-text-secondary)]">{humanizeReportKey(key)}</p>
                       <p className="font-display tabular-nums mt-1.5 text-lg font-bold text-[var(--color-text-primary)]">
                         {displayVal}
                       </p>

@@ -1,1 +1,1 @@
-export { ReconciliationScreen as default } from "@/modules/privacy";
+export { ReconciliationScreen as default } from "@/modules/billing";

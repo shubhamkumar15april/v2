@@ -53,7 +53,9 @@ function ThemeColorField({
 
   return (
     <div className="min-w-0 space-y-1.5">
-      <label htmlFor={fieldId} className="text-xs font-medium">{label}</label>
+      <label htmlFor={fieldId} className="text-xs font-medium">
+        {label}
+      </label>
       <div className="flex items-center gap-1.5">
         <input
           aria-label={`Pick ${label.toLowerCase()} color`}
@@ -201,9 +203,7 @@ export function ThemeControls() {
     [getColor("danger-text"), getColor("danger-bg")],
     [getColor("info-text"), getColor("info-bg")],
   ];
-  const lowContrast = canReset && contrastPairs.some(([text, background]) =>
-    colorContrast(text, background) < 4.5,
-  );
+  const lowContrast = canReset && contrastPairs.some(([text, background]) => colorContrast(text, background) < 4.5);
 
   const updateAppearance = (update: (current: ThemeAppearance) => ThemeAppearance) =>
     updatePrefs((prev) => ({
@@ -212,10 +212,15 @@ export function ThemeControls() {
     }));
 
   return (
-    <section aria-labelledby="theme-controls-heading" className="space-y-4 rounded-2xl border border-[var(--color-border)] p-3 sm:p-4">
+    <section
+      aria-labelledby="theme-controls-heading"
+      className="space-y-4 rounded-2xl border border-[var(--color-border)] p-3 sm:p-4"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h3 id="theme-controls-heading" className="text-sm font-semibold">Theme</h3>
+          <h3 id="theme-controls-heading" className="text-sm font-semibold">
+            Theme
+          </h3>
           <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
             Changes apply immediately and are saved separately for light and dark mode.
           </p>
@@ -237,7 +242,9 @@ export function ThemeControls() {
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-4">
           <div>
-            <label htmlFor="pref-theme" className="mb-1.5 block text-xs font-semibold">Color mode</label>
+            <label htmlFor="pref-theme" className="mb-1.5 block text-xs font-semibold">
+              Color mode
+            </label>
             <select
               id="pref-theme"
               value={mode}
@@ -252,7 +259,9 @@ export function ThemeControls() {
           <div>
             <div className="flex items-center justify-between gap-2 text-xs font-semibold">
               <label htmlFor="glass-transparency">Glass transparency</label>
-              <span className="tabular-nums" aria-hidden="true">{transparency}%</span>
+              <span className="tabular-nums" aria-hidden="true">
+                {transparency}%
+              </span>
             </div>
             <input
               id="glass-transparency"
@@ -301,7 +310,11 @@ export function ThemeControls() {
                     : "border-[var(--color-border)] bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-hover)]",
                 )}
               >
-                <span aria-hidden="true" className="size-3.5 rounded-full border border-[var(--color-border-strong)]" style={{ backgroundColor: preset.swatch }} />
+                <span
+                  aria-hidden="true"
+                  className="size-3.5 rounded-full border border-[var(--color-border-strong)]"
+                  style={{ backgroundColor: preset.swatch }}
+                />
                 {preset.label.split(" ")[0]}
                 {active ? <Check className="size-3 text-[var(--color-accent-text)]" aria-hidden="true" /> : null}
               </button>
@@ -316,15 +329,24 @@ export function ThemeControls() {
       <div className="space-y-2">
         <p className="text-xs font-semibold first-letter:uppercase">{resolved} mode colors</p>
         {lowContrast ? (
-          <p role="status" className="rounded-lg bg-[var(--color-warning-bg)] p-2 text-xs text-[var(--color-warning-text)]">
+          <p
+            role="status"
+            className="rounded-lg bg-[var(--color-warning-bg)] p-2 text-xs text-[var(--color-warning-text)]"
+          >
             Some text and background combinations may be difficult to read.
           </p>
         ) : null}
         {THEME_COLOR_GROUPS.map(({ label, colors }) => (
-          <details key={label} className="group rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/45">
+          <details
+            key={label}
+            className="group rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/45"
+          >
             <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium [&::-webkit-details-marker]:hidden">
               {label}
-              <ChevronDown className="size-4 text-[var(--color-text-secondary)] group-open:rotate-180" aria-hidden="true" />
+              <ChevronDown
+                className="size-4 text-[var(--color-text-secondary)] group-open:rotate-180"
+                aria-hidden="true"
+              />
             </summary>
             <div className="grid gap-3 border-t border-[var(--color-border)] p-3 sm:grid-cols-2 xl:grid-cols-3">
               {(Object.keys(colors) as ThemeColor[]).map((key) => (
@@ -333,12 +355,14 @@ export function ThemeControls() {
                   color={key}
                   value={getColor(key)}
                   customized={appearance.colors[key] !== undefined}
-                  onChange={(value) => updateAppearance((current) => {
-                    const colors = { ...current.colors };
-                    if (value) colors[key] = value;
-                    else delete colors[key];
-                    return { ...current, colors };
-                  })}
+                  onChange={(value) =>
+                    updateAppearance((current) => {
+                      const colors = { ...current.colors };
+                      if (value) colors[key] = value;
+                      else delete colors[key];
+                      return { ...current, colors };
+                    })
+                  }
                 />
               ))}
             </div>

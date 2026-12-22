@@ -1,17 +1,23 @@
 // Public surface of the members module. app/ and other modules import only from here.
+export { default as MemberEnrollScreen } from "./screens/join/join-member-screen";
+export { default as JoinPlanScreen } from "./screens/join/join-member-screen";
+export { default as JoinPaymentScreen } from "./screens/join/join-payment-screen";
+export { default as JoinInvoiceScreen } from "./screens/join/join-invoice-screen";
+export { default as JoinNotifyScreen } from "./screens/join/join-notify-screen";
+export { default as JoinDoneScreen } from "./screens/join/join-done-screen";
+export { default as InactiveMembersScreen } from "./screens/inactive-members-screen";
+export { joinHref } from "./screens/join/join-flow";
 export { default as MemberDetailScreen } from "./screens/member-detail-screen";
 export { default as MemberHistoryScreen } from "./screens/member-history-screen";
 export { default as MemberNewScreen } from "./screens/member-new-screen";
 export { default as MembersScreen } from "./screens/members-screen";
 export * from "./components/member-add-workspace";
 export * from "./components/member-combobox";
-export * from "./components/member-detail-demo";
-export * from "./components/member-detail-server";
 export * from "./components/member-status-badge";
 export * from "./components/member-workspace-panels";
 export * from "./components/panels/account-panel";
-export * from "./components/panels/attendance-panel";
-export * from "./components/panels/enroll-receipt-panel";
 export * from "./components/panels/issues-panel";
-export * from "./components/panels/renewals-panel";
 export * from "./components/panels/types";
+export * from "./api/members";
+export * from "./api/standing";
+export * from "./api/join";

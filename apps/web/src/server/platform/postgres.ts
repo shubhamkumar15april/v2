@@ -23,15 +23,14 @@ interface PoolCacheEntry {
 
 const pgTypes = {
   // Preserve date-only gym days and exact PostgreSQL numeric values.
-  getTypeParser: (oid: number) =>
-    oid === 1082 || oid === 20 || oid === 1700 ? String : types.getTypeParser(oid),
+  getTypeParser: (oid: number) => (oid === 1082 || oid === 20 || oid === 1700 ? String : types.getTypeParser(oid)),
 };
 
 const POOL_GLOBAL_KEY = Symbol.for("forge.pg.pool");
 const COPY_ACTIVE_KEY = Symbol.for("forge.pg.copy_active");
 
 function getActiveCopyCount(): number {
-  return ((globalThis as Record<symbol, number | undefined>)[COPY_ACTIVE_KEY] ?? 0);
+  return (globalThis as Record<symbol, number | undefined>)[COPY_ACTIVE_KEY] ?? 0;
 }
 
 function adjustActiveCopyCount(delta: number): void {
@@ -128,6 +127,16 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   let streaming = false;
   let destroyConnection = false;
   let txDepth = 0;
+  // One connection runs one statement at a time. pg deprecates calling client.query() while a query is still running
+  // (Promise.all over db.rows, or a read started before the previous one settled), so every statement on this
+  // connection waits for the previous one. Each statement is chained on its own, never a whole transaction, so the
+  // statements inside transaction() still run.
+  let lastStatement: Promise<unknown> = Promise.resolve();
+  const query = <R extends QueryResultRow>(sql: string, values?: unknown[]) => {
+    const run = lastStatement.then(() => activeClient.query<R>(sql, values));
+    lastStatement = run.catch(() => undefined);
+    return run;
+  };
 
   const releaseConnection = () => {
     if (poolClient) {
@@ -143,17 +152,18 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   };
 
   const db: Database = {
-    async rows(sql, values) {
+    async rows<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]> {
       try {
-        return (await activeClient.query(sql, values)).rows;
+        return (await query<T>(sql, values)).rows;
       } catch (error) {
         if (isConnectionError(error)) destroyConnection = true;
         throw error;
       }
     },
-    async one(sql, values) {
+    async one<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T | undefined> {
       try {
-        return (await activeClient.query(sql, values)).rows[0];
+        const result = await query<T>(sql, values);
+        return result.rows[0];
       } catch (error) {
         if (isConnectionError(error)) destroyConnection = true;
         throw error;
@@ -162,11 +172,11 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
     async transaction(action) {
       const savepoint = txDepth > 0 ? `forge_sp_${txDepth}` : null;
       try {
-        await activeClient.query(savepoint ? `SAVEPOINT ${savepoint}` : "BEGIN");
+        await query(savepoint ? `SAVEPOINT ${savepoint}` : "BEGIN");
         if (!savepoint) {
           // Enforce transaction-local statement and lock timeouts (safe across PgBouncer / Hyperdrive).
-          await activeClient.query("SET LOCAL statement_timeout = 30000");
-          await activeClient.query("SET LOCAL lock_timeout = 5000");
+          await query("SET LOCAL statement_timeout = 30000");
+          await query("SET LOCAL lock_timeout = 5000");
         }
         txDepth += 1;
       } catch (error) {
@@ -176,18 +186,16 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       try {
         const result = await action();
         if (savepoint) {
-          await activeClient.query(`RELEASE SAVEPOINT ${savepoint}`);
+          await query(`RELEASE SAVEPOINT ${savepoint}`);
         } else {
-          await activeClient.query("COMMIT");
+          await query("COMMIT");
         }
         return result;
       } catch (error) {
         if (isConnectionError(error)) destroyConnection = true;
-        await activeClient
-          .query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}` : "ROLLBACK")
-          .catch(() => {
-            destroyConnection = true;
-          });
+        await query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}` : "ROLLBACK").catch(() => {
+          destroyConnection = true;
+        });
         throw error;
       } finally {
         txDepth = Math.max(0, txDepth - 1);
@@ -214,7 +222,11 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       // On Node.js, release the operational pool slot immediately and run long CSV COPY exports on a dedicated Client.
       const maxConcurrentCopy = boundedIntEnv("FORGE_MAX_CONCURRENT_COPY", 3, 1, 20);
       if (getActiveCopyCount() >= maxConcurrentCopy) {
-        throw new Problem(429, "rate-limit-exceeded", "Too many concurrent CSV exports in progress. Try again shortly.");
+        throw new Problem(
+          429,
+          "rate-limit-exceeded",
+          "Too many concurrent CSV exports in progress. Try again shortly.",
+        );
       }
       releaseConnection();
       streaming = true;
@@ -276,5 +288,8 @@ export function sqlName(identifier: string): string {
 export async function insert(db: Database, table: string, values: Record<string, unknown>): Promise<void> {
   const columns = Object.keys(values).map(sqlName);
   const placeholders = columns.map((_, i) => `$${i + 1}`);
-  await db.rows(`INSERT INTO forge.${sqlName(table)} (${columns.join(",")}) VALUES (${placeholders.join(",")})`, Object.values(values));
+  await db.rows(
+    `INSERT INTO forge.${sqlName(table)} (${columns.join(",")}) VALUES (${placeholders.join(",")})`,
+    Object.values(values),
+  );
 }

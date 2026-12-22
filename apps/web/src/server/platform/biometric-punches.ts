@@ -2,12 +2,7 @@ import "server-only";
 import { gymDay, parseDeviceLocalPunchAt } from "../domain/dates";
 
 export type PunchIngestStatus =
-  | "admitted"
-  | "unmapped"
-  | "clock_skew_review"
-  | "rejected_policy"
-  | "cooldown_duplicate"
-  | "revoked_device";
+  "admitted" | "unmapped" | "clock_skew_review" | "rejected_policy" | "cooldown_duplicate" | "revoked_device";
 
 export interface PunchClassificationInput {
   branchTimeZone: string;

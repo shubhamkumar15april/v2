@@ -7,7 +7,7 @@ import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useDemoStore } from "@/demo/demo-store";
-import { diffDaysIso, formatMoneyMinor } from "@/shared/lib/format";
+import { diffDaysIso, formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
@@ -33,7 +33,7 @@ export function DemoRenewalsView() {
     <div className="space-y-6">
       <PageHeader
         title="Renewals"
-        subtitle={`A daily follow-up queue for expired and expiring memberships (+/- ${windowDays}-day window).`}
+        subtitle={`A daily follow-up queue for expired and expiring memberships (±${windowDays}-day window).`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ViewCustomizer
@@ -44,9 +44,9 @@ export function DemoRenewalsView() {
                 { id: "expiry", label: "Expiry date" },
               ]}
               filterOptions={[
-                { value: "7", label: "+/- 7 days window" },
-                { value: "14", label: "+/- 14 days window" },
-                { value: "30", label: "+/- 30 days window" },
+                { value: "7", label: "±7 days" },
+                { value: "14", label: "±14 days" },
+                { value: "30", label: "±30 days" },
               ]}
               onApplyFilter={(f) => setManualWindowDays(Number(f) || 14)}
             />
@@ -57,9 +57,9 @@ export function DemoRenewalsView() {
                 onChange={(e) => setManualWindowDays(Number(e.target.value))}
                 className="min-h-11 rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-sm text-[var(--color-text-primary)]"
               >
-                <option value={7}>+/- 7 days</option>
-                <option value={14}>+/- 14 days</option>
-                <option value={30}>+/- 30 days</option>
+                <option value={7}>±7 days</option>
+                <option value={14}>±14 days</option>
+                <option value={30}>±30 days</option>
               </select>
             </label>
           </div>
@@ -67,7 +67,10 @@ export function DemoRenewalsView() {
       />
 
       {feedback ? (
-        <p role="status" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm">
+        <p
+          role="status"
+          className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm"
+        >
           {feedback}
         </p>
       ) : null}
@@ -84,9 +87,7 @@ export function DemoRenewalsView() {
                 <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
                   <th className="px-5 py-3 font-medium">Member</th>
                   <th className="px-4 py-3 font-medium">Membership</th>
-                  {!renView.hiddenColumns.includes("expiry") ? (
-                    <th className="px-4 py-3 font-medium">Expiry</th>
-                  ) : null}
+                  {!renView.hiddenColumns.includes("expiry") ? <th className="px-4 py-3 font-medium">Expiry</th> : null}
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-5 py-3 text-right font-medium">Actions</th>
                 </tr>
@@ -105,11 +106,16 @@ export function DemoRenewalsView() {
                             {getInitials(name)}
                           </span>
                           <div>
-                            <Link href={`/members/${ms.memberId}`} className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline">
+                            <Link
+                              href={`/members/view?id=${ms.memberId}`}
+                              className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
+                            >
                               {name}
                             </Link>
                             {!renView.hiddenColumns.includes("memberCode") && member?.memberCode ? (
-                              <p className="font-mono text-xs text-[var(--color-text-secondary)]">{member.memberCode}</p>
+                              <p className="font-mono text-xs text-[var(--color-text-secondary)]">
+                                {member.memberCode}
+                              </p>
                             ) : member?.email ? (
                               <p className="text-xs text-[var(--color-text-secondary)]">{member.email}</p>
                             ) : null}
@@ -121,7 +127,7 @@ export function DemoRenewalsView() {
                       </td>
                       {!renView.hiddenColumns.includes("expiry") ? (
                         <td className={cn("tabular-nums px-4 text-xs text-[var(--color-text-primary)]", cellPad)}>
-                          {ms.endDate}
+                          {formatDate(ms.endDate)}
                         </td>
                       ) : null}
                       <td className={cn("px-4", cellPad)}>
@@ -136,7 +142,7 @@ export function DemoRenewalsView() {
                             setFeedback(
                               res.ok && res.data
                                 ? `Renewed ${member?.firstName ?? ""} — invoice ${res.data.invoice.number} (${formatMoneyMinor(res.data.invoice.totalMinor, res.data.invoice.currency)}, open in Billing).`
-                                : res.error ?? "Renewal failed.",
+                                : (res.error ?? "Renewal failed."),
                             );
                           }}
                         >

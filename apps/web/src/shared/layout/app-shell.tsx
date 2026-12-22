@@ -1,46 +1,28 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { CapacityBanner } from "./capacity-banner";
 import { usePathname, useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
-  Activity,
-  BarChart3,
   Bell,
   Building2,
-  Calendar,
   Check,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
-  CreditCard,
   Download,
-  Dumbbell,
-  FileText,
-  Home,
-  LayoutGrid,
   LogOut,
-  MapPin,
-  Megaphone,
   Menu,
   Minus,
   Monitor,
   Moon,
-  Package,
-  Palette,
-  Plug,
   Plus,
-  RefreshCw,
   RotateCcw,
   Search,
   Settings,
   Shield,
   Sun,
-  TrendingUp,
-  User,
-  UserCheck,
-  Users,
   WifiOff,
   X,
 } from "lucide-react";
@@ -51,144 +33,24 @@ import { useServiceWorkerUpdate } from "../pwa/register-sw";
 import { useTheme, type ForgeThemeMode } from "../theme/theme-context";
 import { useCustomization } from "../customization/preferences";
 import { cn } from "../lib/utils";
+import { canAccessRoute } from "../auth/route-access";
+import { FIXED_NAV_GROUPS, SETTINGS_MENU, type PrimaryItem } from "../navigation/nav-config";
+import {
+  commandEntries,
+  mobileShortcuts,
+  ownerOf,
+  visiblePrimaryGroups,
+  visibleSections,
+} from "../navigation/nav-model";
+import { CollapseToggle } from "../navigation/collapse-toggle";
+import { useOwnerAlerts } from "./use-owner-alerts";
 import type { Role } from "@/demo/types";
-
-interface NavItem {
-  label: string;
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  roles?: string[];
-}
-
-interface NavGroup {
-  group: string;
-  collapsible?: boolean;
-  items: NavItem[];
-}
-
-const STAFF_NAV_GROUPS: NavGroup[] = [
-  {
-    group: "Operations",
-    collapsible: false,
-    items: [
-      { label: "Gym Desk", href: "/overview", icon: Home, roles: ["owner", "manager", "reception"] },
-      { label: "Portal", href: "/portal", icon: UserCheck, roles: ["trainer", "member"] },
-      { label: "Members", href: "/members", icon: Users, roles: ["owner", "manager", "reception", "trainer"] },
-      { label: "Attendance", href: "/attendance", icon: UserCheck, roles: ["owner", "manager", "reception"] },
-      { label: "Classes", href: "/classes", icon: Calendar },
-    ],
-  },
-  {
-    group: "Revenue",
-    collapsible: true,
-    items: [
-      { label: "Payments & Invoices", href: "/billing", icon: CreditCard, roles: ["owner", "manager", "reception"] },
-      { label: "Plans", href: "/plans", icon: FileText, roles: ["owner", "manager", "reception"] },
-      { label: "Renewals", href: "/renewals", icon: RefreshCw, roles: ["owner", "manager", "reception"] },
-      { label: "Expenses", href: "/expenses", icon: TrendingUp, roles: ["owner", "manager"] },
-    ],
-  },
-  {
-    group: "Insights",
-    collapsible: true,
-    items: [
-      { label: "Analytics", href: "/insights", icon: BarChart3, roles: ["owner", "manager"] },
-      { label: "Reports", href: "/reports", icon: FileText, roles: ["owner", "manager"] },
-      { label: "Leads", href: "/leads", icon: Activity, roles: ["owner", "manager", "reception"] },
-    ],
-  },
-  {
-    group: "Training & Floor",
-    collapsible: true,
-    items: [
-      { label: "Trainers", href: "/trainers", icon: Dumbbell, roles: ["owner", "manager", "reception", "trainer"] },
-      { label: "Workouts", href: "/workouts", icon: Dumbbell, roles: ["trainer", "member"] },
-      { label: "Assessments", href: "/assessments", icon: Activity, roles: ["trainer", "member"] },
-      { label: "Inventory", href: "/inventory", icon: Package, roles: ["owner", "manager", "reception"] },
-      { label: "Maintenance", href: "/assets", icon: Package, roles: ["owner", "manager", "trainer"] },
-      { label: "Announcements", href: "/announcements", icon: Megaphone },
-    ],
-  },
-  {
-    group: "Administration",
-    collapsible: true,
-    items: [
-      { label: "Staff", href: "/accounts", icon: Shield, roles: ["owner", "manager"] },
-      { label: "Import CSV", href: "/members/import", icon: Users, roles: ["owner", "manager"] },
-      { label: "Audit", href: "/audit", icon: Shield, roles: ["owner"] },
-      { label: "Retention", href: "/retention", icon: Shield, roles: ["owner"] },
-      { label: "Reconciliation", href: "/admin/reconciliation", icon: Shield, roles: ["owner"] },
-    ],
-  },
-];
-
-const COMMAND_DESTINATIONS: { label: string; category: string; href: string; roles?: string[] }[] = [
-  { label: "Gym Desk (Overview)", category: "Operations", href: "/overview", roles: ["owner", "manager", "reception"] },
-  { label: "My Portal", category: "Portal", href: "/portal", roles: ["trainer", "member"] },
-  { label: "Members Directory", category: "Members", href: "/members", roles: ["owner", "manager", "reception", "trainer"] },
-  { label: "Add Member (Quick Form)", category: "Members", href: "/members/new", roles: ["owner", "manager", "reception"] },
-  { label: "Enroll New Member", category: "Members", href: "/enroll", roles: ["owner", "manager", "reception"] },
-  { label: "Import Members CSV", category: "Members", href: "/members/import", roles: ["owner", "manager"] },
-  { label: "Attendance & Check-in", category: "Operations", href: "/attendance", roles: ["owner", "manager", "reception"] },
-  { label: "Classes Schedule", category: "Classes", href: "/classes" },
-  { label: "Create Class Session", category: "Classes", href: "/classes/new", roles: ["owner", "manager", "reception"] },
-  { label: "Payments & Invoices", category: "Billing", href: "/billing", roles: ["owner", "manager", "reception"] },
-  { label: "Membership Plans", category: "Plans", href: "/plans", roles: ["owner", "manager", "reception"] },
-  { label: "Renewals Queue", category: "Revenue", href: "/renewals", roles: ["owner", "manager", "reception"] },
-  { label: "Expenses Ledger", category: "Revenue", href: "/expenses", roles: ["owner", "manager"] },
-  { label: "POS & Inventory", category: "Operations", href: "/inventory", roles: ["owner", "manager", "reception"] },
-  { label: "Equipment & Maintenance", category: "Operations", href: "/assets", roles: ["owner", "manager", "trainer"] },
-  { label: "Announcements", category: "Operations", href: "/announcements" },
-  { label: "Trainers Roster", category: "Trainers", href: "/trainers", roles: ["owner", "manager", "reception", "trainer"] },
-  { label: "Workouts", category: "Training", href: "/workouts", roles: ["trainer", "member"] },
-  { label: "Assessments", category: "Health", href: "/assessments", roles: ["trainer", "member"] },
-  { label: "Analytics & Insights", category: "Insights", href: "/insights", roles: ["owner", "manager"] },
-  { label: "Reports & Exports", category: "Insights", href: "/reports", roles: ["owner", "manager"] },
-  { label: "Leads Pipeline", category: "Growth", href: "/leads", roles: ["owner", "manager", "reception"] },
-  { label: "Staff Accounts", category: "Team", href: "/accounts", roles: ["owner", "manager"] },
-  { label: "All Settings", category: "Settings", href: "/settings" },
-  { label: "Branch & Policies Settings", category: "Settings", href: "/settings/branch", roles: ["owner", "manager"] },
-  { label: "Locations & Branches Settings", category: "Settings", href: "/settings/locations", roles: ["owner", "manager"] },
-  { label: "Gym Desk Layout Settings", category: "Settings", href: "/settings/desk", roles: ["owner", "manager", "reception"] },
-  { label: "Appearance & Menu Settings", category: "Settings", href: "/settings/appearance" },
-  { label: "Integrations Settings", category: "Settings", href: "/settings/integrations", roles: ["owner", "manager"] },
-  { label: "Team & Compliance Settings", category: "Settings", href: "/settings/team", roles: ["owner", "manager"] },
-  { label: "Account & Security", category: "Settings", href: "/settings/account" },
-  { label: "Audit Log", category: "Security", href: "/audit", roles: ["owner"] },
-  { label: "Privacy & Retention", category: "Security", href: "/retention", roles: ["owner"] },
-  { label: "Ledger Reconciliation", category: "Security", href: "/admin/reconciliation", roles: ["owner"] },
-];
 
 const PUBLIC_PATHS = new Set(["/", "/login", "/setup", "/offline", "/403", "/404"]);
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
-
-const DEMO_SERVER_ONLY_PATHS = new Set([
-  "/portal",
-  "/members/import",
-  "/retention",
-  "/admin/reconciliation",
-  "/audit",
-  "/reports",
-  "/accounts",
-  "/leads",
-  "/expenses",
-  "/inventory",
-  "/assets",
-  "/announcements",
-  "/workouts",
-  "/assessments",
-  "/settings/account",
-]);
-
-function isItemActive(pathname: string, href: string) {
-  if (href === "/members") {
-    return pathname === "/members" || (pathname.startsWith("/members/") && !pathname.startsWith("/members/import"));
-  }
-  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function getInitials(name: string): string {
@@ -198,21 +60,64 @@ function getInitials(name: string): string {
   return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
 }
 
+function NavItemLink({
+  item,
+  active,
+  collapsed,
+  onNavigate,
+}: {
+  item: PrimaryItem;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      title={collapsed ? item.label : undefined}
+      className={cn(
+        "relative flex min-h-11 items-center rounded-lg border-l-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)] lg:min-h-9",
+        collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
+        active
+          ? "border-[var(--color-accent)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)]"
+          : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]/60 hover:text-[var(--color-text-primary)]",
+      )}
+    >
+      <Icon
+        className={cn(
+          "h-4 w-4 shrink-0",
+          active ? "text-[var(--color-accent-text)]" : "text-[var(--color-text-secondary)]",
+        )}
+      />
+      {!collapsed ? <span className="truncate">{item.label}</span> : null}
+    </Link>
+  );
+}
+
+/** The primary sidebar, built from nav-config.ts. The item that owns the current route is the one active entry. */
 function NavLinks({
   pathname,
   role,
   demo,
   collapsed = false,
   onNavigate,
+  id,
 }: {
   pathname: string;
   role: string | null;
   demo: boolean;
   collapsed?: boolean;
   onNavigate?: () => void;
+  id?: string;
 }) {
   const { prefs, updatePrefs } = useCustomization();
   const collapsedGroups = prefs.nav.collapsedGroups;
+  const activeId = ownerOf(pathname)?.id ?? null;
+  const groupIdBase = React.useId();
 
   const toggleGroup = (groupName: string) => {
     updatePrefs((prev) => ({
@@ -227,20 +132,16 @@ function NavLinks({
     }));
   };
 
-  const allAllowedItems = STAFF_NAV_GROUPS.flatMap((section) =>
-    section.items.filter((i) => {
-      if (demo && DEMO_SERVER_ONLY_PATHS.has(i.href)) return false;
-      return !i.roles || (role ? i.roles.includes(role) : false);
-    }),
-  );
+  const groups = visiblePrimaryGroups({ role, demo });
+  const allAllowedItems = groups.flatMap((g) => g.items);
   const pinnedItems = prefs.nav.pinnedHrefs
     .map((href) => allAllowedItems.find((i) => i.href === href))
-    .filter((i): i is NavItem => Boolean(i))
+    .filter((i): i is PrimaryItem => Boolean(i))
     .filter((i) => !prefs.nav.hiddenHrefs.includes(i.href));
   const pinnedHrefSet = new Set(pinnedItems.map((i) => i.href));
 
   return (
-    <nav aria-label="Primary navigation" className="space-y-3">
+    <nav id={id} aria-label="Primary navigation" className="space-y-3">
       {pinnedItems.length > 0 ? (
         <div>
           {!collapsed ? (
@@ -249,54 +150,26 @@ function NavLinks({
             </p>
           ) : null}
           <ul className="space-y-0.5">
-            {pinnedItems.map((item) => {
-              const Icon = item.icon;
-              const active = isItemActive(pathname, item.href);
-              return (
-                <li key={`pin-${item.href}`}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    aria-label={collapsed ? item.label : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      "relative flex min-h-11 items-center rounded-lg border-l-2 py-1.5 text-sm font-medium transition-colors lg:min-h-9",
-                      collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
-                      active
-                        ? "border-[var(--color-accent)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)]"
-                        : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]/60 hover:text-[var(--color-text-primary)]",
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        active ? "text-[var(--color-accent-text)]" : "text-[var(--color-text-secondary)]",
-                      )}
-                    />
-                    {!collapsed ? <span className="truncate">{item.label}</span> : null}
-                  </Link>
-                </li>
-              );
-            })}
+            {pinnedItems.map((item) => (
+              <li key={`pin-${item.href}`}>
+                <NavItemLink item={item} active={item.id === activeId} collapsed={collapsed} onNavigate={onNavigate} />
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
 
-      {STAFF_NAV_GROUPS.map((section, sectionIdx) => {
-        const roleAllowed = section.items.filter((i) => {
-          if (demo && DEMO_SERVER_ONLY_PATHS.has(i.href)) return false;
-          return !i.roles || (role ? i.roles.includes(role) : false);
-        });
-
-        const visibleItems = roleAllowed.filter(
-          (i) => !pinnedHrefSet.has(i.href) && (!prefs.nav.hiddenHrefs.includes(i.href) || isItemActive(pathname, i.href)),
+      {groups.map((section, sectionIdx) => {
+        const visibleItems = section.items.filter(
+          (i) => !pinnedHrefSet.has(i.href) && (!prefs.nav.hiddenHrefs.includes(i.href) || i.id === activeId),
         );
 
         if (visibleItems.length === 0) return null;
 
-        const hasActiveChild = visibleItems.some((item) => isItemActive(pathname, item.href));
-        const isCollapsed = !collapsed && Boolean(section.collapsible && collapsedGroups[section.group] && !hasActiveChild);
+        const collapsible = section.label !== null && !FIXED_NAV_GROUPS.has(section.group);
+        const hasActiveChild = visibleItems.some((item) => item.id === activeId);
+        const isCollapsed = !collapsed && Boolean(collapsible && collapsedGroups[section.group] && !hasActiveChild);
+        const listId = `${groupIdBase}-${sectionIdx}`;
 
         return (
           <div key={section.group}>
@@ -304,58 +177,39 @@ function NavLinks({
               sectionIdx > 0 || pinnedItems.length > 0 ? (
                 <div className="mx-2 my-1.5 border-t border-[var(--color-border)]/70" aria-hidden="true" />
               ) : null
-            ) : section.collapsible ? (
+            ) : collapsible ? (
               <button
                 type="button"
                 onClick={() => toggleGroup(section.group)}
                 aria-expanded={!isCollapsed}
-                className="mb-1 flex w-full items-center justify-between px-2.5 py-1 text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase hover:text-[var(--color-text-primary)]"
+                aria-controls={listId}
+                className="mb-1 flex w-full items-center justify-between rounded-md px-2.5 py-1 text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)]"
               >
-                <span>{section.group}</span>
+                <span>{section.label}</span>
                 {isCollapsed ? (
                   <Plus className="h-3 w-3 opacity-70" aria-hidden="true" />
                 ) : (
                   <Minus className="h-3 w-3 opacity-70" aria-hidden="true" />
                 )}
               </button>
-            ) : (
+            ) : section.label !== null ? (
               <p className="mb-1 px-2.5 py-1 text-xs font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                {section.group}
+                {section.label}
               </p>
-            )}
+            ) : null}
 
             {!isCollapsed ? (
-              <ul className="space-y-0.5">
-                {visibleItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = isItemActive(pathname, item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        onClick={onNavigate}
-                        aria-current={active ? "page" : undefined}
-                        aria-label={collapsed ? item.label : undefined}
-                        title={collapsed ? item.label : undefined}
-                        className={cn(
-                          "relative flex min-h-11 items-center rounded-lg border-l-2 py-1.5 text-sm font-medium transition-colors lg:min-h-9",
-                          collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
-                          active
-                            ? "border-[var(--color-accent)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)]"
-                            : "border-transparent text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]/60 hover:text-[var(--color-text-primary)]",
-                        )}
-                      >
-                        <Icon
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            active ? "text-[var(--color-accent-text)]" : "text-[var(--color-text-secondary)]",
-                          )}
-                        />
-                        {!collapsed ? <span className="truncate">{item.label}</span> : null}
-                      </Link>
-                    </li>
-                  );
-                })}
+              <ul id={listId} className="space-y-0.5">
+                {visibleItems.map((item) => (
+                  <li key={item.href}>
+                    <NavItemLink
+                      item={item}
+                      active={item.id === activeId}
+                      collapsed={collapsed}
+                      onNavigate={onNavigate}
+                    />
+                  </li>
+                ))}
               </ul>
             ) : null}
           </div>
@@ -392,6 +246,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     authenticated,
     mustChangePassword,
     online,
+    capacity,
     branchName: sessionBranchName,
     branches,
     switchBranch,
@@ -404,6 +259,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const { prefs, updatePrefs } = useCustomization();
   const demo = isDemoMode();
+  const ownerAlerts = useOwnerAlerts();
 
   const isPublicPath = PUBLIC_PATHS.has(pathname);
 
@@ -513,29 +369,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const role = demo ? demoStore.state.activeRole : (user?.role ?? null);
   const isStaff = role === "owner" || role === "manager" || role === "reception";
-  const isOwnerOrManager = role === "owner" || role === "manager";
   const canViewMaintenance = role === "owner" || role === "manager" || role === "trainer";
   const homeHref = !demo && (role === "trainer" || role === "member") ? "/portal" : "/overview";
   const resolvedTagline = prefs.brandTagline.trim() || "BUSINESS, IN MOTION";
+  // Screen-level role check (route-access.ts). The home screen always opens; the server still authorises every call.
+  const routeForbidden =
+    (demo || authenticated) && !isPublicPath && pathname !== homeHref && !canAccessRoute(pathname, role);
 
-  const roleDestinations = useMemo(() => {
-    return COMMAND_DESTINATIONS.filter((item) => {
-      if (demo && DEMO_SERVER_ONLY_PATHS.has(item.href)) return false;
-      if (!item.roles) return true;
-      return role ? item.roles.includes(role) : false;
-    });
-  }, [demo, role]);
+  const activeOwnerId = ownerOf(pathname)?.id ?? null;
+  const mobileItems = mobileShortcuts({ role, demo });
+  const toggleSidebar = () =>
+    updatePrefs((prev) => ({ ...prev, nav: { ...prev.nav, sidebarCollapsed: !prev.nav.sidebarCollapsed } }));
 
-  const quickRoutes = useMemo(() => {
-    const q = quickQuery.trim().toLowerCase();
-    if (!q) return roleDestinations;
-    return roleDestinations.filter(
-      (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.href.toLowerCase().includes(q),
-    );
-  }, [quickQuery, roleDestinations]);
+  const roleDestinations = commandEntries({ role, demo });
+  const quickNeedle = quickQuery.trim().toLowerCase();
+  const quickRoutes = !quickNeedle
+    ? roleDestinations
+    : roleDestinations.filter(
+        (item) =>
+          item.label.toLowerCase().includes(quickNeedle) ||
+          item.category.toLowerCase().includes(quickNeedle) ||
+          item.keywords.toLowerCase().includes(quickNeedle) ||
+          item.href.toLowerCase().includes(quickNeedle),
+      );
 
   const runMemberSearch = () => {
     const q = quickQuery.trim();
@@ -574,15 +430,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ).length;
   const demoAttentionCount = (demoOpenInvoicesCount > 0 ? 1 : 0) + (demoDueRenewalsCount > 0 ? 1 : 0);
 
-  const workspaceName = demo ? demoStore.state.branch.name : sessionBranchName ?? serverBranchName ?? "Forge Flagship";
+  const workspaceName = demo
+    ? demoStore.state.branch.name
+    : (sessionBranchName ?? serverBranchName ?? "Forge Flagship");
   const activeMembersCount = demo ? demoActiveMembers : serverActiveMembers;
   const serverAttentionCount =
     (serverAlerts.billing ? 1 : 0) +
     (canViewMaintenance && serverAlerts.maintenance ? 1 : 0) +
     (isStaff && serverAlerts.leads ? 1 : 0);
-  const attentionCount = demo ? demoAttentionCount : serverAttentionCount;
-  const accountName = demo ? demoStore.state.activeRole.charAt(0).toUpperCase() + demoStore.state.activeRole.slice(1) : user?.displayName ?? "Guest";
-  const accountSub = demo ? `Demo · ${demoStore.state.activeRole}` : user?.role ?? "Signed out";
+  const attentionCount = (demo ? demoAttentionCount : serverAttentionCount) + ownerAlerts.lines.length;
+  const accountName = demo
+    ? demoStore.state.activeRole.charAt(0).toUpperCase() + demoStore.state.activeRole.slice(1)
+    : (user?.displayName ?? "Guest");
+  const accountSub = demo ? `Demo · ${demoStore.state.activeRole}` : (user?.role ?? "Signed out");
   const accountInitials = getInitials(accountName);
 
   const ThemeIcon = themeMode === "light" ? Sun : themeMode === "dark" ? Moon : Monitor;
@@ -664,6 +524,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
 
+      {capacity ? <CapacityBanner notice={capacity} /> : null}
+
       {hasUpdate ? (
         <div
           role="status"
@@ -697,21 +559,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 f<span className="text-[var(--color-accent-text)]">.</span>
               </Link>
-              <button
-                type="button"
-                aria-label="Expand sidebar"
-                aria-expanded={false}
-                title="Expand sidebar"
-                onClick={() =>
-                  updatePrefs((prev) => ({
-                    ...prev,
-                    nav: { ...prev.nav, sidebarCollapsed: false },
-                  }))
-                }
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]"
-              >
-                <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <CollapseToggle collapsed onToggle={toggleSidebar} name="sidebar" controls="forge-primary-nav" />
             </div>
           ) : (
             <div className="flex items-start justify-between gap-2 px-2.5 pb-3">
@@ -728,28 +576,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {resolvedTagline}
                 </p>
               </div>
-              <button
-                type="button"
-                aria-label="Collapse sidebar"
-                aria-expanded={true}
-                title="Collapse sidebar"
-                onClick={() =>
-                  updatePrefs((prev) => ({
-                    ...prev,
-                    nav: { ...prev.nav, sidebarCollapsed: true },
-                  }))
-                }
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]"
-              >
-                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <CollapseToggle collapsed={false} onToggle={toggleSidebar} name="sidebar" controls="forge-primary-nav" />
             </div>
           )}
 
           <div className={cn("mt-2 min-h-0 flex-1 overflow-y-auto", prefs.nav.sidebarCollapsed ? "" : "pr-1")}>
             <NavLinks
+              id="forge-primary-nav"
               pathname={pathname}
-              role={user?.role ?? null}
+              role={role}
               demo={demo}
               collapsed={Boolean(prefs.nav.sidebarCollapsed)}
             />
@@ -881,7 +716,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       }}
                       className="my-2 space-y-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5"
                     >
-                      <label htmlFor="new-branch-name" className="block text-[11px] font-medium text-[var(--color-text-secondary)]">
+                      <label
+                        htmlFor="new-branch-name"
+                        className="block text-[11px] font-medium text-[var(--color-text-secondary)]"
+                      >
                         Create &amp; switch to branch
                       </label>
                       <div className="flex gap-1.5">
@@ -901,7 +739,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           {branchSubmitting ? "..." : "Add"}
                         </button>
                       </div>
-                      {branchError ? <p className="text-[11px] text-[var(--color-danger-text)]">{branchError}</p> : null}
+                      {branchError ? (
+                        <p className="text-[11px] text-[var(--color-danger-text)]">{branchError}</p>
+                      ) : null}
                     </form>
                   ) : null}
 
@@ -932,7 +772,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           )}
                         >
                           <div className="flex min-w-0 items-center gap-2">
-                            <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]" aria-hidden="true" />
+                            <Building2
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]"
+                              aria-hidden="true"
+                            />
                             <div className="min-w-0">
                               <p className="truncate font-semibold text-[var(--color-text-primary)]">{b.name}</p>
                               <p className="text-[10px] text-[var(--color-text-secondary)] tabular-nums">
@@ -940,7 +783,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                               </p>
                             </div>
                           </div>
-                          {b.isCurrent ? <Check className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]" aria-hidden="true" /> : null}
+                          {b.isCurrent ? (
+                            <Check
+                              className="h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]"
+                              aria-hidden="true"
+                            />
+                          ) : null}
                         </button>
                       ))}
                     </div>
@@ -965,7 +813,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </kbd>
             </button>
 
-            {/* RIGHT: Notifications, + Add Member, Avatar Menu */}
+            {/* RIGHT: Notifications, + Add member, Avatar Menu */}
             <div className="flex shrink-0 items-center gap-2.5">
               {!isStandalone && installPrompt ? (
                 <button
@@ -985,6 +833,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   aria-label="Notification center"
                   aria-expanded={notifOpen}
                   onClick={() => {
+                    if (!notifOpen) ownerAlerts.refresh();
                     setNotifOpen((o) => !o);
                     setWorkspaceOpen(false);
                     setAvatarOpen(false);
@@ -1007,6 +856,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         {online ? "Live" : "Offline"}
                       </span>
                     </div>
+                    {ownerAlerts.enabled ? (
+                      <div className="mb-2 space-y-1.5 border-b border-[var(--color-border)] pb-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[11px] font-semibold tracking-wide text-[var(--color-text-secondary)] uppercase">
+                            Owner alerts
+                          </p>
+                          <Link
+                            href="/settings/desk#alerts"
+                            onClick={() => setNotifOpen(false)}
+                            className="text-[11px] font-medium text-[var(--color-accent-text)] hover:underline"
+                          >
+                            Manage
+                          </Link>
+                        </div>
+                        {ownerAlerts.lines.length > 0 ? (
+                          ownerAlerts.lines.map((line) => (
+                            <Link
+                              key={line.kind}
+                              href={line.href}
+                              onClick={() => setNotifOpen(false)}
+                              className={cn(
+                                "block rounded-lg border-l-2 bg-[var(--color-bg-subtle)] px-2.5 py-2 hover:bg-[var(--color-bg-hover)]",
+                                line.tone === "danger"
+                                  ? "border-l-[var(--color-danger)]"
+                                  : "border-l-[var(--color-warning)]",
+                              )}
+                            >
+                              <span className="block font-semibold text-[var(--color-text-primary)]">{line.title}</span>
+                              <span className="block text-[11px] text-[var(--color-text-secondary)]">
+                                {line.detail}
+                              </span>
+                            </Link>
+                          ))
+                        ) : (
+                          <p className="rounded-lg bg-[var(--color-bg-subtle)] px-2.5 py-2 text-[var(--color-text-secondary)]">
+                            No owner alerts right now.
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
                     <div className="space-y-1.5 text-xs">
                       {isStaff ? (
                         attentionCount > 0 ? (
@@ -1073,7 +962,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 title="Settings"
                 className={cn(
                   "inline-flex h-9 w-9 items-center justify-center rounded-xl border transition-colors",
-                  pathname === "/settings" || pathname.startsWith("/settings/") || pathname === "/my-account"
+                  activeOwnerId === "settings"
                     ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
                     : "border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)]",
                 )}
@@ -1083,11 +972,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
               {isStaff ? (
                 <Link
-                  href={prefs.primaryAddRoute}
+                  href="/members/new"
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3.5 text-sm font-semibold text-[var(--color-accent-ink)] transition-colors hover:bg-[var(--color-accent-hover)]"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Add Member</span>
+                  <span>Add member</span>
                 </Link>
               ) : null}
 
@@ -1111,17 +1000,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </button>
 
                 {avatarOpen ? (
-                  <div
-                    className="absolute right-0 z-50 mt-2 max-h-[calc(100vh-5rem)] w-76 overflow-y-auto rounded-2xl border border-[var(--color-border-strong)] glass-popover p-2.5 shadow-2xl"
-                  >
+                  <div className="absolute right-0 z-50 mt-2 max-h-[calc(100vh-5rem)] w-76 overflow-y-auto rounded-2xl border border-[var(--color-border-strong)] glass-popover p-2.5 shadow-2xl">
                     <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent)] text-xs font-bold text-[var(--color-accent-ink)]">
                           {accountInitials}
                         </span>
                         <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-[var(--color-text-primary)]">{accountName}</p>
-                          <p className="truncate text-[11px] text-[var(--color-text-secondary)] capitalize">{accountSub}</p>
+                          <p className="truncate text-xs font-semibold text-[var(--color-text-primary)]">
+                            {accountName}
+                          </p>
+                          <p className="truncate text-[11px] text-[var(--color-text-secondary)] capitalize">
+                            {accountSub}
+                          </p>
                         </div>
                       </div>
                       <Link
@@ -1133,7 +1024,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </Link>
                     </div>
 
-                    <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-1" role="group" aria-label="Color theme">
+                    <div
+                      className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-1"
+                      role="group"
+                      aria-label="Color theme"
+                    >
                       {(
                         [
                           { id: "dark" as const, label: "Dark", Icon: Moon },
@@ -1162,129 +1057,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       })}
                     </div>
 
-                    {isOwnerOrManager ? (
-                      <>
-                        <p className="mt-2.5 px-2 pb-1 text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                          Workspace Settings
-                        </p>
-                        <div className="space-y-0.5">
-                          <Link
-                            href="/settings/branch"
-                            onClick={() => setAvatarOpen(false)}
-                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                          >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                              <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                              <span className="min-w-0">
-                                <span className="block font-medium text-[var(--color-text-primary)]">Branch &amp; Policies</span>
-                                <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Timezone, currency &amp; rules</span>
-                              </span>
-                            </span>
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                          </Link>
-                          <Link
-                            href="/settings/locations"
-                            onClick={() => setAvatarOpen(false)}
-                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                          >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                              <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                              <span className="min-w-0">
-                                <span className="block font-medium text-[var(--color-text-primary)]">Locations &amp; Branches</span>
-                                <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Switch or add gym branches</span>
-                              </span>
-                            </span>
-                            {!demo && branches.length > 1 ? (
-                              <span className="rounded-md bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent-text)] tabular-nums">
-                                {branches.length}
-                              </span>
-                            ) : (
-                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                            )}
-                          </Link>
-                          <Link
-                            href="/settings/integrations"
-                            onClick={() => setAvatarOpen(false)}
-                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                          >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                              <Plug className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                              <span className="min-w-0">
-                                <span className="block font-medium text-[var(--color-text-primary)]">Integrations</span>
-                                <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Payments, SMS &amp; hardware</span>
-                              </span>
-                            </span>
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                          </Link>
-                          <Link
-                            href="/settings/team"
-                            onClick={() => setAvatarOpen(false)}
-                            className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                          >
-                            <span className="flex min-w-0 items-center gap-2.5">
-                              <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                              <span className="min-w-0">
-                                <span className="block font-medium text-[var(--color-text-primary)]">Team &amp; Compliance</span>
-                                <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Staff, audit &amp; privacy tools</span>
-                              </span>
-                            </span>
-                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                          </Link>
-                        </div>
-                      </>
-                    ) : null}
-
-                    <p className="mt-2.5 px-2 pb-1 text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
-                      Personal &amp; Preferences
-                    </p>
-                    <div className="space-y-0.5">
-                      {isStaff ? (
-                        <Link
-                          href="/settings/desk"
-                          onClick={() => setAvatarOpen(false)}
-                          className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                        >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <LayoutGrid className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                            <span className="min-w-0">
-                              <span className="block font-medium text-[var(--color-text-primary)]">Gym Desk Layout</span>
-                              <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">KPIs, widgets &amp; shortcuts</span>
-                            </span>
-                          </span>
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                        </Link>
-                      ) : null}
-                      <Link
-                        href="/settings/appearance"
-                        onClick={() => setAvatarOpen(false)}
-                        className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                      >
-                        <span className="flex min-w-0 items-center gap-2.5">
-                          <Palette className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                          <span className="min-w-0">
-                            <span className="block font-medium text-[var(--color-text-primary)]">Appearance &amp; Menu</span>
-                            <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Presets, palette &amp; sidebar pins</span>
-                          </span>
-                        </span>
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                      </Link>
-                      {!demo ? (
-                        <Link
-                          href="/settings/account"
-                          onClick={() => setAvatarOpen(false)}
-                          className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)]"
-                        >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <User className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                            <span className="min-w-0">
-                              <span className="block font-medium text-[var(--color-text-primary)]">Account &amp; Security</span>
-                              <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">Password, session &amp; TOTP MFA</span>
-                            </span>
-                          </span>
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                        </Link>
-                      ) : null}
-                    </div>
+                    {visibleSections(SETTINGS_MENU, "/settings", { role, demo })
+                      .filter((section) => section.title !== "Overview")
+                      .map((section) => (
+                        <React.Fragment key={section.title}>
+                          <p className="mt-2.5 px-2 pb-1 text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
+                            {section.title}
+                          </p>
+                          <div className="space-y-0.5">
+                            {section.items.map((item) => {
+                              const Icon = item.icon;
+                              const badge =
+                                item.id === "locations" && !demo && branches.length > 1
+                                  ? String(branches.length)
+                                  : null;
+                              return (
+                                <Link
+                                  key={item.id}
+                                  href={item.href}
+                                  onClick={() => setAvatarOpen(false)}
+                                  aria-current={pathname === item.href ? "page" : undefined}
+                                  className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)]"
+                                >
+                                  <span className="flex min-w-0 items-center gap-2.5">
+                                    <Icon
+                                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="min-w-0">
+                                      <span className="block font-medium text-[var(--color-text-primary)]">
+                                        {item.label}
+                                      </span>
+                                      <span className="block truncate text-[10px] text-[var(--color-text-secondary)]">
+                                        {item.description}
+                                      </span>
+                                    </span>
+                                  </span>
+                                  {badge ? (
+                                    <span className="rounded-md bg-[var(--color-accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-accent-text)] tabular-nums">
+                                      {badge}
+                                    </span>
+                                  ) : (
+                                    <ChevronRight
+                                      className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </React.Fragment>
+                      ))}
 
                     {!demo && authenticated ? (
                       <>
@@ -1338,7 +1162,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Mobile Sticky Top Header */}
           <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--color-border)] glass-navigation px-4 lg:hidden">
             <div className="flex min-w-0 items-center gap-2">
-              <Link href={homeHref} className="font-display text-lg font-extrabold tracking-tight text-[var(--color-text-primary)]">
+              <Link
+                href={homeHref}
+                className="font-display text-lg font-extrabold tracking-tight text-[var(--color-text-primary)]"
+              >
                 forge<span className="text-[var(--color-accent-text)]">.</span>
               </Link>
               <span className="truncate text-xs font-medium text-[var(--color-text-secondary)]">· {workspaceName}</span>
@@ -1355,9 +1182,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 aria-label={`Theme: ${themeMode} (switch)`}
-                onClick={() =>
-                  setThemeMode(themeMode === "dark" ? "light" : themeMode === "light" ? "system" : "dark")
-                }
+                onClick={() => setThemeMode(themeMode === "dark" ? "light" : themeMode === "light" ? "system" : "dark")}
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)]"
               >
                 <ThemeIcon className="h-4 w-4" aria-hidden="true" />
@@ -1402,7 +1227,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                     {!demo && branches.length > 1 ? (
                       <div className="mb-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2">
-                        <label htmlFor="mobile-branch-select" className="mb-1 block text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase">
+                        <label
+                          htmlFor="mobile-branch-select"
+                          className="mb-1 block text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase"
+                        >
                           Active branch
                         </label>
                         <select
@@ -1431,22 +1259,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </div>
                     ) : null}
                     <div className="flex-1 overflow-y-auto">
-                      <NavLinks
-                        pathname={pathname}
-                        role={user?.role ?? null}
-                        demo={demo}
-                        onNavigate={() => setDrawerOpen(false)}
-                      />
+                      <NavLinks pathname={pathname} role={role} demo={demo} onNavigate={() => setDrawerOpen(false)} />
                     </div>
                     <div className="border-t border-[var(--color-border)] pt-3">
                       {isStaff ? (
                         <Link
-                          href={prefs.primaryAddRoute}
+                          href="/members/new"
                           onClick={() => setDrawerOpen(false)}
                           className="mb-2 flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-3 text-sm font-semibold text-[var(--color-accent-ink)]"
                         >
                           <Plus className="h-4 w-4" aria-hidden="true" />
-                          <span>Add Member</span>
+                          <span>Add member</span>
                         </Link>
                       ) : null}
                       <Link
@@ -1492,6 +1315,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-6 text-sm text-[var(--color-text-secondary)]">
                 {loading ? "Checking session..." : "Redirecting to sign in..."}
               </div>
+            ) : routeForbidden ? (
+              <section
+                aria-labelledby="route-forbidden-title"
+                className="mx-auto max-w-lg rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-6"
+              >
+                <h1 id="route-forbidden-title" className="font-display text-lg font-bold">
+                  You don&apos;t have access to this page
+                </h1>
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+                  Your role ({role ?? "signed out"}) can&apos;t open this page. Ask an owner if you need it.
+                </p>
+                <Link
+                  href={homeHref}
+                  className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-ink)] hover:bg-[var(--color-accent-hover)]"
+                >
+                  Go to home
+                </Link>
+              </section>
             ) : (
               children
             )}
@@ -1549,25 +1390,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <ul className="forge-scroll mt-3 max-h-72 space-y-1 overflow-y-auto pr-1">
                 {quickRoutes.slice(0, 12).map((item) => (
-                <li key={`${item.category}-${item.href}`}>
-                  <Link
-                    href={item.href}
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setQuickQuery("");
-                    }}
-                    className="flex items-center justify-between rounded-xl px-3 py-2 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className="rounded-md bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-text-secondary)]">
-                        {item.category}
+                  <li key={`${item.category}-${item.href}`}>
+                    <Link
+                      href={item.href}
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setQuickQuery("");
+                      }}
+                      className="flex items-center justify-between rounded-xl px-3 py-2 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <span className="rounded-md bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-text-secondary)]">
+                          {item.category}
+                        </span>
+                        <span>{item.label}</span>
                       </span>
-                      <span>{item.label}</span>
-                    </span>
-                    <span className="text-xs font-medium text-[var(--color-text-secondary)]">Open →</span>
-                  </Link>
-                </li>
-              ))}
+                      <span className="text-xs font-medium text-[var(--color-text-secondary)]">Open →</span>
+                    </Link>
+                  </li>
+                ))}
               </ul>
             )}
           </Dialog.Content>
@@ -1577,25 +1418,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile shortcuts"
-        className="fixed inset-x-0 bottom-0 z-30 grid h-16 grid-cols-5 border-t border-[var(--color-border)] glass-navigation lg:hidden"
+        style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}
+        className="fixed inset-x-0 bottom-0 z-30 grid h-16 border-t border-[var(--color-border)] glass-navigation lg:hidden"
       >
-        {(
-          !demo && (user?.role === "member" || user?.role === "trainer")
-            ? [
-                { label: "Portal", href: "/portal", icon: Home },
-                { label: "Workouts", href: "/workouts", icon: Dumbbell },
-                { label: "Assessments", href: "/assessments", icon: Activity },
-                { label: "Classes", href: "/classes", icon: Calendar },
-              ]
-            : [
-                { label: "Desk", href: "/overview", icon: Home },
-                { label: "Members", href: "/members", icon: Users },
-                { label: "Check-in", href: "/attendance", icon: UserCheck },
-                { label: "Classes", href: "/classes", icon: Calendar },
-              ]
-        ).map((item) => {
+        {mobileItems.map((item) => {
           const Icon = item.icon;
-          const active = isItemActive(pathname, item.href);
+          const active = activeOwnerId === item.id;
           return (
             <Link
               key={item.href}
@@ -1607,7 +1435,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
-              <span>{item.label}</span>
+              <span>{item.shortLabel ?? item.label}</span>
             </Link>
           );
         })}

@@ -32,7 +32,9 @@ export interface HealthPayload {
 
 function healthKey(keyId: string): Buffer {
   if (keyId === "app") {
-    return Buffer.from(hkdfSync("sha256", Buffer.from(secret(), "base64url"), Buffer.alloc(0), "forge-health-data-v1", 32));
+    return Buffer.from(
+      hkdfSync("sha256", Buffer.from(secret(), "base64url"), Buffer.alloc(0), "forge-health-data-v1", 32),
+    );
   }
   const ring: Record<string, string> = JSON.parse(process.env.FORGE_HEALTH_KEYS ?? "{}");
   const raw = Object.hasOwn(ring, keyId) ? ring[keyId] : undefined;
@@ -65,7 +67,8 @@ export function openHealth(measuresText: string, notes: string | null, record: H
   } catch {
     return { measuresJson: measuresText, notes };
   }
-  const envelope = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  const envelope =
+    parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   const value = envelope && Object.keys(envelope).length === 1 ? envelope[healthEnvelopeField] : undefined;
   if (typeof value !== "string") return { measuresJson: measuresText, notes };
   try {

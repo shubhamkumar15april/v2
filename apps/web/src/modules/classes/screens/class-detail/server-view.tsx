@@ -10,36 +10,28 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { MemberCombobox } from "@/modules/members";
 import { type ClassDeliveryMode } from "../../lib/class-delivery";
 import { ClassDeliveryCard } from "./shared";
+import {
+  bookClass,
+  cancelBooking,
+  cancelClass,
+  getClass,
+  listClassBookings,
+  updateClass,
+  type Booking,
+  type GymClass,
+} from "../../api/classes";
+import { formatDateTime } from "@/shared/lib/format";
 
-interface ServerClassDetail {
-  id: string;
-  name: string;
-  trainerId: string | null;
-  startsAt: string;
-  endsAt: string;
-  capacity: number;
-  status: string;
-  deliveryMode: string;
-  meetingUrl: string | null;
-  location: string | null;
-  version?: number;
-}
+/** Bookings carry only the member id; a member name may be joined in later. */
+type ServerBookingRow = Booking;
 
-
-interface ServerBookingRow {
-  id: string;
-  memberId: string;
-  memberName?: string;
-  status: string;
-  waitlistSeq: number | null;
-  skipReason: string | null;
-}
-
+const bookingMember = (b: ServerBookingRow) =>
+  b.memberName ? `${b.memberName}${b.memberCode ? ` (${b.memberCode})` : ""}` : (b.memberCode ?? b.memberId);
 
 export function ServerClassDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
   const isDesk = user?.role === "owner" || user?.role === "manager" || user?.role === "reception";
-  const [cls, setCls] = useState<ServerClassDetail | null>(null);
+  const [cls, setCls] = useState<GymClass | null>(null);
   const [etag, setEtag] = useState<string | null>(null);
   const [bookings, setBookings] = useState<ServerBookingRow[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState("");
@@ -49,13 +41,10 @@ export function ServerClassDetailView({ id }: { id: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      const [c, b] = await Promise.all([
-        apiFetch<ServerClassDetail>(`/api/v1/classes/${id}`),
-        apiFetch<{ items: ServerBookingRow[] }>(`/api/v1/classes/${id}/bookings`),
-      ]);
-      setCls(c.data);
+      const [c, b] = await Promise.all([getClass(apiFetch, id), listClassBookings(apiFetch, id)]);
+      setCls(c.item);
       setEtag(c.etag);
-      setBookings(b.data.items);
+      setBookings(b);
     } catch {
       // ignore
     }
@@ -64,15 +53,12 @@ export function ServerClassDetailView({ id }: { id: string }) {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    Promise.all([
-      apiFetch<ServerClassDetail>(`/api/v1/classes/${id}`),
-      apiFetch<{ items: ServerBookingRow[] }>(`/api/v1/classes/${id}/bookings`),
-    ])
+    Promise.all([getClass(apiFetch, id), listClassBookings(apiFetch, id)])
       .then(([c, b]) => {
         if (!active) return;
-        setCls(c.data);
+        setCls(c.item);
         setEtag(c.etag);
-        setBookings(b.data.items);
+        setBookings(b);
         setLoadError(null);
       })
       .catch((err) => {
@@ -88,9 +74,12 @@ export function ServerClassDetailView({ id }: { id: string }) {
   if (!cls) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Class details" backHref="/classes" backLabel="Classes" />
+        <PageHeader title="Class details" backHref="/classes" />
         {loadError ? (
-          <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+          >
             {loadError}
           </p>
         ) : (
@@ -112,11 +101,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
     if (!selectedMemberId) return;
     setFeedback(null);
     try {
-      const { data } = await apiFetch<{ status: string; waitlistPosition: number | null }>("/api/v1/bookings", {
-        method: "POST",
-        idempotencyKey: crypto.randomUUID(),
-        body: { classId: cls.id, memberId: selectedMemberId },
-      });
+      const data = await bookClass(apiFetch, cls.id, selectedMemberId);
       setFeedback(`Booking status: ${data.status}${data.waitlistPosition ? ` (#${data.waitlistPosition})` : ""}`);
       await refresh();
     } catch (err) {
@@ -127,9 +112,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
   const handleCancelBooking = async (bookingId: string) => {
     setFeedback(null);
     try {
-      const { data } = await apiFetch<{ promotedBookingId: string | null }>(`/api/v1/bookings/${bookingId}/cancel`, {
-        method: "POST",
-      });
+      const data = await cancelBooking(apiFetch, bookingId);
       setFeedback(
         data.promotedBookingId
           ? `Booking cancelled; waitlisted booking ${data.promotedBookingId} promoted.`
@@ -144,7 +127,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
   const handleCancelClass = async () => {
     setCancelConfirmOpen(false);
     try {
-      await apiFetch(`/api/v1/classes/${cls.id}/cancel`, { method: "POST" });
+      await cancelClass(apiFetch, cls.id);
       setFeedback("Class and all linked bookings cancelled.");
       await refresh();
     } catch (err) {
@@ -159,11 +142,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
   }): Promise<string | null> => {
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/classes/${cls.id}`, {
-        method: "PATCH",
-        ifMatch: etag ?? cls.version ?? 1,
-        body: next,
-      });
+      await updateClass(apiFetch, cls.id, etag ?? cls.version, next);
       setFeedback("Class format and meeting link updated.");
       await refresh();
       return null;
@@ -176,9 +155,9 @@ export function ServerClassDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={cls.name}
-        subtitle={`${new Date(cls.startsAt).toLocaleString()} · Capacity ${booked.length}/${cls.capacity}`}
+        subtitle={`${formatDateTime(cls.startsAt)} · Capacity ${booked.length}/${cls.capacity}`}
         backHref="/classes"
-        backLabel="Classes"
+
         actions={
           <div className="flex items-center gap-2">
             <StatusBadge
@@ -195,7 +174,10 @@ export function ServerClassDetailView({ id }: { id: string }) {
       />
 
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm"
+        >
           {feedback}
         </p>
       ) : null}
@@ -233,15 +215,15 @@ export function ServerClassDetailView({ id }: { id: string }) {
           <ul className="mt-3 space-y-2 text-sm">
             {booked.map((b) => (
               <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
-                <span>{b.memberName ?? b.memberId}</span>
+                <span>{bookingMember(b)}</span>
                 {isDesk ? (
-                <button
-                  type="button"
-                  onClick={() => void handleCancelBooking(b.id)}
-                  className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
-                >
-                  Cancel
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCancelBooking(b.id)}
+                    className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
+                  >
+                    Cancel
+                  </button>
                 ) : null}
               </li>
             ))}
@@ -254,7 +236,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
             {waitlisted.map((b) => (
               <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
                 <span>
-                  #{b.waitlistSeq} · {b.memberName ?? b.memberId}
+                  #{b.waitlistSeq} · {bookingMember(b)}
                 </span>
               </li>
             ))}
@@ -266,7 +248,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
           <ul className="mt-3 space-y-2 text-xs">
             {skipped.map((b) => (
               <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
-                <strong>{b.memberName ?? b.memberId}</strong>: {b.skipReason}
+                <strong>{bookingMember(b)}</strong>: {b.skipReason}
               </li>
             ))}
           </ul>

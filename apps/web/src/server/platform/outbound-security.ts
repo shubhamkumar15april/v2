@@ -38,7 +38,10 @@ function parseStrictIpv4ToInt(host: string): number | null {
 }
 
 function normalizeHost(hostname: string): string {
-  return hostname.replace(/^\[|\]$/g, "").split("%")[0]!.toLowerCase();
+  return hostname
+    .replace(/^\[|\]$/g, "")
+    .split("%")[0]!
+    .toLowerCase();
 }
 
 function extractMappedIpv4(ipv6: string): string | null {
@@ -52,6 +55,63 @@ function extractMappedIpv4(ipv6: string): string | null {
     return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
   }
   return null;
+}
+
+/** 16 bytes of an IPv6 literal (with optional embedded dotted IPv4), or null when it is not one. */
+export function parseIpv6(host: string): number[] | null {
+  if (!/^[0-9a-f:.]+$/.test(host) || host.split("::").length > 2) return null;
+  let text = host;
+  const tailV4 = /(?:^|:)(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  let v4: number[] = [];
+  if (tailV4) {
+    const value = parseStrictIpv4ToInt(tailV4[1]!);
+    if (value === null) return null;
+    v4 = [(value >>> 24) & 0xff, (value >>> 16) & 0xff, (value >>> 8) & 0xff, value & 0xff];
+    text = text.slice(0, text.length - tailV4[1]!.length);
+    if (text.endsWith(":") && !text.endsWith("::")) text = text.slice(0, -1);
+  }
+  const groups = (part: string) => (part === "" ? [] : part.split(":"));
+  const [head, tail] = text.includes("::") ? text.split("::") : [text, undefined];
+  const left = groups(head ?? "");
+  const right = tail === undefined ? [] : groups(tail);
+  const want = 8 - v4.length / 2;
+  const missing = want - left.length - right.length;
+  if (tail === undefined ? missing !== 0 : missing < 1) return null;
+  const hextets = [...left, ...Array<string>(tail === undefined ? 0 : missing).fill("0"), ...right];
+  const bytes: number[] = [];
+  for (const hextet of hextets) {
+    if (!/^[0-9a-f]{1,4}$/.test(hextet)) return null;
+    const n = parseInt(hextet, 16);
+    bytes.push((n >> 8) & 0xff, n & 0xff);
+  }
+  return [...bytes, ...v4];
+}
+
+const inReservedV4 = (b: number[], at: number) => {
+  const value = ((b[at]! << 24) >>> 0) + (b[at + 1]! << 16) + (b[at + 2]! << 8) + b[at + 3]!;
+  return RESERVED_V4_RANGES.some(([lo, hi]) => value >= lo && value <= hi);
+};
+const zero = (b: number[], from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+
+/**
+ * IPv6 ranges that are not plain public unicast (same rule as OutboundGuard.IsNonPublicIpv6 in .NET): ::/80,
+ * IPv4-mapped, NAT64 and 6to4 with an embedded reserved IPv4, local-use NAT64, discard, 2001::/23 (incl. Teredo),
+ * documentation, unique local, link-local, site-local and multicast.
+ */
+export function isNonPublicIpv6(b: number[]): boolean {
+  if (b.length !== 16) return true;
+  if (zero(b, 0, 10)) return b[10] === 0xff && b[11] === 0xff ? inReservedV4(b, 12) : true;
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b) return !zero(b, 4, 12) || inReservedV4(b, 12);
+  if (b[0] === 0x20 && b[1] === 0x02) return inReservedV4(b, 2);
+  return (
+    (b[0] === 0x01 && b[1] === 0x00 && zero(b, 2, 8)) ||
+    (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3]! < 0x02) ||
+    (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) ||
+    (b[0] === 0x3f && b[1] === 0xff && b[2]! < 0x10) ||
+    (b[0]! & 0xfe) === 0xfc ||
+    (b[0] === 0xfe && (b[1]! & 0x80) === 0x80) ||
+    b[0] === 0xff
+  );
 }
 
 export function isNonPublicIp(rawHost: string): boolean {
@@ -69,17 +129,9 @@ export function isNonPublicIp(rawHost: string): boolean {
     return mv4 === null || RESERVED_V4_RANGES.some(([lo, hi]) => mv4 >= lo && mv4 <= hi);
   }
   if (host.includes(":")) {
-    return (
-      host === "::" ||
-      host === "::1" ||
-      host.startsWith("fe80:") ||
-      host.startsWith("fe9") ||
-      host.startsWith("fea") ||
-      host.startsWith("feb") ||
-      host.startsWith("fc") ||
-      host.startsWith("fd") ||
-      host.startsWith("ff")
-    );
+    // Anything with a colon that is not a valid IPv6 address is refused rather than guessed at.
+    const bytes = parseIpv6(host);
+    return bytes === null || isNonPublicIpv6(bytes);
   }
   return false;
 }

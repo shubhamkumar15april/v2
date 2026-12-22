@@ -62,11 +62,7 @@ function applyDocumentTheme(resolved: ResolvedForgeTheme) {
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const mode = useSyncExternalStore<ForgeThemeMode>(subscribeMode, readStoredMode, () => "dark");
-  const systemTheme = useSyncExternalStore<ResolvedForgeTheme>(
-    subscribeSystemTheme,
-    readSystemTheme,
-    () => "dark",
-  );
+  const systemTheme = useSyncExternalStore<ResolvedForgeTheme>(subscribeSystemTheme, readSystemTheme, () => "dark");
 
   const resolved: ResolvedForgeTheme = mode === "system" ? systemTheme : mode;
 

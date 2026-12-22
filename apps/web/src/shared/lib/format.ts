@@ -32,3 +32,65 @@ export function diffDaysIso(laterIso: string, earlierIso: string): number {
   const t2 = Date.UTC(y2, m2 - 1, d2);
   return Math.round((t1 - t2) / 86_400_000);
 }
+
+// ── Dates, times and labels ─────────────────────────────────────────────────
+// One display format everywhere: "8 Dec 2026", "07:00", "8 Dec 2026, 07:00". Calendar days (YYYY-MM-DD) are shown
+// as-is; instants are shown in the branch time zone, never in UTC.
+
+const LOCALE = "en-IN";
+const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const EMPTY = "—";
+
+function toDate(value: string | Date): Date | null {
+  const date = value instanceof Date ? value : new Date(DAY_PATTERN.test(value) ? `${value}T00:00:00Z` : value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** "8 Dec 2026". A calendar day is never shifted by time zone; an instant is shown on its day in `timeZone`. */
+export function formatDate(value: string | Date | null | undefined, timeZone?: string): string {
+  if (!value) return EMPTY;
+  const date = toDate(value);
+  if (!date) return EMPTY;
+  const zone = typeof value === "string" && DAY_PATTERN.test(value) ? "UTC" : timeZone;
+  return new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short", year: "numeric", timeZone: zone }).format(
+    date,
+  );
+}
+
+/** "07:00" (24-hour) in `timeZone`. */
+export function formatTime(value: string | Date | null | undefined, timeZone?: string): string {
+  if (!value) return EMPTY;
+  const date = toDate(value);
+  if (!date) return EMPTY;
+  return new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(
+    date,
+  );
+}
+
+/** "8 Dec 2026, 07:00" in `timeZone`. */
+export function formatDateTime(value: string | Date | null | undefined, timeZone?: string): string {
+  if (!value) return EMPTY;
+  return `${formatDate(value, timeZone)}, ${formatTime(value, timeZone)}`;
+}
+
+/** "1 Aug 2026 – 31 Jul 2027". */
+export function formatDateRange(start: string | null | undefined, end: string | null | undefined, timeZone?: string) {
+  return `${formatDate(start, timeZone)} – ${formatDate(end, timeZone)}`;
+}
+
+/** "partially_paid" → "Partially paid". Status codes stay lowercase in data; only the label changes. */
+export function formatStatus(status: string | null | undefined): string {
+  if (!status) return EMPTY;
+  const words = status.replace(/[_-]+/g, " ").trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** 1200 → "20 min", 3900 → "1 h 5 min". */
+export function formatDuration(totalSeconds: number | null | undefined): string {
+  if (totalSeconds == null || !Number.isFinite(totalSeconds) || totalSeconds < 0) return EMPTY;
+  const minutes = Math.round(totalSeconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}

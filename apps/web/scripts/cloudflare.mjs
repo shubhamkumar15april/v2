@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const projectPath = path => fileURLToPath(new URL(`../${path}`, import.meta.url));
+const projectPath = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const adapter = "node_modules/@opennextjs/cloudflare/dist/cli/index.js";
 const compiledEnv = projectPath(".open-next/cloudflare/next-env.mjs");
 const emptyEnv = "export const production = {};\nexport const development = {};\nexport const test = {};\n";
@@ -44,7 +44,12 @@ function deploy(dryRun) {
   if (existsSync(target)) unlinkSync(target);
   writeFileSync(target, JSON.stringify(config, null, 2), { flag: "wx" });
   try {
-    return runCli("node_modules/wrangler/bin/wrangler.js", ["deploy", "--config", target, ...(dryRun ? ["--dry-run"] : [])]);
+    return runCli("node_modules/wrangler/bin/wrangler.js", [
+      "deploy",
+      "--config",
+      target,
+      ...(dryRun ? ["--dry-run"] : []),
+    ]);
   } finally {
     if (existsSync(target)) unlinkSync(target);
   }

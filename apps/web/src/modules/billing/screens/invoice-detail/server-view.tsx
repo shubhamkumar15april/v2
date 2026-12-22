@@ -6,27 +6,13 @@ import { CreditCard, Printer } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
+import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import type { DemoPayment } from "@/demo/types";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-
-interface ServerInvoiceDetail {
-  id: string;
-  number: string;
-  memberId: string;
-  issueDate: string;
-  dueDate: string;
-  status: string;
-  totalMinor: number;
-  allocatedMinor: number;
-  outstandingMinor: number;
-  currency: string;
-  voidReason: string | null;
-  lines: { id: string; description: string; quantity: number; amountMinor: number }[];
-}
-
+import { getInvoice, recordPayment, voidInvoice, type InvoiceDetail as ServerInvoiceDetail } from "../../api/ledger";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export function ServerInvoiceDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
@@ -43,8 +29,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
 
   const refresh = useCallback(async () => {
     try {
-      const { data } = await apiFetch<ServerInvoiceDetail>(`/api/v1/invoices/${id}`);
-      setInv(data);
+      setInv(await getInvoice(apiFetch, id));
     } catch {
       // ignore
     }
@@ -53,8 +38,8 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void apiFetch<ServerInvoiceDetail>(`/api/v1/invoices/${id}`)
-      .then(({ data }) => {
+    void getInvoice(apiFetch, id)
+      .then((data) => {
         if (active) {
           setInv(data);
           setLoadError(null);
@@ -73,9 +58,12 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
   if (!inv) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Invoice" backHref="/billing" backLabel="Billing" />
+        <PageHeader title="Invoice" backHref="/billing" />
         {loadError ? (
-          <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+          >
             {loadError}
           </p>
         ) : (
@@ -88,18 +76,20 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
   }
 
   const canVoid = (user?.role === "owner" || user?.role === "manager") && inv.status !== "void";
-  const canPay = (user?.role === "owner" || user?.role === "manager" || user?.role === "reception") && inv.status !== "void" && inv.outstandingMinor > 0;
+  const canPay =
+    (user?.role === "owner" || user?.role === "manager" || user?.role === "reception") &&
+    inv.status !== "void" &&
+    inv.outstandingMinor > 0;
 
   return (
     <div className="space-y-6">
       <PageHeader
         title={inv.number}
-        subtitle={`Issue ${inv.issueDate} · Due ${inv.dueDate}`}
-        backHref="/billing"
-        backLabel="Billing"
+        subtitle={`Issue ${formatDate(inv.issueDate)} · Due ${formatDate(inv.dueDate)}`}
+        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: inv.number }]}
+        status={<StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor)} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge tone={inv.status === "paid" ? "active" : inv.status === "void" ? "neutral" : "warning"} label={inv.status.replaceAll("_", " ")} />
             <Button type="button" size="sm" variant="secondary" onClick={() => window.print()}>
               <Printer className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Print invoice</span>
@@ -118,7 +108,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
               </Button>
             ) : null}
             <Button asChild size="sm" variant="secondary">
-              <Link href={`/members/${inv.memberId}`}>Member profile →</Link>
+              <Link href={`/members/view?id=${inv.memberId}`}>Member profile →</Link>
             </Button>
             {canVoid ? (
               <Button type="button" size="sm" variant="danger" onClick={() => setVoidOpen(true)}>
@@ -130,7 +120,10 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
       />
 
       {feedback ? (
-        <p role="status" className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]">
+        <p
+          role="status"
+          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -148,17 +141,13 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
               }
               setPaying(true);
               try {
-                await apiFetch("/api/v1/payments", {
-                  method: "POST",
-                  idempotencyKey: crypto.randomUUID(),
-                  body: {
-                    memberId: inv.memberId,
-                    amountMinor,
-                    currency: inv.currency,
-                    method: payMethod,
-                    externalReference: payReference.trim() || null,
-                    allocations: [{ invoiceId: inv.id, amountMinor: Math.min(amountMinor, inv.outstandingMinor) }],
-                  },
+                await recordPayment(apiFetch, {
+                  memberId: inv.memberId,
+                  amountMinor,
+                  currency: inv.currency,
+                  method: payMethod,
+                  externalReference: payReference.trim() || null,
+                  allocations: [{ invoiceId: inv.id, amountMinor: Math.min(amountMinor, inv.outstandingMinor) }],
                 });
                 setPayOpen(false);
                 setPayReference("");
@@ -226,7 +215,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
       ) : null}
 
       <Card>
-        <CardTitle>Lines &amp; Totals</CardTitle>
+        <CardTitle>Lines &amp; totals</CardTitle>
         <ul className="mt-3 space-y-2 text-sm">
           {inv.lines.map((line) => (
             <li key={line.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
@@ -262,10 +251,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
         confirmLabel={`Void ${inv.number}`}
         onConfirm={async () => {
           try {
-            await apiFetch(`/api/v1/invoices/${inv.id}/void`, {
-              method: "POST",
-              body: { reason: voidReason.trim() },
-            });
+            await voidInvoice(apiFetch, inv.id, inv.version, voidReason.trim());
             setVoidOpen(false);
             setVoidReason("");
             setFeedback("Invoice voided.");
@@ -277,7 +263,8 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
         }}
       >
         <label htmlFor="void-reason" className="mb-1 block text-xs font-medium">
-          Void reason (required)
+          Void reason
+          <RequiredMark />
         </label>
         <input
           id="void-reason"

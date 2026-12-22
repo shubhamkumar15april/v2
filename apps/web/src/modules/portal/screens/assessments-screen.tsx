@@ -11,6 +11,16 @@ import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import {
+  createAssessment,
+  getMemberPortal,
+  getTrainerPortal,
+  grantConsent,
+  listAssessments,
+  listConsents,
+  withdrawConsent,
+} from "../api/portal";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 interface MemberChoice {
   id: string;
@@ -31,7 +41,7 @@ interface AssessmentRow {
   assessedOn: string;
   measuresJson: string;
   notes: string | null;
-  consentId: string;
+  consentId: string | null;
 }
 
 function renderMeasures(raw: string) {
@@ -39,11 +49,15 @@ function renderMeasures(raw: string) {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const entries = Object.entries(parsed as Record<string, unknown>);
-      if (entries.length === 0) return <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Erased / empty</p>;
+      if (entries.length === 0)
+        return <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Erased / empty</p>;
       return (
         <div className="mt-2 flex flex-wrap gap-2">
           {entries.map(([k, v]) => (
-            <span key={k} className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 py-1 text-xs">
+            <span
+              key={k}
+              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 py-1 text-xs"
+            >
               <span className="font-medium text-[var(--color-text-secondary)]">{k}:</span>{" "}
               <strong className="tabular-nums text-[var(--color-text-primary)]">{String(v ?? "—")}</strong>
             </span>
@@ -86,17 +100,21 @@ function AssessmentsContent() {
     if (demo || !authenticated || !user) return;
     let active = true;
     if (user.role === "member") {
-      void apiFetch<{ member: { id: string; memberCode: string; firstName: string; lastName: string } }>("/api/v1/portal/member")
-        .then(({ data }) => {
+      void getMemberPortal(apiFetch)
+        .then((data) => {
           if (!active) return;
-          const choice = { id: data.member.id, memberCode: data.member.memberCode, displayName: `${data.member.firstName} ${data.member.lastName}` };
+          const choice = {
+            id: data.member.id,
+            memberCode: data.member.memberCode,
+            displayName: `${data.member.firstName} ${data.member.lastName}`,
+          };
           setMembers([choice]);
           setSelectedMemberId(choice.id);
         })
         .catch(() => {});
     } else if (user.role === "trainer") {
-      void apiFetch<{ assignedMembers: MemberChoice[] }>("/api/v1/portal/trainer")
-        .then(({ data }) => {
+      void getTrainerPortal(apiFetch)
+        .then((data) => {
           if (!active) return;
           setMembers(data.assignedMembers);
           const match = requestedMemberId ? data.assignedMembers.find((m) => m.id === requestedMemberId) : null;
@@ -113,16 +131,14 @@ function AssessmentsContent() {
   const loadData = useCallback(async () => {
     if (demo || !authenticated || !selectedMemberId) return;
     try {
-      const [{ data: asm }, { data: cns }] = await Promise.all([
-        apiFetch<{ hasActiveConsent: boolean; disclaimer: string; items: AssessmentRow[] }>(
-          `/api/v1/members/${selectedMemberId}/assessments`,
-        ),
-        apiFetch<{ items: ConsentRow[] }>(`/api/v1/members/${selectedMemberId}/consents`),
+      const [asm, consentItems] = await Promise.all([
+        listAssessments(apiFetch, selectedMemberId),
+        listConsents(apiFetch, selectedMemberId),
       ]);
       setHasActiveConsent(asm.hasActiveConsent);
       if (asm.disclaimer) setDisclaimer(asm.disclaimer);
       setItems(asm.items);
-      setConsents(cns.items);
+      setConsents(consentItems);
       setError(null);
     } catch (err) {
       setItems([]);
@@ -133,18 +149,13 @@ function AssessmentsContent() {
   useEffect(() => {
     if (demo || !authenticated || !selectedMemberId) return;
     let active = true;
-    Promise.all([
-      apiFetch<{ hasActiveConsent: boolean; disclaimer: string; items: AssessmentRow[] }>(
-        `/api/v1/members/${selectedMemberId}/assessments`,
-      ),
-      apiFetch<{ items: ConsentRow[] }>(`/api/v1/members/${selectedMemberId}/consents`),
-    ])
-      .then(([{ data: asm }, { data: cns }]) => {
+    Promise.all([listAssessments(apiFetch, selectedMemberId), listConsents(apiFetch, selectedMemberId)])
+      .then(([asm, consentItems]) => {
         if (!active) return;
         setHasActiveConsent(asm.hasActiveConsent);
         if (asm.disclaimer) setDisclaimer(asm.disclaimer);
         setItems(asm.items);
-        setConsents(cns.items);
+        setConsents(consentItems);
         setError(null);
       })
       .catch((err) => {
@@ -164,10 +175,7 @@ function AssessmentsContent() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/members/${selectedMemberId}/consents`, {
-        method: "POST",
-        body: { purpose: "assessments", evidenceNote: evidenceNote.trim() },
-      });
+      await grantConsent(apiFetch, selectedMemberId, "assessments", evidenceNote.trim());
       setEvidenceNote("");
       setFeedback("Assessment consent recorded.");
       await loadData();
@@ -184,7 +192,7 @@ function AssessmentsContent() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/consents/${consentId}/withdraw`, { method: "POST", body: {} });
+      await withdrawConsent(apiFetch, consentId);
       setFeedback("Consent withdrawn. New assessments are blocked.");
       await loadData();
     } catch (err) {
@@ -211,9 +219,10 @@ function AssessmentsContent() {
     }
     setSubmitting(true);
     try {
-      await apiFetch(`/api/v1/members/${selectedMemberId}/assessments`, {
-        method: "POST",
-        body: { measuresJson: measuresJson.trim(), notes: notes.trim() || null, assessedOn: null },
+      await createAssessment(apiFetch, selectedMemberId, {
+        measuresJson: measuresJson.trim(),
+        notes: notes.trim() || null,
+        assessedOn: null,
       });
       setNotes("");
       setFeedback("Assessment recorded.");
@@ -226,19 +235,20 @@ function AssessmentsContent() {
   };
 
   const filteredItems = useMemo(() => {
-    const filtered = assessmentFilter === "with_notes"
-      ? items.filter((a) => Boolean(a.notes && a.notes.trim()))
-      : items;
+    const filtered =
+      assessmentFilter === "with_notes" ? items.filter((a) => Boolean(a.notes && a.notes.trim())) : items;
     return filtered.slice(0, asmView.pageSize);
   }, [asmView.pageSize, assessmentFilter, items]);
 
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Assessments & Consent" subtitle="Consent-gated fitness assessments" />
+        <PageHeader title="Assessments & consent" subtitle="Consent-gated fitness assessments" />
         <Card>
-          <CardTitle>Body Assessments &amp; Consent (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Consent-gated assessments run in server mode.</p>
+          <CardTitle>Body assessments &amp; consent (Demo)</CardTitle>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Consent-gated assessments run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -247,8 +257,8 @@ function AssessmentsContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Assessments & Consent"
-        subtitle="Consent-gated fitness assessments (zero-PII audit)"
+        title="Assessments & consent"
+        subtitle="Fitness assessments, recorded only with member consent"
         actions={
           <ViewCustomizer
             sectionKey="assessments"
@@ -262,17 +272,26 @@ function AssessmentsContent() {
         }
       />
 
-      <div role="note" className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]">
+      <div
+        role="note"
+        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
+      >
         {disclaimer}
       </div>
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -304,15 +323,19 @@ function AssessmentsContent() {
             <div className="grid gap-6 lg:grid-cols-2">
               <Card className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <CardTitle>Assessment Consent</CardTitle>
-                  <StatusBadge tone={hasActiveConsent ? "active" : "danger"} label={hasActiveConsent ? "Active consent" : "No consent"} />
+                  <CardTitle>Assessment consent</CardTitle>
+                  <StatusBadge
+                    tone={hasActiveConsent ? "active" : "danger"}
+                    label={hasActiveConsent ? "Active consent" : "No consent"}
+                  />
                 </div>
 
                 {user.role === "member" ? (
                   <form onSubmit={handleGrantConsent} className="space-y-3">
                     <div>
                       <label htmlFor="cns-note" className="mb-1 block text-xs font-medium">
-                        Evidence note (required)
+                        Evidence note
+                        <RequiredMark />
                       </label>
                       <input
                         id="cns-note"
@@ -345,7 +368,12 @@ function AssessmentsContent() {
                           </p>
                         </div>
                         {user.role === "member" && !c.withdrawnAt ? (
-                          <Button type="button" variant="danger" disabled={submitting} onClick={() => void handleWithdrawConsent(c.id)}>
+                          <Button
+                            type="button"
+                            variant="danger"
+                            disabled={submitting}
+                            onClick={() => void handleWithdrawConsent(c.id)}
+                          >
                             Withdraw
                           </Button>
                         ) : null}
@@ -392,13 +420,16 @@ function AssessmentsContent() {
           ) : null}
 
           <Card>
-            <CardTitle className="mb-3">Recorded Assessments</CardTitle>
+            <CardTitle className="mb-3">Recorded assessments</CardTitle>
             {filteredItems.length === 0 ? (
               <p className="text-sm text-[var(--color-text-secondary)]">No assessments match the selected view.</p>
             ) : (
               <div className={asmView.density === "compact" ? "space-y-1.5" : "space-y-2"}>
                 {filteredItems.map((a) => (
-                  <div key={a.id} className={`rounded-md border border-[var(--color-border)] text-sm ${asmView.density === "compact" ? "p-2" : "p-3"}`}>
+                  <div
+                    key={a.id}
+                    className={`rounded-md border border-[var(--color-border)] text-sm ${asmView.density === "compact" ? "p-2" : "p-3"}`}
+                  >
                     <p className="font-mono text-xs font-semibold">{a.assessedOn}</p>
                     {renderMeasures(a.measuresJson)}
                     {a.notes ? <p className="mt-1 text-xs">{a.notes}</p> : null}

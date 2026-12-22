@@ -15,6 +15,7 @@ import {
   requiresMeetingUrl,
   type ClassDeliveryMode,
 } from "../../lib/class-delivery";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export function ClassDeliveryCard({
   deliveryMode,
@@ -110,7 +111,11 @@ export function ClassDeliveryCard({
                 </a>
               </Button>
               <Button type="button" size="sm" variant="secondary" onClick={() => void handleCopy()}>
-                {copied ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+                {copied ? (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
                 <span>{copied ? "Copied" : "Copy link"}</span>
               </Button>
             </>
@@ -177,7 +182,8 @@ export function ClassDeliveryCard({
             <div>
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <label htmlFor="edit-cls-meeting-url" className="block text-xs font-medium">
-                  Meeting link (required)
+                  Meeting link
+                  <RequiredMark />
                 </label>
                 <div className="flex items-center gap-3 text-xs">
                   {draftMode === "google_meet" || draftMode === "hybrid" ? (

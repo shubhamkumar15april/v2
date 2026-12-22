@@ -6,8 +6,14 @@ export const branchProjection = `b.id,b.name,b.time_zone AS "timeZone",b.currenc
   b.is_default AS "isDefault",b.version`;
 
 export type Branch = {
-  id: string; name: string; timeZone: string; currency: string;
-  defaultCountryCode: string; financialYearStartMonth: number; isDefault: boolean; version: number;
+  id: string;
+  name: string;
+  timeZone: string;
+  currency: string;
+  defaultCountryCode: string;
+  financialYearStartMonth: number;
+  isDefault: boolean;
+  version: number;
 };
 
 export async function branch(context: Context, lock = false): Promise<Branch> {
@@ -19,4 +25,10 @@ export async function branch(context: Context, lock = false): Promise<Branch> {
   return result;
 }
 
-export const defaultPolicies = { maxFreezeDays: 30, graceDays: 0, duplicateCheckInMinutes: 60, renewalWindowDays: 14, bookingWindowDays: 14 };
+export const defaultPolicies = {
+  maxFreezeDays: 30,
+  graceDays: 0,
+  duplicateCheckInMinutes: 60,
+  renewalWindowDays: 14,
+  bookingWindowDays: 14,
+};

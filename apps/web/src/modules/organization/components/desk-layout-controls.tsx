@@ -34,7 +34,10 @@ export function DeskLayoutControls({
   const { prefs, updatePrefs, applyRolePreset } = useCustomization();
 
   const roleAllowedQuickActions = ALL_QUICK_ACTIONS.filter((a) => {
-    if (demo && (a.href === "/members/import" || a.href === "/leads" || a.href === "/accounts" || a.href === "/reports")) {
+    if (
+      demo &&
+      (a.href === "/members/import" || a.href === "/leads" || a.href === "/accounts" || a.href === "/reports")
+    ) {
       return false;
     }
     if (!isOwnerOrManager && (a.href === "/accounts" || a.href === "/reports" || a.href === "/members/import")) {
@@ -62,9 +65,7 @@ export function DeskLayoutControls({
     <div className="space-y-5">
       {showPresets ? (
         <div>
-          <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">
-            One-click role presets
-          </p>
+          <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">One-click role presets</p>
           <div className="grid gap-1.5 sm:grid-cols-2">
             {(Object.keys(ROLE_PRESETS) as RolePresetId[]).map((presetKey) => {
               const spec = ROLE_PRESETS[presetKey];
@@ -90,9 +91,7 @@ export function DeskLayoutControls({
       ) : null}
 
       <div>
-        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">
-          Sections &amp; order
-        </p>
+        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Sections &amp; order</p>
         <div className="space-y-1.5">
           {prefs.dashboard.sectionOrder.map((sectionId, idx) => {
             const meta = ALL_DASHBOARD_SECTIONS.find((s) => s.id === sectionId);
@@ -122,9 +121,7 @@ export function DeskLayoutControls({
                   />
                   <div className="min-w-0">
                     <p className="font-semibold text-[var(--color-text-primary)]">{meta.label}</p>
-                    <p className="text-[11px] leading-snug text-[var(--color-text-secondary)]">
-                      {meta.description}
-                    </p>
+                    <p className="text-[11px] leading-snug text-[var(--color-text-secondary)]">{meta.description}</p>
                   </div>
                 </label>
                 <div className="flex shrink-0 items-center gap-1">
@@ -154,9 +151,7 @@ export function DeskLayoutControls({
       </div>
 
       <div>
-        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">
-          Key metric cards (KPI strip)
-        </p>
+        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Key metric cards (KPI strip)</p>
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           {ALL_DASHBOARD_KPIS.map((kpi) => {
             const visible = !prefs.dashboard.hiddenKpis.includes(kpi.id);
@@ -188,9 +183,7 @@ export function DeskLayoutControls({
       </div>
 
       <div>
-        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">
-          Quick Actions shortcuts
-        </p>
+        <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Quick Actions shortcuts</p>
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {roleAllowedQuickActions.map((act) => {
             const enabled = prefs.dashboard.quickActionHrefs.includes(act.href);

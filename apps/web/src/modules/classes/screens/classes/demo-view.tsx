@@ -12,8 +12,7 @@ import { ClassDisplayItem, ClassesScheduleBoard } from "./shared";
 
 export function DemoClassesView() {
   const { state } = useDemoStore();
-  const isDesk =
-    state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
+  const isDesk = state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
   const [manualViewMode, setManualViewMode] = useState<"week" | "agenda" | null>(null);
 
   const displayItems: ClassDisplayItem[] = state.classes.map((cls) => ({

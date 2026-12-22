@@ -72,9 +72,7 @@ interface IdmsEnvelope<T> {
 }
 
 function derivedCipherKey(): Buffer {
-  return createHmac("sha256", Buffer.from(secret(), "base64url"))
-    .update("forge:m5:biometric-idms-key:v1")
-    .digest();
+  return createHmac("sha256", Buffer.from(secret(), "base64url")).update("forge:m5:biometric-idms-key:v1").digest();
 }
 
 export function encryptApiKey(plaintext: string, aad?: string): string {
@@ -102,10 +100,7 @@ export function decryptApiKey(ciphertext: string, aad?: string): string {
     decipher.setAAD(Buffer.from(aad, "utf8"));
   }
   decipher.setAuthTag(Buffer.from(tagB64, "base64url"));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(dataB64, "base64url")),
-    decipher.final(),
-  ]);
+  const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, "base64url")), decipher.final()]);
   return decrypted.toString("utf8");
 }
 
@@ -165,7 +160,8 @@ async function callIdms<T>(
   const base = normalizeIdmsBaseUrl(config.baseUrl, allowLan);
   const url = `${base}/TimeWatchAPI/${operation}`;
   await assertSafeOutboundTarget(url, allowLan);
-  const signal = typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(10000) : undefined;
+  const signal =
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(10000) : undefined;
 
   let response: Response;
   try {
@@ -194,15 +190,24 @@ async function callIdms<T>(
     parsed = await readBoundedJsonResponse<IdmsEnvelope<T>>(response, 2 * 1024 * 1024);
   } catch (err) {
     if (err instanceof Problem) throw err;
-    throw new Problem(502, "biometric-gateway-error", `Biometric gateway returned an unreadable response (HTTP ${response.status}).`);
+    throw new Problem(
+      502,
+      "biometric-gateway-error",
+      `Biometric gateway returned an unreadable response (HTTP ${response.status}).`,
+    );
   }
 
   if (!response.ok || parsed?.Success === false) {
-    const rawMsg = typeof parsed?.Message === "string" && parsed.Message.trim()
-      ? parsed.Message.trim()
-      : `Biometric gateway rejected ${operation} (HTTP ${response.status}).`;
+    const rawMsg =
+      typeof parsed?.Message === "string" && parsed.Message.trim()
+        ? parsed.Message.trim()
+        : `Biometric gateway rejected ${operation} (HTTP ${response.status}).`;
     const safeMsg = redactUpstreamMessage(rawMsg, [config.apiKey]);
-    throw new Problem(response.status === 401 || response.status === 403 ? 502 : 422, "biometric-gateway-rejected", safeMsg);
+    throw new Problem(
+      response.status === 401 || response.status === 403 ? 502 : 422,
+      "biometric-gateway-rejected",
+      safeMsg,
+    );
   }
 
   return {
@@ -281,10 +286,7 @@ export async function idmsAddUser(
   });
 }
 
-export async function idmsDeleteUser(
-  config: IdmsConnectionConfig,
-  input: { userId: string; deviceId: string },
-) {
+export async function idmsDeleteUser(config: IdmsConnectionConfig, input: { userId: string; deviceId: string }) {
   return callIdms<string | unknown>(config, "DeleteUser", {
     UserID: input.userId,
     DeviceID: input.deviceId,

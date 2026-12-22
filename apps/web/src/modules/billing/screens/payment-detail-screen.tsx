@@ -1,27 +1,18 @@
 "use client";
 
-import React, { use, useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
+import { WithQueryId } from "@/shared/routing/query-id";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { OwnerStepUpFields, ownerStepUp } from "@/shared/ui/owner-step-up-fields";
 import { useDemoStore } from "@/demo/demo-store";
 import { formatMoneyMinor } from "@/shared/lib/format";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-
-interface ServerPaymentDetail {
-  id: string;
-  memberId: string;
-  amountMinor: number;
-  netAllocatedMinor: number;
-  refundedMinor: number;
-  unallocatedMinor: number;
-  currency: string;
-  method: string;
-  disclaimer: string;
-  allocations: { id: string; invoiceId: string; amountMinor: number }[];
-}
+import { getPayment, refundPayment, type PaymentDetail as ServerPaymentDetail } from "../api/ledger";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 function ServerPaymentDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
@@ -29,13 +20,14 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refundRupees, setRefundRupees] = useState("500");
   const [reason, setReason] = useState("");
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [ownerTotp, setOwnerTotp] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const { data } = await apiFetch<ServerPaymentDetail>(`/api/v1/payments/${id}`);
-      setPay(data);
+      setPay(await getPayment(apiFetch, id));
     } catch {
       // ignore
     }
@@ -44,8 +36,8 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void apiFetch<ServerPaymentDetail>(`/api/v1/payments/${id}`)
-      .then(({ data }) => {
+    void getPayment(apiFetch, id)
+      .then((data) => {
         if (active) {
           setPay(data);
           setLoadError(null);
@@ -62,9 +54,12 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   if (!pay) {
     return (
       <div className="space-y-4">
-        <PageHeader title="Payment" backHref="/billing" backLabel="Billing" />
+        <PageHeader title="Payment" backHref="/billing" />
         {loadError ? (
-          <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+          <p
+            role="alert"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+          >
             {loadError}
           </p>
         ) : (
@@ -96,12 +91,14 @@ function ServerPaymentDetailView({ id }: { id: string }) {
       <PageHeader
         title={`Payment ${pay.id.slice(0, 14)}...`}
         subtitle={pay.disclaimer}
-        backHref="/billing"
-        backLabel="Billing"
+        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: "Payment" }]}
       />
 
       {feedback ? (
-        <p role="status" className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]">
+        <p
+          role="status"
+          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -120,11 +117,15 @@ function ServerPaymentDetailView({ id }: { id: string }) {
             </div>
             <div className="flex justify-between">
               <dt>Refunded</dt>
-              <dd className="tabular-nums text-[var(--color-danger-text)]">{formatMoneyMinor(pay.refundedMinor, pay.currency)}</dd>
+              <dd className="tabular-nums text-[var(--color-danger-text)]">
+                {formatMoneyMinor(pay.refundedMinor, pay.currency)}
+              </dd>
             </div>
             <div className="flex justify-between border-t border-[var(--color-border)] pt-2">
               <dt>Unallocated credit</dt>
-              <dd className="tabular-nums font-bold text-[var(--color-success-text)]">{formatMoneyMinor(pay.unallocatedMinor, pay.currency)}</dd>
+              <dd className="tabular-nums font-bold text-[var(--color-success-text)]">
+                {formatMoneyMinor(pay.unallocatedMinor, pay.currency)}
+              </dd>
             </div>
           </dl>
         </Card>
@@ -151,7 +152,8 @@ function ServerPaymentDetailView({ id }: { id: string }) {
               </div>
               <div>
                 <label htmlFor="ref-reason" className="mb-1 block text-xs font-medium">
-                  Reason (required)
+                  Reason
+                  <RequiredMark />
                 </label>
                 <input
                   id="ref-reason"
@@ -160,6 +162,13 @@ function ServerPaymentDetailView({ id }: { id: string }) {
                   className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
                 />
               </div>
+              <OwnerStepUpFields
+                idPrefix="refund"
+                password={ownerPassword}
+                totp={ownerTotp}
+                onPasswordChange={setOwnerPassword}
+                onTotpChange={setOwnerTotp}
+              />
               <Button
                 type="button"
                 variant="danger"
@@ -170,6 +179,10 @@ function ServerPaymentDetailView({ id }: { id: string }) {
                   }
                   if (!reason.trim()) {
                     setFeedback("Enter a refund reason before confirming.");
+                    return;
+                  }
+                  if (!ownerPassword) {
+                    setFeedback("Enter your current Owner password to authorize the refund.");
                     return;
                   }
                   setFeedback(null);
@@ -186,21 +199,20 @@ function ServerPaymentDetailView({ id }: { id: string }) {
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="Confirm Owner refund"
+        title="Confirm owner refund"
         description={`Refund ${formatMoneyMinor(refundMinor, pay.currency)} on payment ${pay.id}?`}
         consequence={`Consumes ${formatMoneyMinor(Math.min(refundMinor, pay.unallocatedMinor), pay.currency)} unallocated credit and de-allocates ${formatMoneyMinor(excessOverUnalloc, pay.currency)} from linked invoice(s).`}
         confirmLabel={`Refund ${formatMoneyMinor(refundMinor, pay.currency)}`}
         onConfirm={async () => {
           try {
-            await apiFetch(`/api/v1/payments/${pay.id}/refunds`, {
-              method: "POST",
-              idempotencyKey: crypto.randomUUID(),
-              body: {
-                amountMinor: refundMinor,
-                reason: reason.trim(),
-                deallocations: autoDeallocs,
-              },
+            await refundPayment(apiFetch, pay.id, {
+              amountMinor: refundMinor,
+              reason: reason.trim(),
+              deallocations: autoDeallocs,
+              ...ownerStepUp(ownerPassword, ownerTotp),
             });
+            setOwnerPassword("");
+            setOwnerTotp("");
             setConfirmOpen(false);
             setFeedback("Refund and negative allocation rows recorded.");
             await refresh();
@@ -225,7 +237,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   if (!pay) {
-    return <PageHeader title="Payment not found" backHref="/billing" backLabel="Billing" />;
+    return <PageHeader title="Payment not found" backHref="/billing" />;
   }
 
   const member = state.members.find((m) => m.id === pay.memberId);
@@ -255,12 +267,14 @@ function DemoPaymentDetailView({ id }: { id: string }) {
       <PageHeader
         title={`Payment ${pay.id}`}
         subtitle={`${member ? `${member.firstName} ${member.lastName}` : pay.memberId} · Demo payment — not verified by a bank`}
-        backHref="/billing"
-        backLabel="Billing"
+        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: "Payment" }]}
       />
 
       {feedback ? (
-        <p role="status" className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]">
+        <p
+          role="status"
+          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -279,11 +293,15 @@ function DemoPaymentDetailView({ id }: { id: string }) {
             </div>
             <div className="flex justify-between">
               <dt>Refunded</dt>
-              <dd className="tabular-nums text-[var(--color-danger-text)]">{formatMoneyMinor(refunded, pay.currency)}</dd>
+              <dd className="tabular-nums text-[var(--color-danger-text)]">
+                {formatMoneyMinor(refunded, pay.currency)}
+              </dd>
             </div>
             <div className="flex justify-between border-t border-[var(--color-border)] pt-2">
               <dt>Unallocated credit</dt>
-              <dd className="tabular-nums font-bold text-[var(--color-success-text)]">{formatMoneyMinor(unalloc, pay.currency)}</dd>
+              <dd className="tabular-nums font-bold text-[var(--color-success-text)]">
+                {formatMoneyMinor(unalloc, pay.currency)}
+              </dd>
             </div>
           </dl>
         </Card>
@@ -310,7 +328,8 @@ function DemoPaymentDetailView({ id }: { id: string }) {
               </div>
               <div>
                 <label htmlFor="ref-reason" className="mb-1 block text-xs font-medium">
-                  Reason (required)
+                  Reason
+                  <RequiredMark />
                 </label>
                 <input
                   id="ref-reason"
@@ -345,7 +364,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title="Confirm Owner refund"
+        title="Confirm owner refund"
         description={`Refund ${formatMoneyMinor(refundMinor, pay.currency)} on payment ${pay.id}?`}
         consequence={`Consumes ${formatMoneyMinor(Math.min(refundMinor, unalloc), pay.currency)} unallocated credit and de-allocates ${formatMoneyMinor(excessOverUnalloc, pay.currency)} from linked invoice(s).`}
         confirmLabel={`Refund ${formatMoneyMinor(refundMinor, pay.currency)}`}
@@ -356,7 +375,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
             reason,
             deallocations: autoDeallocs,
           });
-          setFeedback(res.ok ? "Refund and negative allocation rows recorded." : res.error ?? "Refund rejected.");
+          setFeedback(res.ok ? "Refund and negative allocation rows recorded." : (res.error ?? "Refund rejected."));
           setConfirmOpen(false);
         }}
       />
@@ -364,7 +383,10 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   );
 }
 
-export default function PaymentDetailScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
-  return isDemoMode() ? <DemoPaymentDetailView id={id} /> : <ServerPaymentDetailView id={id} />;
+export default function PaymentDetailScreen() {
+  return (
+    <WithQueryId>
+      {(id) => (isDemoMode() ? <DemoPaymentDetailView id={id} /> : <ServerPaymentDetailView id={id} />)}
+    </WithQueryId>
+  );
 }

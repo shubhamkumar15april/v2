@@ -9,32 +9,33 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
-
-interface AnnouncementRow {
-  id: string;
-  title: string;
-  body: string;
-  audience: "all_staff" | "trainers" | "members";
-  publishAt: string;
-  expiresAt: string | null;
-  version: number;
-}
+import {
+  createAnnouncement,
+  listAnnouncements,
+  type Announcement,
+  type AnnouncementAudience,
+} from "../api/announcements";
+import { formatDateTime, formatStatus } from "@/shared/lib/format";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { wallInputToIso, zonedTimestamp } from "@/shared/lib/zoned-time";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function AnnouncementsScreen() {
   const demo = isDemoMode();
   const { user, authenticated, apiFetch } = useSession();
   const { prefs } = useCustomization();
+  const timeZone = useBranchTimeZone();
   const annView = prefs.views.announcements;
   const [audienceFilterOverride, setAudienceFilterOverride] = useState<string | null>(null);
   const audienceFilter = audienceFilterOverride ?? annView.defaultFilter;
-  const [items, setItems] = useState<AnnouncementRow[]>([]);
+  const [items, setItems] = useState<Announcement[]>([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [audience, setAudience] = useState<"all_staff" | "trainers" | "members">("all_staff");
-  const [publishAt, setPublishAt] = useState(() => {
-    const now = new Date();
-    return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  });
+  const [audience, setAudience] = useState<AnnouncementAudience>("all_staff");
+  // datetime-local values are branch wall time ("YYYY-MM-DDTHH:mm"), like the class form.
+  const [publishAt, setPublishAt] = useState(() =>
+    zonedTimestamp(new Date().toISOString(), timeZone).slice(0, 16).replace(" ", "T"),
+  );
   const [expiresAt, setExpiresAt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +46,7 @@ export default function AnnouncementsScreen() {
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
-      const { data } = await apiFetch<{ items: AnnouncementRow[] }>("/api/v1/announcements");
-      setItems(data.items);
+      setItems(await listAnnouncements(apiFetch));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load announcements.");
@@ -56,9 +56,9 @@ export default function AnnouncementsScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    void apiFetch<{ items: AnnouncementRow[] }>("/api/v1/announcements")
-      .then(({ data }) => {
-        if (active) setItems(data.items);
+    void listAnnouncements(apiFetch)
+      .then((rows) => {
+        if (active) setItems(rows);
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load announcements.");
@@ -75,15 +75,12 @@ export default function AnnouncementsScreen() {
     setFeedback(null);
     setSubmitting(true);
     try {
-      await apiFetch("/api/v1/announcements", {
-        method: "POST",
-        body: {
-          title: title.trim(),
-          body: body.trim(),
-          audience,
-          publishAt: new Date(publishAt).toISOString(),
-          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-        },
+      await createAnnouncement(apiFetch, {
+        title: title.trim(),
+        body: body.trim(),
+        audience,
+        publishAt: wallInputToIso(publishAt, timeZone),
+        expiresAt: expiresAt ? wallInputToIso(expiresAt, timeZone) : null,
       });
       setTitle("");
       setBody("");
@@ -98,19 +95,19 @@ export default function AnnouncementsScreen() {
   };
 
   const filteredItems = useMemo(() => {
-    const filtered = audienceFilter === "all"
-      ? items
-      : items.filter((a) => a.audience === audienceFilter);
+    const filtered = audienceFilter === "all" ? items : items.filter((a) => a.audience === audienceFilter);
     return filtered.slice(0, annView.pageSize);
   }, [annView.pageSize, audienceFilter, items]);
 
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Announcements" subtitle="Audience-scoped notices and active schedule windows" />
+        <PageHeader title="Announcements" subtitle="Post notices to members or staff for a set period" />
         <Card>
           <CardTitle>Announcements (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Audience-scoped announcements run in server mode.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Audience-scoped announcements run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -120,7 +117,7 @@ export default function AnnouncementsScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Announcements"
-        subtitle="Audience-scoped notices and active schedule windows"
+        subtitle="Post notices to members or staff for a set period"
         actions={
           <ViewCustomizer
             sectionKey="announcements"
@@ -137,12 +134,18 @@ export default function AnnouncementsScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -153,7 +156,8 @@ export default function AnnouncementsScreen() {
           <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="ann-title" className="mb-1 block text-xs font-medium">
-                Title (required)
+                Title
+                <RequiredMark />
               </label>
               <input
                 id="ann-title"
@@ -170,7 +174,7 @@ export default function AnnouncementsScreen() {
               <select
                 id="ann-aud"
                 value={audience}
-                onChange={(e) => setAudience(e.target.value as AnnouncementRow["audience"])}
+                onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}
                 className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
               >
                 <option value="all_staff">All staff</option>
@@ -180,7 +184,8 @@ export default function AnnouncementsScreen() {
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="ann-body" className="mb-1 block text-xs font-medium">
-                Message (required)
+                Message
+                <RequiredMark />
               </label>
               <textarea
                 id="ann-body"
@@ -235,12 +240,12 @@ export default function AnnouncementsScreen() {
             <Card key={a.id} className={annView.density === "compact" ? "space-y-1.5 p-3.5" : "space-y-2"}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>{a.title}</CardTitle>
-                <StatusBadge tone="scheduled" label={a.audience.replaceAll("_", " ")} />
+                <StatusBadge tone="scheduled" label={formatStatus(a.audience)} />
               </div>
               <p className="text-sm text-[var(--color-text-primary)]">{a.body}</p>
               <p className="text-xs text-[var(--color-text-secondary)]">
-                Publish: {a.publishAt.slice(0, 16).replace("T", " ")}
-                {a.expiresAt ? ` · Expires: ${a.expiresAt.slice(0, 16).replace("T", " ")}` : ""}
+                Publish: {formatDateTime(a.publishAt, timeZone)}
+                {a.expiresAt ? ` · Expires: ${formatDateTime(a.expiresAt, timeZone)}` : ""}
               </p>
             </Card>
           ))}

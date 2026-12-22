@@ -10,19 +10,9 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
-import { formatMoneyMinor } from "@/shared/lib/format";
-
-interface ExpenseRow {
-  id: string;
-  category: string;
-  amountMinor: number;
-  currency: string;
-  expenseDate: string;
-  supplier: string;
-  reference: string | null;
-  reversesExpenseId: string | null;
-  reversalReason: string | null;
-}
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { createExpense, listExpenses, voidExpense, type Expense } from "../api/expenses";
+import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function ExpensesScreen() {
   const demo = isDemoMode();
@@ -31,7 +21,7 @@ export default function ExpensesScreen() {
   const expView = prefs.views.expenses;
   const [filterOverride, setFilterOverride] = useState<string | null>(null);
   const entryFilter = filterOverride ?? expView.defaultFilter;
-  const [items, setItems] = useState<ExpenseRow[]>([]);
+  const [items, setItems] = useState<Expense[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -42,7 +32,7 @@ export default function ExpensesScreen() {
   const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [supplier, setSupplier] = useState("");
   const [reference, setReference] = useState("");
-  const [voidTarget, setVoidTarget] = useState<ExpenseRow | null>(null);
+  const [voidTarget, setVoidTarget] = useState<Expense | null>(null);
   const [voidReason, setVoidReason] = useState("");
   const [voidError, setVoidError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,12 +45,8 @@ export default function ExpensesScreen() {
 
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
-    const qs = new URLSearchParams({ limit: String(expView.pageSize) });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
     try {
-      const { data } = await apiFetch<{ items: ExpenseRow[]; netTotalMinor: number; nextCursor?: string | null }>(
-        `/api/v1/expenses?${qs.toString()}`,
-      );
+      const data = await listExpenses(apiFetch, { limit: expView.pageSize, q: debouncedSearch });
       setItems(data.items);
       setNextCursor(data.nextCursor ?? null);
       setNetTotalMinor(data.netTotalMinor);
@@ -74,11 +60,7 @@ export default function ExpensesScreen() {
     if (!nextCursor || loadingMore || demo || !authenticated) return;
     setLoadingMore(true);
     try {
-      const qs = new URLSearchParams({ limit: String(expView.pageSize), cursor: nextCursor });
-      if (debouncedSearch) qs.set("q", debouncedSearch);
-      const { data } = await apiFetch<{ items: ExpenseRow[]; nextCursor?: string | null }>(
-        `/api/v1/expenses?${qs.toString()}`,
-      );
+      const data = await listExpenses(apiFetch, { limit: expView.pageSize, q: debouncedSearch, cursor: nextCursor });
       setItems((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor ?? null);
     } catch (err) {
@@ -91,12 +73,8 @@ export default function ExpensesScreen() {
   useEffect(() => {
     if (demo || !authenticated) return;
     let active = true;
-    const qs = new URLSearchParams({ limit: String(expView.pageSize) });
-    if (debouncedSearch) qs.set("q", debouncedSearch);
-    void apiFetch<{ items: ExpenseRow[]; netTotalMinor: number; nextCursor?: string | null }>(
-      `/api/v1/expenses?${qs.toString()}`,
-    )
-      .then(({ data }) => {
+    void listExpenses(apiFetch, { limit: expView.pageSize, q: debouncedSearch })
+      .then((data) => {
         if (!active) return;
         setItems(data.items);
         setNextCursor(data.nextCursor ?? null);
@@ -115,15 +93,12 @@ export default function ExpensesScreen() {
     setError(null);
     setFeedback(null);
     try {
-      await apiFetch("/api/v1/expenses", {
-        method: "POST",
-        body: {
-          category,
-          amountMinor: Math.round(Number(amountMajor) * 100),
-          expenseDate: expenseDate || null,
-          supplier: supplier.trim(),
-          reference: reference.trim() || null,
-        },
+      await createExpense(apiFetch, {
+        category,
+        amountMinor: Math.round(Number(amountMajor) * 100),
+        expenseDate: expenseDate || null,
+        supplier: supplier.trim(),
+        reference: reference.trim() || null,
       });
       setSupplier("");
       setReference("");
@@ -144,10 +119,7 @@ export default function ExpensesScreen() {
     setVoidError(null);
     setFeedback(null);
     try {
-      await apiFetch(`/api/v1/expenses/${voidTarget.id}/void`, {
-        method: "POST",
-        body: { reason: voidReason.trim() },
-      });
+      await voidExpense(apiFetch, voidTarget.id, voidReason.trim());
       setVoidTarget(null);
       setVoidReason("");
       setFeedback("Negative reversal entry recorded.");
@@ -157,10 +129,7 @@ export default function ExpensesScreen() {
     }
   };
 
-  const reversedIds = useMemo(
-    () => new Set(items.map((x) => x.reversesExpenseId).filter(Boolean)),
-    [items],
-  );
+  const reversedIds = useMemo(() => new Set(items.map((x) => x.reversesExpenseId).filter(Boolean)), [items]);
   const filteredItems = useMemo(() => {
     return items.filter((e) => {
       if (entryFilter === "active") return e.reversesExpenseId === null && !reversedIds.has(e.id);
@@ -172,10 +141,12 @@ export default function ExpensesScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Expenses" subtitle="Append-only expense ledger" />
+        <PageHeader title="Expenses" subtitle="Record and review gym expenses" />
         <Card>
           <CardTitle>Expenses (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Append-only expense tracking and reversals run in server mode.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            Append-only expense tracking and reversals run in server mode.
+          </p>
         </Card>
       </div>
     );
@@ -191,7 +162,7 @@ export default function ExpensesScreen() {
     <div className="space-y-6">
       <PageHeader
         title="Expenses"
-        subtitle={`Append-only expense ledger · Net total: ${formatMoneyMinor(netTotalMinor, currency)}`}
+        subtitle={`Record and review gym expenses · Net total: ${formatMoneyMinor(netTotalMinor, currency)}`}
         actions={
           <ViewCustomizer
             sectionKey="expenses"
@@ -212,12 +183,18 @@ export default function ExpensesScreen() {
       />
 
       {error ? (
-        <p role="alert" className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
-        <p role="status" className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]">
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+        >
           {feedback}
         </p>
       ) : null}
@@ -272,7 +249,8 @@ export default function ExpensesScreen() {
             </div>
             <div>
               <label htmlFor="exp-sup" className="mb-1 block text-xs font-medium">
-                Supplier (required)
+                Supplier
+                <RequiredMark />
               </label>
               <input
                 id="exp-sup"
@@ -301,7 +279,7 @@ export default function ExpensesScreen() {
 
         <Card className="lg:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Expense Entries</CardTitle>
+            <CardTitle>Expense entries</CardTitle>
             <input
               type="text"
               aria-label="Search expenses"
@@ -333,12 +311,16 @@ export default function ExpensesScreen() {
                     return (
                       <tr key={e.id} className="border-b border-[var(--color-border)]">
                         {showDate ? (
-                          <td className={`${cellPad} pr-3 font-mono text-xs whitespace-nowrap`}>{e.expenseDate}</td>
+                          <td className={`${cellPad} pr-3 font-mono text-xs whitespace-nowrap`}>
+                            {formatDate(e.expenseDate)}
+                          </td>
                         ) : null}
                         <td className={`${cellPad} pr-3`}>
-                          <p className="font-medium">{e.category} · {e.supplier}</p>
+                          <p className="font-medium">
+                            {e.category} · {e.supplier}
+                          </p>
                           <p className="text-xs text-[var(--color-text-secondary)]">
-                            {isRev ? `Reversal: ${e.reversalReason}` : e.reference ?? "No ref"}
+                            {isRev ? `Reversal: ${e.reversalReason}` : (e.reference ?? "No ref")}
                           </p>
                         </td>
                         {showAmount ? (
@@ -386,7 +368,7 @@ export default function ExpensesScreen() {
           }
         }}
         title="Void expense entry"
-        description="Expenses are append-only. Voiding inserts a matching negative reversal entry."
+        description="Expenses can't be edited. Voiding one adds a matching reversal entry."
         consequence={
           voidTarget
             ? `Reversal amount: -${formatMoneyMinor(voidTarget.amountMinor, voidTarget.currency)} (${voidTarget.supplier})`
@@ -398,7 +380,8 @@ export default function ExpensesScreen() {
         onConfirm={() => void handleVoid()}
       >
         <label htmlFor="void-exp-reason" className="mb-1 block text-xs font-medium">
-          Reversal reason (required)
+          Reversal reason
+          <RequiredMark />
         </label>
         <input
           id="void-exp-reason"

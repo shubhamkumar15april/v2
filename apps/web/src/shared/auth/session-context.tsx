@@ -2,8 +2,10 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiProblemError, createForgeApiClient, parseProblemResponse, type SessionResponse } from "../api/client";
+import { createReadCache, isCacheablePath, type ReadCache } from "../api/read-cache";
 import { isDemoMode } from "../config/mode";
 import { OnlineStatusProvider, useOnlineStatus } from "./online-context";
+import { CAPACITY_HEADER, parseCapacityHeader, sameCapacity, type CapacityNotice } from "@/shared/api/capacity";
 
 const LOGOUT_EVENT_STORAGE_KEY = "forge.auth.logout-at";
 const LOGGED_OUT_SESSION_KEY = "forge.auth.logged-out";
@@ -48,11 +50,16 @@ class InMemoryCsrfStore {
   }
 }
 
+/** The session-bound fetch every module API file receives (CSRF, credentials, problem errors handled). */
+export type ApiFetch = <T>(path: string, options?: ApiFetchOptions) => Promise<ApiFetchResult<T>>;
+
 export interface ApiFetchOptions {
   method?: string;
   body?: unknown;
   idempotencyKey?: string;
   ifMatch?: string | number;
+  /** Skip the short-lived read cache (still shares an identical request already in flight). */
+  fresh?: boolean;
 }
 
 export interface ApiFetchResult<T> {
@@ -78,6 +85,8 @@ interface SessionContextValue {
   authenticated: boolean;
   mustChangePassword: boolean;
   online: boolean;
+  /** Server capacity warning or read-only lock, from the last API response. */
+  capacity: CapacityNotice | null;
   user: SessionResponse["user"];
   branchId: string | null;
   branchName: string | null;
@@ -95,7 +104,7 @@ interface SessionContextValue {
   getCsrfToken: () => string | null;
   setCsrfToken: (token: string | null) => void;
   logout: (options?: { redirect?: boolean }) => Promise<void>;
-  apiFetch: <T>(path: string, options?: ApiFetchOptions) => Promise<ApiFetchResult<T>>;
+  apiFetch: ApiFetch;
   apiClient: ReturnType<typeof createForgeApiClient>;
 }
 
@@ -106,12 +115,20 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [branches, setBranches] = useState<BranchSummary[]>([]);
+  const [capacity, setCapacity] = useState<CapacityNotice | null>(null);
   // Kept strictly in memory (Part 1 section A6.1); never stored in localStorage/sessionStorage.
   const [csrfStore] = useState(() => new InMemoryCsrfStore());
   const inFlightSessionRef = useRef<Promise<SessionResponse | null> | null>(null);
   const inFlightGetsRef = useRef<Map<string, Promise<ApiFetchResult<unknown>>>>(new Map());
+  const readCacheRef = useRef<ReadCache | null>(null);
+  readCacheRef.current ??= createReadCache();
   const sessionReqSeqRef = useRef<number>(0);
   const lastSessionCheckAtRef = useRef<number>(0);
+  // Whether a signed-in session is already showing, so a refresh can run without unmounting the screen.
+  const signedInRef = useRef(false);
+  useEffect(() => {
+    signedInRef.current = session?.authenticated === true;
+  }, [session]);
   const online = useOnlineStatus();
 
   const getCsrfToken = useCallback(() => csrfStore.get(), [csrfStore]);
@@ -126,6 +143,8 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
           session: {
             authenticated: false,
             user: null,
+            branchId: null,
+            branchName: null,
             csrfToken: "",
             expiresAt: null,
             mustChangePassword: false,
@@ -183,7 +202,9 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   );
 
   const refreshSession = useCallback(async () => {
-    setLoading(true);
+    // Only the first check (or one after sign-out) shows the loading screen. Refreshing a signed-in session after
+    // a save keeps the page mounted, so its "saved" message stays visible.
+    if (!signedInRef.current) setLoading(true);
     const { session: next, stale } = await fetchSessionPayload(true);
     if (!stale) {
       setSession(next);
@@ -197,6 +218,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       const method = (options.method ?? "GET").toUpperCase();
       const canCoalesce = SAFE_METHODS.has(method) && options.body === undefined;
 
+      const cacheGeneration = readCacheRef.current?.generation ?? 0;
       const execute = async (retriedCsrf: boolean, retriedAuth: boolean): Promise<ApiFetchResult<T>> => {
         if (!SAFE_METHODS.has(method) && !csrfStore.get() && !isDemoMode()) {
           await fetchSessionPayload();
@@ -220,6 +242,12 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
 
         const timeoutSignal =
           typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(30000) : undefined;
+        if (!SAFE_METHODS.has(method)) {
+          // Any write may change what earlier reads returned: drop them here and in the user's other tabs, and stop
+          // later reads from joining a request that started before the write.
+          readCacheRef.current?.clear(true);
+          inFlightGetsRef.current.clear();
+        }
         const response = await fetch(path, {
           method,
           credentials: "include",
@@ -228,6 +256,11 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
           body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
           ...(timeoutSignal ? { signal: timeoutSignal } : {}),
         });
+
+        if (path.startsWith("/api/") && !path.startsWith("/api/v1/health")) {
+          const notice = parseCapacityHeader(response.headers.get(CAPACITY_HEADER));
+          setCapacity((current) => (sameCapacity(current, notice) ? current : notice));
+        }
 
         if (!response.ok) {
           const problemError = await parseProblemResponse(response);
@@ -263,11 +296,21 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         ) {
           csrfStore.set((parsed as { csrfToken: string }).csrfToken);
         }
+        if (!SAFE_METHODS.has(method)) {
+          readCacheRef.current?.clear(true);
+        } else if (method === "GET" && isCacheablePath(path)) {
+          readCacheRef.current?.set(path, { data: parsed, etag }, cacheGeneration);
+        }
         return { data: parsed, etag };
       };
 
       if (!canCoalesce) {
         return execute(false, false);
+      }
+
+      if (method === "GET" && !options.fresh && !isDemoMode()) {
+        const cached = readCacheRef.current?.get<ApiFetchResult<T>>(path);
+        if (cached) return cached;
       }
 
       const key = `${method}:${path}`;
@@ -298,58 +341,64 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     }
   }, [apiFetch, session]);
 
-  const switchBranch = useCallback(async (nextBranchId: string) => {
-    if (isDemoMode()) return;
-    await apiFetch("/api/v1/auth/switch-branch", {
-      method: "POST",
-      body: { branchId: nextBranchId },
-    });
-    if (typeof window !== "undefined") {
-      const path = window.location.pathname;
-      if (path.startsWith("/members/") && path !== "/members/new" && path !== "/members/import") {
-        window.location.replace("/members");
-        return;
+  const switchBranch = useCallback(
+    async (nextBranchId: string) => {
+      if (isDemoMode()) return;
+      await apiFetch("/api/v1/auth/switch-branch", {
+        method: "POST",
+        body: { branchId: nextBranchId },
+      });
+      if (typeof window !== "undefined") {
+        const path = window.location.pathname;
+        if (path.startsWith("/members/") && path !== "/members/new" && path !== "/members/import") {
+          window.location.replace("/members");
+          return;
+        }
+        if (path.startsWith("/billing/")) {
+          window.location.replace("/billing");
+          return;
+        }
+        if (path.startsWith("/leads/")) {
+          window.location.replace("/leads");
+          return;
+        }
+        if (path.startsWith("/classes/") && path !== "/classes/new") {
+          window.location.replace("/classes");
+          return;
+        }
+        if (path.startsWith("/trainers/")) {
+          window.location.replace("/trainers");
+          return;
+        }
+        window.location.reload();
       }
-      if (path.startsWith("/billing/")) {
-        window.location.replace("/billing");
-        return;
-      }
-      if (path.startsWith("/leads/")) {
-        window.location.replace("/leads");
-        return;
-      }
-      if (path.startsWith("/classes/") && path !== "/classes/new") {
-        window.location.replace("/classes");
-        return;
-      }
-      if (path.startsWith("/trainers/")) {
-        window.location.replace("/trainers");
-        return;
-      }
-      window.location.reload();
-    }
-  }, [apiFetch]);
+    },
+    [apiFetch],
+  );
 
-  const createBranch = useCallback(async (input: {
-    name: string;
-    timeZone?: string;
-    currency?: string;
-    defaultCountryCode?: string;
-    financialYearStartMonth?: number;
-  }): Promise<BranchSummary> => {
-    const { data } = await apiFetch<{ branch: BranchSummary }>("/api/v1/branches", {
-      method: "POST",
-      body: {
-        name: input.name.trim(),
-        timeZone: input.timeZone?.trim() || null,
-        currency: input.currency?.trim().toUpperCase() || null,
-        defaultCountryCode: input.defaultCountryCode?.trim() || null,
-        financialYearStartMonth: input.financialYearStartMonth ?? null,
-      },
-    });
-    await refreshBranches();
-    return data.branch;
-  }, [apiFetch, refreshBranches]);
+  const createBranch = useCallback(
+    async (input: {
+      name: string;
+      timeZone?: string;
+      currency?: string;
+      defaultCountryCode?: string;
+      financialYearStartMonth?: number;
+    }): Promise<BranchSummary> => {
+      const { data } = await apiFetch<{ branch: BranchSummary }>("/api/v1/branches", {
+        method: "POST",
+        body: {
+          name: input.name.trim(),
+          timeZone: input.timeZone?.trim() || null,
+          currency: input.currency?.trim().toUpperCase() || null,
+          defaultCountryCode: input.defaultCountryCode?.trim() || null,
+          financialYearStartMonth: input.financialYearStartMonth ?? null,
+        },
+      });
+      await refreshBranches();
+      return data.branch;
+    },
+    [apiFetch, refreshBranches],
+  );
 
   useEffect(() => {
     if (isDemoMode() || !session?.authenticated || session.mustChangePassword) {
@@ -366,29 +415,48 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     };
   }, [apiFetch, session?.authenticated, session?.mustChangePassword, session?.branchId]);
 
-  const logout = useCallback(async (options?: { redirect?: boolean }) => {
-    if (isDemoMode()) return;
-    let logoutSucceeded = false;
-    try {
-      await apiFetch("/api/v1/auth/logout", { method: "POST" });
-      logoutSucceeded = true;
-    } catch {
-      // Ignore network/already-expired errors and clear client session state unconditionally
-    }
-    csrfStore.set(null);
-    setSession(null);
-    setBranches([]);
-    setLoggedOutMarkers();
-    if (options?.redirect !== false && typeof window !== "undefined") {
-      window.location.replace("/login");
-      return;
-    }
-    if (logoutSucceeded) {
-      await refreshSession();
-    } else {
-      setLoading(false);
-    }
-  }, [apiFetch, csrfStore, refreshSession]);
+  // Cached reads belong to one user and branch: drop them whenever either changes (sign-in, sign-out, switch, expiry).
+  const cacheScope = `${session?.authenticated ? "in" : "out"}:${session?.user?.id ?? ""}:${session?.branchId ?? ""}`;
+  useEffect(() => {
+    readCacheRef.current?.clear();
+  }, [cacheScope]);
+  useEffect(() => {
+    const cache = readCacheRef.current ?? createReadCache();
+    readCacheRef.current = cache;
+    return () => {
+      cache.dispose();
+      if (readCacheRef.current === cache) readCacheRef.current = null;
+    };
+  }, []);
+
+  const logout = useCallback(
+    async (options?: { redirect?: boolean }) => {
+      if (isDemoMode()) return;
+      let logoutSucceeded = false;
+      try {
+        await apiFetch("/api/v1/auth/logout", { method: "POST" });
+        logoutSucceeded = true;
+      } catch {
+        // Ignore network/already-expired errors and clear client session state unconditionally
+      }
+      csrfStore.set(null);
+      readCacheRef.current?.clear(true);
+      signedInRef.current = false;
+      setSession(null);
+      setBranches([]);
+      setLoggedOutMarkers();
+      if (options?.redirect !== false && typeof window !== "undefined") {
+        window.location.replace("/login");
+        return;
+      }
+      if (logoutSucceeded) {
+        await refreshSession();
+      } else {
+        setLoading(false);
+      }
+    },
+    [apiFetch, csrfStore, refreshSession],
+  );
 
   useEffect(() => {
     let active = true;
@@ -466,6 +534,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       authenticated: Boolean(session?.authenticated),
       mustChangePassword: Boolean(session?.mustChangePassword),
       online,
+      capacity,
       user: session?.user ?? null,
       branchId: session?.branchId ?? null,
       branchName: session?.branchName ?? null,
@@ -480,7 +549,22 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       apiFetch,
       apiClient,
     }),
-    [loading, session, online, branches, refreshSession, refreshBranches, switchBranch, createBranch, getCsrfToken, setCsrfToken, logout, apiFetch, apiClient],
+    [
+      loading,
+      session,
+      online,
+      capacity,
+      branches,
+      refreshSession,
+      refreshBranches,
+      switchBranch,
+      createBranch,
+      getCsrfToken,
+      setCsrfToken,
+      logout,
+      apiFetch,
+      apiClient,
+    ],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
@@ -492,6 +576,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       <SessionProviderInner>{children}</SessionProviderInner>
     </OnlineStatusProvider>
   );
+}
+
+/** The session, or null outside a SessionProvider (for shared chrome that may render on its own). */
+export function useOptionalSession() {
+  return useContext(SessionContext);
 }
 
 export function useSession() {

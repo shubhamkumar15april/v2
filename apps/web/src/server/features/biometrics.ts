@@ -1,3 +1,4 @@
+import { suspendedMemberIds, suspendedProblem } from "../services/suspensions";
 import { branch } from "./branches";
 import { desk, management, owners } from "../domain/access";
 import { branchLocalToUtc, formatBranchLocalDateTime, gymDay, parseDeviceLocalPunchAt } from "../domain/dates";
@@ -20,10 +21,7 @@ import {
   normalizeIdmsBaseUrl,
   type IdmsConnectionConfig,
 } from "../platform/biometric-idms";
-import {
-  assertStrongConnectorSecret,
-  redactUpstreamMessage,
-} from "../platform/outbound-security";
+import { assertStrongConnectorSecret, redactUpstreamMessage } from "../platform/outbound-security";
 import { classifyBiometricPunch } from "../platform/biometric-punches";
 import { insert } from "../platform/postgres";
 import { audit } from "../services/audit";
@@ -138,9 +136,7 @@ async function upsertBiometricConnector(context: Context) {
   const baseUrl = normalizeIdmsBaseUrl(string(input.baseUrl, "baseUrl", 500), allowLanHttp);
   const rawApiKey = optional(input.apiKey, "apiKey", 300);
 
-  const validatedApiKey = rawApiKey
-    ? assertStrongConnectorSecret(rawApiKey, 12, "Biometric gateway API key")
-    : null;
+  const validatedApiKey = rawApiKey ? assertStrongConnectorSecret(rawApiKey, 12, "Biometric gateway API key") : null;
 
   return context.db.transaction(async () => {
     const existing = await context.db.one<ConnectorRow>(
@@ -206,7 +202,7 @@ async function syncDevices(context: Context) {
              vendor_device_id = excluded.vendor_device_id,
              device_name = excluded.device_name,
              device_ip = excluded.device_ip,
-             status = excluded.status,
+             status = CASE WHEN biometric_devices.revoked_at IS NULL THEN excluded.status ELSE 'Revoked' END,
              user_count = excluded.user_count,
              face_count = excluded.face_count,
              finger_count = excluded.finger_count,
@@ -219,7 +215,10 @@ async function syncDevices(context: Context) {
             actor.branchId,
             typeof dev.DeviceID === "number" ? dev.DeviceID : null,
             serial,
-            (typeof dev.DeviceName === "string" && dev.DeviceName.trim() ? dev.DeviceName.trim() : serial).slice(0, 200),
+            (typeof dev.DeviceName === "string" && dev.DeviceName.trim() ? dev.DeviceName.trim() : serial).slice(
+              0,
+              200,
+            ),
             typeof dev.DeviceIP === "string" ? dev.DeviceIP.slice(0, 64) : null,
             typeof dev.Status === "string" ? dev.Status.slice(0, 32) : "Unknown",
             Number.isFinite(dev.UserCount) ? dev.UserCount : 0,
@@ -265,6 +264,20 @@ async function verifyBranchDevice(context: Context, serial: string) {
   return dev.serial_number;
 }
 
+/** POST /devices/{serial}/commands { command: "sync-time" | "pull-logs", fromDate?, toDate? }. */
+async function deviceCommand(context: Context) {
+  const input = await json(context);
+  const command = choice(input.command, "command", ["sync-time", "pull-logs"] as const);
+  return command === "sync-time" ? syncDeviceTime(context) : pullDeviceLogs(context, input);
+}
+
+/** PUT /devices/{serial}/status { status: "revoked" | "active", reason? } (owners). */
+async function setDeviceStatus(context: Context) {
+  const input = await json(context);
+  const status = choice(input.status, "status", ["revoked", "active"] as const);
+  return status === "revoked" ? revokeDevice(context, input) : reinstateDevice(context);
+}
+
 async function syncDeviceTime(context: Context) {
   const actor = identify(context);
   const serial = string(context.params.serial, "serial", 128);
@@ -275,11 +288,10 @@ async function syncDeviceTime(context: Context) {
   return { serialNumber: serial, message: res.message };
 }
 
-async function pullDeviceLogs(context: Context) {
+async function pullDeviceLogs(context: Context, input: Record<string, unknown>) {
   const actor = identify(context);
   const serial = string(context.params.serial, "serial", 128);
   await verifyBranchDevice(context, serial);
-  const input = await json(context).catch(() => ({} as Record<string, unknown>));
   const fromDate = optional(input.fromDate, "fromDate", 32);
   const toDate = optional(input.toDate, "toDate", 32);
   if (fromDate && !DATETIME_LOCAL_SPACE.test(fromDate)) {
@@ -333,12 +345,7 @@ interface MappingRow {
   updatedAt: Date;
 }
 
-async function computeMemberBiometricState(
-  context: Context,
-  branchId: string,
-  timeZone: string,
-  memberId: string,
-) {
+async function computeMemberBiometricState(context: Context, branchId: string, timeZone: string, memberId: string) {
   const today = gymDay(timeZone);
   const row = await context.db.one<{
     id: string;
@@ -347,6 +354,7 @@ async function computeMemberBiometricState(
     lastName: string;
     status: string;
     accessStatus: string;
+    suspended: boolean;
     startDate: string | null;
     endDate: string | null;
   }>(
@@ -356,13 +364,16 @@ async function computeMemberBiometricState(
        m.last_name AS "lastName",
        m.status,
        forge.member_access_status($1, m.id, $3) AS "accessStatus",
+       EXISTS (SELECT 1 FROM forge.member_suspensions sp
+         WHERE sp.branch_id = $1 AND sp.member_id = m.id AND sp.lifted_at IS NULL) AS suspended,
        ms.start_date::text AS "startDate",
        ms.end_date::text AS "endDate"
      FROM forge.members m
      LEFT JOIN LATERAL (
-       SELECT start_date, end_date
+       SELECT start_date, end_date + g.days AS end_date
        FROM forge.memberships
-       WHERE branch_id = $1 AND member_id = m.id AND status = 'active' AND start_date <= $3 AND end_date >= $3
+       CROSS JOIN (SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st WHERE st.branch_id = $1 AND st.key = 'policies'), 0), 0) AS days) g
+       WHERE branch_id = $1 AND member_id = m.id AND status = 'active' AND start_date <= $3 AND end_date + g.days >= $3
        ORDER BY end_date DESC
        LIMIT 1
      ) ms ON true
@@ -371,7 +382,8 @@ async function computeMemberBiometricState(
   );
   if (!row) missing("Member not found.");
 
-  const eligible = row.status === "active" && row.accessStatus === "active" && Boolean(row.startDate && row.endDate);
+  const eligible =
+    row.status === "active" && row.accessStatus === "active" && !row.suspended && Boolean(row.startDate && row.endDate);
   const accessFromUtc = eligible && row.startDate ? branchLocalToUtc(timeZone, row.startDate, "00:00:00") : null;
   const accessToUtc = eligible && row.endDate ? branchLocalToUtc(timeZone, row.endDate, "23:59:59") : null;
   return {
@@ -701,11 +713,17 @@ async function removeMemberMapping(context: Context) {
     }
   }
 
-  await context.db.rows("DELETE FROM forge.biometric_member_mappings WHERE id=$1 AND branch_id=$2", [mapping.id, b.id]);
-  await audit(context, "biometric.member_removed", "biometric_member_mapping", mapping.id, {
-    memberId: mapping.memberId,
-    serial: mapping.deviceSerial,
-    force,
+  // F-14: the delete and its audit row commit together (the gateway call above stays outside the transaction).
+  await context.db.transaction(async () => {
+    await context.db.rows("DELETE FROM forge.biometric_member_mappings WHERE id=$1 AND branch_id=$2", [
+      mapping.id,
+      b.id,
+    ]);
+    await audit(context, "biometric.member_removed", "biometric_member_mapping", mapping.id, {
+      memberId: mapping.memberId,
+      serial: mapping.deviceSerial,
+      force,
+    });
   });
   return { deleted: true, id: mapping.id };
 }
@@ -801,15 +819,14 @@ async function ingestPunches(context: Context) {
   const actor = identify(context);
   const b = await branch(context);
   await throttle(context, "bio-punches-ingest", b.id, 10, "global");
-  const input = await json(context).catch(() => ({} as Record<string, unknown>));
+  const input = await json(context).catch(() => ({}) as Record<string, unknown>);
   const today = gymDay(b.timeZone);
   const fromDate = input.fromDate ? day(input.fromDate, "fromDate") : today;
   const toDate = input.toDate ? day(input.toDate, "toDate") : today;
   if (toDate < fromDate) invalid("toDate cannot precede fromDate.");
   const serial = optional(input.serial, "serial", 128);
   const externalUserId = optional(input.externalUserId, "externalUserId", 64);
-  const maxSkewMinutes =
-    input.maxSkewMinutes == null ? 5 : integer(input.maxSkewMinutes, "maxSkewMinutes", 1, 1440);
+  const maxSkewMinutes = input.maxSkewMinutes == null ? 5 : integer(input.maxSkewMinutes, "maxSkewMinutes", 1, 1440);
 
   if (serial) await verifyBranchDevice(context, serial);
   const { config } = await loadActiveConnector(context);
@@ -824,6 +841,8 @@ async function ingestPunches(context: Context) {
   const sortedPunches = [...res.punches].sort((left, right) => left.PunchTime.localeCompare(right.PunchTime));
 
   const summary = await context.db.transaction(async () => {
+    // One ingest per branch at a time, so two runs cannot both admit a member inside the duplicate window.
+    await context.db.rows("SELECT pg_advisory_xact_lock(hashtextextended('bio-ingest:'||$1::text,0))", [b.id]);
     const policyRow = await context.db.one<{ cooldown: number | null }>(
       "SELECT (value->>'duplicateCheckInMinutes')::int AS cooldown FROM forge.settings WHERE branch_id=$1 AND key='policies'",
       [b.id],
@@ -848,9 +867,15 @@ async function ingestPunches(context: Context) {
     const punches = sortedPunches
       .map((raw) => ({
         raw,
-        devSerial: String(raw.DeviceID ?? "").trim().slice(0, 128),
-        extUser: String(raw.UserID ?? "").trim().slice(0, 128),
-        rawTime: String(raw.PunchTime ?? "").trim().slice(0, 64),
+        devSerial: String(raw.DeviceID ?? "")
+          .trim()
+          .slice(0, 128),
+        extUser: String(raw.UserID ?? "")
+          .trim()
+          .slice(0, 128),
+        rawTime: String(raw.PunchTime ?? "")
+          .trim()
+          .slice(0, 64),
       }))
       .filter((p) => p.devSerial && p.extUser && p.rawTime);
 
@@ -869,17 +894,29 @@ async function ingestPunches(context: Context) {
         )
       : [];
     const mappings = new Map(
-      mappingRows.map((r) => [mappingKey(r.deviceSerial, r.externalUserId), { memberId: r.memberId, memberStatus: r.memberStatus }]),
+      mappingRows.map((r) => [
+        mappingKey(r.deviceSerial, r.externalUserId),
+        { memberId: r.memberId, memberStatus: r.memberStatus },
+      ]),
     );
 
     // reconcile_member is idempotent for a fixed day and neither it nor member_access_status reads
     // attendance or punch rows, so one reconcile per member and one access lookup per (member, day)
     // give the same answers as doing both for every punch. Sorted ids keep the row-lock order stable.
     const currentDay = gymDay(b.timeZone, serverNow);
-    for (const memberId of [...new Set([...mappings.values()].map((m) => m.memberId))].sort()) {
+    const mappedMemberIds = [...new Set([...mappings.values()].map((m) => m.memberId))].sort();
+    // Desk check-in locks the member row; taking the same locks here keeps a desk check-in and an ingest from both
+    // admitting one member inside the duplicate window.
+    if (mappedMemberIds.length > 0)
+      await context.db.rows(
+        "SELECT id FROM forge.members WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR UPDATE",
+        [b.id, mappedMemberIds],
+      );
+    for (const memberId of mappedMemberIds) {
       await reconcileMember(context, b, memberId, currentDay);
     }
     const accessByMemberDay = new Map<string, string>();
+    const suspended = await suspendedMemberIds(context, b.id, mappedMemberIds);
 
     for (const { raw, devSerial, extUser, rawTime } of punches) {
       const mapped = mappings.get(mappingKey(devSerial, extUser));
@@ -895,7 +932,7 @@ async function ingestPunches(context: Context) {
           cachedAccess = await memberAccess(context, mapped.memberId, punchDay);
           accessByMemberDay.set(accessKey, cachedAccess);
         }
-        accessStatus = cachedAccess;
+        accessStatus = suspended.has(mapped.memberId) ? "suspended" : cachedAccess;
         // Stays per punch: an admitted punch earlier in this batch is a prior check-in for the next one.
         const prior = await context.db.one<{ checked_in_at: Date }>(
           `SELECT checked_in_at FROM forge.attendance
@@ -988,7 +1025,7 @@ async function resolvePunch(context: Context) {
   const overrideReason = optional(input.reason, "reason", 300);
   const targetMemberId = optional(input.memberId, "memberId", 64);
 
-  return context.db.transaction(async () => {
+  const result = await context.db.transaction(async () => {
     const punch = await context.db.one<{
       id: string;
       device_serial: string;
@@ -1022,6 +1059,7 @@ async function resolvePunch(context: Context) {
     }
     const m = await member(context, resolvedMemberId, { lock: true });
     if (m.status === "anonymized") conflict("Anonymized members cannot check in.");
+    if ((await suspendedMemberIds(context, b.id, [m.id])).size > 0) throw suspendedProblem();
 
     const today = gymDay(b.timeZone, punch.punch_at);
     await reconcileMember(context, b, m.id, today);
@@ -1043,12 +1081,19 @@ async function resolvePunch(context: Context) {
       if (actor.role !== "owner" && actor.role !== "manager") {
         forbidden("Only Owners or Managers may create or overwrite biometric member mappings.");
       }
+      // Re-pointing a device user to another member drops the previous member's door window: the mapping goes back
+      // to 'pending' and is resynced for the new member after commit.
       await context.db.rows(
-        `INSERT INTO forge.biometric_member_mappings
+        `INSERT INTO forge.biometric_member_mappings AS mp
            (id, branch_id, member_id, device_serial, external_user_id, sync_status, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, 'pending', now(), now())
          ON CONFLICT (branch_id, device_serial, external_user_id) DO UPDATE SET
-           member_id = excluded.member_id, updated_at = now()`,
+           member_id = excluded.member_id,
+           sync_status = CASE WHEN mp.member_id = excluded.member_id THEN mp.sync_status ELSE 'pending' END,
+           access_from = CASE WHEN mp.member_id = excluded.member_id THEN mp.access_from END,
+           access_to = CASE WHEN mp.member_id = excluded.member_id THEN mp.access_to END,
+           last_error = CASE WHEN mp.member_id = excluded.member_id THEN mp.last_error END,
+           updated_at = now()`,
         [id("bm"), b.id, m.id, punch.device_serial, punch.external_user_id],
       );
     }
@@ -1079,13 +1124,15 @@ async function resolvePunch(context: Context) {
     });
     return { id: punch.id, ingestStatus: "resolved", memberId: m.id, attendanceId };
   });
+  if (targetMemberId && "memberId" in result && result.memberId)
+    await syncMemberBiometricsBestEffort(context, result.memberId);
+  return result;
 }
 
-async function revokeDevice(context: Context) {
+async function revokeDevice(context: Context, input: Record<string, unknown>) {
   const actor = identify(context);
   const b = await branch(context);
   const serial = string(context.params.serial, "serial", 128);
-  const input = await json(context).catch(() => ({} as Record<string, unknown>));
   const reason = optional(input.reason, "reason", 300) ?? "Owner revoked device credentials.";
 
   const updated = await context.db.transaction(async () => {
@@ -1184,16 +1231,29 @@ export const biometricRoutes: Route[] = [
   { method: "GET", path: "/integrations/biometrics", access: management, handler: getBiometricState },
   { method: "PUT", path: "/integrations/biometrics", access: owners, handler: upsertBiometricConnector },
   { method: "POST", path: "/integrations/biometrics/devices/sync", access: management, handler: syncDevices },
-  { method: "POST", path: "/integrations/biometrics/devices/{serial}/sync-time", access: management, handler: syncDeviceTime },
-  { method: "POST", path: "/integrations/biometrics/devices/{serial}/pull-logs", access: management, handler: pullDeviceLogs },
-  { method: "POST", path: "/integrations/biometrics/devices/{serial}/revoke", access: owners, handler: revokeDevice },
-  { method: "POST", path: "/integrations/biometrics/devices/{serial}/reinstate", access: owners, handler: reinstateDevice },
+  {
+    method: "POST",
+    path: "/integrations/biometrics/devices/{serial}/commands",
+    access: management,
+    handler: deviceCommand,
+  },
+  { method: "PUT", path: "/integrations/biometrics/devices/{serial}/status", access: owners, handler: setDeviceStatus },
   { method: "POST", path: "/integrations/biometrics/reconcile-all", access: management, handler: reconcileAllMappings },
   { method: "GET", path: "/integrations/biometrics/commands", access: management, handler: getCommands },
   { method: "GET", path: "/integrations/biometrics/mappings", access: management, handler: listMemberMappings },
   { method: "POST", path: "/integrations/biometrics/mappings", access: management, handler: enrollMemberMapping },
-  { method: "POST", path: "/integrations/biometrics/mappings/{id}/resync", access: management, handler: resyncMemberMapping },
-  { method: "DELETE", path: "/integrations/biometrics/mappings/{id}", access: management, handler: removeMemberMapping },
+  {
+    method: "POST",
+    path: "/integrations/biometrics/mappings/{id}/resync",
+    access: management,
+    handler: resyncMemberMapping,
+  },
+  {
+    method: "DELETE",
+    path: "/integrations/biometrics/mappings/{id}",
+    access: management,
+    handler: removeMemberMapping,
+  },
   { method: "POST", path: "/integrations/biometrics/device-users", access: management, handler: lookupDeviceUsers },
   { method: "GET", path: "/integrations/biometrics/punches", access: desk, handler: listPunches },
   { method: "POST", path: "/integrations/biometrics/punches/ingest", access: management, handler: ingestPunches },

@@ -5,8 +5,9 @@ import Link from "next/link";
 import { ArrowLeft, CheckCircle2, Printer, Receipt } from "lucide-react";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
+import { formatDateTime, formatMoneyMinor } from "@/shared/lib/format";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 
 export interface GeneratedInvoiceLine {
   id: string;
@@ -61,13 +62,11 @@ export function PaidInvoiceReceiptCard({
   primaryActionLabel?: string;
   onPrimaryAction?: () => void;
 }) {
+  const timeZone = useBranchTimeZone();
   const statusLabel = (doc.invoiceStatus ?? "paid").toLowerCase();
-  const statusTone =
-    statusLabel === "paid" ? "active" : statusLabel === "partially_paid" ? "warning" : "neutral";
   const invoiceTotal = doc.totalMinor ?? doc.amountPaidMinor;
   const allocatedTotal = doc.allocatedMinor ?? doc.netAllocatedMinor;
-  const remainingDue =
-    doc.outstandingMinor ?? Math.max(0, invoiceTotal - allocatedTotal);
+  const remainingDue = doc.outstandingMinor ?? Math.max(0, invoiceTotal - allocatedTotal);
 
   return (
     <Card className="forge-receipt-print space-y-5 border-2 border-[var(--color-success)]/45 bg-[var(--color-bg-surface)]">
@@ -82,13 +81,13 @@ export function PaidInvoiceReceiptCard({
               <p className="text-[11px] font-semibold tracking-wider text-[var(--color-success-text)] uppercase">
                 Payment Successful · Invoice &amp; Receipt Generated
               </p>
-              <StatusBadge tone={statusTone} label={statusLabel.replace("_", " ")} />
+              <StatusBadge {...invoicePaymentStatus(statusLabel, remainingDue)} />
             </div>
             <h3 className="mt-0.5 text-lg font-bold text-[var(--color-text-primary)]">
               {doc.invoiceNumber ? `Invoice ${doc.invoiceNumber}` : `Receipt ${doc.receiptNumber}`}
             </h3>
             <p className="text-xs text-[var(--color-text-secondary)]">
-              {doc.branchName} · Issued {doc.issuedAt.slice(0, 16).replace("T", " ")}
+              {doc.branchName} · Issued {formatDateTime(doc.issuedAt, timeZone)}
             </p>
           </div>
         </div>
@@ -100,7 +99,7 @@ export function PaidInvoiceReceiptCard({
           </Button>
           {doc.invoiceId ? (
             <Button asChild size="sm" variant="secondary">
-              <Link href={`/billing/invoices/${doc.invoiceId}`}>Open Invoice</Link>
+              <Link href={`/billing/invoices/view?id=${doc.invoiceId}`}>Open Invoice</Link>
             </Button>
           ) : null}
           {onDismiss ? (
@@ -161,9 +160,7 @@ export function PaidInvoiceReceiptCard({
             <tbody className="divide-y divide-[var(--color-border)]">
               {doc.lines.map((line) => (
                 <tr key={line.id}>
-                  <td className="px-3.5 py-2 font-medium text-[var(--color-text-primary)]">
-                    {line.description}
-                  </td>
+                  <td className="px-3.5 py-2 font-medium text-[var(--color-text-primary)]">{line.description}</td>
                   <td className="tabular-nums px-3 py-2 text-right text-[var(--color-text-secondary)]">
                     {line.quantity}
                   </td>
@@ -188,16 +185,14 @@ export function PaidInvoiceReceiptCard({
             <strong className="tabular-nums text-[var(--color-text-primary)]">
               {formatMoneyMinor(doc.netAllocatedMinor, doc.currency)}
             </strong>
-            {doc.unallocatedMinor > 0
-              ? ` · Credit: ${formatMoneyMinor(doc.unallocatedMinor, doc.currency)}`
-              : ""}
+            {doc.unallocatedMinor > 0 ? ` · Credit: ${formatMoneyMinor(doc.unallocatedMinor, doc.currency)}` : ""}
           </span>
         </div>
         <span className="font-mono text-[11px]">Pay ID: {doc.paymentId}</span>
       </div>
 
       {/* Course of Action Controls */}
-      {(onBack || primaryActionLabel || doc.memberId) ? (
+      {onBack || primaryActionLabel || doc.memberId ? (
         <div className="no-print flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
           <div>
             {onBack ? (
@@ -210,7 +205,7 @@ export function PaidInvoiceReceiptCard({
           <div className="flex flex-wrap gap-2">
             {doc.memberId ? (
               <Button asChild size="sm" variant="secondary">
-                <Link href={`/members/${doc.memberId}`}>View member profile →</Link>
+                <Link href={`/members/view?id=${doc.memberId}`}>View member profile →</Link>
               </Button>
             ) : null}
             {primaryActionLabel && onPrimaryAction ? (

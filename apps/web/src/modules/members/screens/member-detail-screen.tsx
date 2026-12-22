@@ -1,15 +1,15 @@
 "use client";
 
-import React, { Suspense, use } from "react";
-import { DemoMemberDetailView } from "../components/member-detail-demo";
-import { ServerMemberDetailView } from "../components/member-detail-server";
+import React from "react";
+import { DemoMemberDetailView } from "./member-detail/demo-view";
+import { ServerMemberDetailView } from "./member-detail/server-view";
 import { isDemoMode } from "@/shared/config/mode";
+import { WithQueryId } from "@/shared/routing/query-id";
 
-export default function MemberDetailScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function MemberDetailScreen() {
   return (
-    <Suspense fallback={<p className="text-sm text-[var(--color-text-secondary)]">Loading member profile...</p>}>
-      {isDemoMode() ? <DemoMemberDetailView id={id} /> : <ServerMemberDetailView id={id} />}
-    </Suspense>
+    <WithQueryId fallback={<p className="text-sm text-[var(--color-text-secondary)]">Loading member profile...</p>}>
+      {(id) => (isDemoMode() ? <DemoMemberDetailView id={id} /> : <ServerMemberDetailView id={id} />)}
+    </WithQueryId>
   );
 }

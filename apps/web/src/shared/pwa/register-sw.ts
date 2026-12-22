@@ -20,9 +20,7 @@ export function useServiceWorkerUpdate() {
         void caches
           .keys()
           .then((keys) =>
-            Promise.all(
-              keys.filter((k) => k.startsWith("forge-static-shell-")).map((k) => caches.delete(k)),
-            ),
+            Promise.all(keys.filter((k) => k.startsWith("forge-static-shell-")).map((k) => caches.delete(k))),
           )
           .catch(() => {});
       }

@@ -2,7 +2,7 @@
 # Next.js UI (and, until Phase 8, the legacy /api/v1 BFF) as a standalone Node 24 server.
 #   docker build -f infra/docker/Dockerfile.web -t forge-web .
 
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /repo/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
@@ -13,7 +13,7 @@ ENV NEXT_PUBLIC_FORGE_MODE=${NEXT_PUBLIC_FORGE_MODE} \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM node:24-alpine AS final
+FROM node:26-alpine AS final
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=3000 \

@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.5",
-    "eslint": "9.39.5",
+    "eslint": "10.17.0",
     "eslint-plugin-playwright": "2.12.2",
     "prettier": "3.10.3",
     "typescript": "5.9.3",

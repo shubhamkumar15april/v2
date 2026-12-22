@@ -1,6 +1,6 @@
-using Forge.Domain.Common;
-using Forge.Domain.Identity;
 using Forge.Infrastructure.Security;
+using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Identity;
 using Hangfire.Dashboard;
 using Microsoft.AspNetCore.Authentication;
 

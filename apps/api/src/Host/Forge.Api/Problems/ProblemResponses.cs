@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Forge.Infrastructure.Observability;
 using Forge.SharedKernel.Problems;
+using Microsoft.AspNetCore.Routing;
 
 namespace Forge.Api.Problems;
 
@@ -7,7 +9,7 @@ namespace Forge.Api.Problems;
 /// Writes RFC 7807 bodies in the exact shape of <c>problemBody()</c> (dispatch.ts):
 /// <c>{ type, title, status, detail, instance, traceId }</c> with <c>application/problem+json; charset=utf-8</c>.
 /// </summary>
-public static class ProblemResponses
+public static partial class ProblemResponses
 {
     public const string ContentType = "application/problem+json; charset=utf-8";
 
@@ -64,6 +66,7 @@ public static class ProblemResponses
             response.Headers.SetCookie = cookies;
         }
 
+        RecordSecurityEvent(context, problem);
         ApplyNoStoreHeaders(context);
         foreach (var (name, value) in problem.Headers)
         {
@@ -94,4 +97,28 @@ public static class ProblemResponses
     }
 
     private sealed record ProblemBody(string Type, string Title, int Status, string Detail, string Instance, string TraceId);
+
+    /// <summary>
+    /// Security audit trail for refused requests: the <c>forge.security.events</c> metric plus one structured
+    /// <c>Forge.Security</c> log line (code, method, route template, trace id). Never the raw path, query, body,
+    /// cookies or client address, so nothing personal reaches Grafana.
+    /// </summary>
+    private static void RecordSecurityEvent(HttpContext context, ForgeProblemException problem)
+    {
+        var method = context.Request.Method;
+        if (!ForgeTelemetry.RecordSecurityEvent(problem.Code, method))
+        {
+            return;
+        }
+
+        var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
+        var logger = context.RequestServices?.GetService<ILoggerFactory>()?.CreateLogger("Forge.Security");
+        if (logger is not null)
+        {
+            LogSecurityEvent(logger, problem.Code, problem.Status, method, route);
+        }
+    }
+
+    [LoggerMessage(EventId = 7101, Level = LogLevel.Warning, Message = "Security event {Code} ({Status}) on {Method} {Route}")]
+    private static partial void LogSecurityEvent(ILogger logger, string code, int status, string method, string route);
 }

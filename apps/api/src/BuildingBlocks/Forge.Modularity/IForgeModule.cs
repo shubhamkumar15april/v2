@@ -6,7 +6,7 @@ namespace Forge.Modularity;
 /// </summary>
 public interface IForgeModule
 {
-    /// <summary>Stable module name used by the migration flag and docs/migration/MigrationTracker.md.</summary>
+    /// <summary>Stable module name used by the migration flag and docs/migration/tracker.md.</summary>
     string Name { get; }
 
     /// <summary>Registers the module's services (use cases, queries). Called once at startup.</summary>

@@ -82,5 +82,41 @@ public static class JsonBody
         return Input.RequireObject(parsed);
     }
 
+    /// <summary>
+    /// <c>readBoundedText()</c>: the raw UTF-8 body (for signature checks over the exact bytes), 413 above
+    /// <paramref name="maxBytes"/>; an absent body is the empty string.
+    /// </summary>
+    public static async Task<string> ReadTextAsync(HttpRequest request, int maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var tooLarge = new ForgeProblemException(413, "payload-too-large", $"Request exceeds {maxBytes / 1024} KB limit.");
+        if (request.ContentLength > maxBytes)
+        {
+            throw tooLarge;
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+            {
+                throw tooLarge;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        try
+        {
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (DecoderFallbackException)
+        {
+            throw Malformed();
+        }
+    }
+
     private static ForgeProblemException Malformed() => new(400, ProblemCodes.ValidationError, "Malformed JSON body.");
 }

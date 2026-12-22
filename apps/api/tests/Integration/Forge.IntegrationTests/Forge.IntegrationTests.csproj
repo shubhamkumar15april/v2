@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- PostgreSQL 17 (Testcontainers, needs Docker): the API over HTTP, the database layer and the PL/pgSQL parity suites. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Host\Forge.Api\Forge.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <Using Include="Forge.IntegrationTests.Api.Hosting" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\..\..\..\packages\api-contract\openapi.json" Link="contract\openapi.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\..\infra\supabase\pending\drop_plpgsql_functions.sql" Link="Plpgsql\drop_plpgsql_functions.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

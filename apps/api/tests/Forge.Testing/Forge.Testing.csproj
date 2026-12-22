@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared test support, compiled once: PostgreSQL 17 test databases, parity vectors, fakes and options. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BuildingBlocks\Forge.Infrastructure\Forge.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Copied into every test project's output (ParityVectors reads vectors/parity-vectors.json). -->
+    <None Include="..\vectors\parity-vectors.json" Link="vectors\parity-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

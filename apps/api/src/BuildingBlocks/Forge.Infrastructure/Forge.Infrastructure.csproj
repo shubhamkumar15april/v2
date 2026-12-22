@@ -16,6 +16,11 @@
     <PackageReference Include="Hangfire.PostgreSql" />
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
     <PackageReference Include="BCrypt.Net-Next" />
+    <PackageReference Include="Npgsql.OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
   <ItemGroup>
     <!-- The Supabase migrations remain the single source of truth for the baseline schema during coexistence. -->
@@ -23,6 +28,8 @@
     <EmbeddedResource Include="Persistence\Baseline\*.sql" LogicalName="Forge.BaselineSupport.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Forge.Infrastructure.Tests" />
+    <InternalsVisibleTo Include="Forge.Testing" />
+    <InternalsVisibleTo Include="Forge.UnitTests" />
+    <InternalsVisibleTo Include="Forge.IntegrationTests" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\..\src\Host\Forge.Api\Forge.Api.csproj" />
-    <ProjectReference Include="..\..\src\Host\Forge.Worker\Forge.Worker.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="NetArchTest.Rules" />
-  </ItemGroup>
-</Project>

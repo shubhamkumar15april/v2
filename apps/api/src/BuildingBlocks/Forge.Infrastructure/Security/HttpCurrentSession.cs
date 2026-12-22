@@ -1,5 +1,5 @@
 using Forge.Application.Abstractions;
-using Forge.Domain.Identity;
+using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Http;
 
 namespace Forge.Infrastructure.Security;

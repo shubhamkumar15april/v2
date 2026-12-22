@@ -29,6 +29,14 @@ public sealed class ClientAddressResolver(IOptions<ForgeOptions> options)
             return Format(processed);
         }
 
+        // With a configured proxy list, a header the forwarded-headers middleware left unprocessed came from an untrusted
+        // peer: bucket by the connection address so a direct caller cannot choose its own rate-limit key.
+        var http = options.Value.Http;
+        if (http.KnownProxies.Count > 0 || http.KnownNetworks.Count > 0)
+        {
+            return context.Connection.RemoteIpAddress is { } remote ? Format(remote) : Direct;
+        }
+
         var hops = headers["X-Forwarded-For"].ToString()
             .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return hops.Length > 0 ? hops[^1] : Direct;

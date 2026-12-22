@@ -1,0 +1,194 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Forge.Application.Abstractions;
+using Forge.Application.Common;
+using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Problems;
+using NodaTime;
+using NodaTime.Text;
+
+namespace Forge.Modules.Members.Application.Members;
+
+public sealed record MemberListItem(string Id, string MemberCode, string DisplayName, string? Phone, string AccessStatus, int Version);
+
+public sealed record MemberList(IReadOnlyList<MemberListItem> Items, string? NextCursor);
+
+public sealed record AttendanceItem(string Id, string CheckedInAt, string GymDay, string Source);
+
+public sealed record UpcomingBookingItem(string Id, string ClassId, string ClassName, string StartsAt, string Status, int? WaitlistSeq);
+
+/// <summary>GET /members/{id}. Trainers do not receive the two balances.</summary>
+public sealed record MemberDetail(
+    string Id,
+    string MemberCode,
+    string FirstName,
+    string LastName,
+    string? Phone,
+    string? Email,
+    string? Notes,
+    string Status,
+    int Version,
+    bool AllowDuplicatePhone,
+    string? DuplicatePhoneReason,
+    string CreatedAt,
+    string AccessStatus,
+    IReadOnlyList<AttendanceItem> RecentAttendance,
+    IReadOnlyList<TrainerHistoryRow> TrainerHistory,
+    IReadOnlyList<UpcomingBookingItem> UpcomingBookings,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OutstandingMinor,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnallocatedMinor,
+    string Currency,
+    IReadOnlyList<MembershipRow> Memberships);
+
+public sealed record MemberHistory(IReadOnlyList<MembershipRow> Memberships, IReadOnlyList<MembershipEventRow> Events);
+
+public sealed record DeletionRequestItem(string Id, string MemberId, string Status, string? Reason, string CreatedAt);
+
+public sealed record DeletionRequestList(IReadOnlyList<DeletionRequestItem> Items);
+
+/// <summary>GET /members: keyset pages by id under a creation-time high-water mark, with the members.ts filters.</summary>
+public sealed class ListMembers(
+    ICurrentSession currentSession,
+    IBranchDirectory branches,
+    IMembersStore store,
+    IKeysetCursorCodec cursors,
+    IClock clock)
+{
+    private static readonly string[] Statuses = ["active", "frozen", "scheduled", "expired", "none"];
+
+    public async Task<MemberList> ExecuteAsync(QueryValues query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.Allow("q", "status", "trainerId", "renewalDue", "cursor", "limit");
+        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var actor = currentSession.Require();
+        var pattern = cursors.IlikePattern(query.Get("q"));
+        var rawStatus = Blank(query.Get("status"));
+        var status = rawStatus is null ? null : Input.Choice(JsonSerializer.SerializeToElement(rawStatus.ToLowerInvariant()), "status", Statuses);
+        var trainerId = Blank(query.Get("trainerId"));
+        if (trainerId is { Length: > 64 })
+        {
+            throw Problem.Invalid("trainerId is too long.");
+        }
+
+        var renewal = string.Equals(query.Get("renewalDue"), "true", StringComparison.OrdinalIgnoreCase);
+        var pageSize = Input.Limit(query.Get("limit"));
+        var isTrainer = actor.Role == Roles.Trainer;
+        var filter = cursors.FilterKey(pattern, status, trainerId, renewal, actor.Role, actor.TrainerId);
+        var (after, highWater) = Decode(query.Get("cursor"), filter, branch.Id);
+        var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()));
+        var rows = (await store.ListAsync(
+            new MemberListQuery(branch.Id, pattern, today, status, after, highWater, isTrainer ? actor.TrainerId ?? string.Empty : null, trainerId, renewal, pageSize + 1),
+            cancellationToken).ConfigureAwait(false)).ToList();
+        var more = rows.Count > pageSize;
+        if (more)
+        {
+            rows.RemoveAt(rows.Count - 1);
+        }
+
+        string? next = null;
+        if (more && rows.Count > 0)
+        {
+            next = cursors.SealRaw(
+            [
+                new("branch", branch.Id),
+                new("filter", filter),
+                new("after", rows[^1].Id),
+                new("highWater", JsTimestamp.Format(highWater)),
+            ]);
+        }
+
+        return new MemberList(
+            rows.Select(r => new MemberListItem(r.Id, r.MemberCode, $"{r.FirstName} {r.LastName}", r.Phone, r.AccessStatus, r.Version)).ToList(),
+            next);
+    }
+
+    private (string? After, Instant HighWater) Decode(string? raw, string filter, string branchId)
+    {
+        if (string.IsNullOrEmpty(raw))
+        {
+            return (null, clock.GetCurrentInstant());
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(cursors.OpenRaw(raw));
+            var data = document.RootElement;
+            if (data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("branch", out var b) && b.ValueKind == JsonValueKind.String && b.GetString() == branchId
+                && data.TryGetProperty("filter", out var f) && f.ValueKind == JsonValueKind.String && f.GetString() == filter
+                && data.TryGetProperty("after", out var a) && a.ValueKind == JsonValueKind.String
+                && data.TryGetProperty("highWater", out var h) && h.ValueKind == JsonValueKind.String)
+            {
+                return (a.GetString(), JsTimestamp.Parse(h.GetString()!));
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or UnparsableValueException)
+        {
+            // Falls through to the 400 below.
+        }
+
+        throw new ForgeProblemException(400, ProblemCodes.ValidationError, "Malformed or filter-mismatched pagination cursor.");
+    }
+
+    private static string? Blank(string? value)
+    {
+        var trimmed = value is null ? null : Input.JsTrim(value);
+        return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+    }
+}
+
+/// <summary>GET /members/{id}, /members/{id}/history and /members/deletion-requests.</summary>
+public sealed class MemberQueries(
+    ICurrentSession currentSession,
+    IBranchDirectory branches,
+    IMemberRecords members,
+    IMembersStore store,
+    IMemberAccessStatusReader accessStatuses,
+    IClock clock)
+{
+    public async Task<MemberDetail> GetAsync(string memberId, QueryValues query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.Allow();
+        var m = await members.FindAsync(memberId, forUpdate: false, active: false, cancellationToken).ConfigureAwait(false);
+        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var now = clock.GetCurrentInstant();
+        var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, now));
+        var financials = await store.FinancialsAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
+        var access = await accessStatuses.GetAsync(branch.Id, [m.Id], today, cancellationToken).ConfigureAwait(false);
+        var attendance = await store.RecentAttendanceAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
+        var trainers = await store.TrainerHistoryAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
+        var bookings = await store.UpcomingBookingsAsync(branch.Id, m.Id, now, cancellationToken).ConfigureAwait(false);
+        var memberships = await store.MembershipsAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
+        var trainer = currentSession.Require().Role == Roles.Trainer;
+        return new MemberDetail(
+            m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, m.Notes, m.Status, m.Version, m.AllowDuplicatePhone,
+            m.DuplicatePhoneReason, JsTimestamp.Format(m.CreatedAt), access.GetValueOrDefault(m.Id, "none"),
+            attendance.Select(a => new AttendanceItem(a.Id, JsTimestamp.Format(a.CheckedInAt), a.GymDay, a.Source)).ToList(),
+            trainers,
+            bookings.Select(b => new UpcomingBookingItem(b.Id, b.ClassId, b.ClassName, JsTimestamp.Format(b.StartsAt), b.Status, b.WaitlistSeq)).ToList(),
+            trainer ? null : financials.OutstandingMinor,
+            trainer ? null : financials.UnallocatedMinor,
+            branch.Currency,
+            memberships);
+    }
+
+    public async Task<MemberHistory> HistoryAsync(string memberId, QueryValues query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.Allow();
+        var m = await members.FindAsync(memberId, forUpdate: false, active: false, cancellationToken).ConfigureAwait(false);
+        var events = await store.EventsAsync(m.BranchId, m.Id, cancellationToken).ConfigureAwait(false);
+        return new MemberHistory(await store.MembershipsAsync(m.BranchId, m.Id, cancellationToken).ConfigureAwait(false), events);
+    }
+
+    public async Task<DeletionRequestList> DeletionRequestsAsync(QueryValues query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        query.Allow("limit");
+        var limit = Input.Limit(query.Get("limit"), 100, 200);
+        var rows = await store.DeletionRequestsAsync(currentSession.Require().BranchId, limit, cancellationToken).ConfigureAwait(false);
+        return new DeletionRequestList(rows.Select(r => new DeletionRequestItem(r.Id, r.MemberId, r.Status, r.Reason, JsTimestamp.Format(r.CreatedAt))).ToList());
+    }
+}

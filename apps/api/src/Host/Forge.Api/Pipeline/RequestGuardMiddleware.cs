@@ -12,12 +12,25 @@ public sealed class RequestGuardMiddleware(RequestDelegate next)
 {
     private static readonly string[] OverrideHeaders = ["X-HTTP-Method-Override", "X-Method-Override", "X-HTTP-Method"];
 
+    /// <summary>The only methods the API serves; TRACE/TRACK (cross-site tracing), CONNECT, OPTIONS and WebDAV verbs are refused before routing, so they never reach the legacy proxy either.</summary>
+    private static readonly HashSet<string> AllowedMethods = new(StringComparer.OrdinalIgnoreCase) { "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE" };
+
+    public const string AllowHeader = "GET, HEAD, POST, PUT, PATCH, DELETE";
+
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         if (!ApiPaths.IsApi(context.Request.Path))
         {
             await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        if (!AllowedMethods.Contains(context.Request.Method))
+        {
+            await ProblemResponses.WriteAsync(
+                context,
+                new ForgeProblemException(405, ProblemCodes.MethodNotAllowed, "HTTP method is not allowed.", new Dictionary<string, string> { ["Allow"] = AllowHeader })).ConfigureAwait(false);
             return;
         }
 

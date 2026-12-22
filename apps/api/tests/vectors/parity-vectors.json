@@ -28,12 +28,12 @@
     {
       "plaintext": "idms-api-key-123",
       "aad": null,
-      "ciphertext": "frg_bio1.x60N0na3BfmO0e-6.PaGQ69j93_MlfXnlkD8QvA.OdEre5_NL1JupLdbZpxZ1Q"
+      "ciphertext": "frg_bio1.K30RQ8digRpXQXHd.l1HtZglPOVtoqhbHBwQeAg.llieslNmBny5P0gHNUafQw"
     },
     {
       "plaintext": "secret with ünïcode",
       "aad": "br_1:conn_9",
-      "ciphertext": "frg_bio2.aEczQ3RHDWBsfCvS.2nASHBbUD2aAwB2vuq8CmQ.qoHSBOdbqZLBxsAhhB1s3UOzKQgy"
+      "ciphertext": "frg_bio2.EmHwt20fI4OnuJmQ.XkwG3h1piY39q-8fO7fGuQ.pq8SyAGJONTz855ERyGh6-dkXR5o"
     }
   ],
   "mask": [
@@ -50,25 +50,47 @@
       "••••9876"
     ]
   ],
+  "health": {
+    "keys": {
+      "hd-v2": "gD1fwfsbgo27aIcNRxes7uotKtuofaSuThjqb-QOvZQ"
+    },
+    "record": {
+      "branchId": "br_1",
+      "memberId": "mem_1",
+      "assessmentId": "asm_1"
+    },
+    "envelopes": [
+      {
+        "measuresJson": "{\"weightKg\": 72.5}",
+        "notes": "Knee — avoid lunges",
+        "stored": "{\"frg_hd1\":\"app.Oy3C8_RvECw6bE1DugOtX-FlbOczKyzDdbX6M6AUKdW-FZpuuc5r5-IV89g7R6vSkJSlCHAwiZoZkpwAq-bnNgNsiHG-Uk0EKTWzHmDBeTlrWJmo\"}"
+      },
+      {
+        "measuresJson": "{}",
+        "notes": null,
+        "stored": "{\"frg_hd1\":\"hd-v2.K-wkSpTal-gt-lPorD3lnV6pKj9I8vTwt9y9GNvdD5W4-xpk7fukcnjO0WwAGMA\"}"
+      }
+    ]
+  },
   "mfa": {
     "keys": {
-      "mfa-v1": "N4HlLMNq6WBMX_dZwmfbbAuAK9exsbn1-LmDFKo2ZOI"
+      "mfa-v1": "Y__m-JUqYomk4hY5wqAnqLm2zHIR1vzHzkfC8lpVqjY"
     },
     "envelopes": [
       {
         "userId": "usr_0123456789abcdef0123456789abcdef",
         "secret": "JBSWY3DPEHPK3PXP",
-        "envelope": "app.Eq848ot_aGXcNKziMlVt6GxODv6l36HZpS7D3oeID4G1ffN1LR8Qx4mryQQ"
+        "envelope": "app.AbDo2bw5Ouv18u6xxAWnANgYw_t-gs9z1ZIUmacp_HZYcMnXFIvL4Qq2pXA"
       },
       {
         "userId": "usr_fedcba9876543210fedcba9876543210",
         "secret": "KRSXG5CTMVRXEZLU",
-        "envelope": "mfa-v1.I6y8OLKEvj3q784WSqZ7iCAhGzJtTODD2RvWG_jyVA8EOJHU4zDzNdCZwT8"
+        "envelope": "mfa-v1.DUnoY6pwsXGSFd3I7tAjFaWAKRdgzN030Uu6IyBDii9z3u_7RiUSC7pKFOI"
       },
       {
         "userId": "usr_legacy",
         "secret": "GEZDGNBVGY3TQOJQ",
-        "envelope": "2f7wl4OXR4EwR_B9WxY_JMHGLSEVVlPr4CJhbtuIne1nLi-lq1OjzTEBgIQ"
+        "envelope": "3MnrVpCVcUPtn2t1cyZ-7R9sGZBO3w9yRZv2dfUSCQM2WPcAJDoy-mO6j3Y"
       }
     ]
   },
@@ -256,6 +278,4016 @@
     {
       "value": 123.456,
       "text": "123.456"
+    }
+  ],
+  "phones": [
+    {
+      "code": "+91",
+      "raw": "9876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "(022) 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+91",
+      "raw": "02223456789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+91",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+91",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "1234567890",
+      "result": "+911234567890"
+    },
+    {
+      "code": "+91",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+91",
+      "raw": "4155552671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "+91",
+      "raw": "(415) 555-2671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "+91",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+91",
+      "raw": "020 7946 0958",
+      "result": "+912079460958"
+    },
+    {
+      "code": "+91",
+      "raw": "07400 123456",
+      "result": "+917400123456"
+    },
+    {
+      "code": "+91",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+91",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+91",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+91",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+91",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+91",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+91",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+91",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "  9876543210  ",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+91",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+91",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+91",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "9876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "(022) 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "91",
+      "raw": "02223456789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "91",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "91",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "1234567890",
+      "result": "+911234567890"
+    },
+    {
+      "code": "91",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "91",
+      "raw": "4155552671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "91",
+      "raw": "(415) 555-2671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "91",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "91",
+      "raw": "020 7946 0958",
+      "result": "+912079460958"
+    },
+    {
+      "code": "91",
+      "raw": "07400 123456",
+      "result": "+917400123456"
+    },
+    {
+      "code": "91",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "91",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "91",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "91",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "91",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "91",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "91",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "91",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "  9876543210  ",
+      "result": "+919876543210"
+    },
+    {
+      "code": "91",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "91",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "91",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+1",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+1",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "0091 98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+1",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+1",
+      "raw": "4155552671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+1",
+      "raw": "(415) 555-2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+1",
+      "raw": "1-415-555-2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+1",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+1",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+1",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+1",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+1",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+1",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+1",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+1",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+1",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+1",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+1",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+1",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+44",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+44",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+44",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+44",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "1234567890",
+      "result": "+441234567890"
+    },
+    {
+      "code": "+44",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+44",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+44",
+      "raw": "020 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+44",
+      "raw": "07400 123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+44",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+44",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+44",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+44",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+44",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+44",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+44",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+44",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+44",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+44",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+44",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+971",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+971",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+971",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+971",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+971",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+971",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+971",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+971",
+      "raw": "050 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+971",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+971",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+971",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+971",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+971",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+971",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+971",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+971",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+971",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "9876543210",
+      "result": "+79876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "98765 43210",
+      "result": "+79876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "0091 98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+7",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+7",
+      "raw": "4155552671",
+      "result": "+74155552671"
+    },
+    {
+      "code": "+7",
+      "raw": "(415) 555-2671",
+      "result": "+74155552671"
+    },
+    {
+      "code": "+7",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+7",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+7",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+7",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+7",
+      "raw": "8 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+7",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+7",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+7",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+7",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+7",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "  9876543210  ",
+      "result": "+79876543210"
+    },
+    {
+      "code": "+7",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+7",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+7",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+61",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+61",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "0091 98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+61",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+61",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+61",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+61",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+61",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+61",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+61",
+      "raw": "0412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+61",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+61",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+61",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+61",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+61",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+61",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+61",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+65",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+65",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "0091 98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+65",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+65",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+65",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+65",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+65",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+65",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+65",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+65",
+      "raw": "81234567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+65",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+65",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+65",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+65",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+65",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+65",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+47",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+47",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+47",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+47",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+47",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+47",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+47",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+47",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+47",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+47",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+47",
+      "raw": "81234567",
+      "result": "+4781234567"
+    },
+    {
+      "code": "+47",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+47",
+      "raw": "41234567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+47",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+47",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+47",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+47",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+47",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+599",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+599",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+599",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+599",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+599",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+599",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+599",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+599",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+599",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+599",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+599",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+599",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+599",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+599",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+599",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+599",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+86",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+86",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+86",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "(022) 2345 6789",
+      "result": "+862223456789"
+    },
+    {
+      "code": "+86",
+      "raw": "02223456789",
+      "result": "+862223456789"
+    },
+    {
+      "code": "+86",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+86",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+86",
+      "raw": "4155552671",
+      "result": "+864155552671"
+    },
+    {
+      "code": "+86",
+      "raw": "(415) 555-2671",
+      "result": "+864155552671"
+    },
+    {
+      "code": "+86",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+86",
+      "raw": "020 7946 0958",
+      "result": "+862079460958"
+    },
+    {
+      "code": "+86",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+86",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+86",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+86",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+86",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+86",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+86",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+86",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+86",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+86",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+86",
+      "raw": "13800138000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+999",
+      "raw": "9876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "(022) 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+999",
+      "raw": "02223456789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+999",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+999",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "1234567890",
+      "result": "+911234567890"
+    },
+    {
+      "code": "+999",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+999",
+      "raw": "4155552671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "+999",
+      "raw": "(415) 555-2671",
+      "result": "+914155552671"
+    },
+    {
+      "code": "+999",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+999",
+      "raw": "020 7946 0958",
+      "result": "+912079460958"
+    },
+    {
+      "code": "+999",
+      "raw": "07400 123456",
+      "result": "+917400123456"
+    },
+    {
+      "code": "+999",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+999",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+999",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+999",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+999",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+999",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+999",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+999",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "  9876543210  ",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+999",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+999",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+999",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "98765 43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+91 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+262",
+      "raw": "+919876543210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+262",
+      "raw": "091-98765-43210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "0091 98765 43210",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+262",
+      "raw": "919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "(022) 2345 6789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "02223456789",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+91 22 2345 6789",
+      "result": "+912223456789"
+    },
+    {
+      "code": "+262",
+      "raw": "12345",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "1234567890",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "0000000000",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "98765432101",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+1 415 555 2671",
+      "result": "+14155552671"
+    },
+    {
+      "code": "+262",
+      "raw": "4155552671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "(415) 555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "1-415-555-2671",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+44 20 7946 0958",
+      "result": "+442079460958"
+    },
+    {
+      "code": "+262",
+      "raw": "020 7946 0958",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "07400 123456",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+447400123456",
+      "result": "+447400123456"
+    },
+    {
+      "code": "+262",
+      "raw": "+971 50 123 4567",
+      "result": "+971501234567"
+    },
+    {
+      "code": "+262",
+      "raw": "050 123 4567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+7 912 345-67-89",
+      "result": "+79123456789"
+    },
+    {
+      "code": "+262",
+      "raw": "8 912 345-67-89",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+61 412 345 678",
+      "result": "+61412345678"
+    },
+    {
+      "code": "+262",
+      "raw": "0412 345 678",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+65 8123 4567",
+      "result": "+6581234567"
+    },
+    {
+      "code": "+262",
+      "raw": "81234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+47 412 34 567",
+      "result": "+4741234567"
+    },
+    {
+      "code": "+262",
+      "raw": "41234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+599 9 461 2345",
+      "result": "+59994612345"
+    },
+    {
+      "code": "+262",
+      "raw": "+1-800-FLOWERS",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "98765abc10",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+91 98765 43210 ext 12",
+      "result": "+919876543210"
+    },
+    {
+      "code": "+262",
+      "raw": "phone: 9876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "++919876543210",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "  9876543210  ",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+0 123",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+999 1234567",
+      "error": "Phone number is not valid."
+    },
+    {
+      "code": "+262",
+      "raw": "+86 138 0013 8000",
+      "result": "+8613800138000"
+    },
+    {
+      "code": "+262",
+      "raw": "13800138000",
+      "error": "Phone number is not valid."
+    }
+  ],
+  "meetingUrls": [
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/abc-defg-hij",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://MEET.GOOGLE.COM/abc-defg-hij",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/abc?authuser=0#x",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "  https://meet.google.com/abc  ",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "http://meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://user:pw@meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://user@meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com.evil.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://zoom.us/j/123456789?pwd=abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://us02web.zoom.us/j/123",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://ZOOM.us/j/1",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://evilzoom.us/j/1",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://zoom.us.evil.com/j/1",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com:443/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com:8443/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/a b",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/café",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/%7Euser",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/./a/../b",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https:meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https:/meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https:\\\\meet.google.com\\abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "HTTPS://meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "meet.google.com/abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "not a url",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/abc\ttab",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com/abc?q=a b",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://xn--mt-fka.google.com/",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "https://meet.google.com./abc",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": "",
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": 42,
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "in_person",
+      "url": null,
+      "result": {
+        "deliveryMode": "in_person",
+        "meetingUrl": null,
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/abc-defg-hij",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc-defg-hij",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://MEET.GOOGLE.COM/abc-defg-hij",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc-defg-hij",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/abc?authuser=0#x",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc?authuser=0#x",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "  https://meet.google.com/abc  ",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "http://meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://user:pw@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://user@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com.evil.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://zoom.us/j/123456789?pwd=abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://us02web.zoom.us/j/123",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://ZOOM.us/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://evilzoom.us/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://zoom.us.evil.com/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com:443/abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com:8443/abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com:8443/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/a b",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/a%20b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/café",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/caf%C3%A9",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/%7Euser",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/%7Euser",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/./a/../b",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https:meet.google.com/abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https:/meet.google.com/abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https:\\\\meet.google.com\\abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "HTTPS://meet.google.com/abc",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "meet.google.com/abc",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "google_meet",
+      "url": "not a url",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/abc\ttab",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abctab",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com/abc?q=a b",
+      "result": {
+        "deliveryMode": "google_meet",
+        "meetingUrl": "https://meet.google.com/abc?q=a%20b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://xn--mt-fka.google.com/",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "https://meet.google.com./abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "google_meet",
+      "url": "",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "google_meet",
+      "url": 42,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "google_meet",
+      "url": null,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/abc-defg-hij",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://MEET.GOOGLE.COM/abc-defg-hij",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/abc?authuser=0#x",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "  https://meet.google.com/abc  ",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "http://meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://user:pw@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://user@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com.evil.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://zoom.us/j/123456789?pwd=abc",
+      "result": {
+        "deliveryMode": "zoom",
+        "meetingUrl": "https://zoom.us/j/123456789?pwd=abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "zoom",
+      "url": "https://us02web.zoom.us/j/123",
+      "result": {
+        "deliveryMode": "zoom",
+        "meetingUrl": "https://us02web.zoom.us/j/123",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "zoom",
+      "url": "https://ZOOM.us/j/1",
+      "result": {
+        "deliveryMode": "zoom",
+        "meetingUrl": "https://zoom.us/j/1",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "zoom",
+      "url": "https://evilzoom.us/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://zoom.us.evil.com/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com:443/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com:8443/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/a b",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/café",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/%7Euser",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/./a/../b",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https:meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https:/meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https:\\\\meet.google.com\\abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "HTTPS://meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "meet.google.com/abc",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": "not a url",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/abc\ttab",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com/abc?q=a b",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://xn--mt-fka.google.com/",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "https://meet.google.com./abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "zoom",
+      "url": "",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": 42,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "zoom",
+      "url": null,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/abc-defg-hij",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc-defg-hij",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://MEET.GOOGLE.COM/abc-defg-hij",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc-defg-hij",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/abc?authuser=0#x",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc?authuser=0#x",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "  https://meet.google.com/abc  ",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "http://meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://user:pw@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://user@meet.google.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com.evil.com/abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://zoom.us/j/123456789?pwd=abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://zoom.us/j/123456789?pwd=abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://us02web.zoom.us/j/123",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://us02web.zoom.us/j/123",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://ZOOM.us/j/1",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://zoom.us/j/1",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://evilzoom.us/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://zoom.us.evil.com/j/1",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com:443/abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com:8443/abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com:8443/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/a b",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/a%20b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/café",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/caf%C3%A9",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/%7Euser",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/%7Euser",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/./a/../b",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https:meet.google.com/abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https:/meet.google.com/abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https:\\\\meet.google.com\\abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "HTTPS://meet.google.com/abc",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "meet.google.com/abc",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": "not a url",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/abc\ttab",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abctab",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com/abc?q=a b",
+      "result": {
+        "deliveryMode": "hybrid",
+        "meetingUrl": "https://meet.google.com/abc?q=a%20b",
+        "location": "Studio 1"
+      }
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://xn--mt-fka.google.com/",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "https://meet.google.com./abc",
+      "error": "Enter an HTTPS meeting URL for the selected provider."
+    },
+    {
+      "mode": "hybrid",
+      "url": "",
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": 42,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "hybrid",
+      "url": null,
+      "error": "A valid HTTPS meeting URL is required."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/abc-defg-hij",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://MEET.GOOGLE.COM/abc-defg-hij",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/abc?authuser=0#x",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "  https://meet.google.com/abc  ",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "http://meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://user:pw@meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://user@meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com.evil.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://zoom.us/j/123456789?pwd=abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://us02web.zoom.us/j/123",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://ZOOM.us/j/1",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://evilzoom.us/j/1",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://zoom.us.evil.com/j/1",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com:443/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com:8443/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/a b",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/café",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/%7Euser",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/./a/../b",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https:meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https:/meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https:\\\\meet.google.com\\abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "HTTPS://meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "meet.google.com/abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "not a url",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/abc\ttab",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com/abc?q=a b",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://xn--mt-fka.google.com/",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "https://meet.google.com./abc",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": "",
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": 42,
+      "error": "Invalid deliveryMode."
+    },
+    {
+      "mode": "teams",
+      "url": null,
+      "error": "Invalid deliveryMode."
     }
   ],
   "dates": {

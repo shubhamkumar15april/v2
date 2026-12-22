@@ -1,6 +1,8 @@
 using Forge.Application;
+using Forge.Application.Jobs;
 using Forge.Infrastructure;
 using Forge.Infrastructure.Jobs;
+using Forge.Infrastructure.Observability;
 using Forge.Infrastructure.Options;
 using Forge.Worker;
 using Hangfire;
@@ -13,11 +15,15 @@ Log.Logger = new LoggerConfiguration()
 try
 {
     var builder = WebApplication.CreateBuilder(args);
-    builder.Services.AddSerilog((services, logger) => logger
-        .ReadFrom.Configuration(builder.Configuration)
-        .ReadFrom.Services(services)
-        .Enrich.FromLogContext()
-        .Enrich.WithProperty("Service", "forge-worker"));
+    builder.Services.AddSerilog(
+        (services, logger) => logger
+            .ReadFrom.Configuration(builder.Configuration)
+            .ReadFrom.Services(services)
+            .Enrich.FromLogContext()
+            .Enrich.WithProperty("Service", "forge-worker"),
+        writeToProviders: true);
+    builder.Services.AddHostedService<Forge.Infrastructure.Capacity.CapacityMonitorService>();
+    builder.Services.AddForgeObservability(builder.Configuration, "forge-worker");
 
     var jobs = builder.Configuration.GetSection(WorkerJobsOptions.SectionName).Get<WorkerJobsOptions>() ?? new WorkerJobsOptions();
     if (!jobs.Dashboard.Enabled)
@@ -26,8 +32,19 @@ try
         builder.Configuration[$"{ForgeOptions.SectionName}:Supabase:RequireAuthBinding"] = "false";
     }
 
+    // The worker does everything as forge_jobs: its SQL (lifecycle, reconciliation, clean-up) uses the jobs login.
+    var jobsConnection = builder.Configuration[$"{ForgeOptions.SectionName}:Database:Jobs"];
+    if (!string.IsNullOrWhiteSpace(jobsConnection))
+    {
+        builder.Configuration[$"{ForgeOptions.SectionName}:Database:Runtime"] = jobsConnection;
+    }
+
     builder.Services.AddForgeApplication();
     builder.Services.AddForgeInfrastructure(builder.Configuration);
+    foreach (var module in WorkerModules.All)
+    {
+        module.AddServices(builder.Services);
+    }
     builder.Services.AddAuthorization();
     // Hangfire uses ASP.NET Core antiforgery for dashboard actions (delete, requeue) when it is registered.
     builder.Services.AddAntiforgery();
@@ -75,6 +92,8 @@ try
         app.Logger.LogWarning("Recurring job {JobId} is disabled (Forge:Jobs:Maintenance:Enabled=false); pg_cron remains responsible", MaintenanceJob.RecurringJobId);
     }
 
+    ScheduleRecurringTasks(app, recurring, jobs);
+
     await app.RunAsync().ConfigureAwait(false);
 }
 catch (Exception ex) when (ex is not HostAbortedException)
@@ -85,6 +104,30 @@ catch (Exception ex) when (ex is not HostAbortedException)
 finally
 {
     await Log.CloseAndFlushAsync().ConfigureAwait(false);
+}
+
+static void ScheduleRecurringTasks(WebApplication app, IRecurringJobManager recurring, WorkerJobsOptions jobs)
+{
+    using var scope = app.Services.CreateScope();
+    foreach (var task in scope.ServiceProvider.GetServices<IRecurringTask>())
+    {
+        var taskId = task.Id;
+        if (jobs.Recurring.TryGetValue(taskId, out var options) && options.Enabled)
+        {
+            recurring.AddOrUpdate<RecurringTaskJob>(
+                taskId,
+                task.Queue,
+                job => job.RunAsync(taskId, CancellationToken.None),
+                task.Cron,
+                new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+            app.Logger.LogInformation("Recurring job {JobId} scheduled ({Cron} UTC, queue {Queue})", taskId, task.Cron, task.Queue);
+        }
+        else
+        {
+            recurring.RemoveIfExists(taskId);
+            app.Logger.LogInformation("Recurring job {JobId} is disabled (Forge:Jobs:Recurring:{JobId}:Enabled=false)", taskId, taskId);
+        }
+    }
 }
 
 /// <summary>Entry point marker for <c>WebApplicationFactory</c> integration tests.</summary>

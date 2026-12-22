@@ -75,6 +75,21 @@ public sealed class SupabaseAuthBridge(
         return outcome.Claims;
     }
 
+    /// <summary><c>getClaims(accessToken)</c> for a token GoTrue just issued (sign-in).</summary>
+    public async Task<SupabaseClaims?> VerifyAccessTokenAsync(string accessToken, CancellationToken cancellationToken)
+    {
+        var supabase = options.Value.Supabase;
+        try
+        {
+            return supabase.Url is null || string.IsNullOrWhiteSpace(supabase.PublishableKey) ? null : await VerifyTokenAsync(supabase, accessToken, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or SecurityTokenException or ArgumentException)
+        {
+            logger.LogWarning(ex, "Supabase access token verification failed");
+            return null;
+        }
+    }
+
     private async Task<Outcome> ResolveAsync(IReadOnlyList<KeyValuePair<string, string>> present, CancellationToken ct)
     {
         try

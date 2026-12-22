@@ -1,10 +1,10 @@
 using System.Data.Common;
-using Forge.Domain.Common;
-using Forge.Domain.Identity;
 using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;

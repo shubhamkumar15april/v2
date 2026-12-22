@@ -6,14 +6,17 @@ using Microsoft.Extensions.Configuration;
 //   forge-tools db migrate   Apply pending EF migrations (baseline first on an empty database).
 //   forge-tools db adopt     Mark the baseline as applied on an existing Supabase-managed database.
 //   forge-tools db status    List applied and pending migrations.
+//   forge-tools db lock      Make the application roles read-only inside PostgreSQL (writes pause; data is frozen).
+//   forge-tools db unlock    Lift that lock.
+//   forge-tools db capacity  Database size, connections and locked roles.
 var configuration = new ConfigurationBuilder()
     .AddEnvironmentVariables()
     .AddCommandLine(args.Skip(2).ToArray())
     .Build();
 
-if (args.Length < 2 || args[0] != "db" || args[1] is not ("migrate" or "adopt" or "status" or "roles"))
+if (args.Length < 2 || args[0] != "db" || args[1] is not ("migrate" or "adopt" or "status" or "roles" or "lock" or "unlock" or "capacity"))
 {
-    await Console.Error.WriteLineAsync("Usage: forge-tools db <migrate|adopt|status|roles>").ConfigureAwait(false);
+    await Console.Error.WriteLineAsync("Usage: forge-tools db <migrate|adopt|status|roles|lock|unlock|capacity>").ConfigureAwait(false);
     return 2;
 }
 
@@ -60,6 +63,22 @@ switch (args[1])
         }
 
         Console.WriteLine(updated == 0 ? "No role passwords supplied; nothing changed." : $"{updated} role password(s) updated.");
+        return 0;
+
+    case "lock":
+    case "unlock":
+        await DatabaseWriteLock.SetAsync(db, args[1] == "lock").ConfigureAwait(false);
+        Console.WriteLine(args[1] == "lock"
+            ? "Application roles are read-only; their connections were reset. Run 'db unlock' to resume writes."
+            : "Write lock lifted; application connections were reset.");
+        return 0;
+
+    case "capacity":
+        var (bytes, connections, maxConnections) = await DatabaseWriteLock.UsageAsync(db).ConfigureAwait(false);
+        var lockedRoles = await DatabaseWriteLock.LockedRolesAsync(db).ConfigureAwait(false);
+        Console.WriteLine($"size         {bytes / 1048576.0:0.0} MiB");
+        Console.WriteLine($"connections  {connections}/{maxConnections}");
+        Console.WriteLine($"locked roles {(lockedRoles.Count == 0 ? "(none)" : string.Join(", ", lockedRoles))}");
         return 0;
 
     case "adopt":

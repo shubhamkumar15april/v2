@@ -64,6 +64,10 @@ public sealed class ForgeExceptionHandler(ILogger<ForgeExceptionHandler> logger)
 
         return (exception as PostgresException ?? exception.InnerException as PostgresException)?.SqlState switch
         {
+            // A database put into read-only mode (forge-tools db lock, or the provider on a full disk) pauses writes.
+            "25006" => new ForgeProblemException(503, ProblemCodes.ServicePaused, "The database is locked read-only. Your data is safe; changes are paused until an operator unlocks it."),
+            "53100" => new ForgeProblemException(503, ProblemCodes.ServicePaused, "Database storage is full, so changes are paused to protect your data. Ask the owner to free space or raise the limit."),
+            "53300" => new ForgeProblemException(503, ProblemCodes.ServiceUnavailable, "Forge is busy right now. Please try again in a moment."),
             "23505" => new ForgeProblemException(409, ProblemCodes.Conflict, "A matching record already exists."),
             "23P01" => new ForgeProblemException(409, ProblemCodes.Conflict, "This change overlaps an existing record."),
             "23514" or "22001" or "22007" or "22021" =>

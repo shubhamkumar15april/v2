@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
-using Forge.Domain.Identity;
 using Forge.Infrastructure.Security.Tokens;
+using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
@@ -89,5 +89,5 @@ public sealed class ForgeAuthenticationHandler(
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
 
-    private static string CacheKey(string sessionId) => $"forge:session:{sessionId}";
+    internal static string CacheKey(string sessionId) => $"forge:session:{sessionId}";
 }

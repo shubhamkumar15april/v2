@@ -45,6 +45,14 @@ public sealed partial class ForgeOptionsValidator : AbstractValidator<ForgeOptio
             .Must(k => Base64Url.TryDecode(k.Value, out var bytes) && bytes.Length >= 32)
             .WithMessage((_, k) => $"Forge:AccessTokens:SigningKeys:{k.Key} must be at least 32 base64url-encoded bytes.");
 
+        RuleFor(o => o.Capacity.DatabaseSizeLimitMb).GreaterThanOrEqualTo(0)
+            .WithMessage("Forge:Capacity:DatabaseSizeLimitMb must be 0 (off) or a positive number of MiB.");
+        RuleFor(o => o.Capacity).Must(c => c.WarnPercent is >= 1 and <= 100 && c.LockPercent is >= 1 and <= 100 && c.WarnPercent < c.LockPercent)
+            .WithMessage("Forge:Capacity:WarnPercent and LockPercent must be 1-100 with WarnPercent below LockPercent.");
+        RuleFor(o => o.Capacity.CheckIntervalSeconds).InclusiveBetween(5, 3600)
+            .WithMessage("Forge:Capacity:CheckIntervalSeconds must be 5-3600.");
+        RuleFor(o => o.Capacity).Must(c => c.MaxConcurrentRequests >= 0 && c.QueueLimit >= 0)
+            .WithMessage("Forge:Capacity:MaxConcurrentRequests and QueueLimit must not be negative.");
         RuleFor(o => o.Mfa.KeyId).Matches(KeyIdPattern())
             .WithMessage("Forge:Mfa:KeyId must be 1-32 characters of letters, digits, '_' or '-'.");
         RuleForEach(o => o.Mfa.Keys)
@@ -53,6 +61,8 @@ public sealed partial class ForgeOptionsValidator : AbstractValidator<ForgeOptio
         RuleFor(o => o.Mfa).Must(m => m.KeyId == "app" || (m.Keys.TryGetValue(m.KeyId, out var key) && BeA32ByteKey(key)))
             .WithMessage(o => $"Forge:Mfa:Keys must contain the active MFA key '{o.Mfa.KeyId}'.");
 
+        RuleFor(o => o.Http.EdgeSecret).MinimumLength(32).When(o => !string.IsNullOrEmpty(o.Http.EdgeSecret))
+            .WithMessage("Forge:Http:EdgeSecret must be at least 32 characters (the edge Worker's FORGE_EDGE_SECRET).");
         RuleForEach(o => o.Http.KnownProxies).Must(p => IPAddress.TryParse(p, out _))
             .WithMessage((_, p) => $"Forge:Http:KnownProxies entry '{p}' is not an IP address.");
         RuleForEach(o => o.Http.KnownNetworks).Must(n => IPNetwork.TryParse(n, out _))

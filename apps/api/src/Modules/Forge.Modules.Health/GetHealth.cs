@@ -1,5 +1,5 @@
-using System.Globalization;
 using Forge.Application.Abstractions;
+using Forge.Application.Common;
 using NodaTime;
 
 namespace Forge.Modules.Health;
@@ -14,6 +14,5 @@ public sealed class GetHealth(IDatabaseHealthProbe probe, IClock clock)
     }
 
     /// <summary>Formats like JavaScript <c>Date.prototype.toISOString()</c> (millisecond precision, <c>Z</c>).</summary>
-    public static string FormatJsTimestamp(Instant instant) =>
-        instant.ToDateTimeUtc().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+    public static string FormatJsTimestamp(Instant instant) => JsTimestamp.Format(instant);
 }

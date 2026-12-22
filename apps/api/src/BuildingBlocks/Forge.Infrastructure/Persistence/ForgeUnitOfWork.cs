@@ -9,7 +9,7 @@ namespace Forge.Infrastructure.Persistence;
 /// <c>SET LOCAL lock_timeout = 5000</c>; nested calls use <c>SAVEPOINT forge_sp_{depth}</c>.
 /// Pending EF changes are saved before commit so EF writes and raw SQL share one transaction.
 /// </summary>
-public sealed class ForgeUnitOfWork(ForgeDbContext db)
+public sealed class ForgeUnitOfWork(ForgeDbContext db) : Forge.Application.Abstractions.IUnitOfWork
 {
     private int _depth;
 

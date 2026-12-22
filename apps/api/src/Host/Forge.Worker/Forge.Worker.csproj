@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Forge.Infrastructure\Forge.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Billing\Forge.Modules.Billing.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Integrations\Forge.Modules.Integrations.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Members\Forge.Modules.Members.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Memberships\Forge.Modules.Memberships.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Hangfire.AspNetCore" />
@@ -10,6 +14,7 @@
     <PackageReference Include="Serilog.Sinks.Console" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Forge.Worker.Tests" />
+    <InternalsVisibleTo Include="Forge.UnitTests" />
+    <InternalsVisibleTo Include="Forge.Worker.IntegrationTests" />
   </ItemGroup>
 </Project>

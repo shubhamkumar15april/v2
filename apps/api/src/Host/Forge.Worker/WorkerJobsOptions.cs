@@ -12,12 +12,23 @@ public sealed class WorkerJobsOptions
 
     public DashboardOptionsSection Dashboard { get; set; } = new();
 
+    /// <summary>
+    /// Module recurring tasks by job id (<c>forge-reminder-dispatch</c>, <c>forge-auth-erasure</c>). Each is off until
+    /// enabled; a disabled task is removed from Hangfire at start-up.
+    /// </summary>
+    public Dictionary<string, RecurringTaskOptions> Recurring { get; set; } = new(StringComparer.Ordinal);
+
     public sealed class MaintenanceJobOptions
     {
         /// <summary>
         /// Off by default: enable only in the cutover window after <c>SELECT cron.unschedule('forge-maintenance')</c>
-        /// (docs/migration/DataAndJobs.md §4). The advisory lock still prevents overlapping runs.
+        /// (docs/migration/data-and-jobs.md §4). The advisory lock still prevents overlapping runs.
         /// </summary>
+        public bool Enabled { get; set; }
+    }
+
+    public sealed class RecurringTaskOptions
+    {
         public bool Enabled { get; set; }
     }
 

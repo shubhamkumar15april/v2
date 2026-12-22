@@ -1,0 +1,177 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Forge.Application.Abstractions;
+using Forge.Application.Common;
+using Forge.SharedKernel.Identifiers;
+using Forge.SharedKernel.Problems;
+
+namespace Forge.Modules.Identity.Application;
+
+/// <summary>identity/mfa.ts: TOTP enrolment, the sign-in challenge and the Owner reset.</summary>
+public sealed class Mfa(
+    IIdentityStore store,
+    IIdentityProvider provider,
+    IMfaSecrets secrets,
+    ISecretHasher hasher,
+    SessionIssuer issuer,
+    ICurrentSession currentSession,
+    IRequestThrottle throttle,
+    IOwnerStepUp stepUp,
+    IUnitOfWork unitOfWork,
+    IAuditWriter audit)
+{
+    public async Task<MfaStatus?> StatusAsync(CancellationToken ct) =>
+        await store.MfaStatusAsync(currentSession.Require().UserId, ct).ConfigureAwait(false);
+
+    public Task<MfaSetup> SetupAsync(CancellationToken ct)
+    {
+        var session = currentSession.Require();
+        return unitOfWork.InTransactionAsync(
+            async tx =>
+            {
+                var user = await store.LockUserAsync(session.UserId, tx).ConfigureAwait(false) ?? throw Problem.Missing();
+                if (user.MfaEnabled)
+                {
+                    throw Problem.Conflict("MFA is already enabled on this account.");
+                }
+
+                var raw = secrets.NewSecret();
+                await store.SaveMfaSecretAsync(ForgeId.New("mfa"), user.Id, secrets.Protect(raw, user.Id), tx).ConfigureAwait(false);
+                return new MfaSetup(raw, $"otpauth://totp/Forge:{Uri.EscapeDataString(user.Email)}?secret={raw}&issuer=Forge&digits=6&period=30");
+            },
+            ct);
+    }
+
+    public async Task<MfaEnabled> VerifyAsync(JsonElement body, CancellationToken ct)
+    {
+        var session = currentSession.Require();
+        await throttle.HitAsync("mfa-verify", session.UserId, 10, ThrottleScope.Global, ct).ConfigureAwait(false);
+        Input.RequireObject(body);
+        var code = Credentials.Text(body, "code");
+        return await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    var account = await store.LockUserAsync(session.UserId, tx).ConfigureAwait(false) ?? throw Problem.Missing();
+                    if (account.MfaEnabled)
+                    {
+                        throw Problem.Conflict("MFA is already enabled on this account.");
+                    }
+
+                    var envelope = await store.UnverifiedMfaSecretAsync(account.Id, tx).ConfigureAwait(false);
+                    if (envelope is null || secrets.Match(envelope, account.Id, code) is null)
+                    {
+                        throw Problem.Invalid("Invalid MFA code.");
+                    }
+
+                    var recoveryCodes = Enumerable.Range(0, 8).Select(_ => RecoveryCode()).ToList();
+                    await store.EnableMfaAsync(account.Id, recoveryCodes.Select(c => (ForgeId.New("mfarc"), hasher.Hash(c))).ToList(), tx).ConfigureAwait(false);
+                    await audit.WriteAsync("auth.mfa_enabled", "user", account.Id, cancellationToken: tx).ConfigureAwait(false);
+                    var issued = await issuer.IssueAsync(
+                            account, session.AuthSessionId?.ToString() ?? throw Problem.Unauthenticated(), session.BranchId, tx)
+                        .ConfigureAwait(false);
+                    return new MfaEnabled(true, recoveryCodes, issued.CsrfToken, issued.ExpiresAt);
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<IssuedSession> ChallengeAsync(JsonElement body, CancellationToken ct)
+    {
+        Input.RequireObject(body);
+        var challengeToken = hasher.Hash(Input.RequiredString(Input.Get(body, "challengeToken"), "challengeToken", 120));
+        var attempts = await throttle.HitAsync("mfa-challenge", challengeToken, 5, ThrottleScope.Global, ct).ConfigureAwait(false);
+        await throttle.HitAsync("auth", string.Empty, 10, ThrottleScope.Ip, ct).ConfigureAwait(false);
+        var claims = await provider.ClaimsAsync(ct).ConfigureAwait(false) ?? throw Credentials.BadLogin();
+        return await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    var found = await store.ChallengeAsync(challengeToken, claims.AuthSessionId, claims.AuthUserId, tx).ConfigureAwait(false)
+                        ?? throw Credentials.BadLogin();
+                    var account = found.User;
+                    var recovery = Credentials.Text(body, "recoveryCode") is { } r && Input.JsTrim(r).Length > 0 ? Input.JsTrim(r) : null;
+                    long? matchedStep = null;
+                    if (recovery is not null)
+                    {
+                        if (!await store.UseRecoveryCodeAsync(account.Id, hasher.Hash(recovery.ToUpperInvariant()), tx).ConfigureAwait(false))
+                        {
+                            await FailAsync(found.ChallengeId, attempts, tx).ConfigureAwait(false);
+                        }
+                    }
+                    else
+                    {
+                        var step = Input.Get(body, "code") is { ValueKind: JsonValueKind.String } c ? secrets.Match(found.SecretEnvelope, account.Id, c.GetString()) : null;
+                        if (step is null)
+                        {
+                            await FailAsync(found.ChallengeId, attempts, tx).ConfigureAwait(false);
+                        }
+
+                        if (await store.TotpReplayedAsync(account.Id, step!.Value, tx).ConfigureAwait(false))
+                        {
+                            throw Credentials.BadLogin();
+                        }
+
+                        matchedStep = step;
+                    }
+
+                    await store.ConsumeChallengeAsync(found.ChallengeId, tx).ConfigureAwait(false);
+                    await store.TouchLastLoginAsync(account.Id, tx).ConfigureAwait(false);
+                    var issued = await issuer.IssueAsync(account, claims.AuthSessionId, null, tx).ConfigureAwait(false);
+                    if (await store.FirstBranchAsync(account.Id, tx).ConfigureAwait(false) is { } branch)
+                    {
+                        var metadata = new Dictionary<string, object?>();
+                        if (matchedStep is { } value)
+                        {
+                            metadata["totpStep"] = value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        }
+
+                        await audit.WriteAsync(
+                                recovery is not null ? "auth.mfa_recovery_used" : "auth.mfa_verified", "user", account.Id, metadata,
+                                new AuditActor(account.Id, account.Role, branch), tx)
+                            .ConfigureAwait(false);
+                    }
+
+                    return issued;
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    public async Task<MfaReset> ResetAsync(string userId, JsonElement body, CancellationToken ct)
+    {
+        var actor = currentSession.Require();
+        await stepUp.VerifyAsync(body, "user.mfa_reset", ct).ConfigureAwait(false);
+        return await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    var target = await store.BranchUserAsync(userId, actor.BranchId, tx).ConfigureAwait(false) ?? throw Problem.Missing("User not found.");
+                    if (target.Id == actor.UserId)
+                    {
+                        throw Problem.Forbidden("Ask another Owner to reset your MFA.");
+                    }
+
+                    await store.ResetMfaAsync(target.Id, tx).ConfigureAwait(false);
+                    await audit.WriteAsync("auth.mfa_reset", "user", target.Id, cancellationToken: tx).ConfigureAwait(false);
+                    return new MfaReset(true);
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>10 random bytes as upper-case hex in groups of five (<c>XXXXX-XXXXX-XXXXX-XXXXX</c>).</summary>
+    private static string RecoveryCode()
+    {
+        var hex = Convert.ToHexString(RandomNumberGenerator.GetBytes(10));
+        return string.Join('-', Enumerable.Range(0, 4).Select(i => hex.Substring(i * 5, 5)));
+    }
+
+    /// <summary>A wrong code; the fifth wrong attempt also consumes the challenge, as mfa.ts does.</summary>
+    private async Task FailAsync(string challengeId, int attempts, CancellationToken ct)
+    {
+        if (attempts >= 5)
+        {
+            await store.ConsumeChallengeAsync(challengeId, ct).ConfigureAwait(false);
+        }
+
+        throw Credentials.BadLogin();
+    }
+}

@@ -7,17 +7,16 @@ using Forge.Api.Problems;
 using Forge.Application;
 using Forge.Infrastructure;
 using Forge.Infrastructure.Jobs;
+using Forge.Infrastructure.Observability;
 using Forge.Infrastructure.Options;
 using Forge.Modularity;
 using Forge.SharedKernel.Problems;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.OpenApi;
 using Npgsql;
-using OpenTelemetry;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Resources;
-using OpenTelemetry.Trace;
 using Serilog;
+using Serilog.Events;
 
 namespace Forge.Api.Hosting;
 
@@ -36,11 +35,14 @@ public static class ForgeApiHostingExtensions
             kestrel.Limits.MaxRequestBodySize = (5 * 1024 * 1024) + 65_536;
         });
 
-        builder.Services.AddSerilog((services, logger) => logger
-            .ReadFrom.Configuration(builder.Configuration)
-            .ReadFrom.Services(services)
-            .Enrich.FromLogContext()
-            .Enrich.WithProperty("Service", "forge-api"));
+        // writeToProviders: Serilog events also reach the OpenTelemetry log exporter (Grafana Cloud).
+        builder.Services.AddSerilog(
+            (services, logger) => logger
+                .ReadFrom.Configuration(builder.Configuration)
+                .ReadFrom.Services(services)
+                .Enrich.FromLogContext()
+                .Enrich.WithProperty("Service", "forge-api"),
+            writeToProviders: true);
 
         builder.Services.AddForgeApplication();
         builder.Services.AddModuleServices();
@@ -83,18 +85,27 @@ public static class ForgeApiHostingExtensions
                 document.Info.Description = "Forge gym management API (.NET). Contract source of truth: packages/api-contract/openapi.json.";
                 return Task.CompletedTask;
             });
+            options.AddDocumentTransformer(OpenApiSecurityTransformer.TransformAsync);
+
+            // The web JSON defaults accept numbers written as strings when reading, so the generator documents numbers
+            // as "integer or numeric string". Responses always carry real numbers: document them as such.
+            options.AddSchemaTransformer((schema, _, _) =>
+            {
+                if (schema.Type is { } type && (type & (JsonSchemaType.Integer | JsonSchemaType.Number)) != 0
+                    && (type & JsonSchemaType.String) != 0 && schema.Pattern is not null)
+                {
+                    schema.Type = type & ~JsonSchemaType.String;
+                    schema.Pattern = null;
+                }
+
+                return Task.CompletedTask;
+            });
         });
 
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"]);
 
-        var otel = builder.Services.AddOpenTelemetry()
-            .ConfigureResource(r => r.AddService("forge-api"))
-            .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddNpgsql())
-            .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation());
-        if (!string.IsNullOrWhiteSpace(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
-        {
-            otel.UseOtlpExporter();
-        }
+        builder.Services.AddHostedService<Forge.Infrastructure.Capacity.CapacityMonitorService>();
+        builder.Services.AddForgeObservability(configuration, "forge-api");
 
         return builder;
     }
@@ -109,6 +120,14 @@ public static class ForgeApiHostingExtensions
             var http = app.Configuration.GetSection($"{ForgeOptions.SectionName}:Http").Get<HttpOptions>() ?? new HttpOptions();
             if (http.KnownProxies.Count == 0 && http.KnownNetworks.Count == 0)
             {
+                if (app.Environment.IsProduction() && !http.AllowAnyProxy)
+                {
+                    throw new InvalidOperationException(
+                        "Forge:Http:TrustProxy is on without Forge:Http:KnownProxies or KnownNetworks. In production any client could then "
+                        + "choose its X-Forwarded-For (rate-limit bucket) and X-Forwarded-Proto/Host. Set the proxy network, or set "
+                        + "Forge:Http:AllowAnyProxy=true when the API port is reachable only from the proxy.");
+                }
+
                 app.Logger.LogWarning("Forge:Http:TrustProxy is on without KnownProxies/KnownNetworks: X-Forwarded-* is accepted from any source. Do not expose the API port directly.");
             }
 
@@ -121,9 +140,20 @@ public static class ForgeApiHostingExtensions
             options.MessageTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
             options.EnrichDiagnosticContext = (diagnostics, http) =>
                 diagnostics.Set("Route", (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText);
+
+            // Bearer tokens in paths (privacy export downloads, the media webhook) are never written to logs.
+            options.GetMessageTemplateProperties = (http, path, elapsed, status) =>
+            [
+                new LogEventProperty("RequestMethod", new ScalarValue(http.Request.Method)),
+                new LogEventProperty("RequestPath", new ScalarValue(SensitivePaths.Redact(path))),
+                new LogEventProperty("StatusCode", new ScalarValue(status)),
+                new LogEventProperty("Elapsed", new ScalarValue(elapsed)),
+            ];
         });
         app.UseExceptionHandler();
+        app.UseMiddleware<EdgeGuardMiddleware>();
         app.UseMiddleware<RequestGuardMiddleware>();
+        app.UseMiddleware<CapacityMiddleware>();
         app.UseRouting();
         app.UseMiddleware<ForgeEndpointPipelineMiddleware>();
         app.UseAuthorization();
@@ -131,7 +161,11 @@ public static class ForgeApiHostingExtensions
         var enabled = app.MapEnabledModules(app.Configuration);
         app.Logger.LogInformation("Forge modules served by .NET: {Modules}", enabled.Count == 0 ? "(none)" : string.Join(", ", enabled));
 
-        app.MapOpenApi("/openapi/{documentName}.json");
+        // The OpenAPI document maps the whole API surface: served outside Production, or when explicitly enabled.
+        if (!app.Environment.IsProduction() || app.Configuration.GetValue<bool>("Forge:Api:PublishOpenApi"))
+        {
+            app.MapOpenApi("/openapi/{documentName}.json");
+        }
         if (app.Environment.IsDevelopment() || app.Configuration.GetValue<bool>("Forge:Api:EnableSwaggerUi"))
         {
             app.UseSwaggerUI(options =>

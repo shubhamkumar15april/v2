@@ -51,6 +51,50 @@ internal sealed class KeysetCursorCodec(AppSecret secret, ICurrentSession curren
         }
     }
 
+    public string SealRaw(IReadOnlyList<KeyValuePair<string, string>> fields)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        var payloadJson = "{" + string.Join(',', fields.Select(f => Forge.Infrastructure.Json.JsCompatibleJson.Quote(f.Key) + ':' + Forge.Infrastructure.Json.JsCompatibleJson.Quote(f.Value))) + "}";
+        var payload = Base64Url.Encode(Encoding.UTF8.GetBytes(payloadJson));
+        return $"{payload}.{secret.Sign(payload)}";
+    }
+
+    public string OpenRaw(string rawCursor)
+    {
+        ArgumentNullException.ThrowIfNull(rawCursor);
+        var parts = rawCursor.Split('.');
+        if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0 || rawCursor.Length > MaxCursorLength
+            || !AppSecret.SafeEquals(parts[1], secret.Sign(parts[0])))
+        {
+            throw new ForgeProblemException(400, ProblemCodes.ValidationError, "Malformed or filter-mismatched pagination cursor.");
+        }
+
+        try
+        {
+            return Encoding.UTF8.GetString(Base64Url.Decode(parts[0]));
+        }
+        catch (FormatException)
+        {
+            throw new ForgeProblemException(400, ProblemCodes.ValidationError, "Malformed or filter-mismatched pagination cursor.");
+        }
+    }
+
+    public string FilterKey(params object?[] parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        return "[" + string.Join(',', parts.Select(FilterPart)) + "]";
+    }
+
+    /// <summary>One JSON.stringify element: null, a quoted string, true/false, or an integer.</summary>
+    private static string FilterPart(object? part) => part switch
+    {
+        null => "null",
+        string text => Forge.Infrastructure.Json.JsCompatibleJson.Quote(text),
+        bool flag => flag ? "true" : "false",
+        int or long => Convert.ToString(part, System.Globalization.CultureInfo.InvariantCulture)!,
+        _ => throw new ArgumentException($"Unsupported cursor filter part: {part.GetType().Name}", nameof(part)),
+    };
+
     public KeysetPage<TRow> Finalize<TRow, TAfter>(List<TRow> rows, int pageSize, string filter, Func<TRow, TAfter> toCursor)
         where TAfter : class
     {

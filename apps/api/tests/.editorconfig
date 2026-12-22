@@ -1,0 +1,3 @@
+# Test methods are named as behavior sentences (Session_is_rejected_when_...); the Async suffix rule does not apply.
+[*.cs]
+dotnet_naming_rule.async_methods_end_with_async.severity = none

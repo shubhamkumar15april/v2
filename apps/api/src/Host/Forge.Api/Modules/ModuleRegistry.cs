@@ -7,10 +7,27 @@ public static class ModuleRegistry
 {
     public const string FlagSection = "Forge:Migration:Modules";
 
-    /// <summary>Built-in modules in dependency order (see docs/migration/Api.md §6).</summary>
+    /// <summary>Built-in modules in dependency order (see docs/migration/api.md §6).</summary>
     public static IReadOnlyList<IForgeModule> BuiltIn { get; } =
     [
         new Forge.Modules.Health.HealthModule(),
+        new Forge.Modules.Catalog.CatalogModule(),
+        new Forge.Modules.Classes.ClassesModule(),
+        new Forge.Modules.Leads.LeadsModule(),
+        new Forge.Modules.Portal.PortalModule(),
+        new Forge.Modules.Workspaces.WorkspacesModule(),
+        new Forge.Modules.Biometrics.BiometricsModule(),
+        new Forge.Modules.Integrations.IntegrationsModule(),
+        new Forge.Modules.Media.MediaModule(),
+        new Forge.Modules.Operations.OperationsModule(),
+        new Forge.Modules.Reports.ReportsModule(),
+        new Forge.Modules.Memberships.MembershipsModule(),
+        new Forge.Modules.Billing.BillingModule(),
+        new Forge.Modules.Identity.IdentityModule(),
+        new Forge.Modules.Organization.OrganizationModule(),
+        new Forge.Modules.Members.MembersModule(),
+        new Forge.Modules.Privacy.PrivacyModule(),
+        new Forge.Modules.CsvImport.CsvImportModule(),
     ];
 
     /// <summary>Registers the services of every built-in module (enabled or not, so flags can flip at runtime safely).</summary>
@@ -40,6 +57,17 @@ public static class ModuleRegistry
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var api = endpoints.MapGroup(ApiPaths.Prefix);
+
+        // Deny by default: an endpoint mapped without .WithForgeAccess(...) gets ForgeAccess.Deny (session required,
+        // no role passes). ModuleAccessTests fails the build when any endpoint relies on it.
+        ((IEndpointConventionBuilder)api).Finally(endpoint =>
+        {
+            if (!endpoint.Metadata.OfType<ForgeAccess>().Any())
+            {
+                endpoint.Metadata.Add(ForgeAccess.Deny);
+                endpoint.Metadata.Add(new Microsoft.AspNetCore.Authorization.AuthorizeAttribute(Policies.Deny));
+            }
+        });
         var modules = BuiltIn.Concat(endpoints.ServiceProvider.GetServices<IForgeModule>());
         var enabled = new List<string>();
         foreach (var module in modules.Where(m => IsEnabled(configuration, m)))

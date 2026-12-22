@@ -6,7 +6,24 @@
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Forge.Infrastructure\Forge.Infrastructure.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Forge.Modularity\Forge.Modularity.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Classes\Forge.Modules.Classes.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Health\Forge.Modules.Health.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Catalog\Forge.Modules.Catalog.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Leads\Forge.Modules.Leads.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Portal\Forge.Modules.Portal.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Workspaces\Forge.Modules.Workspaces.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Biometrics\Forge.Modules.Biometrics.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Integrations\Forge.Modules.Integrations.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Media\Forge.Modules.Media.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Billing\Forge.Modules.Billing.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.CsvImport\Forge.Modules.CsvImport.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Memberships\Forge.Modules.Memberships.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Identity\Forge.Modules.Identity.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Organization\Forge.Modules.Organization.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Members\Forge.Modules.Members.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Privacy\Forge.Modules.Privacy.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Operations\Forge.Modules.Operations.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Reports\Forge.Modules.Reports.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
@@ -16,13 +33,9 @@
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
     <PackageReference Include="Yarp.ReverseProxy" />
-    <PackageReference Include="Npgsql.OpenTelemetry" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
-    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Forge.Api.Tests" />
+    <InternalsVisibleTo Include="Forge.UnitTests" />
+    <InternalsVisibleTo Include="Forge.IntegrationTests" />
   </ItemGroup>
 </Project>

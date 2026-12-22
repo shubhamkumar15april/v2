@@ -1,0 +1,100 @@
+using Forge.Application.Abstractions;
+using Forge.Modularity;
+using Forge.Modules.Billing.Application.Ledger;
+using Forge.Modules.Billing.Application.Reconciliation;
+
+namespace Forge.Modules.Billing.Endpoints;
+
+/// <summary>HTTP surface of the Billing module: all of billing.ts plus the reconciliation-incident routes of privacy.ts.</summary>
+internal static class BillingEndpoints
+{
+    public static void Map(RouteGroupBuilder api)
+    {
+        api.MapGet("/invoices", async (HttpRequest request, Invoices invoices, CancellationToken ct) =>
+                TypedResults.Ok(await invoices.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListInvoices", "Invoices, newest issue date first, with status, member, text and date filters.", ForgeAccess.Desk);
+
+        api.MapPost("/invoices", async (HttpContext http, Invoices invoices, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(http, await invoices.CreateAsync(input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<RecordedInvoice>(StatusCodes.Status201Created)
+            .Describe("CreateInvoice", "Create a manual invoice (Idempotency-Key optional).", ForgeAccess.Desk);
+
+        api.MapGet("/invoices/{id}", async (string id, HttpResponse response, Invoices invoices, CancellationToken ct) =>
+            {
+                var invoice = await invoices.GetAsync(id, ct).ConfigureAwait(false);
+                response.SetVersion(invoice.Version);
+                return TypedResults.Ok(invoice);
+            })
+            .Describe("GetInvoice", "An invoice with its lines. Members see only their own; trainers none.", ForgeAccess.Session);
+
+        api.MapPost("/invoices/{id}/void", async (string id, HttpRequest request, Invoices invoices, CancellationToken ct) =>
+                TypedResults.Ok(await invoices.VoidAsync(id, request.IfMatch(), await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("VoidInvoice", "Void an invoice that has no net allocations.", ForgeAccess.Management);
+
+        api.MapGet("/payments", async (HttpRequest request, Payments payments, CancellationToken ct) =>
+                TypedResults.Ok(await payments.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListPayments", "Manually recorded payments, newest first.", ForgeAccess.Desk);
+
+        api.MapPost("/payments", async (HttpContext http, Payments payments, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(http, await payments.RecordAsync(input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<PaymentRecorded>(StatusCodes.Status201Created)
+            .Describe("RecordPayment", "Record a payment and allocate it (Idempotency-Key required).", ForgeAccess.Desk);
+
+        api.MapGet("/payments/{id}", async (string id, Payments payments, CancellationToken ct) =>
+                TypedResults.Ok(await payments.GetAsync(id, ct).ConfigureAwait(false)))
+            .Describe("GetPayment", "A payment with its allocations and refunds.", ForgeAccess.Desk);
+
+        api.MapPost("/payments/{id}/allocate", async (string id, HttpContext http, Payments payments, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(
+                    http, await payments.AllocateAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<PaymentAllocated>()
+            .Describe("AllocatePayment", "Allocate unallocated payment credit to invoices (Idempotency-Key required).", ForgeAccess.Desk);
+
+        api.MapPost("/payments/{id}/refunds", async (string id, HttpContext http, Payments payments, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(
+                    http, await payments.RefundAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<PaymentRefunded>(StatusCodes.Status201Created)
+            .Describe("CreateRefund", "Refund part of a payment, deallocating invoices as needed (Idempotency-Key required).", ForgeAccess.Owners);
+
+        api.MapGet("/admin/reconciliation-incidents", async (ReconciliationIncidents useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ListAsync(ct).ConfigureAwait(false)))
+            .Describe("ListReconciliationIncidents", "The newest 500 ledger reconciliation incidents.", ForgeAccess.Owners);
+
+        api.MapPost("/admin/reconciliation-incidents/run", async (ReconciliationIncidents useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.RunAsync(ct).ConfigureAwait(false)))
+            .Describe("RunReconciliationCheck", "Reconcile the branch ledgers now.", ForgeAccess.Owners);
+
+        api.MapPost("/admin/reconciliation-incidents/{id}/resolve", async (string id, HttpRequest request, ReconciliationIncidents useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ResolveAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("ResolveReconciliationIncident", "Resolve a reconciliation incident with a note.", ForgeAccess.Owners);
+    }
+
+    private static string? IdempotencyKey(HttpRequest request) =>
+        request.Headers.TryGetValue("Idempotency-Key", out var value) ? value.ToString() : null;
+
+    /// <summary>Replays carry no Location, like the BFF.</summary>
+    private static IResult Respond(HttpContext http, IdempotentResponse response)
+    {
+        if (response.Location is { } location)
+        {
+            http.Response.Headers.Location = $"{ApiPaths.Prefix}{location}";
+        }
+
+        return Results.Json(response.Body, statusCode: response.Status);
+    }
+
+    private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>
+        builder.WithForgeAccess(access).WithName(operationId).WithTags("Billing").WithSummary(summary);
+}

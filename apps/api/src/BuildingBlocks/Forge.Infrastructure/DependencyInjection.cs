@@ -5,6 +5,7 @@ using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Idempotency;
 using Forge.Infrastructure.Jobs;
 using Forge.Infrastructure.Options;
+using Forge.Infrastructure.Outbound;
 using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Security;
 using Forge.Infrastructure.Security.Supabase;
@@ -31,11 +32,15 @@ public static class DependencyInjection
         services.AddSingleton<FluentValidation.IValidator<ForgeOptions>, ForgeOptionsValidator>();
         services.AddSingleton<IValidateOptions<ForgeOptions>, FluentValidateOptions<ForgeOptions>>();
 
-        services.AddSingleton<IClock>(NodaTime.SystemClock.Instance);
+        services.AddSingleton<IClock>(Time.MillisecondClock.System);
         services.AddSingleton<ForgeDataSources>();
+        services.AddSingleton<Capacity.CapacityMonitor>();
         services.AddDbContext<ForgeDbContext>((sp, builder) =>
             ForgeDbContextOptions.Configure(builder, sp.GetRequiredService<ForgeDataSources>().Runtime));
         services.AddScoped<ForgeUnitOfWork>();
+        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<ForgeUnitOfWork>());
+        services.AddScoped<ISqlExecutor, SqlExecutor>();
+        services.AddScoped<IBranchDirectory, BranchDirectory>();
         // Shared key ring for every api/worker instance (antiforgery, auth handlers, Hangfire dashboard).
         services.AddForgeDataProtection();
         services.AddScoped<IDatabaseHealthProbe, DatabaseHealthProbe>();
@@ -43,6 +48,7 @@ public static class DependencyInjection
         services.AddSingleton<AppSecret>();
         services.AddSingleton<ConnectorSecretProtector>();
         services.AddSingleton<MfaSecretProtector>();
+        services.AddSingleton<IHealthData, HealthDataProtector>();
         services.AddScoped<IKeysetCursorCodec, KeysetCursorCodec>();
         services.AddSingleton<IPasswordHasher, Security.Passwords.Argon2idPasswordHasher>();
 
@@ -56,7 +62,20 @@ public static class DependencyInjection
         services.AddSingleton<SupabaseAuthBridge>();
         services.AddScoped<SessionAuthenticator>();
         services.AddScoped<ICurrentSession, HttpCurrentSession>();
+        services.AddScoped<IRequestThrottle, RequestThrottle>();
+        services.AddScoped<IPasswordVerifier, SupabasePasswordVerifier>();
+        services.AddScoped<IOwnerStepUp, OwnerStepUp>();
         services.AddHttpClient(SupabaseAuthBridge.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(8));
+        services.AddScoped<IAuthIdentityEraser, SupabaseIdentityEraser>();
+        services.AddScoped<IIdentityProvider, Security.Identity.SupabaseIdentityProvider>();
+        services.AddScoped<IWebSession, Security.Identity.WebSession>();
+        services.AddSingleton<ISecretHasher, Security.Identity.SecretHasher>();
+        services.AddSingleton<IMfaSecrets, Security.Identity.MfaSecrets>();
+        services.AddForgeOutboundHttp();
+        services.AddSingleton<IdmsClient>();
+        services.AddSingleton<IProviderConnectivity, ProviderConnectivity>();
+        services.AddSingleton<IBiometricGateway, BiometricGateway>();
+        services.AddScoped<IMemberBiometricSync, MemberBiometricSync>();
 
         services.AddAuthentication(ForgeAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, ForgeAuthenticationHandler>(ForgeAuthenticationHandler.SchemeName, null);
@@ -64,6 +83,8 @@ public static class DependencyInjection
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
         services.AddScoped<MaintenanceJob>();
+        services.AddScoped<RecurringTaskJob>();
+        services.AddScoped<Forge.Application.Jobs.IMaintenanceTask, ExpiryCleanupTask>();
         return services;
     }
 

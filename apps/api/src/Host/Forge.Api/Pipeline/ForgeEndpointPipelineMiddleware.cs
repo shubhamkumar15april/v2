@@ -75,7 +75,7 @@ public sealed class ForgeEndpointPipelineMiddleware(
                 context.User = result.Principal;
             }
 
-            if (context.Items[ForgeAuthenticationHandler.SessionItemKey] is Domain.Identity.AuthenticatedSession { MustChangePassword: true }
+            if (context.Items[ForgeAuthenticationHandler.SessionItemKey] is SharedKernel.Identity.AuthenticatedSession { MustChangePassword: true }
                 && !PasswordChangeRoutes.Contains(routePath))
             {
                 await ProblemResponses.WriteAsync(context, new ForgeProblemException(403, ProblemCodes.PasswordChangeRequired, "You must change your temporary password before using Forge.")).ConfigureAwait(false);

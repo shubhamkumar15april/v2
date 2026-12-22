@@ -1,7 +1,7 @@
 using System.Security.Claims;
-using Forge.Domain.Identity;
 using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Options;
+using Forge.SharedKernel.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The real Forge.Worker host (Hangfire) on PostgreSQL 17. Separate from Forge.IntegrationTests because both hosts define Program. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\src\Host\Forge.Worker\Forge.Worker.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+</Project>

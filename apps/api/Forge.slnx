@@ -2,13 +2,29 @@
   <Folder Name="/src/" />
   <Folder Name="/src/BuildingBlocks/">
     <Project Path="src/BuildingBlocks/Forge.SharedKernel/Forge.SharedKernel.csproj" />
-    <Project Path="src/BuildingBlocks/Forge.Domain/Forge.Domain.csproj" />
     <Project Path="src/BuildingBlocks/Forge.Application/Forge.Application.csproj" />
     <Project Path="src/BuildingBlocks/Forge.Modularity/Forge.Modularity.csproj" />
     <Project Path="src/BuildingBlocks/Forge.Infrastructure/Forge.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/src/Modules/">
+    <Project Path="src/Modules/Forge.Modules.Classes/Forge.Modules.Classes.csproj" />
     <Project Path="src/Modules/Forge.Modules.Health/Forge.Modules.Health.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Catalog/Forge.Modules.Catalog.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Leads/Forge.Modules.Leads.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Portal/Forge.Modules.Portal.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Workspaces/Forge.Modules.Workspaces.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Biometrics/Forge.Modules.Biometrics.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Integrations/Forge.Modules.Integrations.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Media/Forge.Modules.Media.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Billing/Forge.Modules.Billing.csproj" />
+    <Project Path="src/Modules/Forge.Modules.CsvImport/Forge.Modules.CsvImport.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Memberships/Forge.Modules.Memberships.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Identity/Forge.Modules.Identity.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Organization/Forge.Modules.Organization.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Members/Forge.Modules.Members.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Privacy/Forge.Modules.Privacy.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Operations/Forge.Modules.Operations.csproj" />
+    <Project Path="src/Modules/Forge.Modules.Reports/Forge.Modules.Reports.csproj" />
   </Folder>
   <Folder Name="/src/Host/">
     <Project Path="src/Host/Forge.Api/Forge.Api.csproj" />
@@ -16,10 +32,13 @@
     <Project Path="src/Host/Forge.Tools/Forge.Tools.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Forge.Domain.Tests/Forge.Domain.Tests.csproj" />
-    <Project Path="tests/Forge.Infrastructure.Tests/Forge.Infrastructure.Tests.csproj" />
-    <Project Path="tests/Forge.Api.Tests/Forge.Api.Tests.csproj" />
-    <Project Path="tests/Forge.Architecture.Tests/Forge.Architecture.Tests.csproj" />
-    <Project Path="tests/Forge.Worker.Tests/Forge.Worker.Tests.csproj" />
+    <Project Path="tests/Forge.Testing/Forge.Testing.csproj" />
+  </Folder>
+  <Folder Name="/tests/Unit/">
+    <Project Path="tests/Unit/Forge.UnitTests/Forge.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Integration/">
+    <Project Path="tests/Integration/Forge.IntegrationTests/Forge.IntegrationTests.csproj" />
+    <Project Path="tests/Integration/Forge.Worker.IntegrationTests/Forge.Worker.IntegrationTests.csproj" />
   </Folder>
 </Solution>

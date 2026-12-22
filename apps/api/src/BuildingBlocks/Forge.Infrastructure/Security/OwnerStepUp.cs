@@ -1,0 +1,134 @@
+using System.Globalization;
+using System.Text.Json;
+using Forge.Application.Abstractions;
+using Forge.Infrastructure.Crypto;
+using Forge.Infrastructure.Security.Passwords;
+using Forge.Infrastructure.Security.Supabase;
+using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Identity;
+using Forge.SharedKernel.Problems;
+using NodaTime;
+
+namespace Forge.Infrastructure.Security;
+
+/// <inheritdoc cref="IOwnerStepUp"/>
+internal sealed class OwnerStepUp(
+    ICurrentSession currentSession,
+    IRequestThrottle throttle,
+    IPasswordVerifier passwords,
+    IUnitOfWork unitOfWork,
+    ISqlExecutor sql,
+    IAuditWriter audit,
+    MfaSecretProtector mfa,
+    IClock clock) : IOwnerStepUp
+{
+    private const string ReplaySql = """
+        SELECT id FROM forge.audit_events
+        WHERE entity_type='user' AND entity_id=$1 AND action='auth.mfa_verified'
+          AND occurred_at > now() - interval '120 seconds'
+          AND (metadata->>'totpStep') ~ '^[0-9]+$'
+          AND (metadata->>'totpStep')::bigint >= $2
+        LIMIT 1
+        """;
+
+    public async Task VerifyAsync(JsonElement input, string scopeAction, CancellationToken cancellationToken)
+    {
+        var actor = currentSession.Require();
+        if (actor.Role != Roles.Owner)
+        {
+            throw Problem.Forbidden("Owner privileges and step-up verification are required.");
+        }
+
+        await throttle.HitAsync("owner-stepup", actor.UserId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);
+        var currentPassword = Text(input, "currentPassword");
+        if (currentPassword is not { Length: > 0 and <= 256 } || currentPassword.Contains('\0', StringComparison.Ordinal))
+        {
+            throw new ForgeProblemException(403, ProblemCodes.StepUpRequired, "Enter your current Owner password to authorize this sensitive action.");
+        }
+
+        var (result, authUserId) = await passwords.VerifyAsync(actor.Email, ProviderPassword.Encode(currentPassword), cancellationToken).ConfigureAwait(false);
+        if (result == PasswordCheckResult.Unavailable)
+        {
+            throw new ForgeProblemException(503, ProblemCodes.AuthUnavailable, "Supabase Auth is temporarily unavailable.");
+        }
+
+        if (result != PasswordCheckResult.Valid || authUserId is null || authUserId != actor.AuthUserId)
+        {
+            throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Owner password verification failed.");
+        }
+
+        await unitOfWork.InTransactionAsync(
+                async ct =>
+                {
+                    var mfaEnabled = await sql.QuerySingleAsync(
+                            "SELECT id, mfa_enabled FROM forge.users WHERE id=$1 FOR UPDATE", [actor.UserId], row => (bool?)row.GetBoolean(1), ct)
+                        .ConfigureAwait(false) ?? throw Problem.Unauthenticated();
+                    if (mfaEnabled)
+                    {
+                        await VerifySecondFactorAsync(actor, input, ct).ConfigureAwait(false);
+                    }
+
+                    await audit.WriteAsync("auth.step_up_verified", "user", actor.UserId, new Dictionary<string, object?> { ["scopeAction"] = scopeAction }, cancellationToken: ct)
+                        .ConfigureAwait(false);
+                    return true;
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private async Task VerifySecondFactorAsync(AuthenticatedSession actor, JsonElement input, CancellationToken ct)
+    {
+        var recovery = Text(input, "recoveryCode")?.Trim() ?? string.Empty;
+        var totpInput = (Text(input, "totpCode") ?? Text(input, "mfaCode"))?.Trim() ?? string.Empty;
+        if (recovery.Length == 0 && totpInput.Length == 0)
+        {
+            throw new ForgeProblemException(
+                403, ProblemCodes.MfaStepUpRequired, "Enter your 6-digit authenticator code (or a recovery code) to authorize this action.");
+        }
+
+        if (recovery.Length > 0)
+        {
+            var consumed = await sql.QuerySingleAsync(
+                    "UPDATE forge.mfa_recovery_codes SET used_at=now() WHERE user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING id",
+                    [actor.UserId, AppSecret.Hash(recovery.ToUpperInvariant())],
+                    row => row.GetString(0),
+                    ct)
+                .ConfigureAwait(false);
+            if (consumed is null)
+            {
+                throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Invalid MFA recovery code.");
+            }
+
+            await audit.WriteAsync("auth.mfa_recovery_used", "user", actor.UserId, cancellationToken: ct).ConfigureAwait(false);
+            return;
+        }
+
+        var envelope = await sql.QuerySingleAsync(
+                "SELECT secret_base32 FROM forge.mfa_credentials WHERE user_id=$1 AND verified_at IS NOT NULL FOR UPDATE",
+                [actor.UserId],
+                row => row.GetString(0),
+                ct)
+            .ConfigureAwait(false);
+        var step = envelope is null ? null : Totp.Match(mfa.Unprotect(envelope, actor.UserId), totpInput, clock.GetCurrentInstant());
+        if (step is null)
+        {
+            throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Invalid authenticator code.");
+        }
+
+        var replayed = await sql.QuerySingleAsync(ReplaySql, [actor.UserId, step.Value], row => row.GetString(0), ct).ConfigureAwait(false);
+        if (replayed is not null)
+        {
+            throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Wait for the next 30-second authenticator code and retry.");
+        }
+
+        await audit.WriteAsync(
+                "auth.mfa_verified", "user", actor.UserId,
+                new Dictionary<string, object?> { ["totpStep"] = step.Value.ToString(CultureInfo.InvariantCulture) }, cancellationToken: ct)
+            .ConfigureAwait(false);
+    }
+
+    private static string? Text(JsonElement input, string property) =>
+        input.ValueKind == JsonValueKind.Object && input.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+}

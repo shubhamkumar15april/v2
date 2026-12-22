@@ -10,16 +10,20 @@ public static class ProblemCodes
     public const string Unauthenticated = "unauthenticated";
     public const string InternalError = "internal-error";
     public const string ServiceUnavailable = "service-unavailable";
+    public const string ServicePaused = "service-paused";
     public const string RateLimitExceeded = "rate-limit-exceeded";
     public const string CsrfValidationFailed = "csrf-validation-failed";
     public const string PasswordChangeRequired = "password-change-required";
     public const string MethodOverrideForbidden = "method-override-forbidden";
+    public const string MethodNotAllowed = "method-not-allowed";
     public const string InvalidPath = "invalid-path";
     public const string PreconditionRequired = "precondition-required";
     public const string PreconditionFailed = "precondition-failed";
     public const string IdempotencyConflict = "idempotency-conflict";
     public const string InvalidCredentials = "invalid-credentials";
     public const string AuthUnavailable = "auth-unavailable";
+    public const string StepUpRequired = "step-up-required";
+    public const string MfaStepUpRequired = "mfa-step-up-required";
 
     /// <summary>Base URI of the problem <c>type</c> member. Kept byte-identical with the TypeScript BFF.</summary>
     public const string TypeBaseUri = "https://forge.invalid/problems/";

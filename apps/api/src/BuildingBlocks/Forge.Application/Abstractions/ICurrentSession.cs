@@ -1,4 +1,4 @@
-using Forge.Domain.Identity;
+using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
 
 namespace Forge.Application.Abstractions;

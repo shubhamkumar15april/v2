@@ -1,0 +1,24 @@
+using Forge.Modularity;
+
+namespace Forge.UnitTests.Modularity;
+
+/// <summary><c>csvDownload()</c> field encoding: every field quoted, quotes doubled, spreadsheet formulas neutralized.</summary>
+public sealed class CsvDownloadTests
+{
+    [Theory]
+    [InlineData("plain", "\"plain\"")]
+    [InlineData("say \"hi\"", "\"say \"\"hi\"\"\"")]
+    [InlineData("=SUM(A1)", "\"'=SUM(A1)\"")]
+    [InlineData("  +1", "\"'  +1\"")]
+    [InlineData("@cmd", "\"'@cmd\"")]
+    [InlineData("-5", "\"'-5\"")]
+    [InlineData("﻿=1", "\"'﻿=1\"")]
+    [InlineData("\tx", "\"'\tx\"")]
+    [InlineData("a=b", "\"a=b\"")]
+    public void Strings_are_quoted_and_formula_prefixes_neutralized(string value, string expected) =>
+        CsvDownload.Line([value]).Should().Be(expected + "\r\n");
+
+    [Fact]
+    public void Non_strings_are_not_neutralized_and_null_is_empty() =>
+        CsvDownload.Line([-5, null, true, 1.5]).Should().Be("\"-5\",\"\",\"true\",\"1.5\"\r\n");
+}

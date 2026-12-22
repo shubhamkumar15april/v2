@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <ProjectReference Include="..\Forge.SharedKernel\Forge.SharedKernel.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="NodaTime" />
-  </ItemGroup>
-</Project>

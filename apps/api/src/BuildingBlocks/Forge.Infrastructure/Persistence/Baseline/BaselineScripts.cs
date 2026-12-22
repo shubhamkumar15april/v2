@@ -5,7 +5,7 @@ namespace Forge.Infrastructure.Persistence.Baseline;
 /// <summary>
 /// The baseline schema: the compatibility preamble followed by every script in <c>infra/supabase/migrations</c>
 /// (embedded at build time, ordered by timestamped file name).
-/// The pg_cron schedule is excluded because Forge.Worker (Hangfire) runs <c>forge.run_maintenance()</c>.
+/// The pg_cron schedule is excluded because Forge.Worker (Hangfire) runs maintenance, in C# since ADR 0004.
 /// </summary>
 public static class BaselineScripts
 {

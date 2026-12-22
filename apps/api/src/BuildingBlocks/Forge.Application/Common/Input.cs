@@ -28,6 +28,19 @@ public static partial class Input
     public static JsonElement? Get(JsonElement data, string property) =>
         data.ValueKind == JsonValueKind.Object && data.TryGetProperty(property, out var value) ? value : null;
 
+    /// <summary>JavaScript <c>value == null</c>: the property is missing or JSON null.</summary>
+    public static bool IsNullish(JsonElement? value) =>
+        value is null || value.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined;
+
+    /// <summary>JavaScript truthiness of a parsed JSON value (false for null, false, 0 and "").</summary>
+    public static bool IsTruthy(JsonElement? value) => value?.ValueKind switch
+    {
+        null or JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.False => false,
+        JsonValueKind.Number => value.Value.GetDouble() != 0,
+        JsonValueKind.String => JsonStrings.Read(value.Value).Length > 0,
+        _ => true,
+    };
+
     /// <summary><c>string(value, field, limit)</c>: required, trimmed, non-empty, at most <paramref name="limit"/> chars, no NUL.</summary>
     public static string RequiredString(JsonElement? value, string field, int limit = 200)
     {
@@ -115,6 +128,10 @@ public static partial class Input
 
         return parsed.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
     }
+
+    /// <summary>A <c>YYYY-MM-DD</c> query parameter: empty or absent → null, otherwise validated like <see cref="Day"/>.</summary>
+    public static string? QueryDay(string? value, string key) =>
+        string.IsNullOrEmpty(value) ? null : Day(JsonSerializer.SerializeToElement(value), key);
 
     /// <summary><c>queryKeys()</c>: rejects unknown query parameters with 400.</summary>
     public static void QueryKeys(IEnumerable<string> present, IReadOnlyCollection<string> allowed)

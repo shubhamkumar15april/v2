@@ -28,6 +28,11 @@ public sealed class ForgeOptions
 
     [Required]
     public MfaOptions Mfa { get; set; } = new();
+
+    public HealthOptions Health { get; set; } = new();
+
+    /// <summary>Capacity thresholds: warn, then pause writes (read-only) before the database or server is overrun.</summary>
+    public CapacityOptions Capacity { get; set; } = new();
 }
 
 public sealed class SessionOptions
@@ -54,6 +59,19 @@ public sealed class HttpOptions
 
     /// <summary>Known proxy networks in CIDR notation (for example the Docker bridge network).</summary>
     public IList<string> KnownNetworks { get; } = [];
+
+    /// <summary>
+    /// Production acknowledgement that TrustProxy without KnownProxies/KnownNetworks is safe because the API port is reachable
+    /// only from the proxy. Without it the API refuses to start in that configuration.
+    /// </summary>
+    public bool AllowAnyProxy { get; set; }
+
+    /// <summary>
+    /// Shared secret the Cloudflare edge Worker sends as <c>X-Forge-Edge</c> (its <c>FORGE_EDGE_SECRET</c>). When set,
+    /// <c>/api/v1</c> requests without it get 403, so the API cannot be called around the edge. Leave empty for LAN
+    /// installs served by nginx or Caddy.
+    /// </summary>
+    public string? EdgeSecret { get; set; }
 }
 
 public sealed class DatabaseOptions
@@ -92,6 +110,9 @@ public sealed class SupabaseOptions
 
     public string? PublishableKey { get; set; }
 
+    /// <summary>Service-role secret for the Auth admin API (portal identity erasure). Never sent to browsers.</summary>
+    public string? SecretKey { get; set; }
+
     /// <summary>Auth cookie base name used by @supabase/ssr in the BFF.</summary>
     public string AuthCookieName { get; set; } = "forge_auth";
 }
@@ -128,4 +149,43 @@ public sealed class MfaOptions
 
     /// <summary>Key ring (<c>FORGE_MFA_KEYS</c>): key id → base64url 32-byte key.</summary>
     public IDictionary<string, string> Keys { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+}
+
+public sealed class HealthOptions
+{
+    /// <summary>Key id used for new health-data envelopes (<c>FORGE_HEALTH_KEY_ID</c>); <c>app</c> derives from <see cref="ForgeOptions.AppSecret"/>.</summary>
+    public string KeyId { get; set; } = "app";
+
+    /// <summary>Key ring (<c>FORGE_HEALTH_KEYS</c>): key id → base64url 32-byte key.</summary>
+    public IDictionary<string, string> Keys { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+}
+
+/// <summary>
+/// <c>Forge:Capacity</c>. Above <see cref="WarnPercent"/> the API warns (logs, metrics, <c>X-Forge-Capacity</c> header);
+/// at <see cref="LockPercent"/> of the database size limit, on a manual lock, or when the database itself is read-only,
+/// writes are refused with 503 <c>service-paused</c> while reads keep working, so data cannot be corrupted or lost by
+/// a full disk. Requests beyond <see cref="MaxConcurrentRequests"/> plus <see cref="QueueLimit"/> get 503 at once.
+/// </summary>
+public sealed class CapacityOptions
+{
+    /// <summary>Database size budget in MiB (for example 500 on the Supabase free plan); 0 turns the size check off.</summary>
+    public int DatabaseSizeLimitMb { get; set; }
+
+    /// <summary>Percent of a limit at which the API starts warning.</summary>
+    public int WarnPercent { get; set; } = 80;
+
+    /// <summary>Percent of the database size limit at which writes are paused.</summary>
+    public int LockPercent { get; set; } = 95;
+
+    /// <summary>Manual write lock (<c>FORGE_WRITE_LOCK</c>): maintenance, incident response or a restore in progress.</summary>
+    public bool WriteLock { get; set; }
+
+    /// <summary>Seconds between samples of the database size, connections and read-only flag.</summary>
+    public int CheckIntervalSeconds { get; set; } = 30;
+
+    /// <summary>Requests processed at once; 0 turns load shedding off.</summary>
+    public int MaxConcurrentRequests { get; set; } = 256;
+
+    /// <summary>Requests that may wait for a slot before new ones are refused.</summary>
+    public int QueueLimit { get; set; } = 128;
 }

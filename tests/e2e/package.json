@@ -31,7 +31,7 @@
     "eslint": "9.39.5",
     "eslint-plugin-playwright": "2.12.2",
     "prettier": "3.10.3",
-    "typescript": "5.9.3",
+    "typescript": "7.1.2",
     "typescript-eslint": "8.75.0"
   }
 }

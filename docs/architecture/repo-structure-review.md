@@ -167,10 +167,24 @@ infra/README.md                   folder map, current vs target, migration rules
 | P5 | Replace the 9 copies of the SHA-256 checkout block with one shared step | A local composite action needs a checkout first; the options are a reusable workflow per job type or a published action. Decide once `actions/checkout` supports SHA-256 repositories, which would remove the block entirely |
 | P6 | Drop `export` from the ~20 values used only in their own file (knip list) | Cosmetic churn across many files for no behaviour gain; do it opportunistically when editing those files |
 | P7 | Move `shared/routing/query-id.tsx` into `shared/navigation/` | One import path changes in many screens for little gain |
-| P8 | Stop tracking `apps/web/next-env.d.ts` (Next.js regenerates it) | `npm run typecheck` runs before the build in `verify` and CI; it would need `next typegen` first, or typecheck fails on a clean checkout |
+| P8 | Stop tracking `apps/web/next-env.d.ts` (Next.js regenerates it) | Every build with another `FORGE_NEXT_DIST_DIR` rewrites it (this review's `.next-audit` build did; it was restored by hand). But `npm run typecheck` runs before the build in `verify` and CI, so it would need `next typegen` first, or typecheck fails on a clean checkout |
 | P9 | Split `server/features/biometrics.ts` (1,261 lines) and other large BFF files | The BFF is deleted when the .NET port completes, and the parity vector generator imports these files directly |
 
-## 6. Checks
+## 6. Checks run for this branch
 
-The checks run for this branch, and their results, are listed in the pull request description and in the commit
-messages.
+All on the Windows host, 2026-12-22, after the last change unless noted.
+
+| Check | Result |
+| --- | --- |
+| `FORGE_NEXT_DIST_DIR=.next-audit npm run verify` (repo root): ESLint + file-name + data-flow + headers, Prettier, `tsc`, Vitest, production build | Passed. Vitest 61 files / 348 tests (includes `api-contract.test.ts`). The run reported one ESLint warning from the members split (an unused type import); fixed in a follow-up commit and `npm run lint` re-run clean |
+| `npm run e2e:verify` | Passed (lint, format, types, workbook: 3/3) |
+| `dotnet build Forge.slnx` | 0 warnings, 0 errors (before and after sorting `Forge.slnx`) |
+| `dotnet test --project tests/Unit/Forge.UnitTests` | 377/377 passed |
+| `dotnet format Forge.slnx --verify-no-changes` | Passed |
+| `ContractDiffTests` (integration project, PostgreSQL 17 via Testcontainers) | 1/1 passed |
+| Analytics `ruff check`, `ruff format --check`, `pytest` (uv image, local Supabase) | Passed, 43 tests (run at the start; no file in `apps/analytics` changed) |
+| Case-sensitive Markdown link scan | 0 broken (4 before) |
+
+Not run: the Playwright browser suites (`test:e2e`, `test:e2e:server`), the security and performance suites, and the
+full .NET integration suites. One cold Vitest run during the work had 2 failures that did not reproduce on any of the
+following runs (all 348 passed each time); they were not identified.

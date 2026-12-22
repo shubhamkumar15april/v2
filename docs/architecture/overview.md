@@ -77,7 +77,7 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 - **External connectors (M5)**: payment webhooks `POST /webhooks/payments/{branchId}` (public, HMAC-SHA256 verified, replay-safe events → invoice reconciliation); reminder queue (`reminder_jobs`, opt-in `messaging_consents`, exponential backoff, dispatched via `POST /integrations/reminders/dispatch`); accounting CSV export.
 - **Privacy**: member export/anonymize, retention due list + confirm-delete (scrubs assessments, writes `privacy_action_tombstones`), legal holds, data-subject privacy exports by token, portal deletion requests. Tombstones are replayed after backup restore (`apps/web/scripts/backup.mjs`, `infra/supabase/recovery/replay-tombstones.sql`).
 - **Screen reads**: the overview and member screens load with one request each (`GET /overview/workspace`, `GET /members/{id}/workspace`): existing handlers run in-process on one connection, each with its own role rule.
-- **Health data**: assessment measures and notes are stored AES-256-GCM encrypted (`frg_hd1`, `platform/health-crypto.ts`; format in `migration/Security.md` §6).
+- **Health data**: assessment measures and notes are stored AES-256-GCM encrypted (`frg_hd1`, `platform/health-crypto.ts`; format in `security.md` §6).
 - **Client data access**: pages call `useSession().apiFetch` (adds CSRF, handles 401/password-change); in demo mode the same pages read `useDemoStore()`.
 
 ## 5. Key architectural decisions
@@ -88,7 +88,7 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 4. **Own session layer on top of Supabase Auth** — Supabase verifies passwords; Forge issues `forge_session` cookies bound to user + branch, enforces idle/absolute expiry, roles, Owner/Manager MFA, CSRF.
 5. **Branch scoping everywhere** — every business row carries `branch_id`; queries filter by the session's active branch.
 6. **Safe writes** — `Idempotency-Key` on money/enrollment writes (`services/idempotency.ts`), ETag/`If-Match` optimistic concurrency on mutable records, append-only ledgers, audit events in the same transaction.
-7. **Contract-first API** — `packages/api-contract/openapi.json` is the contract; `src/generated/api-schema.d.ts` is generated; `__tests__/server/api-contract.test.ts` checks registered routes against it.
+7. **Contract-first API** — `packages/api-contract/openapi.json` is the contract; `src/generated/api-schema.d.ts` is generated; `apps/web/tests/integration/contract/api-contract.test.ts` checks registered routes against it.
 8. **Branch-local time** — dates are `gym_day` strings; `pg` parsers keep `date`, `bigint`, `numeric` as strings (money is integer minor units).
 9. **Security by default** — strict CSP/HSTS headers (`next.config.ts`), SSRF guard for all outbound connector calls, encrypted provider secrets, service worker never caches API or authenticated HTML.
 10. **Demo mode** — same UI against an in-browser store for sales/demo and E2E regression without a backend.
@@ -141,11 +141,11 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 
 | Tool | Use |
 | --- | --- |
-| npm (root proxies to `apps/web/`) | `npm ci --prefix client` to install |
+| npm (root proxies to `apps/web/`) | `npm ci --prefix apps/web` to install |
 | ESLint 9 + `eslint-config-next` | `npm run lint` |
 | `tsc --noEmit` | `npm run typecheck` |
-| Vitest 5 + jsdom + Testing Library | `npm test` (`apps/web/src/__tests__`) |
-| Playwright 1.65 + `@axe-core/playwright` | `test:e2e` (demo), `test:e2e:server` (live Supabase, port 3005) |
+| Vitest 5 + jsdom + Testing Library | `npm test` (`apps/web/tests`) |
+| Playwright 1.66 + `@axe-core/playwright` (separate package `tests/e2e`: page objects, fixtures, Excel test data) | `test:e2e` (demo), `test:e2e:server` (live Supabase, port 3005) |
 | `openapi-typescript` / `openapi-fetch` | `gen:api` regenerates `src/generated/api-schema.d.ts` from `packages/api-contract/openapi.json` |
 | Supabase CLI v3 | `supabase start`, `db push`, `functions deploy` |
 

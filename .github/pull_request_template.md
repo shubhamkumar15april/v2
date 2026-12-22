@@ -13,4 +13,4 @@
 - [ ] Tests added or updated; `npm run verify` and `dotnet test --solution apps/api/Forge.slnx` pass
 - [ ] New database changes are new migration files (applied migrations are never edited)
 - [ ] No secrets, `.env*` or personal data in code, logs or fixtures
-- [ ] `docs/migration/MigrationTracker.md` updated if a module moved to .NET
+- [ ] `docs/migration/tracker.md` updated if a module moved to .NET

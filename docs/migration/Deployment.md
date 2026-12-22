@@ -47,9 +47,12 @@ The existing `infra/proxy/nginx/forge-public.conf` and `forge-lan.conf` are the 
 | — | `ConnectionStrings__Jobs`, `ConnectionStrings__Migrator` | worker, migrator |
 | `FORGE_APP_SECRET` | `Forge__AppSecret` (same value: HMAC for CSRF/cursors, `frg_bio` key derivation) | api, worker |
 | `FORGE_MFA_KEY_ID` / `FORGE_MFA_KEYS` | `Forge__Mfa__KeyId` / `Forge__Mfa__Keys` | api |
+| `FORGE_HEALTH_KEY_ID` / `FORGE_HEALTH_KEYS` | `Forge__Health__KeyId` / `Forge__Health__Keys` (`app` derives from `Forge__AppSecret`) | api |
 | — | `Forge__Jwt__SigningKeys`, `Forge__Jwt__ActiveKid` | api |
 | `FORGE_SESSION_IDLE_MINUTES` / `_ABSOLUTE_HOURS` | `Forge__Session__IdleMinutes` / `AbsoluteHours` | api |
 | `FORGE_TRUST_PROXY`, `FORGE_ALLOWED_ORIGINS` | `Forge__Http__TrustProxy`, `Forge__Http__AllowedOrigins` + `ForwardedHeadersOptions.KnownProxies` | api |
+| — | `Forge__Http__EdgeSecret` (same value as the Worker's `FORGE_EDGE_SECRET`; empty for LAN installs) | api |
+| `FORGE_API_ORIGIN`, `FORGE_EDGE_SECRET`, `FORGE_API_ACCESS_CLIENT_ID` / `_SECRET` | unchanged (Worker secrets; see runbooks/https-proxies.md, option E) | web Worker |
 | `FORGE_DB_POOL_MAX`, `FORGE_DB_QUERY_TIMEOUT_MS` | `Forge__Db__PoolMax`, `Forge__Db__CommandTimeoutSeconds` | api, worker |
 | `FORGE_BACKUP_KEY_ID` / `_KEYS` | same, operator-only | tools |
 | `SUPABASE_*`, `FORGE_IMPORT_SECRET`, `FORGE_HYPERDRIVE_ID` | Needed only during coexistence. Removed at Supabase exit | api (temporary) |

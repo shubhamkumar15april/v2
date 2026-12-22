@@ -84,7 +84,7 @@ Browser ─ same-origin fetch (cookies: forge_session, forge_csrf, sb-* Supabase
 | Supabase Auth | out | `@supabase/supabase-js` admin + password clients, `sb-*` cookies |
 | Supabase Edge Function `forge-csv-preview` | out | HMAC `X-Forge-Signature` over `branch:actor:time` (60 s), streams ≤ 5 MiB CSV |
 | TimeWatch iDMS (biometrics) | out | HTTP JSON API (GetDeviceList, SyncTime, PullLogs, GetCommands, Add/Delete/GetUser, GetPunchData). LAN HTTP allowed when enabled. API key AES-GCM `frg_bio1`/`frg_bio2` with HKDF-like key `HMAC(app secret, "forge:m5:biometric-idms-key:v1")` |
-| Payment providers (Stripe, Razorpay, generic) | in | `POST /webhooks/payments/{branchId}`, HMAC verified via `Stripe-Signature`, `X-Razorpay-Signature` or `X-Forge-Signature`, events stored replay-safe |
+| Payments (Razorpay only) | in | `POST /webhooks/payments/{branchId}`, HMAC verified via `X-Razorpay-Signature` over the raw body; event id derived from the signed body (`event:entityId`); one payment per Razorpay payment id |
 | Messaging (SMS, WhatsApp, email) | out | Generic HTTPS endpoint per branch connector, `X-Forge-Signature: sha256=…`, queue `reminder_jobs` with exponential backoff, opt-in `messaging_consents` |
 | Accounting | out (file) | CSV export endpoint |
 | All outbound | — | `platform/outbound-security.ts`: DNS-resolved SSRF guard, private-LAN allowlist, bounded JSON reads, secret redaction |
@@ -99,7 +99,7 @@ Browser ─ same-origin fetch (cookies: forge_session, forge_csrf, sb-* Supabase
 ### 8. Test assets usable as a migration safety net
 
 - `apps/web/e2e/m2-server.spec.ts`, `m3-operations.spec.ts`: browser workflows against a live backend. They are **backend-agnostic**, so they can run against .NET unchanged.
-- `apps/web/src/__tests__/server/*`: security, penetration, pagination, biometrics and integrations suites. They express the expected behavior that the .NET xUnit tests must restate.
+- `apps/web/tests/{unit,integration}/server/*`: security, penetration, pagination, biometrics and integrations suites. They express the expected behavior that the .NET xUnit tests must restate.
 - `packages/api-contract/openapi.json` plus `api-contract.test.ts`: the HTTP contract.
 
 ---

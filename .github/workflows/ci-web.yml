@@ -36,12 +36,16 @@ jobs:
         run: npm ci
       - name: Dependency audit (fails on high or critical advisories)
         run: npm audit --audit-level=high
-      - name: Lint
+      - name: Lint (ESLint, naming conventions, file names)
         run: npm run lint
+      - name: Formatting (Prettier)
+        run: npm run format:check
       - name: Typecheck
         run: npm run typecheck
       - name: Unit tests (Vitest)
-        run: npm run test
+        run: npm run test:unit
+      - name: Integration tests (Vitest)
+        run: npm run test:integration
       - name: Production build and Cloudflare bundle
         env:
           NEXT_PUBLIC_FORGE_MODE: server
@@ -75,12 +79,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
-      - name: Install application and browser dependencies
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            tests/e2e/package-lock.json
+      - name: Install application, test framework and browser dependencies
         run: |
           npm ci --prefix apps/web
-          cd apps/web
-          npx playwright install --with-deps chromium
+          npm ci --prefix tests/e2e
+          (cd tests/e2e && npx playwright install --with-deps chromium)
+      - name: Test framework checks (lint, format, types, Excel test data)
+        run: npm --prefix tests/e2e run verify
       - name: Run server-mode browser tests
         env:
           NEXT_PUBLIC_FORGE_MODE: server
@@ -92,10 +100,12 @@ jobs:
           FORGE_IMPORT_ROLE_PASSWORD="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_IMPORT_ROLE_PASSWORD
           FORGE_IMPORT_SECRET="$(node -p 'require("node:crypto").randomBytes(32).toString("base64url")')"; export FORGE_IMPORT_SECRET
           umask 077
-          printf 'FORGE_IMPORT_SECRET=%s\nFORGE_IMPORT_DATABASE_URL=postgresql://forge_importer:%s@supabase_db_forge:5432/postgres\n' \
+          printf 'FORGE_IMPORT_SECRET=%s\nFORGE_IMPORT_DATABASE_URL=postgresql://forge_importer:%s@db.supabase.internal:5432/postgres\n' \
             "$FORGE_IMPORT_SECRET" "$FORGE_IMPORT_ROLE_PASSWORD" > infra/supabase/functions/.env
           npx --yes supabase@3.5.0 --workdir infra start --exclude studio,logflare,vector > "$RUNNER_TEMP/forge-supabase.log" 2>&1
           npx --yes supabase@3.5.0 --workdir infra status -o env > "$RUNNER_TEMP/forge-supabase.env"
+          # Warm the CSV edge function: its first boot downloads and compiles npm dependencies (about 15 s).
+          curl --silent --output /dev/null --max-time 120 -X POST http://127.0.0.1:54321/functions/v1/forge-csv-preview || true
           source "$RUNNER_TEMP/forge-supabase.env"
           export SUPABASE_URL="$API_URL" SUPABASE_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
           export SUPABASE_SECRET_KEY="${SECRET_KEY:-$SERVICE_ROLE_KEY}" FORGE_MIGRATION_DATABASE_URL="$DB_URL"
@@ -104,14 +114,15 @@ jobs:
           export FORGE_E2E_SETUP_TOKEN="${setup_output##* }"
           [[ "$FORGE_E2E_SETUP_TOKEN" =~ ^[A-Za-z0-9_-]{43}$ ]]
           npm run build
-          node apps/web/node_modules/next/dist/bin/next start apps/web -p 3005 -H 127.0.0.1 > "$RUNNER_TEMP/forge-next.log" 2>&1 &
+          # Start inside apps/web: next.config.ts imports ./security-headers, which fails to resolve from the repo root.
+          (cd apps/web && exec node node_modules/next/dist/bin/next start -p 3005 -H 127.0.0.1) > "$RUNNER_TEMP/forge-next.log" 2>&1 &
           trap 'kill "$!" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3005/api/v1/health
-          npm --prefix apps/web run test:e2e:server
+          FORGE_E2E_BASE_URL=http://127.0.0.1:3005 npm --prefix tests/e2e run test:server
       - name: Run demo browser tests
         env:
           NEXT_PUBLIC_FORGE_MODE: demo
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
           npm run build
-          npm --prefix apps/web run test:e2e
+          npm --prefix tests/e2e run test:demo

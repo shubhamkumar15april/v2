@@ -4,12 +4,12 @@ The web UI and API run in one Next.js app. Supabase Auth handles email and passw
 
 ## Set up Supabase
 
-1. Install Node.js 24 LTS and the Supabase CLI. Run `npm ci --prefix client` and copy `apps/web/.env.example.local` to `apps/web/.env.local`.
+1. Install Node.js 24 LTS and the Supabase CLI. Run `npm ci --prefix apps/web` and copy `apps/web/.env.example` to `apps/web/.env.local`.
 2. With Supabase CLI v3, run `supabase login`, `supabase link --project-ref <project-ref>`, `supabase db push --remote --dry-run`, and `supabase db push --remote` from the repository root. For local development, run `supabase start` with Docker. Migrations establish the schema, roles, and 15-minute maintenance job. Confirm `forge-maintenance` is active in Supabase Cron before accepting live traffic.
 3. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `SUPABASE_SECRET_KEY` in the local file. Local Supabase installations that report an anon key and service-role key can use those in the publishable and secret settings, respectively. In hosted Supabase, disable public signup and anonymous sign-ins. Leave email/password sign-in enabled and set the Site URL to the actual Forge origin. If the project is dedicated to Forge, you can disable the Supabase Data API.
 4. Set `FORGE_MIGRATION_DATABASE_URL` to the direct or session-pooler admin URI. Set independently generated `FORGE_RUNTIME_PASSWORD` and `FORGE_IMPORT_ROLE_PASSWORD` values of at least 32 characters. Run `npm run supabase:setup -- --configure-runtime --configure-import`. This configures the roles and prints the 24-hour single-use setup token for an empty database. Use the token on `/setup`. Reissuing a setup token invalidates unused earlier tokens.
 5. Set `FORGE_DATABASE_URL` to the restricted `forge_runtime` connection URI for local Next.js. Set `FORGE_APP_SECRET` to 32 random bytes encoded as base64url. Generate it with `node -p "require('node:crypto').randomBytes(32).toString('base64url')"`. For production, also set `FORGE_MFA_KEY_ID` to a key name such as `mfa-v1` and `FORGE_MFA_KEYS` to a JSON object mapping that name to a separate 32-byte base64url key. Keep previous key versions available until affected Owners have re-enrolled or their credentials have been re-encrypted.
-6. Generate a separate `FORGE_IMPORT_SECRET` for Next.js and the Supabase Edge Function. Set `FORGE_IMPORT_SECRET` and the restricted `FORGE_IMPORT_DATABASE_URL` in the Edge Function secrets. Its database login is `forge_importer`. For a hosted Supabase pooler, use the username `forge_importer.<project-ref>` and a TLS connection. Deploy the function with `supabase functions deploy forge-csv-preview`. Locally, use `supabase functions serve forge-csv-preview --env-file <private-function-env-file>`. In local function containers, use the Supabase network hostname for the database, such as `supabase_db_forge`, with port `5432`.
+6. Generate a separate `FORGE_IMPORT_SECRET` for Next.js and the Supabase Edge Function. Set `FORGE_IMPORT_SECRET` and the restricted `FORGE_IMPORT_DATABASE_URL` in the Edge Function secrets. Its database login is `forge_importer`. For a hosted Supabase pooler, use the username `forge_importer.<project-ref>` and a TLS connection. Deploy the function with `supabase functions deploy forge-csv-preview`. Locally, use `supabase functions serve forge-csv-preview --env-file <private-function-env-file>`. In local function containers, use the database alias `db.supabase.internal` (or `db`) with port `5432`. Do not use the container name `supabase_db_forge`: the edge runtime's DNS resolver rejects underscores in hostnames, so the function fails with `ENOTFOUND`.
 
 The runtime role covers application operations. The import role can only validate preview scope and prepare a preview. The admin database URI, database role passwords, and backup keys belong in operator tooling. Set production secrets through the platform secret controls.
 
@@ -26,15 +26,15 @@ For local Workers preview, put the Worker settings from step 3 and the restricte
 
 ## Verify and recover
 
-Run `npm --prefix client run lint`, `npm --prefix client run typecheck`, and `npm --prefix client test`. For browser acceptance, run the Next.js server on `127.0.0.1:3005` against a disposable Supabase project, set `FORGE_E2E_SETUP_TOKEN` to its token, and run `npm --prefix client run test:e2e:server`. Build separately with `NEXT_PUBLIC_FORGE_MODE=demo` before running the demo suite.
+Run `npm --prefix apps/web run lint`, `npm --prefix apps/web run typecheck`, and `npm --prefix apps/web test`. For browser acceptance, run the Next.js server on `127.0.0.1:3005` against a disposable Supabase project, set `FORGE_E2E_SETUP_TOKEN` to its token, and run `npm run test:e2e:server` (the framework lives in `tests/e2e`; see its README). Build separately with `NEXT_PUBLIC_FORGE_MODE=demo` before running the demo suite (`npm run test:e2e`).
 
 Install PostgreSQL client tools for the target server major version. Set `FORGE_BACKUP_KEY_ID` and `FORGE_BACKUP_KEYS` in the operator environment. The keyring maps an ID to a 32-byte base64url key. Keep the keyring and MFA keys recoverable separately from the backup files.
 
 | Operation | Command |
 | --- | --- |
-| Capture encrypted Forge and Supabase Auth data | `npm --prefix client run backup -- create forge.bak` |
-| Capture the separate privacy tombstones | `npm --prefix client run backup -- tombstones tombstones.bak` |
-| Authenticate and checksum a backup | `npm --prefix client run backup -- verify forge.bak` |
-| Restore into an empty, migrated rehearsal project | `npm --prefix client run backup -- restore forge.bak tombstones.bak` |
+| Capture encrypted Forge and Supabase Auth data | `npm --prefix apps/web run backup -- create forge.bak` |
+| Capture the separate privacy tombstones | `npm --prefix apps/web run backup -- tombstones tombstones.bak` |
+| Authenticate and checksum a backup | `npm --prefix apps/web run backup -- verify forge.bak` |
+| Restore into an empty, migrated rehearsal project | `npm --prefix apps/web run backup -- restore forge.bak tombstones.bak` |
 
 Set `FORGE_RESTORE_DATABASE_URL` to the rehearsal project’s operator connection. Keep user traffic disabled during the restore. The restore verifies both envelopes and replays the independently retained privacy actions in the same transaction as the data load. Configuration, role credentials, and signing keys come from the target project. Restored users sign in again. Compare ledger totals and confirm anonymized records and retired assessments before switching traffic. Supabase recommends keeping logical, off-site backups for Free projects. [Supabase backup guide](https://supabase.com/docs/guides/platform/backups)

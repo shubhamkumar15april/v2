@@ -53,6 +53,27 @@ Key Forge-specific directives already included in both Nginx templates:
 
 ---
 
+### Option E — Cloudflare edge in front of the .NET API (target, ADR 0005 and 0006)
+The Worker (`apps/web/worker`) serves the UI and sends `/api/*` through Cloudflare Tunnel to the API host. It is off until `FORGE_API_ORIGIN` is set; without it the Worker keeps serving the built-in BFF.
+
+Security layers, cheapest first. Each one stops traffic before the next, more expensive one sees it:
+
+| Layer | Where | Cost | Stops |
+| --- | --- | --- | --- |
+| WAF managed free ruleset, Bot Fight Mode, one rate-limiting rule on `/api/v1/auth/*` | Cloudflare dashboard | free | Known exploits, bots, credential stuffing |
+| Edge gate (`worker/api-gate.ts`) | Worker | free (no subrequest) | Unknown operations, malformed paths, cross-site or token-less writes, anonymous calls, bodies over 256 KB |
+| Cloudflare Access service token | Tunnel hostname | free up to 50 users | Anyone calling the tunnel hostname directly |
+| `Forge:Http:EdgeSecret` (`EdgeGuardMiddleware`) | API | one hash per request | Direct calls if Access is misconfigured |
+| Rate limit → CSRF signature → session → password gate → role → branch scope | API | CPU, then the database | Everything else |
+
+Steps:
+1. Run the API stack (`infra/docker/compose.yaml`) and expose only the API through `cloudflared` on a separate hostname, for example `api.forge.example`.
+2. In Cloudflare Zero Trust, create a **service token** and an Access application for that hostname with a *Service Auth* policy allowing only that token.
+3. Generate an edge secret: `node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"`.
+4. API settings: `Forge__Http__EdgeSecret=<secret>`, `Forge__Http__TrustProxy=true`, and `Forge__LegacyBff__BaseUrl=https://forge.example` (unported operations return to the Worker, which recognises its own marker and serves them from the built-in BFF).
+5. Worker secrets (`npx wrangler secret put <NAME>` in `apps/web`): `FORGE_EDGE_SECRET`, `FORGE_API_ACCESS_CLIENT_ID`, `FORGE_API_ACCESS_CLIENT_SECRET`; variable `FORGE_API_ORIGIN=https://api.forge.example` (and `FORGE_ALLOWED_ORIGINS` if the API uses it).
+6. Deploy (`npm run cf:build`, then `npm run cf:deploy`). Remove `FORGE_API_ORIGIN` to roll back to the built-in BFF.
+
 ## 3. Post-Deploy HTTPS Verification Checklist
 
 1. **HTTP → HTTPS Redirect**: `curl -I http://forge.example.com/login` returns `301` or `308` to `https://`.

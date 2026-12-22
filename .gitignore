@@ -1,36 +1,52 @@
-# Environment files (never commit populated .env files)
+# --- Secrets: never commit populated env files, keys or certificates ------------------------------------------------
+# Templates (.env.example) are the only env files in git.
 .env
 .env.*
 !.env.example
-!.env.example.local
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
 
-
-# Node / Next.js
+# --- Node / Next.js / Cloudflare (apps/web) --------------------------------------------------------------------------
 node_modules/
 apps/web/.next*/
 apps/web/.open-next/
-.wrangler/
-apps/web/.wrangler-deploy.json
-.dev.vars
-.dev.vars.*
-infra/supabase/.temp/
-infra/supabase/.branches/
 apps/web/out/
-apps/web/playwright-report/
-apps/web/test-results/
+apps/web/.wrangler-deploy.json
+.wrangler/
 coverage/
 *.tsbuildinfo
 
-# Logs & OS
-*.log
-.DS_Store
-Thumbs.db
+# --- Test output -----------------------------------------------------------------------------------------------------
+tests/e2e/reports/
+test-results/
 
-# .NET (apps/api/)
+# --- .NET (apps/api) -------------------------------------------------------------------------------------------------
 apps/api/**/bin/
 apps/api/**/obj/
 apps/api/**/TestResults/
 *.user
 .vs/
-infra/supabase/functions/.env
-infra/docker/.env
+
+# --- Supabase CLI (infra/supabase) -----------------------------------------------------------------------------------
+infra/supabase/.temp/
+infra/supabase/.branches/
+
+# --- Python (apps/analytics) ---------------------------------------------------------------------------------------
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+apps/analytics/reports/
+
+# --- Editors, logs, OS -----------------------------------------------------------------------------------------------
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log
+.DS_Store
+Thumbs.db

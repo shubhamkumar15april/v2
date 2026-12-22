@@ -4,9 +4,9 @@
 
 1. Run CI against a disposable database. For a schema change, verify an encrypted backup before applying the migration.
 2. Review the SQL and run `supabase db push --remote --dry-run` against the intended project. Apply the migrations with `supabase db push --remote` after reviewing the target and pending files.
-3. Run the **Deploy** workflow (`.github/workflows/deploy-web.yml`, Actions → Deploy → Run workflow): choose `staging` or `production`, tick *apply migrations* only after reviewing the dry run it prints. It verifies, builds, deploys, smoke-tests (`/api/v1/health`, `/login`, 401 on `/api/v1/members`) and rolls the Worker back automatically if the smoke test fails. Manual equivalent: the [Cloudflare deployment guide](supabase-cloudflare.md). One-time setup: create the GitHub environments with the secrets/variables listed at the top of the workflow, and add required reviewers to `production`.
+3. Run the **Deploy** workflow (`.github/workflows/deploy-web.yml`, Actions → Deploy → Run workflow): choose `staging` or `production`, tick _apply migrations_ only after reviewing the dry run it prints. It verifies, builds, deploys, smoke-tests (`/api/v1/health`, `/login`, 401 on `/api/v1/members`) and rolls the Worker back automatically if the smoke test fails. Manual equivalent: the [Cloudflare deployment guide](supabase-cloudflare.md). One-time setup: create the GitHub environments with the secrets/variables listed at the top of the workflow, and add required reviewers to `production`.
 4. Check `/api/health` and `/api/v1/health`. Verify HTTPS sign-in, Owner MFA, branch switching, a booking, a ledger entry, and CSV preview and apply.
-5. To roll back by hand, run the Deploy workflow with *rollback_to* set to a Worker version id (`npx wrangler deployments list`). Migrations are never rolled back automatically. If the release fails, review the Worker deployment logs and correlate API failures by `X-Correlation-ID`. Roll the Worker back to the previous known-good version if it can use the current database schema. If the schema is incompatible, hold writes and review a forward fix or an isolated restore before switching traffic.
+5. To roll back by hand, run the Deploy workflow with _rollback_to_ set to a Worker version id (`npx wrangler deployments list`). Migrations are never rolled back automatically. If the release fails, review the Worker deployment logs and correlate API failures by `X-Correlation-ID`. Roll the Worker back to the previous known-good version if it can use the current database schema. If the schema is incompatible, hold writes and review a forward fix or an isolated restore before switching traffic.
 
 ## Database, maintenance, and reconciliation
 
@@ -14,6 +14,23 @@
 - Inspect the `forge-maintenance` history in Supabase Cron after a maintenance failure. The scheduled function is `forge.run_maintenance()`. Use the database operator connection to run it after the cause is resolved, then confirm that the next scheduled run succeeds.
 - Inspect reconciliation results and associated entries in the Forge UI. Preserve the audit trail by using the supported allocation, reversal, and refund actions for accounting corrections.
 - The UI lists disconnected integrations in Settings. Verify any integration in an isolated environment before enabling it for staff.
+
+## Capacity thresholds and write lock
+
+Forge warns before the database or server is overrun, then pauses writes so data cannot be lost or corrupted by a full disk or an overloaded database. Reads, sign-in and sign-out keep working, so staff can still look members up.
+
+| State              | When                                                                                                          | Effect                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Warning            | Database size ≥ `WarnPercent` (80) of `DatabaseSizeLimitMb`, or connections ≥ 80% of `max_connections`        | Amber banner in the app, `X-Forge-Capacity: warning; reason=…`, log event 7002, alert `forge-capacity-warning`                               |
+| Locked (automatic) | Database size ≥ `LockPercent` (95); lifts only below 93%                                                      | Every write gets 503 `service-paused` with `Retry-After: 60`; red read-only banner; log event 7001 (Critical); alert `forge-capacity-locked` |
+| Locked (manual)    | `Forge:Capacity:WriteLock=true` / `FORGE_WRITE_LOCK=true`                                                     | Same as above, reason `maintenance` (restores, migrations, incidents)                                                                        |
+| Locked (database)  | `forge-tools db lock`, or the provider made the database read-only (for example Supabase over its disk quota) | PostgreSQL itself refuses writes (SQLSTATE 25006 → 503 `service-paused`); the API detects it on its next sample                              |
+| Shedding           | More than `MaxConcurrentRequests` (256) in flight and `QueueLimit` (128) waiting                              | New requests get 503 `service-unavailable` with `Retry-After: 5`; alert `forge-capacity-shedding`                                            |
+
+- **Configure:** .NET `Forge:Capacity:*` (`DatabaseSizeLimitMb`, `WarnPercent`, `LockPercent`, `WriteLock`, `CheckIntervalSeconds`, `MaxConcurrentRequests`, `QueueLimit`); BFF `FORGE_DB_SIZE_LIMIT_MB`, `FORGE_CAPACITY_WARN_PERCENT`, `FORGE_CAPACITY_LOCK_PERCENT`, `FORGE_WRITE_LOCK`. Set the size limit just below the real quota (for example 450 on a 500 MiB plan) so Forge locks itself before the provider does.
+- **Hard lock (freeze data inside PostgreSQL):** `forge-tools db lock` sets `default_transaction_read_only` on `forge_runtime`, `forge_jobs` and `forge_importer` and resets their connections. The migrator/admin role is never locked, so you can still free space. `forge-tools db capacity` shows size, connections and locked roles; `forge-tools db unlock` resumes writes.
+- **Recover from a size lock:** run the retention/erasure jobs or archive old data with the admin connection, or raise the plan quota and `DatabaseSizeLimitMb`. Writes resume automatically on the next sample (30 s) once size falls below the release line.
+- The API lock does not pause background jobs, because the cleanup jobs are what free space. Under a hard database lock their writes fail and Hangfire retries them after unlock.
 
 ## Credentials and access recovery
 
@@ -31,18 +48,18 @@ Restore into an empty, migrated rehearsal project. The restore command authentic
 
 ## .NET backend (migration in progress)
 
-The .NET services (`apps/api/`) run in front of `/api/v1` during the migration. Status per module: [migration tracker](../migration/MigrationTracker.md). Containers: [compose stack](../../infra/docker/compose.yaml) with [nginx](../../infra/proxy/nginx/forge-docker.conf).
+The .NET services (`apps/api/`) run in front of `/api/v1` during the migration. Status per module: [migration tracker](../migration/tracker.md). Containers: [compose stack](../../infra/docker/compose.yaml) with [nginx](../../infra/proxy/nginx/forge-docker.conf).
 
 ### Database migrations and roles
 
 All commands use the operator connection (`Forge__Database__Migrator`, never the runtime role) through the tools image: `docker compose --env-file infra/docker/.env -f infra/docker/compose.yaml run --rm migrator db <command>`.
 
-| Situation | Command |
-| --- | --- |
-| Existing Supabase database (created by `supabase db push`) | `db adopt` once: records the baseline as applied without running it. Then `db migrate` |
-| Empty database (rehearsal, self-hosted PostgreSQL 17) | `db migrate`: creates the full schema from the baseline plus later migrations |
-| Set or rotate role passwords | `db roles` with `FORGE_RUNTIME_PASSWORD`, `FORGE_JOBS_PASSWORD`, `FORGE_IMPORT_ROLE_PASSWORD` (≥ 32 chars). Update the matching connection strings and restart api/worker |
-| Inspect | `db status` |
+| Situation                                                  | Command                                                                                                                                                                   |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existing Supabase database (created by `supabase db push`) | `db adopt` once: records the baseline as applied without running it. Then `db migrate`                                                                                    |
+| Empty database (rehearsal, self-hosted PostgreSQL 17)      | `db migrate`: creates the full schema from the baseline plus later migrations                                                                                             |
+| Set or rotate role passwords                               | `db roles` with `FORGE_RUNTIME_PASSWORD`, `FORGE_JOBS_PASSWORD`, `FORGE_IMPORT_ROLE_PASSWORD` (≥ 32 chars). Update the matching connection strings and restart api/worker |
+| Inspect                                                    | `db status`                                                                                                                                                               |
 
 Review pending migrations with `dotnet tool run dotnet-ef migrations script --idempotent -p src/Forge.Infrastructure -s src/Forge.Tools` (from `apps/api/`) before applying them to production.
 
@@ -63,15 +80,16 @@ The dashboard (`/ops/jobs`) is off by default. When enabled it requires an Owner
 
 ### Health and diagnostics
 
-| Endpoint | Meaning |
-| --- | --- |
-| `/api/v1/health` | Contract endpoint: `200 {status, database, timestampUtc}` or `503 service-unavailable` |
-| `/healthz` (api, worker) | Process liveness; no database access |
-| `/readyz` (api) | Database reachable as `forge_runtime` |
+| Endpoint                 | Meaning                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| `/api/v1/health`         | Contract endpoint: `200 {status, database, timestampUtc}` or `503 service-unavailable` |
+| `/healthz` (api, worker) | Process liveness; no database access                                                   |
+| `/readyz` (api)          | Database reachable as `forge_runtime`                                                  |
 
 - Logs are compact JSON on stdout with `CorrelationId` (= `X-Correlation-ID` = problem `traceId`), route and SQLSTATE. Request bodies and credentials are never logged.
 - Startup fails fast with a message naming the setting (for example `Forge:Supabase:Url must be an absolute http(s) URL…`). Fix the variable and restart.
-- With `Forge__Http__TrustProxy=true`, set `Forge__Http__KnownNetworks__0` to the proxy network. Otherwise the api logs a warning because forwarded headers are accepted from any source.
+- With `Forge__Http__TrustProxy=true`, set `Forge__Http__KnownNetworks__0` to the proxy network. In Production the api refuses to start without it (forwarded headers would be accepted from any source) unless `Forge__Http__AllowAnyProxy=true` states that only the proxy can reach the API port.
+- The OpenAPI document (`/openapi/v1.json`) is not served in Production; set `Forge__Api__PublishOpenApi=true` only for a deliberate contract check.
 
 ### Keys
 

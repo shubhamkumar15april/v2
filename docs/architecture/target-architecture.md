@@ -2,7 +2,7 @@
 
 The .NET 10 target: decisions, domain model, solution layout and dependencies.
 
-Sections: Target architecture: .NET 10 + PostgreSQL 17 + Hangfire + Docker · Domain model (DDD view) · Folder structure mapping and proposed .NET solution · Folder structure improvement plan · Dependency map: current → target.
+Sections: Target architecture: .NET 10 + PostgreSQL 17 + Hangfire + Docker · Domain model (DDD view) · Solution layout and porting map · Dependency map: current → target.
 
 ## Target architecture: .NET 10 + PostgreSQL 17 + Hangfire + Docker
 
@@ -35,7 +35,7 @@ worker (Forge.Worker) ── Hangfire server: recurring + background jobs ──
 
 - **Clean Architecture** with dependencies pointing inward: `Api/Worker → Infrastructure → Application → Domain`, and `SharedKernel` is used by all of them.
 - **Modular monolith**: one deployable API, internally split into bounded-context modules that mirror today's `apps/web/src/server/features/*` files. Each module has its own Domain, Application and Infrastructure folders and exposes only an application interface plus endpoint mappings. Cross-module calls go through application interfaces, never through another module's EF entities.
-- **DDD**: aggregates for Member, Membership, Invoice, Payment, Class, Lead, WorkoutPlan, Connector and others (see `TargetArchitecture.md`). Value objects: `Money` (long minor units + currency), `GymDay` (LocalDate), `BranchId`, `PhoneNumber` (E.164), `Email`. Domain events are dispatched in-process after commit and used for audit and integration triggers.
+- **DDD**: aggregates for Member, Membership, Invoice, Payment, Class, Lead, WorkoutPlan, Connector and others (see `target-architecture.md`). Value objects: `Money` (long minor units + currency), `GymDay` (LocalDate), `BranchId`, `PhoneNumber` (E.164), `Email`. Domain events are dispatched in-process after commit and used for audit and integration triggers.
 - **No microservices.** The current system is a single transactional unit (multi-step writes share one transaction). Splitting it would add distributed-transaction risk with no benefit at gym scale.
 
 ### 4. Key decisions (ADR summary)
@@ -49,7 +49,7 @@ worker (Forge.Worker) ── Hangfire server: recurring + background jobs ──
 | T-05 | **Keep PL/pgSQL business routines in phase 1** (`run_membership_lifecycle`, `reconcile_ledgers`, `member_access_status`, import routines). Port to C# only later, behind parity tests | "Preserve business logic exactly" at the lowest risk |
 | T-06 | **JWT in HttpOnly cookies, backed by server-side sessions.** Short-lived access JWT (`forge_access`, 10 min, claims: `sub`, `sid`, `role`, `branch`, `mcp`, `stamp`) plus the existing opaque `forge_session` cookie as refresh/session handle in `forge.sessions` (idle 30 min, absolute 12 h, revocation). The frontend never sees tokens | Satisfies the "JWT" requirement without moving tokens into JavaScript (XSS risk) and keeps revocation, branch binding and password-change gating identical |
 | T-07 | **CSRF preserved exactly**: `forge_csrf` cookie + `X-CSRF-TOKEN` = HMAC(`FORGE_APP_SECRET`, `csrf:`+raw), plus the origin check | No frontend change. Existing sessions and CSRF tokens stay valid across the cutover |
-| T-08 | **Passwords** (_superseded 2026-12-13: Argon2id, see [Security.md](Security.md) §4; implemented in `Security/Passwords`_): ASP.NET Core Identity `PasswordHasher` (PBKDF2-SHA512, high iteration count) with a **bcrypt fallback verifier** for hashes migrated from Supabase `auth.users`, including the `forge-h:` sha384 pre-hash rule, and rehash on first successful login. Identity is used for hashing and lockout primitives only, not its schema | Lets existing users sign in after leaving Supabase Auth, with no forced reset |
+| T-08 | **Passwords** (_superseded 2026-12-13: Argon2id, see [security.md](security.md) §4; implemented in `Security/Passwords`_): ASP.NET Core Identity `PasswordHasher` (PBKDF2-SHA512, high iteration count) with a **bcrypt fallback verifier** for hashes migrated from Supabase `auth.users`, including the `forge-h:` sha384 pre-hash rule, and rehash on first successful login. Identity is used for hashing and lockout primitives only, not its schema | Lets existing users sign in after leaving Supabase Auth, with no forced reset |
 | T-09 | **Hangfire 1.8 + Hangfire.PostgreSql** in a separate `hangfire` schema, running in a **separate worker process**. Recurring `forge-maintenance` (`*/15 * * * *`) replaces `pg_cron` | Required by the brief. Gives observability, retries and a dashboard. Using PostgreSQL storage means no Redis is required |
 | T-10 | **No Redis at launch.** Current system has no cache. Rate limiting uses the ASP.NET Core `RateLimiter` (per instance, like today), and the login throttle stays in the DB. Add Redis only when scaling the API to more than one replica (distributed rate limit and output cache) | Avoids a new stateful dependency with no current need |
 | T-11 | Request bodies are read as JSON documents (`JsonBody`) and fields with the ported `input.ts` readers (`Forge.Application.Common.Input`), so JavaScript type checks, trimming, **ignored unknown properties** and exact messages are preserved. FluentValidation handles cross-field and business rules on the resulting commands. _(Corrected during Phase 1: the BFF does not reject unknown properties.)_ | Typed model binding would change behavior and messages |
@@ -165,74 +165,20 @@ Derived from the `forge` schema, `apps/web/src/server/features/*` and `docs/prod
 
 ---
 
-## Folder structure mapping and proposed .NET solution
+## Solution layout and porting map
 
-> **Status (2026-12-13):** Solution skeleton exists (`apps/api/Forge.slnx`, 7 projects, tests). Per-module folders do not exist yet (only Health).
+> **Status (2026-12-14):** Implemented. The repository map is in [docs/README.md](../README.md#repository-layout).
 
-The logical structure is preserved: every file in `apps/web/src/server/features/*` becomes a **module** with the same name, and the `api / domain / services / platform` layers map to `Api / Domain / Application / Infrastructure`. The frontend folder stays where it is.
-
-### 1. Proposed repository layout
+### 1. Layout
 
 ```text
-Forge-Project/
-├── apps/web/                                  # UNCHANGED Next.js app (apps/api/ and app/api/v1 removed at the end)
-├── apps/api/                                  # NEW .NET 10 backend (name reused from the pre-f5c50ed layout)
-│   ├── Forge.sln                            # or Forge.slnx (new XML solution format)
-│   ├── Directory.Build.props                # net10.0, C# 14, nullable, TreatWarningsAsErrors, analyzers
-│   ├── Directory.Packages.props             # central package versions (pinned)
-│   ├── global.json                          # SDK pin (10.0.x)
-│   ├── .editorconfig
-│   ├── src/
-│   │   ├── Forge.SharedKernel/              # Result, Problem codes, Entity/AggregateRoot, ValueObject, Money, GymDay, IDs, Guard
-│   │   ├── Forge.Domain/                    # pure domain, one folder per bounded context
-│   │   │   ├── Identity/  Organization/  Membership/  Billing/  Attendance/  Training/
-│   │   │   ├── Operations/  Sales/  Privacy/  Imports/  Biometrics/  Integrations/
-│   │   │   └── Common/ (Roles, RoleGroups, GymCalendar)
-│   │   ├── Forge.Application/               # use cases per module: Commands/, Queries/, Dtos/, Validators/ (FluentValidation), Abstractions/
-│   │   │   ├── Abstractions/ (ICurrentUser, ICurrentBranch, IClock, IAuditWriter, IIdempotencyStore, IUnitOfWork; IJobScheduler comes with the first enqueuing module)
-│   │   │   └── <Module>/...                 # same module list as Domain, plus Reports/ Portal/
-│   │   ├── Forge.Infrastructure/
-│   │   │   ├── Persistence/ (ForgeDbContext, Configurations/<Module>/, Interceptors/, Migrations/, Baseline/*.sql, Sql/)
-│   │   │   ├── Security/ (PasswordHasher w/ bcrypt fallback, JwtIssuer, SessionStore, CsrfService, MfaCrypto, TOTP, KeyRing)
-│   │   │   ├── Crypto/ (ConnectorSecretProtector frg_bio1/2, BackupEnvelope FRGBKP01, CursorSigner)
-│   │   │   ├── Outbound/ (SsrfGuardHandler, BoundedJsonReader, Redaction)
-│   │   │   ├── Biometrics/ (IdmsClient, PunchClassifier)
-│   │   │   ├── Integrations/ (PaymentWebhookVerifier: Stripe/Razorpay/Forge, MessagingClient, AccountingCsvWriter)
-│   │   │   ├── Imports/ (CsvPreviewService - CsvHelper streaming, PhoneNormalizer - libphonenumber-csharp)
-│   │   │   ├── Jobs/ (HangfireJobScheduler)
-│   │   │   └── Observability/ (Serilog config, OpenTelemetry)
-│   │   ├── Forge.Api/                       # ASP.NET Core host
-│   │   │   ├── Program.cs
-│   │   │   ├── Endpoints/<Module>Endpoints.cs   # one per current feature file; MapGroup + RequireAuthorization
-│   │   │   ├── Filters/ (CsrfFilter, MustChangePasswordFilter, IdempotencyFilter, IfMatchFilter, BranchScopeFilter)
-│   │   │   ├── Middleware/ (Correlation, RequestGuards: method-override, path params, ProblemDetails/SQLSTATE mapping)
-│   │   │   ├── Auth/ (cookie-JWT bearer events, policies)
-│   │   │   ├── RateLimiting/ (auth/write/read tiers)
-│   │   │   ├── OpenApi/ (document transformers keeping current schema names)
-│   │   │   └── LegacyProxy/ (YARP fallback to Next BFF - temporary)
-│   │   ├── Forge.Worker/                    # Hangfire server host
-│   │   │   ├── Program.cs
-│   │   │   └── Jobs/ (MaintenanceJob, ReminderDispatchJob, AuthErasureJob, BiometricPullJob, ReconcileBranchJob)
-│   │   └── Forge.Tools/                     # CLI: setup token, role config, backup/restore (ports of apps/web/scripts/*.mjs)
-│   └── tests/
-│       ├── Forge.Domain.Tests/              # pure unit tests (state machines, money, gym day, punch classifier)
-│       ├── Forge.Application.Tests/         # validators, use cases with fakes
-│       ├── Forge.Infrastructure.Tests/      # Testcontainers PG17: constraints, grants, routines, crypto compatibility vectors
-│       ├── Forge.Api.Tests/                 # WebApplicationFactory: auth, CSRF, problem shapes, endpoints
-│       ├── Forge.Contract.Tests/            # generated OpenAPI == packages/api-contract/openapi.json; backend-agnostic parity suite
-│       └── Forge.Architecture.Tests/        # NetArchTest: layer + module boundary rules
-├── database/                                # NEW: canonical DB assets (moved from supabase/)
-│   ├── baseline/                            # squashed, Supabase-neutral schema (from infra/supabase/migrations)
-│   ├── recovery/replay-tombstones.sql
-│   └── seed/ (dev only)
-├── infra/proxy/
-│   ├── docker/ (Dockerfile.dotnet with api/worker/tools targets, Dockerfile.web)
-│   ├── compose/ (compose.yaml, compose.dev.yaml, compose.prod.yaml)
-│   ├── nginx/ (forge.conf, snippets/security-headers.conf)  # extends existing infra/proxy/nginx
-│   ├── caddy/, cloudflare/                  # kept as alternatives
-│   └── observability/ (otel-collector.yaml)
-├── supabase/                                # retained read-only until Supabase exit (Phase 6), then archived
-└── docs/migration/                          # this blueprint
+apps/api/
+├── Forge.slnx · Directory.Build.props · Directory.Packages.props · global.json · .config/dotnet-tools.json
+├── src/
+│   ├── Host/            Forge.Api (pipeline, auth, YARP fallback) · Forge.Worker (Hangfire) · Forge.Tools (operator CLI)
+│   ├── BuildingBlocks/  Forge.SharedKernel · Forge.Application · Forge.Modularity · Forge.Infrastructure
+│   └── Modules/         Forge.Modules.<Name>/ { Domain/, Application/, Infrastructure/, Endpoints/, <Name>Module.cs }
+└── tests/               Unit/Forge.UnitTests · Integration/{Forge.IntegrationTests, Forge.Worker.IntegrationTests} · Forge.Testing · vectors/
 ```
 
 ### 2. One-to-one mapping
@@ -240,15 +186,15 @@ Forge-Project/
 | Current path | Target location |
 | --- | --- |
 | `apps/web/src/app/api/v1/[...path]/route.ts` | `Forge.Api/Program.cs` (`MapGroup("/api/v1")`) + nginx `location /api/v1/` |
-| `apps/web/src/server/api/dispatch.ts` | `Forge.Api/Middleware/*` + `Filters/*` + `RateLimiting/*` (pipeline order documented in `Api.md` §2) |
+| `apps/web/src/server/api/dispatch.ts` | `Forge.Api/Middleware/*` + `Filters/*` + `RateLimiting/*` (pipeline order documented in `api.md` §2) |
 | `apps/web/src/server/api/router.ts`, `registry.ts` | ASP.NET Core endpoint routing (templates `{id}`). Registration in `Program.cs` via `app.MapForgeModules()` |
 | `apps/web/src/server/api/context.ts` | `ICurrentUser`, `ICurrentBranch`, `HttpContext` + `IfMatchFilter`, `CreatedAtRoute` helpers |
 | `apps/web/src/server/api/input.ts` | `Forge.Application/<Module>/Validators/*` (FluentValidation) + strict `JsonSerializerOptions` |
 | `apps/web/src/server/api/pagination.ts` | `Forge.Infrastructure/Crypto/CursorSigner` + `KeysetPage<T>` in SharedKernel |
 | `apps/web/src/server/api/problem.ts` | `Forge.SharedKernel/Problems` + `ForgeProblemDetailsWriter` |
 | `apps/web/src/server/api/csv.ts` | `Forge.Infrastructure/Export/SafeCsvWriter` (formula-injection escaping) |
-| `apps/web/src/server/domain/access.ts` | `Forge.Domain/Common/Roles.cs`, authorization policies |
-| `apps/web/src/server/domain/dates.ts` | `Forge.Domain/Common/GymCalendar.cs` (NodaTime) |
+| `apps/web/src/server/domain/access.ts` | `Forge.SharedKernel/Common/Roles.cs`, authorization policies |
+| `apps/web/src/server/domain/dates.ts` | `Forge.SharedKernel/Common/GymCalendar.cs` (NodaTime) |
 | `apps/web/src/server/services/audit.ts` | `Forge.Infrastructure/Persistence/AuditWriter` (`IAuditWriter`) |
 | `apps/web/src/server/services/idempotency.ts` | `Forge.Api/Filters/IdempotencyFilter` + `IdempotencyStore` |
 | `apps/web/src/server/platform/postgres.ts` | `ForgeDbContext` + `NpgsqlDataSource` (pool sizing, command timeout = `FORGE_DB_QUERY_TIMEOUT_MS`) |
@@ -257,8 +203,8 @@ Forge-Project/
 | `apps/web/src/server/platform/outbound-security.ts` | `Forge.Infrastructure/Outbound/*` |
 | `apps/web/src/server/platform/provider-crypto.ts`, `biometric-idms.ts` (crypto part) | `Forge.Infrastructure/Crypto/ConnectorSecretProtector` |
 | `apps/web/src/server/platform/biometric-idms.ts` (HTTP part) | `Forge.Infrastructure/Biometrics/IdmsClient` (typed `HttpClient`) |
-| `apps/web/src/server/platform/biometric-punches.ts` | `Forge.Domain/Biometrics/PunchClassifier` |
-| `apps/web/src/server/features/<x>.ts` | `Forge.Api/Endpoints/<X>Endpoints.cs` + `Forge.Application/<X>/` + `Forge.Domain/<X>/` + `Persistence/Configurations/<X>/` |
+| `apps/web/src/server/platform/biometric-punches.ts` | `Forge.Modules.Biometrics/Domain/PunchClassifier` |
+| `apps/web/src/server/features/<x>.ts` | `Forge.Modules.<X>/` (Endpoints → Application → Infrastructure, see [data-flow.md](data-flow.md)) |
 | `apps/web/src/server/features/identity/*` | `Identity` module + `Forge.Infrastructure/Security/*` |
 | `infra/supabase/migrations/*.sql` | Embedded as-is into Forge.Infrastructure + compat preamble → EF Core `ForgeBaseline` migration (implemented) |
 | `infra/supabase/functions/forge-csv-preview` | `Forge.Infrastructure/Imports/CsvPreviewService` (in-process, `forge_importer` data source) |
@@ -267,8 +213,8 @@ Forge-Project/
 | `apps/web/scripts/supabase-setup.mjs` | `Forge.Tools setup` (roles + setup token) |
 | `apps/web/scripts/backup.mjs` | `Forge.Tools backup create|verify|restore|tombstones` (same `FRGBKP01` format) |
 | `apps/web/scripts/cloudflare.mjs` | Retired (or kept for a web-only edge deployment) |
-| `apps/web/src/__tests__/server/*` | Restated as xUnit in `Forge.Api.Tests` / `Forge.Infrastructure.Tests` |
-| `apps/web/e2e/*` | Unchanged; run against the Docker Compose stack |
+| `apps/web/tests/{unit,integration}/server/*` | Restated as xUnit in `Forge.UnitTests` / `Forge.IntegrationTests` |
+| `apps/web/e2e/*` | Moved to `tests/e2e` (Playwright framework); runs against either backend |
 
 ### 3. Module list (identical names to the current feature files)
 
@@ -276,79 +222,14 @@ Forge-Project/
 
 Splitting `admin.ts` and `catalog.ts` is the only structural change. Their current content spans several contexts. The endpoint **paths do not change**.
 
-### 4. Boundary rules (enforced by `Forge.Architecture.Tests`)
+### 4. Boundary rules (enforced by `Forge.UnitTests/Architecture`)
 
-1. Domain references only SharedKernel and NodaTime.
-2. Application references Domain and SharedKernel. It has no EF Core or ASP.NET Core references.
-3. A module's Application layer may reference another module's **Application contracts** (`I<X>Queries`) only.
-4. Endpoints contain no business logic: they validate, call the use case and map the result.
-5. Only Infrastructure talks to PostgreSQL, HTTP or crypto primitives.
-
----
-
-## Folder structure improvement plan
-
-> **Status (2026-12-13):** Done: shared .NET test helpers, historical docs removed, member page/panels split, docs consolidation. Open: remaining large components.
-
-### 1. Current structure, against the requested target
-
-| Requested | Current | Verdict |
-| --- | --- | --- |
-| `src/Api` | `apps/api/src/Host/Forge.Api` | ✅ Same role. Keep the `Forge.` prefix: it is the assembly, namespace and package identity |
-| `src/Application` | `apps/api/src/BuildingBlocks/Forge.Application` | ✅ |
-| `src/Domain` | `apps/api/src/BuildingBlocks/Forge.Domain` | ✅ |
-| `src/Infrastructure` | `apps/api/src/BuildingBlocks/Forge.Infrastructure` | ✅ |
-| `src/BackgroundJobs` | `apps/api/src/Host/Forge.Worker` (host) + `Forge.Infrastructure/Jobs` (job classes) | ✅ Same role under a different name. The host stays separate so the API never runs a Hangfire server. **Do not rename**: it would churn Dockerfiles, Compose, CI and docs for no gain |
-| `src/SharedKernel` | `apps/api/src/BuildingBlocks/Forge.SharedKernel` | ✅ |
-| `src/Contracts` | — | **Not yet.** Request/response DTOs live with their module in `Forge.Api/Modules/<Name>/`. Create `Forge.Contracts` only when a second consumer needs the same DTOs (an SDK, another service, or a generated TypeScript client) |
-| `Tests` | `apps/api/tests/*` (5 projects) + `apps/api/tests/Shared` (compile-linked) | 🟡 Replace the compile-linked folder with a real `Forge.Testing` project (fake GoTrue, Postgres fixture, seeding, parity-vector loader) |
-| `Docker` | `infra/proxy/docker`, `infra/proxy/compose`, `infra/proxy/nginx`, plus `infra/proxy/caddy`, `infra/proxy/cloudflare` | ✅ One `infra/proxy/` root for every runtime target is clearer than `src/Docker` |
-| `Docs` | `docs/` (17 Markdown files) + `docs/migration/` (29) | 🟡 Too many overlapping documents (§4) |
-
-The repository is two products during the migration:
-
-```text
-apps/web/            Next.js UI + legacy BFF (apps/web/src/server, removed at Phase 8)
-apps/api/            .NET 10 backend
-supabase/          DDL source of truth during coexistence
-infra/proxy/            containers, proxies, tunnels
-docs/              product, operations, migration
-```
-
-That split is the most important structural boundary and should stay. Folding `apps/web/` into `src/` would mix Node and .NET toolchains in one tree.
-
-### 2. Inside `apps/api/`
-
-```text
-apps/api/
-├── Forge.slnx · Directory.Build.props · Directory.Packages.props · global.json · .config/dotnet-tools.json
-├── src/
-│   ├── Forge.SharedKernel/           problems, ids
-│   ├── Forge.Domain/<Context>/       aggregates per bounded context (TargetArchitecture.md), only when a module needs them
-│   ├── Forge.Application/<Module>/   use cases + validators, only for write-heavy modules
-│   ├── Forge.Infrastructure/         Persistence/(Configurations|Migrations|Baseline), Security, Crypto, Jobs, Json, Options
-│   ├── Forge.Api/                    Pipeline, Auth, Problems, Hosting, Legacy (removed at Phase 8), Modules/<Name>/
-│   ├── Forge.Worker/                 Hangfire host
-│   └── Forge.Tools/                  operator CLI
-└── tests/  Forge.Domain.Tests · Forge.Infrastructure.Tests · Forge.Api.Tests · Forge.Worker.Tests · Forge.Architecture.Tests · Forge.Testing (new) · vectors/
-```
-
-**Module layout rule (vertical slice inside the layers):** a module is `Api/Modules/<Name>/<Name>Module.cs` (endpoints + DTOs), `Application/<Name>/` (only if it has write logic), `Domain/<Name>/` (only if it has aggregates) and `Infrastructure/Persistence/Configurations/<Name>/`. Read-only modules (reports, insights) skip Application and Domain.
-
-### 3. What should move, stay or go
-
-| Action | Item | Reason |
-| --- | --- | --- |
-| **Remove (done)** | `IJobScheduler`, `HangfireJobScheduler`, the API Hangfire client, unused NuGet packages, frontend `zod` | Dead code and dependencies (the enterprise review §2) |
-| **Move** | `apps/api/tests/Shared/FakeGoTrue.cs` + session seeding (3 copies) + `ParityVectors` (2 copies) → `apps/api/tests/Forge.Testing` | One copy of each test helper |
-| **Delete** (done) | `docs/DECISIONS.md`, `STATUS.md`, `REQUIREMENT_TRACEABILITY_MATRIX.md`, `PROJECT_IMPLEMENTATION_PLAN.md`, `ACCEPTANCE.md`, `TECHNICAL_RISK_REGISTER.md` | They described the removed ASP.NET backend; still in git history at `e687849` |
-| **Remove at Phase 8** | `apps/web/src/server/**`, `apps/web/src/app/api/v1/**`, `infra/supabase/functions/**`, `Forge.Api/Legacy` | End of coexistence |
-| **Stay** | `apps/web/`, `apps/api/`, `supabase/`, `infra/proxy/`, `docs/` top-level split; `Forge.*` project names | Clear ownership; no churn |
-| **Frontend** | Split `member-workspace-panels.tsx` (2,262 lines), `members/[id]/page.tsx` (1,843), `app-shell.tsx` (1,626), `settings-hub.tsx` (1,481) by panel or section; use generated `schema.d.ts` types instead of 33 hand-written DTOs | Onboarding and review cost; type drift |
-
-### 4. Documentation consolidation (done 2026-12-13)
-
-Applied: 51 Markdown files became 23. `docs/migration` holds the index, the tracker, 9 topic documents and the last dated review (`reviews/2026-12-13-enterprise-review.md`). Ledgers of the removed ASP.NET backend and the pre-build plan were deleted (they remain in git history at commit `e687849`). The per-file review is in `docs/README.md`.
+1. SharedKernel references only NodaTime.
+2. Application references only SharedKernel; no EF Core, ASP.NET Core, Npgsql or Hangfire.
+3. Modularity (the module contract) has no persistence or host references.
+4. Modules never reference hosts or each other; module `Domain/` code has no EF, HTTP or Hangfire.
+5. Endpoints contain no business logic and never touch persistence directly.
+6. Only Infrastructure talks to PostgreSQL, HTTP or crypto primitives.
 
 ---
 
@@ -396,7 +277,7 @@ There are no cycles in the target: Memberships owns enrollment, and Billing expo
 | `apps/web/src/server/api/*` helpers | `Forge.SharedKernel` + `Forge.Api` filters |
 | `apps/web/src/server/services/audit.ts`, `idempotency.ts` | `Forge.Infrastructure` (`IAuditWriter`, `IIdempotencyStore`) |
 | `apps/web/src/server/platform/crypto.ts` | `Forge.Infrastructure/Crypto` |
-| `apps/web/src/server/domain/*` | `Forge.Domain/Common` |
+| `apps/web/src/server/domain/*` | `Forge.SharedKernel/Common` |
 | `apps/web/src/generated/api-schema.d.ts` | unchanged (generated from .NET OpenAPI) |
 | `apps/web/src/modules/*`, `lib/*` | unchanged |
 
@@ -434,6 +315,6 @@ All versions are pinned centrally in `apps/api/Directory.Packages.props` at impl
 | CSV function | Supabase Edge (Deno) | In-process service | Same importer role and routines |
 | Hosting | Cloudflare Workers + Hyperdrive | Docker + nginx | New infrastructure |
 | TimeWatch iDMS | HTTP | HTTP | Same API. Network path depends on hosting |
-| Stripe / Razorpay / generic webhooks | inbound HMAC | inbound HMAC | Same URLs and signatures |
+| Razorpay webhooks (only payment provider) | inbound HMAC | inbound HMAC | Same URL; `X-Razorpay-Signature` over the raw body |
 | SMS / WhatsApp / email providers | outbound signed HTTP | outbound signed HTTP | Same signatures and backoff |
 | GitHub Actions | CI | CI/CD | Extended workflows |

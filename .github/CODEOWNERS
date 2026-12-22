@@ -6,3 +6,12 @@
 /infra/                             @shubhamkumar15april
 /apps/api/src/BuildingBlocks/       @shubhamkumar15april
 /.github/                           @shubhamkumar15april
+
+# Browser acceptance framework and its Excel test data.
+/tests/e2e/                         @shubhamkumar15april
+
+# Security and performance suites. The public-operation allowlist and the ZAP rule outcomes are security decisions.
+/tests/security/                    @shubhamkumar15april
+/tests/security/src/public-operations.ts  @shubhamkumar15april
+/tests/security/zap/                @shubhamkumar15april
+/tests/performance/                 @shubhamkumar15april

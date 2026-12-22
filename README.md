@@ -8,8 +8,12 @@ Forge is a multi-branch gym management system: members, memberships and plans, b
 | API | C# / ASP.NET Core 10 modular monolith, EF Core + Npgsql, Hangfire | [`apps/api`](apps/api) |
 | Contract | OpenAPI 3.1 (`/api/v1`) | [`packages/api-contract`](packages/api-contract) |
 | Infrastructure | Docker, PostgreSQL 17, Cloudflare (Workers + Tunnel), nginx/Caddy | [`infra`](infra) |
+| Browser tests | Playwright: page objects, fixtures, Excel test data | [`tests/e2e`](tests/e2e) |
+| Security tests | HTTP security checks, OWASP ZAP, dependency audit | [`tests/security`](tests/security) |
+| Performance tests | k6 smoke, load, stress, spike, soak (A10.2 budgets) | [`tests/performance`](tests/performance) |
+| Documentation | Product spec, architecture, ADRs, runbooks, migration status | [`docs`](docs) |
 
-> **Current state:** the Next.js app still serves the API too (legacy BFF on Supabase) while operations move to the C# API module by module. See [`docs/migration/MigrationTracker.md`](docs/migration/MigrationTracker.md) and the decisions in [`docs/adr/`](docs/adr/README.md).
+> **Current state:** the Next.js app still serves the API too (legacy BFF on Supabase) while operations move to the C# API module by module. See [`docs/migration/tracker.md`](docs/migration/tracker.md) and the decisions in [`docs/adr/`](docs/adr/README.md).
 
 ## Getting started
 
@@ -21,7 +25,7 @@ npm run start:demo        # browser-only demo with fictional data: http://localh
 ```
 
 For server mode against Supabase:
-1. Copy [`apps/web/.env.example.local`](apps/web/.env.example.local) to `apps/web/.env.local` and fill it in. Never commit it.
+1. Copy [`apps/web/.env.example`](apps/web/.env.example) to `apps/web/.env.local` and fill it in. Never commit it.
 2. Follow [docs/runbooks/supabase-cloudflare.md](docs/runbooks/supabase-cloudflare.md).
 3. Run `npm run dev`, then open `/setup` (first run) or `/login`.
 
@@ -37,8 +41,11 @@ dotnet test --solution Forge.slnx      # PostgreSQL 17 suites need Docker
 ## Checks
 
 ```sh
-npm run verify                         # web: lint, typecheck, Vitest, production build
-npm run test:e2e                       # web: demo-mode browser suite
+npm run verify                         # web: lint, format, typecheck, Vitest, production build
+npm run test:e2e                       # browser suite against the demo build (tests/e2e)
+npm run test:e2e:server                # browser suite against a running server stack (tests/e2e/README.md)
+npm run test:security                  # security checks against a running server (tests/security/README.md)
+npm run perf:smoke                     # k6 smoke run against a running server (tests/performance/README.md)
 dotnet format apps/api/Forge.slnx --verify-no-changes
 ```
 

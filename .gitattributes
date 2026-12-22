@@ -1,10 +1,25 @@
+# Normalize text to LF in the repository and working tree (Windows checkouts included).
 * text=auto eol=lf
 
+# Binary assets
 *.png binary
 *.jpg binary
 *.jpeg binary
+*.gif binary
 *.webp binary
 *.ico binary
 *.woff binary
 *.woff2 binary
+*.ttf binary
+*.otf binary
 *.pdf binary
+*.xlsx binary
+*.zip binary
+*.gz binary
+
+# Generated files: collapsed in diffs
+apps/web/src/generated/** linguist-generated=true
+apps/web/package-lock.json linguist-generated=true
+apps/api/tests/vectors/parity-vectors.json linguist-generated=true
+apps/api/src/BuildingBlocks/Forge.Infrastructure/Persistence/Migrations/*.Designer.cs linguist-generated=true
+apps/api/src/BuildingBlocks/Forge.Infrastructure/Persistence/Migrations/ForgeDbContextModelSnapshot.cs linguist-generated=true

@@ -34,7 +34,7 @@ Prioritized list of what to load, and how to find things cheaply.
 | `apps/web/src/generated/api-schema.d.ts` (4.9k, generated) | grep the path or schema name |
 | `packages/api-contract/openapi.json` (5.1k) | `grep -n '"/members/{id}"' packages/api-contract/openapi.json` then read ~60 lines |
 | `docs/product/spec.md` (2.8k) | grep by requirement ID (`FR-PAY-02`, `AC-113`, `D-25`) |
-| Large components (`app-shell.tsx` 1.6k, `settings-hub.tsx` 1.5k, `modules/members/screens/members-screen.tsx` 1.4k, `demo-store.tsx` 1.3k, `member-detail-server.tsx` 1.3k, `command-center.tsx` 1.3k) | grep for the function/section, read a range |
+| Large components (`app-shell.tsx` 1.6k, `settings-hub.tsx` 1.5k, `modules/members/screens/members-screen.tsx` 1.4k, `demo-store.tsx` 1.3k, `members/screens/member-detail/server-view.tsx` 1.3k, `command-center.tsx` 1.3k) | grep for the function/section, read a range |
 | `apps/web/node_modules`, `.next*`, `.open-next`, `test-results` | never, except `node_modules/next/dist/docs/` for Next 16 API questions |
 
 ## 5. Retrieval strategy
@@ -45,6 +45,6 @@ Prioritized list of what to load, and how to find things cheaply.
 - **Find a table's schema:** `grep -nE "(CREATE|ALTER) TABLE (IF NOT EXISTS )?(forge\.)?<name>\b" infra/supabase/migrations/*.sql` — migrations mostly set `search_path TO forge` and omit the prefix; later migrations alter earlier ones, so check all hits.
 - **Find a DB routine:** `grep -n "FUNCTION forge.<name>" infra/supabase/migrations/*.sql` — use the latest `CREATE OR REPLACE`.
 - **Understand a business rule:** grep its ID in `FORGE_SPEC.md`, then grep the ID or table in `apps/web/src/server` and tests.
-- **Security behavior:** `apps/web/src/__tests__/server/security-*.test.ts` document expected behavior compactly.
+- **Security behavior:** `apps/web/tests/unit/server/api/security-hardening.test.ts` and `apps/web/tests/integration/server/security-penetration.test.ts` document expected behavior compactly.
 - **Use subagents (Explore) for wide sweeps** such as "all places that write to `payments`", and keep only conclusions in context.
 - **Demo parity:** a UI change in server mode usually needs the same change in `demo/demo-store.tsx`; grep the action name there.

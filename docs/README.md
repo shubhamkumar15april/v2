@@ -15,7 +15,15 @@ Forge is a multi-branch gym management system. Today the Next.js app in `apps/we
 | [runbooks/operations.md](runbooks/operations.md) | Releases, rollback, incidents, key rotation |
 | [runbooks/supabase-cloudflare.md](runbooks/supabase-cloudflare.md) | Supabase setup, Worker deploy, backup and restore (current hosting) |
 | [runbooks/https-proxies.md](runbooks/https-proxies.md) | Custom domains, Cloudflare Tunnel, Caddy and nginx |
-| [migration/](migration/README.md) | The .NET migration: tracker, roadmap, architecture, API, data and jobs, security, cost, deployment, risks, reviews |
+| [architecture/target-architecture.md](architecture/target-architecture.md) | The .NET target: decisions, domain model, solution layout, porting map |
+| [architecture/security.md](architecture/security.md) | Security controls, crypto formats (`frg_hd1` §6), audit findings |
+| [architecture/analytics.md](architecture/analytics.md) | Daily rollups and the Python analytics service (ADR 0009): design, roles, measured query cost |
+| [migration/tracker.md](migration/tracker.md) | **Migration status.** Done, in progress, blocked, with evidence |
+| [migration/roadmap.md](migration/roadmap.md) | Phases, waves, cleanup priorities, technical debt |
+| [migration/](migration/) | Porting detail: `api.md`, `current-architecture.md`, `data-and-jobs.md`, `deployment.md`, `cost-and-performance.md`, `risk-assessment.md` |
+| [../tests/e2e](../tests/e2e/README.md) | Playwright framework: page objects, fixtures, Excel test data |
+| [../tests/security](../tests/security/README.md) | Security tests: HTTP checks, OWASP ZAP scans, dependency audit |
+| [../tests/performance](../tests/performance/README.md) | Performance tests: k6 smoke, load, stress, spike and soak against the A10.2 budgets |
 
 ## Repository layout
 
@@ -23,41 +31,21 @@ Forge is a multi-branch gym management system. Today the Next.js app in `apps/we
 forge/
 ├── apps/
 │   ├── web/                     Next.js 16: UI (+ the legacy /api/v1 BFF in src/server until the .NET port completes)
-│   └── api/                     ASP.NET Core 10 modular monolith (Forge.slnx)
+│   ├── api/                     ASP.NET Core 10 modular monolith (Forge.slnx)
+│   └── analytics/               Python reporting service over daily rollups (ADR 0009)
 ├── packages/api-contract/       openapi.json — the single API contract
 ├── infra/
-│   ├── docker/                  Dockerfiles (api, worker, tools, web), compose.yaml
+│   ├── docker/                  Dockerfiles (api, worker, tools, web, analytics), compose.yaml
+│   ├── observability/           Grafana dashboards and alert rules as code
 │   ├── proxy/                   nginx, caddy, cloudflared
 │   └── supabase/                migrations, edge function, recovery SQL (coexistence only)
-├── docs/                        architecture/, adr/, runbooks/, product/, migration/
-├── .github/                     workflows (ci-web, ci-api, deploy-web), CODEOWNERS, templates, dependabot
+├── tests/
+│   ├── e2e/                     Playwright browser acceptance framework
+│   ├── security/                HTTP security checks, OWASP ZAP, dependency audit
+│   └── performance/             k6 load, stress, spike and soak tests
+├── docs/                        product/, architecture/, adr/, runbooks/, migration/
+├── .github/                     workflows (ci-web, ci-api, nonfunctional, deploy-web), CODEOWNERS, templates, dependabot
 └── package.json                 root scripts → apps/web
 ```
 
-### `apps/web/src`
-
-| Folder | Contains | May import |
-| --- | --- | --- |
-| `app/` | Next.js routes only; each `page.tsx` re-exports a module screen. `app/api/v1` is the legacy BFF entry | `modules/<x>` (index only), `shared/` |
-| `modules/<domain>/` | `screens/` (one per route; big ones split into `screens/<name>/{server-view,demo-view,shared}`), `components/`, `lib/`, `index.ts` (public surface) | own files, other modules via index, `shared/`, `generated/`, `demo/` |
-| `shared/` | `ui/` primitives, `layout/` (app shell, page header), `api/` client, `auth/` session, `config/`, `customization/`, `lib/`, `pwa/`, `theme/` | `shared/`, `generated/` |
-| `generated/` | `api-schema.d.ts` from the contract (never edit) | — |
-| `demo/` | Demo-mode store and fixtures | `shared/`, `generated/` |
-| `server/` | Legacy BFF (`api/`, `features/`, `services/`, `domain/`, `platform/`), deleted after the .NET port | — (UI never imports it) |
-
-Modules: accounts, billing, biometrics, catalog, classes, dashboard, identity, imports, integrations, leads, members, memberships, operations, organization, portal, privacy, reports. The rules are enforced by ESLint (`apps/web/eslint.config.mjs`).
-
-### `apps/api`
-
-| Folder | Contains |
-| --- | --- |
-| `src/Host/` | `Forge.Api` (composition root, pipeline, auth, YARP fallback), `Forge.Worker` (Hangfire), `Forge.Tools` (db migrate/adopt/roles) |
-| `src/BuildingBlocks/` | `Forge.SharedKernel`, `Forge.Domain`, `Forge.Application`, `Forge.Modularity` (module contract: `IForgeModule`, `ForgeAccess`, `JsonBody`), `Forge.Infrastructure` |
-| `src/Modules/` | One project per domain, `Forge.Modules.<Name>` (today: Health) |
-| `tests/` | Domain, Infrastructure (PostgreSQL 17 via Testcontainers), Api (pipeline, contract diff), Worker, Architecture |
-
-The rules are enforced by `tests/Forge.Architecture.Tests`: building blocks never reference modules or hosts; modules never reference hosts or each other.
-
-## Earlier reviews
-
-Point-in-time records live in [migration/reviews/](migration/reviews/). That includes the 2026-12-13 documentation review that consolidated 51 Markdown files.
+Each app documents its own folders and rules: [apps/web/README.md](../apps/web/README.md), [apps/api/README.md](../apps/api/README.md), [apps/analytics/README.md](../apps/analytics/README.md), [tests/e2e/README.md](../tests/e2e/README.md), [tests/security/README.md](../tests/security/README.md), [tests/performance/README.md](../tests/performance/README.md).

@@ -1,16 +1,43 @@
-**/node_modules
-**/.next*
-**/.open-next
-**/.wrangler
-**/bin
-**/obj
-**/TestResults
+# Build context for infra/docker/Dockerfile.* (context = repository root). The images copy only apps/web,
+# apps/api/src (+ build props) and infra/supabase/migrations; everything else stays out of the context.
+
+# Secrets: env files, keys and certificates never enter an image
 **/.env
 **/.env.*
 !**/.env.example
 **/.dev.vars*
-.git
-apps/web/test-results
-apps/web/playwright-report
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.crt
+
+# Build output and caches
+**/node_modules
+**/.next*
+**/.open-next
+**/.wrangler
+**/out
+**/coverage
+**/*.tsbuildinfo
+**/bin
+**/obj
+**/TestResults
 infra/supabase/.temp
 infra/supabase/.branches
+
+# Not needed to build
+tests
+.git
+.github
+.vs
+.idea
+.vscode
+docs
+
+# Python (apps/analytics)
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+apps/analytics/reports

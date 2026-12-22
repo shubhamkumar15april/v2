@@ -6,7 +6,7 @@ Sections: Migration roadmap · Refactoring roadmap (by business impact) · Techn
 
 ## Migration roadmap
 
-> **Status (2026-12-13):** P1–P2 (foundation, pipeline, auth coexistence) built and tested, **not deployed**. P0 parity suite against the BFF not built (crypto vectors + contract diff only). P3–P8 **not started**: 1 of 163 operations (`/health`) runs on .NET.
+> **Status (2026-12-15):** P1–P2 built and tested, **not deployed**. P3–P8 code complete: all 163 BFF operations are ported to .NET modules behind `Forge:Migration:Modules:*` flags (only `/health` on), all 12 PL/pgSQL functions have C# ports with parity tests, and the new Media module (Bunny Stream, 8 operations) exists only in .NET. Still to do: browser suites through the .NET front door, flag flips per module, pg_cron → Hangfire cutover, PostgreSQL 17 move and Supabase exit (all need staging/production access). Live parity against a running BFF is not built (needs staging).
 
 Strategy: **strangler fig** with a .NET front door (YARP fallback to the Next BFF), migrating module by module behind flags on the **same database**. Supabase is left last, then the legacy BFF is removed. Estimates assume 2–3 experienced .NET engineers + 1 QA/DevOps (part-time) and are **indicative** (± 30%).
 
@@ -35,10 +35,11 @@ Total: **about 26–34 weeks** calendar (some phases overlap).
 | --- | --- | --- |
 | Member index cleanup (D1/D2) | DataAndJobs | Migration written and tested; apply with `supabase db push` |
 | Argon2id hasher + Supabase bcrypt fallback | Security §4 | Implemented and tested in .NET; used at wave G |
-| Aggregated reads: overview workspace, member workspace (C1/C2) | Api.md | **Done in the BFF** (2026-12-13); port with waves A/C |
-| Batched biometric ingestion (D3) | DataAndJobs.md | **Done** (parity test on old and new code) |
-| Cross-branch BOLA sweep | Security.md backlog #1 | **Done for the BFF** (`apps/web/e2e/m4-branch-isolation.spec.ts`); repeat per .NET wave |
+| Aggregated reads: overview workspace, member workspace (C1/C2) | api.md | **Done in the BFF** (2026-12-13); port with waves A/C |
+| Batched biometric ingestion (D3) | data-and-jobs.md | **Done** (parity test on old and new code) |
+| Cross-branch BOLA sweep | security.md backlog #1 | **Done for the BFF** (`apps/web/e2e/m4-branch-isolation.spec.ts`); repeat per .NET wave |
 | Fix the failing browser-acceptance CI job | RiskAssessment R-24 | **Root cause fixed** (CSRF loopback origin); confirm on GitHub |
+| Report cost: daily rollups + Python analytics service (ADR 0009) | Owner request; FINDINGS round 9 | **Built locally, flag off** (2026-12-21): migration `20261221090000_analytics_rollups.sql` (apply with `supabase db push`), `apps/analytics`, insights summary behind `FORGE_ANALYTICS_INSIGHTS`. Next: run `forge-analytics schedule` next to the API host, set role passwords, flip the flag in staging; port the flag to the .NET Reports module (wave A) |
 
 ### 1. Work breakdown per module wave (repeat for each)
 
@@ -77,7 +78,7 @@ Total: **about 26–34 weeks** calendar (some phases overlap).
 
 ## Refactoring roadmap (by business impact)
 
-> **Status (2026-12-13):** Done: R1 (root cause), R4, R7, R8, R10 (written, not run). Partly: R11, R12, R13. Operator: R2, R3, R9. Open: R5 (blocked: `openapi.json` has no response schemas), R6.
+> **Status (2026-12-15):** Done: R1 (root cause), R4, R6 (all waves ported, flags off), R7, R8, R10 (written, not run). Mostly: R5 (every screen reads through `modules/<m>/api` with generated contract types; data-flow baseline 0; some screen-local view interfaces remain), R11, R12, R13. Operator: R2, R3, R9.
 
 _Date: 2026-12-13. Ordered from highest business impact to lowest. "Owner" means who can unblock it._
 
@@ -106,7 +107,7 @@ _Date: 2026-12-13. Ordered from highest business impact to lowest. "Owner" means
 | Unused frontend package | Removed `zod` (0 imports) | `lint`, `typecheck`, Vitest, production `next build` pass |
 | **R4** aggregated reads | `GET /overview/workspace` and `GET /members/{id}/workspace` (`apps/web/src/server/api/workspaces.ts`): existing GET handlers run in-process on one connection after one authentication; each feed keeps its own `access` rule; optional feeds fail soft (`unavailable`), the primary feed fails hard; no query parameters accepted. Overview page 7 → 1 request, member page 6 → 1 on mount and 5 → 1 after each action. `openapi.json` + `schema.d.ts` updated (the committed `schema.d.ts` had drifted from the spec; regenerated) | 6 composer tests (roles, soft/hard failure, query isolation, header isolation, query guard, missing-route guard); contract test; demo mode unaffected (store-backed views). **Playwright server suite not run** (needs live Supabase) |
 | **R8** biometric batching | `ingestPunches`: one `unnest` query for all (device, user) mappings, one `reconcile_member` per member (sorted, stable lock order), one `member_access_status` per (member, day); the prior check-in lookup stays per punch | New Vitest: identical classification counts on the original and the new code; original fails the query-count test, new passes. For a 200-punch pull from 50 members on one day: 1,000 → 501 queries before attendance writes (−50%) |
-| **R12** (part) shared test helpers | `apps/api/tests/Shared/Database/ForgeTestDatabase.cs` (container, migrate, role passwords, `ExecuteAsync`/`ScalarAsync`, session/branch seeding) and `Shared/Vectors/ParityVectors.cs`, linked into the suites; three fixtures and two vector loaders removed | 171/171 .NET tests; `dotnet format --verify-no-changes` clean |
+| **R12** (part) shared test helpers | `apps/api/tests/Forge.Testing/Database/ForgeTestDatabase.cs` (container, migrate, role passwords, `ExecuteAsync`/`ScalarAsync`, session/branch seeding) and `Shared/Vectors/ParityVectors.cs`, linked into the suites; three fixtures and two vector loaders removed | 171/171 .NET tests; `dotnet format --verify-no-changes` clean |
 | **R13** (part) supply chain | Actions pinned by commit SHA; `.github/dependabot.yml` (npm, NuGet within 10.0.x / FluentAssertions 7.x, Actions, Docker); `npm audit --audit-level=high` gate; Trivy scan of all four images (fails on fixable CRITICAL); runtime web image ships without npm/corepack | `actionlint` clean; local Trivy: 0 CRITICAL in all images; web image 22 HIGH → 0. **Not done:** pinning base images by digest |
 | **R7** health encryption | `assessments` health data encrypted with AES-256-GCM (`frg_hd1`, Security §6): HKDF-derived key separate from MFA/CSRF keys, optional rotation ring, AAD bound to branch/member/assessment, notes inside the envelope; legacy rows read unchanged; `apps/web/scripts/encrypt-health-data.mjs` (dry run / `--apply` / `--rekey`) with set-based batches | 8 Vitest tests (round trip, nonce, row binding, legacy rows, rotation, key separation, script interop both ways). **Backfill not run** (operator, after deploy) |
 | **R7** manager MFA + MFA-reset UI | Managers can enroll TOTP (`/auth/mfa/setup|verify` → `management`); Settings shows the MFA card to Managers; `/users` returns `mfaEnabled`; Accounts → **Reset MFA** (Owner, step-up with own password + code) | 3 route-access tests; typecheck/lint. Mandatory manager MFA is a policy decision (not enforced) |
@@ -120,31 +121,31 @@ Earlier in this program (also verified): member index cleanup migration, Argon2i
 
 ## Technical debt report
 
-> **Status (2026-12-13):** Fixed: TD-01 (pending a GitHub run), TD-04, TD-06, TD-08, TD-12, TD-13, TD-16, TD-17, TD-18, TD-20. Partly: TD-09, TD-11, TD-14. Operator: TD-03, TD-07, TD-15. Open: TD-02, TD-05, TD-10, TD-19.
+> **Status (2026-12-15):** Fixed: TD-01 (pending a GitHub run), TD-04, TD-06, TD-08, TD-10, TD-12, TD-13, TD-16, TD-17, TD-18, TD-19, TD-20. Partly: TD-02 (code ported, flags off), TD-05, TD-09, TD-11, TD-14. Operator: TD-03, TD-07, TD-15.
 
 _Date: 2026-12-13. Impact: business consequence if left. Effort: S < 1 day, M 1–3 days, L 1–2 weeks, XL > 2 weeks._
 
 | # | Debt | Evidence | Impact | Effort | Status |
 | --- | --- | --- | --- | --- | --- |
 | TD-01 | **E2E gate red since the Next.js/Supabase migration** | CI history: browser acceptance green only at `2a41243` and earlier (old .NET backend); every later run failed | High: UI regressions ship unseen | M (needs the job log) | Open, blocked on log access |
-| TD-02 | **Migration stalled at the foundation**: 1/161 operations on .NET; two backends to maintain | the enterprise review §0 | High: double cost for every cross-cutting change | XL (waves A–G) | Open |
+| TD-02 | **Migration stalled at the foundation**: 1/161 operations on .NET; two backends to maintain | the enterprise review §0 | High: double cost for every cross-cutting change | XL (waves A–G) | **Partly fixed**: 163/163 operations ported behind flags (off); flips, cutovers and BFF deletion remain |
 | TD-03 | Member index migration written but not applied | `infra/supabase/migrations/20261213000100_member_index_cleanup.sql` | Medium: ~50% slower member writes, ~35 MB wasted per 20k members | S (`supabase db push`) | Waiting on operator |
-| TD-04 | Chatty screens (overview 7 requests, member page 6) | CurrentArchitecture F1/F2 | Medium: latency, Worker invocations, DB sessions | M | Open |
-| TD-05 | 33 hand-written frontend response types; generated `schema.d.ts` used by 1 file | the enterprise review §2 | Medium: silent contract drift | M | Open |
-| TD-06 | Health data not field-encrypted | Security S-02 | High in a breach | M | Open (Training/Portal wave) |
+| TD-04 | Chatty screens (overview 7 requests, member page 6) | CurrentArchitecture F1/F2 | Medium: latency, Worker invocations, DB sessions | M | **Fixed** (aggregated workspace reads) |
+| TD-05 | 33 hand-written frontend response types; generated `schema.d.ts` used by 1 file | the enterprise review §2 | Medium: silent contract drift | M | **Partly fixed**: module `api/` files use generated contract types; data-flow baseline 0 |
+| TD-06 | Health data not field-encrypted | Security S-02 | High in a breach | M | **Fixed** (`frg_hd1`; backfill is an operator step) |
 | TD-07 | Per-isolate rate limiting | Security S-03 | Medium | S (edge rules) | Open |
-| TD-08 | Biometric ingestion N+1 | DataAndJobs D3 | Medium for gyms using devices | M | Open |
+| TD-08 | Biometric ingestion N+1 | DataAndJobs D3 | Medium for gyms using devices | M | **Fixed** (batched ingestion) |
 | TD-09 | God components (1.3k–2.3k lines) | the enterprise review §2 | Medium: review and onboarding cost | L | Open |
-| TD-10 | No frontend request cache | CurrentArchitecture F3 | Low–medium | M | Open |
+| TD-10 | No frontend request cache | CurrentArchitecture F3 | Low–medium | M | **Fixed**: `apiFetch` 10 s read cache, cleared on every write |
 | TD-11 | Speculative .NET foundation without callers | the enterprise review §2 | Low: carrying cost | S | **Partly fixed**: dead scheduler, Hangfire client and unused packages removed; the rest is tested contract code awaiting modules |
 | TD-12 | Unused dependencies (`zod`, Http.Resilience, FluentValidation DI) | the enterprise review §2 | Low | S | **Fixed** |
-| TD-13 | Duplicate test helpers (session seeding ×3, vector loader ×2) | TargetArchitecture §3 | Low | S | Open |
+| TD-13 | Duplicate test helpers (session seeding ×3, vector loader ×2) | TargetArchitecture §3 | Low | S | **Fixed** (`Forge.Testing`) |
 | TD-14 | 46 Markdown docs with overlaps; historical .NET ledgers beside current docs | TargetArchitecture §4 | Low–medium: onboarding confusion | S | Open |
 | TD-15 | No log shipping, dashboards or alerts | Security A09 | Medium: incidents found late | M | Open |
-| TD-16 | Actions pinned by tag; Node 20 action deprecation | Security S-07 | Low | S | Open |
-| TD-17 | Member page duplicates its load logic | CurrentArchitecture F7 | Low | S | Open |
-| TD-18 | No deployment pipeline (build/push/deploy) | `.github/workflows` | Medium: manual releases | M | Open |
-| TD-19 | SSRF guard not yet ported to .NET | Security A10 | Blocks Integrations/Biometrics waves | M | Open |
-| TD-20 | Manager MFA and the MFA-reset UI missing | Security S-04, Api | Medium | M | Open |
+| TD-16 | Actions pinned by tag; Node 20 action deprecation | Security S-07 | Low | S | **Fixed** (SHA-pinned, Dependabot) |
+| TD-17 | Member page duplicates its load logic | CurrentArchitecture F7 | Low | S | **Fixed** |
+| TD-18 | No deployment pipeline (build/push/deploy) | `.github/workflows` | Medium: manual releases | M | **Fixed** (written; never run) |
+| TD-19 | SSRF guard not yet ported to .NET | Security A10 | Blocks Integrations/Biometrics waves | M | **Fixed**: SSRF guard ported; Integrations and Biometrics clients use it |
+| TD-20 | Manager MFA and the MFA-reset UI missing | Security S-04, Api | Medium | M | **Fixed** |
 
 **Totals:** 20 items. 2 fixed in this review, 1 waiting on an operator action, 17 open (5 high or medium-high).

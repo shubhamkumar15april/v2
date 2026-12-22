@@ -9,6 +9,24 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
 
+  - package-ecosystem: npm
+    directory: /tests/e2e
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      e2e-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directories: [/tests/security, /tests/performance]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      nonfunctional-tests-minor-and-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: nuget
     directory: /apps/api
     schedule:
@@ -33,10 +51,20 @@ updates:
     schedule:
       interval: weekly
 
+  # Base images in infra/docker/Dockerfile.*
   - package-ecosystem: docker
     directory: /infra/docker
     schedule:
       interval: weekly
     ignore:
       - dependency-name: "mcr.microsoft.com/dotnet/*"
+        update-types: [version-update:semver-major]
+
+  # Service images in infra/docker/compose.yaml (nginx, postgres)
+  - package-ecosystem: docker-compose
+    directory: /infra/docker
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "postgres"
         update-types: [version-update:semver-major]

@@ -38,7 +38,7 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 | `PATCH /plans/{id}` | UI gap | Rename/describe plan: plans UI supports create, version, archive only. |
 | `POST /users/{id}/mfa-reset` | UI gap (security) | Owner-to-Owner MFA recovery documented in RUNBOOK.md has no UI; today it needs a raw API call. |
 | `POST /integrations/reminders` | UI gap | Queue a reminder manually: settings panel lists and dispatches only. |
-| `POST /webhooks/payments/{branchId}` | External | Called by payment providers (Stripe/Razorpay/generic), never by the UI. Keep. |
+| `POST /webhooks/payments/{branchId}` | External | Called by Razorpay (the only payment provider), never by the UI. Keep. |
 | `PATCH /leads/{id}` | UI gap | Edit lead details: lead detail supports stage, activities and conversion only. |
 | `POST /memberships/{id}/freezes/{freezeId}/cancel` | UI gap | Cancel a scheduled freeze. |
 | `PATCH /announcements/{id}` | UI gap | Edit/unpublish announcement. |
@@ -79,8 +79,7 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 | POST | `/users` | management | `app/(admin)/accounts/page.tsx`, `app/(training)/assets/page.tsx` |
 | PATCH | `/users/{id}` | management | — (UI gap) |
 | PUT | `/users/{id}/branches` | owners | `app/(admin)/accounts/page.tsx` |
-| POST | `/users/{id}/disable` | management | `app/(admin)/accounts/page.tsx` |
-| POST | `/users/{id}/enable` | management | `app/(admin)/accounts/page.tsx` |
+| PUT | `/users/{id}/status` (`active`, `disabled`) | management | `app/(admin)/accounts/page.tsx` |
 | POST | `/users/{id}/reset-password` | management | `app/(admin)/accounts/page.tsx` |
 | GET | `/users/{id}/sessions` | owners | `lib/api/schema.d.ts` |
 | POST | `/users/{id}/sessions/{sessionId}/revoke` | owners | `app/(admin)/accounts/page.tsx` |
@@ -107,10 +106,8 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 | PUT | `/integrations/biometrics` | owners | `components/settings/biometric-settings-panel.tsx` |
 | GET | `/integrations/biometrics/commands` | management | `components/settings/biometric-settings-panel.tsx` |
 | POST | `/integrations/biometrics/device-users` | management | `components/settings/biometric-settings-panel.tsx` |
-| POST | `/integrations/biometrics/devices/{serial}/pull-logs` | management | `components/settings/biometric-settings-panel.tsx` |
-| POST | `/integrations/biometrics/devices/{serial}/reinstate` | owners | `components/settings/biometric-settings-panel.tsx` |
-| POST | `/integrations/biometrics/devices/{serial}/revoke` | owners | `components/settings/biometric-settings-panel.tsx` |
-| POST | `/integrations/biometrics/devices/{serial}/sync-time` | management | `components/settings/biometric-settings-panel.tsx` |
+| POST | `/integrations/biometrics/devices/{serial}/commands` (`sync-time`, `pull-logs`) | management | `components/settings/biometric-settings-panel.tsx` |
+| PUT | `/integrations/biometrics/devices/{serial}/status` (`revoked`, `active`) | owners | `components/settings/biometric-settings-panel.tsx` |
 | POST | `/integrations/biometrics/devices/sync` | management | `components/settings/biometric-settings-panel.tsx` |
 | GET | `/integrations/biometrics/mappings` | management | `app/(operations)/members/[id]/page.tsx`, `components/members/member-workspace-panels.tsx`, `components/settings/biometric-settings-panel.tsx` |
 | POST | `/integrations/biometrics/mappings` | management | `app/(operations)/members/[id]/page.tsx`, `components/settings/biometric-settings-panel.tsx` |
@@ -312,7 +309,7 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 
 > **Status (2026-12-13):** C1 and C2 done (BFF). C4 started (MFA-reset screen). C3 and C5 not started.
 
-Based on [Api.md](Api.md) (161 operations, verified frontend usage). Every proposal below was checked against two constraints: **preserve business functionality** and **preserve frontend compatibility**.
+Based on [api.md](api.md) (161 operations, verified frontend usage). Every proposal below was checked against two constraints: **preserve business functionality** and **preserve frontend compatibility**.
 
 ### 1. Findings
 
@@ -360,7 +357,7 @@ C1 and C2 are new BFF operations, so they follow the current rule ("new features
 
 ### 5. Review addendum (2026-12-13)
 
-Re-checked against the code for the enterprise review ([reviews/2026-12-13-enterprise-review.md](reviews/2026-12-13-enterprise-review.md)):
+Re-checked against the code for the 2026-12-13 enterprise review (in git history):
 
 - **Still 0 duplicate and 0 obsolete operations**; nothing qualifies for removal. The target stays **161 → 163**.
 - **Naming:** command-style sub-resources (`/memberships/{id}/freeze`, `/payments/{id}/refunds`) are consistent across all modules. Renaming would break the frontend and the generated types for no runtime gain.
@@ -554,7 +551,7 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 
 #### 15. Integrations (`integrations.ts`): 10 ops · **L**
 - **Purpose**: provider connectors per category (payment, messaging, accounting), payment webhooks (inbound, public, HMAC), webhook event list, reminders (list, dispatch), messaging consent, accounting export.
-- **Target**: webhook endpoint reads the **raw body** (`EnableBuffering` + `PipeReader`) before verification, then verifies Stripe, Razorpay or Forge signatures. `ReminderDispatchJob` (Hangfire) with the same backoff formula (`computeRetryBackoffSeconds`). The dispatch endpoint enqueues and returns the same payload.
+- **Target**: webhook endpoint reads the **raw body** (`EnableBuffering` + `PipeReader`) before verification, then verifies the Razorpay signature (`X-Razorpay-Signature`, hex HMAC-SHA256 of the raw body). `ReminderDispatchJob` (Hangfire) with the same backoff formula (`computeRetryBackoffSeconds`). The dispatch endpoint enqueues and returns the same payload.
 - **Risks**: signature verification over re-serialized JSON → always use raw bytes, and test with provider sample payloads.
 
 #### 16. Platform / health: 1 op · **S**
@@ -599,8 +596,8 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 | Phase 1 | `next.config.ts`: add `output: "standalone"` | Docker image |
 | Phase 1 | Add `apps/web/Dockerfile` (or `infra/docker/Dockerfile.web`) | Containerization |
 | Phase 1 | `app/api/health/route.ts`: in server mode report the web layer only (no DB env needed) | The web container no longer holds DB or Supabase config after cutover. `/api/v1/health` remains the DB check |
-| Phase 8 | Delete `src/server/**`, `src/app/api/v1/**`, `__tests__/server/**` (moved to xUnit), deps `@supabase/*`, `pg`, `pg-copy-streams`, `server-only`, `@opennextjs/cloudflare`, `wrangler` | Decommission the legacy BFF |
-| Phase 8 | Remove server env vars from `.env.example.local`; keep `NEXT_PUBLIC_FORGE_MODE` | Hygiene |
+| Phase 8 | Delete `src/server/**`, `src/app/api/v1/**`, `apps/web/tests/{unit,integration}/server/**` (moved to xUnit), deps `@supabase/*`, `pg`, `pg-copy-streams`, `server-only`, `@opennextjs/cloudflare`, `wrangler` | Decommission the legacy BFF |
+| Phase 8 | Remove server env vars from `apps/web/.env.example`; keep `NEXT_PUBLIC_FORGE_MODE` | Hygiene |
 | Optional | `next.config.ts` CSP `connect-src 'self'` unchanged (same origin) | — |
 
 **No page, component, hook or style changes are planned.** Demo mode (`NEXT_PUBLIC_FORGE_MODE=demo`) is untouched and needs no backend.
@@ -609,13 +606,13 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 
 - `docker compose -f infra/docker/compose.dev.yaml up postgres api worker` and `npm run dev` (port 3000). The Next dev server proxies `/api/v1/*` to `http://localhost:8080` through a **dev-only** rewrite in `next.config.ts` (`rewrites()` when `FORGE_API_ORIGIN` is set). This keeps the browser same-origin.
 - Alternatively, run the whole stack behind nginx on `https://forge.localhost`.
-- `npm --prefix client run gen:api` continues to work. The source is `packages/api-contract/openapi.json`, which is now produced by the .NET build and diffed in CI.
+- `npm --prefix apps/web run gen:api` continues to work. The source is `packages/api-contract/openapi.json`, which is now produced by the .NET build and diffed in CI.
 
 ### 4. Verification
 
 1. **Type parity**: regenerate `schema.d.ts` from the .NET document and require `git diff --exit-code`.
 2. **E2E parity**: run the existing Playwright suites `m2-server.spec.ts` and `m3-operations.spec.ts` (+ axe) against the Compose stack, in CI, on every PR in the `apps/api/` tree.
-3. **Shadow comparison** (Phases 3–7): the parity harness replays recorded requests against both backends and diffs status, headers and JSON (see `Api.md` §5).
+3. **Shadow comparison** (Phases 3–7): the parity harness replays recorded requests against both backends and diffs status, headers and JSON (see `api.md` §5).
 4. **Manual smoke** per release: sign-in, Owner MFA, branch switch, enrollment, payment + refund, check-in, class booking, CSV preview/apply, privacy export, offline page.
 
 ### 5. PWA and caching

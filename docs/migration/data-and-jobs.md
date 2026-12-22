@@ -66,7 +66,7 @@ Performed in **Phase 6**, after Identity runs on .NET and no request depends on 
 
 ### 6. Testing
 
-- `Forge.Infrastructure.Tests` with Testcontainers PG 17: the baseline applies cleanly on vanilla PG. Grants are verified (UPDATE on `payments` as `forge_runtime` must fail). Constraints are verified (`end_date ≥ start_date`, freeze EXCLUDE). Routines are verified (`run_membership_lifecycle` with a frozen-clock fixture).
+- `Forge.IntegrationTests` (`Database/`) with Testcontainers PG 17: the baseline applies cleanly on vanilla PG. Grants are verified (UPDATE on `payments` as `forge_runtime` must fail). Constraints are verified (`end_date ≥ start_date`, freeze EXCLUDE). Routines are verified (`run_membership_lifecycle` with a frozen-clock fixture).
 - **Schema drift check** in CI: `pg_dump --schema-only` of (baseline + EF migrations) compared with the committed snapshot.
 
 ---
@@ -150,7 +150,7 @@ Assuming a desk-heavy day where overview and member screens make up about half o
 
 ## Hangfire migration plan
 
-> **Status (2026-12-13):** Storage, worker host, secured dashboard and `MaintenanceJob` (off by default) done and tested. pg_cron cutover not done; reminder and auth-erasure jobs not written.
+> **Status (2026-12-15):** Storage, worker host, secured dashboard and `MaintenanceJob` (off by default) done and tested. Reminder dispatch and auth erasure run as recurring tasks (`forge-reminder-dispatch` every 5 min on queue `integrations`, `forge-auth-erasure` every 10 min on queue `privacy`), each advisory-locked and off until `Forge:Jobs:Recurring:<id>:Enabled=true`; the endpoint and the inline erasure keep working, so turning them on changes nothing for users. pg_cron cutover not done.
 
 ### 1. Inventory of current background work
 
@@ -160,7 +160,7 @@ Assuming a desk-heavy day where overview and member screens make up about half o
 | `reminder_jobs` table + `POST /integrations/reminders/dispatch` | Sends due SMS/WhatsApp/email reminders with exponential backoff and consent check | Manual (management calls endpoint) | `ReminderDispatchJob` | **Fire-and-forget** from the endpoint. Optional recurring, **disabled by default** to preserve behavior |
 | `auth_erasure_tasks` processed inline on anonymize/delete (`members.ts`) | Queues the Supabase auth user ID, calls `deleteUser`, deletes the task row on success; a failed task stays queued | Inline in the request | `AuthErasureJob` (until Supabase exit; afterwards a local credential scrub) | Fire-and-forget after commit, automatic retry (10 attempts, backoff) |
 | `POST /admin/reconciliation-incidents/run` | On-demand ledger reconciliation | Manual | Endpoint stays synchronous (fast). Can enqueue `ReconcileBranchJob` if over 5 s | On demand |
-| Biometrics `pull-logs`, `devices/sync`, `reconcile-all`, `mappings/{id}/resync` | Calls iDMS, ingests punches | Manual | Endpoint keeps its synchronous contract. Long operations run as `BiometricPullJob` / `BiometricReconcileJob` **only if** they exceed the request timeout (a feature flag decides) | On demand |
+| Biometrics `devices/{serial}/commands` (`pull-logs`), `devices/sync`, `reconcile-all`, `mappings/{id}/resync` | Calls iDMS, ingests punches | Manual | Endpoint keeps its synchronous contract. Long operations run as `BiometricPullJob` / `BiometricReconcileJob` **only if** they exceed the request timeout (a feature flag decides) | On demand |
 | Payment webhooks | Store event, verify, reconcile invoice | Inbound HTTP | Stays inline (must answer the provider). Optionally enqueue post-processing | — |
 | Privacy export artifacts (`export_artifacts`) | Generated on request; token download; expiry handled by `run_maintenance()` | Manual | Generation stays inline. Expiry remains inside `MaintenanceJob` (no new job) | — |
 | `reminder_jobs` retry state | `attempt_count`, `max_attempts` (default 4), `next_attempt_at` | — | Business retry state stays in the table; Hangfire retries only infrastructure faults | — |

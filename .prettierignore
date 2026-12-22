@@ -1,0 +1,20 @@
+# Generated or vendored
+apps/web/src/generated/
+apps/web/public/sw.js
+**/node_modules/
+**/.next*/
+**/.open-next/
+**/test-results/
+**/playwright-report/
+tests/e2e/reports/
+tests/e2e/test-data/
+**/coverage/
+apps/api/**/bin/
+apps/api/**/obj/
+**/package-lock.json
+# Formatted by other tools or kept as written
+*.md
+*.cs
+*.sql
+packages/api-contract/openapi.json
+apps/api/tests/vectors/parity-vectors.json

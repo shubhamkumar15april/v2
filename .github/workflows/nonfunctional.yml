@@ -1,0 +1,136 @@
+name: Security and performance
+
+# Black-box security checks, a passive OWASP ZAP scan, a dependency audit and a k6 smoke run against a server-mode
+# build on local Supabase. Weekly and on demand; on pull requests that touch the suites only their own checks run.
+# The active ZAP API scan and the longer k6 profiles are manual inputs.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      perf_scenario:
+        description: k6 scenario (smoke, load, stress, spike, soak)
+        default: smoke
+        type: choice
+        options: [smoke, load, stress, spike, soak]
+      zap_api_scan:
+        description: Also run the active ZAP scan of every contract operation (sends attack payloads)
+        default: false
+        type: boolean
+  pull_request:
+    branches: [main]
+    paths:
+      - tests/security/**
+      - tests/performance/**
+      - .github/workflows/nonfunctional.yml
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    name: Suite checks (format, types)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository (SHA-256)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git checkout --force FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            tests/security/package-lock.json
+            tests/performance/package-lock.json
+      - name: Install and verify both suites
+        run: |
+          npm ci --prefix tests/security
+          npm ci --prefix tests/performance
+          npm --prefix tests/security run verify
+          npm --prefix tests/performance run verify
+
+  run:
+    name: Security checks, ZAP baseline, dependency audit, k6
+    if: github.event_name != 'pull_request'
+    needs: suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository (SHA-256)
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git remote set-url origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          git checkout --force FETCH_HEAD
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            apps/web/package-lock.json
+            tests/security/package-lock.json
+            tests/performance/package-lock.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/api/global.json
+      - name: Install
+        run: |
+          npm ci --prefix apps/web
+          npm ci --prefix tests/security
+          npm ci --prefix tests/performance
+      - name: Dependency audit (npm and NuGet; fails on high or critical)
+        run: npm run security:deps
+      - name: Start a server-mode build on local Supabase, run the suites
+        env:
+          NEXT_PUBLIC_FORGE_MODE: server
+          NEXT_TELEMETRY_DISABLED: "1"
+          SUPABASE_TELEMETRY_DISABLED: "1"
+          PERF_SCENARIO: ${{ inputs.perf_scenario || 'smoke' }}
+          ZAP_API_SCAN: ${{ inputs.zap_api_scan || false }}
+        run: |
+          rnd() { node -p 'require("node:crypto").randomBytes(32).toString("base64url")'; }
+          FORGE_APP_SECRET="$(rnd)"; export FORGE_APP_SECRET
+          FORGE_RUNTIME_PASSWORD="$(rnd)"; export FORGE_RUNTIME_PASSWORD
+          umask 077
+          npx --yes supabase@3.5.0 --workdir infra start --exclude studio,logflare,vector,edge-runtime > "$RUNNER_TEMP/forge-supabase.log" 2>&1
+          npx --yes supabase@3.5.0 --workdir infra status -o env > "$RUNNER_TEMP/forge-supabase.env"
+          source "$RUNNER_TEMP/forge-supabase.env"
+          export SUPABASE_URL="$API_URL" SUPABASE_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
+          export SUPABASE_SECRET_KEY="${SECRET_KEY:-$SERVICE_ROLE_KEY}" FORGE_MIGRATION_DATABASE_URL="$DB_URL"
+          export FORGE_DATABASE_URL="postgresql://forge_runtime:$FORGE_RUNTIME_PASSWORD@127.0.0.1:54322/postgres"
+          setup_output="$(node apps/web/scripts/supabase-setup.mjs --configure-runtime)"
+          export FORGE_SETUP_TOKEN="${setup_output##* }"
+          npm run build
+          # Start inside apps/web: next.config.ts imports ./security-headers, which fails to resolve from the repo root.
+          (cd apps/web && exec node node_modules/next/dist/bin/next start -p 3005 -H 127.0.0.1) > "$RUNNER_TEMP/forge-next.log" 2>&1 &
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 http://127.0.0.1:3005/api/v1/health
+
+          export FORGE_SECURITY_BASE_URL=http://127.0.0.1:3005 FORGE_PERF_BASE_URL=http://127.0.0.1:3005
+          FORGE_SECURITY_PASSWORD="Ci-$(rnd | cut -c1-24)-7x"
+          export FORGE_SECURITY_EMAIL=owner@forge.test FORGE_SECURITY_PASSWORD
+          export FORGE_PERF_EMAIL="$FORGE_SECURITY_EMAIL" FORGE_PERF_PASSWORD="$FORGE_SECURITY_PASSWORD"
+          node tests/security/scripts/create-owner.mjs
+
+          status=0
+          npm --prefix tests/performance run "$PERF_SCENARIO" || status=1
+          npm run test:security || status=1
+          npm run security:zap || status=1
+          if [ "$ZAP_API_SCAN" = "true" ]; then npm --prefix tests/security run zap:api || status=1; fi
+          {
+            echo "## ZAP baseline"; cat tests/security/reports/zap-baseline.md 2>/dev/null || echo "(no report)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status

@@ -11,6 +11,7 @@ import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import { HEALTH_NOTICE, HealthNotice } from "../components/health-notice";
 import {
   createAssessment,
   getMemberPortal,
@@ -85,9 +86,7 @@ function AssessmentsContent() {
   const [hasActiveConsent, setHasActiveConsent] = useState(false);
   const [consents, setConsents] = useState<ConsentRow[]>([]);
   const [items, setItems] = useState<AssessmentRow[]>([]);
-  const [disclaimer, setDisclaimer] = useState(
-    "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.",
-  );
+  const [disclaimer, setDisclaimer] = useState(HEALTH_NOTICE);
 
   const [evidenceNote, setEvidenceNote] = useState("");
   const [measuresJson, setMeasuresJson] = useState('{"weightKg":70}');
@@ -244,6 +243,7 @@ function AssessmentsContent() {
     return (
       <div className="space-y-6">
         <PageHeader title="Assessments & consent" subtitle="Consent-gated fitness assessments" />
+        <HealthNotice />
         <Card>
           <CardTitle>Body assessments &amp; consent (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
@@ -272,12 +272,7 @@ function AssessmentsContent() {
         }
       />
 
-      <div
-        role="note"
-        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
-      >
-        {disclaimer}
-      </div>
+      <HealthNotice text={disclaimer} />
 
       {error ? (
         <p

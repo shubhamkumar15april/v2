@@ -12,6 +12,7 @@ import { VideoLibrary } from "@/modules/media";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import { HEALTH_NOTICE, HealthNotice } from "../components/health-notice";
 import {
   createWorkoutPlan,
   createWorkoutPlanVersion,
@@ -84,9 +85,7 @@ function WorkoutsContent() {
   const [members, setMembers] = useState<MemberChoice[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [plans, setPlans] = useState<WorkoutPlanItem[]>([]);
-  const [disclaimer, setDisclaimer] = useState(
-    "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.",
-  );
+  const [disclaimer, setDisclaimer] = useState(HEALTH_NOTICE);
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState('{"day1":"Squat 5x5"}');
   const [editPlanId, setEditPlanId] = useState<string | null>(null);
@@ -226,6 +225,7 @@ function WorkoutsContent() {
     return (
       <div className="space-y-6">
         <PageHeader title="Workout plans" subtitle="Build workout plans; each published version is kept as-is" />
+        <HealthNotice />
         <Card>
           <CardTitle>Workout plans (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
@@ -256,12 +256,7 @@ function WorkoutsContent() {
         }
       />
 
-      <div
-        role="note"
-        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
-      >
-        {disclaimer}
-      </div>
+      <HealthNotice text={disclaimer} />
 
       <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
 

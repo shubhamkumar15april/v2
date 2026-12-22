@@ -1,0 +1,53 @@
+[project]
+name = "forge-analytics"
+version = "0.1.0"
+description = "Forge reporting and analytics: incremental daily rollups and reports served from them (ADR 0009)."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "duckdb>=1.4,<2",
+  "fastapi>=0.120,<1",
+  "polars>=1.34,<2",
+  "psycopg[binary]>=3.2,<4",
+  "psycopg-pool>=3.2,<4",
+  "pyarrow>=21,<23",
+  "uvicorn>=0.38,<1",
+  "xlsxwriter>=3.2,<4",
+]
+
+[project.scripts]
+forge-analytics = "forge_analytics.cli:main"
+
+[dependency-groups]
+dev = [
+  "httpx>=0.28,<1",
+  "openpyxl>=3.1,<4",
+  "pytest>=8.4,<10",
+  "ruff>=0.14,<1",
+]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/forge_analytics"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = ["database: needs local Supabase (FORGE_ANALYTICS_TEST_ADMIN_URL)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = [
+  "S608",  # SQL is built from fixed fragments only; values are always bound parameters.
+  "E501",  # the formatter owns line length; long SQL strings stay on one readable line.
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]

@@ -144,7 +144,7 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
     [Fact]
     public async Task Plan_create_defaults_currency_and_effective_day_from_the_branch()
     {
-        var (token, _, _) = await database.CreateSessionAsync();
+        var (token, _, branchId) = await database.CreateSessionAsync();
 
         var noName = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"durationDays":30,"priceMinor":150000}""");
         Detail(noName.Body).Should().Be("name is required and must be at most 200 characters.");
@@ -152,7 +152,9 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         Detail(zeroDays.Body).Should().Be("durationDays must be a whole number between 1 and 36600.");
         var fractional = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"name":"Monthly","durationDays":30,"priceMinor":10.5}""");
         Detail(fractional.Body).Should().Be("priceMinor must be a whole number between 0 and 9007199254740991.");
-        (await database.ScalarAsync<long>("SELECT count(*) FROM forge.plans WHERE name='Monthly'")).Should().Be(0, "a failed version rolls the plan back");
+        // Other tests also create plans named Monthly, so count only this session's branch.
+        (await database.ScalarAsync<long>("SELECT count(*) FROM forge.plans WHERE branch_id=@b AND name='Monthly'", null, ("b", branchId)))
+            .Should().Be(0, "a failed version rolls the plan back");
 
         var created = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"name":"Monthly","description":"30 days","durationDays":30,"priceMinor":150000,"freezeAllowed":true,"maxFreezeDays":7}""");
         created.Status.Should().Be(HttpStatusCode.Created);

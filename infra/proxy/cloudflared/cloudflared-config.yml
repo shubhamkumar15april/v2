@@ -7,6 +7,7 @@
 #   3. cloudflared tunnel route dns forge-prod forge.example.com
 #   4. Replace <TUNNEL_UUID> below and copy to /etc/cloudflared/config.yml (or %USERPROFILE%\.cloudflared\config.yml)
 #   5. Set FORGE_TRUST_PROXY=true and FORGE_ALLOWED_ORIGINS=https://forge.example.com in apps/web/.env.local
+#      (the Docker stack already trusts its nginx proxy)
 #   6. Run: cloudflared tunnel run forge-prod
 
 tunnel: <TUNNEL_UUID>
@@ -14,6 +15,7 @@ credentials-file: /etc/cloudflared/<TUNNEL_UUID>.json
 
 ingress:
   - hostname: forge.example.com
+    # Next.js only (npm run start): http://127.0.0.1:3000. Docker stack (infra/docker): http://127.0.0.1:8088 (nginx).
     service: http://127.0.0.1:3000
     originRequest:
       connectTimeout: 10s

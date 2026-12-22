@@ -18,9 +18,18 @@ x-dotnet-env: &dotnet-env
   Forge__Supabase__RequireAuthBinding: ${FORGE_SUPABASE_BINDING:-true}
   Forge__Supabase__Url: ${SUPABASE_URL:-}
   Forge__Supabase__PublishableKey: ${SUPABASE_PUBLISHABLE_KEY:-}
+  Forge__Supabase__SecretKey: ${SUPABASE_SECRET_KEY:-}
   Forge__Http__TrustProxy: "true"
   Forge__Mfa__KeyId: ${FORGE_MFA_KEY_ID:-app}
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  Forge__Capacity__DatabaseSizeLimitMb: ${FORGE_DB_SIZE_LIMIT_MB:-0}
+  Forge__Capacity__WarnPercent: ${FORGE_CAPACITY_WARN_PERCENT:-80}
+  Forge__Capacity__LockPercent: ${FORGE_CAPACITY_LOCK_PERCENT:-95}
+  Forge__Capacity__WriteLock: ${FORGE_WRITE_LOCK:-false}
+  Forge__Observability__Environment: ${FORGE_ENVIRONMENT:-production}
+  Forge__Observability__TraceSampleRatio: ${FORGE_TRACE_SAMPLE_RATIO:-0.2}
 
 services:
   nginx:
@@ -52,7 +61,59 @@ services:
       SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
       FORGE_MFA_KEY_ID: ${FORGE_MFA_KEY_ID:-app}
       FORGE_MFA_KEYS: ${FORGE_MFA_KEYS:-{}}
+      FORGE_HEALTH_KEY_ID: ${FORGE_HEALTH_KEY_ID:-app}
+      FORGE_HEALTH_KEYS: ${FORGE_HEALTH_KEYS:-{}}
+      FORGE_DB_SIZE_LIMIT_MB: ${FORGE_DB_SIZE_LIMIT_MB:-0}
+      FORGE_CAPACITY_WARN_PERCENT: ${FORGE_CAPACITY_WARN_PERCENT:-80}
+      FORGE_CAPACITY_LOCK_PERCENT: ${FORGE_CAPACITY_LOCK_PERCENT:-95}
+      FORGE_WRITE_LOCK: ${FORGE_WRITE_LOCK:-false}
+      # Python analytics (ADR 0009): off unless FORGE_ANALYTICS_INSIGHTS=on and the `analytics` profile runs.
+      FORGE_ANALYTICS_INSIGHTS: ${FORGE_ANALYTICS_INSIGHTS:-off}
+      FORGE_ANALYTICS_URL: ${FORGE_ANALYTICS_URL:-http://analytics:8090}
+      FORGE_ANALYTICS_TOKEN: ${FORGE_ANALYTICS_TOKEN:-}
     networks: [edge, egress]
+    restart: unless-stopped
+
+  # Python analytics service (apps/analytics). Internal only: no published port, no CORS; the web BFF calls it.
+  analytics:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.analytics
+    image: forge-analytics:local
+    profiles: [analytics]
+    command: ["serve", "--port", "8090"]
+    environment:
+      FORGE_ANALYTICS_DATABASE_URL: ${FORGE_ANALYTICS_DATABASE_URL:-}
+      FORGE_ANALYTICS_TOKEN: ${FORGE_ANALYTICS_TOKEN:-}
+      FORGE_ANALYTICS_MAX_STALENESS_SECONDS: ${FORGE_ANALYTICS_MAX_STALENESS_SECONDS:-3600}
+    read_only: true
+    tmpfs: [/tmp, /data/reports]
+    mem_limit: 384m
+    cpus: 0.5
+    networks: [egress]
+    restart: unless-stopped
+
+  # Rollup loop (every FORGE_ANALYTICS_SCHEDULE_SECONDS) and monthly workbook exports.
+  analytics-jobs:
+    image: forge-analytics:local
+    profiles: [analytics]
+    command: ["schedule"]
+    environment:
+      FORGE_ROLLUP_DATABASE_URL: ${FORGE_ROLLUP_DATABASE_URL:-}
+      FORGE_ANALYTICS_DATABASE_URL: ${FORGE_ANALYTICS_DATABASE_URL:-}
+      FORGE_ANALYTICS_SCHEDULE_SECONDS: ${FORGE_ANALYTICS_SCHEDULE_SECONDS:-900}
+      FORGE_ANALYTICS_LOOKBACK_DAYS: ${FORGE_ANALYTICS_LOOKBACK_DAYS:-2}
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - analytics-reports:/data/reports
+    mem_limit: 256m
+    cpus: 0.5
+    depends_on:
+      - analytics
+    networks: [egress]
     restart: unless-stopped
 
   api:
@@ -134,3 +195,4 @@ networks:
 
 volumes:
   pgdata: {}
+  analytics-reports: {}

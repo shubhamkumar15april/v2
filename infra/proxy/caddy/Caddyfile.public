@@ -12,7 +12,7 @@
 forge.example.com {
   encode zstd gzip
 
-  # Matches Forge's 5 MiB CSV import limit + multipart boundary overhead (client/src/server/features/imports.ts)
+  # Matches Forge's 5 MiB CSV import limit + multipart boundary overhead (apps/web/src/server/features/imports.ts)
   request_body {
     max_size 6MB
   }

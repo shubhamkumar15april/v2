@@ -3,7 +3,7 @@
 #   docker build -f infra/docker/Dockerfile.web -t forge-web .
 
 FROM node:24-alpine AS build
-WORKDIR /repo/client
+WORKDIR /repo/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY apps/web/ ./
@@ -22,9 +22,9 @@ ENV NODE_ENV=production \
 # The runtime only needs `node`; the bundled npm/corepack carry their own dependency CVEs (Trivy).
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
-COPY --from=build --chown=node:node /repo/client/.next/standalone ./
-COPY --from=build --chown=node:node /repo/client/.next/static ./.next/static
-COPY --from=build --chown=node:node /repo/client/public ./public
+COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /repo/apps/web/.next/static ./.next/static
+COPY --from=build --chown=node:node /repo/apps/web/public ./public
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]

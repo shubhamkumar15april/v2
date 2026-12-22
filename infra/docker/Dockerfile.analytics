@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1.7
+# Forge analytics (apps/analytics, ADR 0009). Build from the repository root:
+#   docker build -f infra/docker/Dockerfile.analytics -t forge-analytics:local .
+# One image, three uses: `serve` (default), `schedule` (rollup loop + monthly exports), one-off `rollup` / `export`.
+
+FROM ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim AS build
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+WORKDIR /src
+# Dependencies first (cached layer), from the lock file only.
+COPY apps/analytics/pyproject.toml apps/analytics/uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
+COPY apps/analytics/README.md ./
+COPY apps/analytics/src ./src
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-editable
+
+FROM python:3.13-slim-bookworm AS runtime
+RUN useradd --system --uid 10001 --create-home --home-dir /home/forge forge \
+    && mkdir -p /data/reports && chown forge /data/reports
+COPY --from=build /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    FORGE_ANALYTICS_REPORTS_DIR=/data/reports
+WORKDIR /home/forge
+USER forge
+EXPOSE 8090
+HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
+    CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2).status == 200 else 1)"]
+ENTRYPOINT ["forge-analytics"]
+CMD ["serve", "--port", "8090"]

@@ -19,7 +19,8 @@
 
 # Generated files: collapsed in diffs
 apps/web/src/generated/** linguist-generated=true
-apps/web/package-lock.json linguist-generated=true
+**/package-lock.json linguist-generated=true
+apps/analytics/uv.lock linguist-generated=true
 apps/api/tests/vectors/parity-vectors.json linguist-generated=true
 apps/api/src/BuildingBlocks/Forge.Infrastructure/Persistence/Migrations/*.Designer.cs linguist-generated=true
 apps/api/src/BuildingBlocks/Forge.Infrastructure/Persistence/Migrations/ForgeDbContextModelSnapshot.cs linguist-generated=true

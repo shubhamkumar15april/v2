@@ -6,7 +6,7 @@ apps/web/public/sw.js
 **/.open-next/
 **/test-results/
 **/playwright-report/
-tests/e2e/reports/
+tests/*/reports/
 tests/e2e/test-data/
 **/coverage/
 apps/api/**/bin/

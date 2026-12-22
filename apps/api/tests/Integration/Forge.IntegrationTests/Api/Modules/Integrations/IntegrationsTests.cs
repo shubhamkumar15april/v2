@@ -15,7 +15,8 @@ namespace Forge.IntegrationTests.Api.Modules.Integrations;
 [Collection(ApiCollection.Name)]
 public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
 {
-    private const string Secret = "whsec_Q7vN2pLx9TzR4mKc8WbY3sHd6Fj";
+    // Not a real key: a fixed test value. Keep it obviously fake so secret scanners do not flag it.
+    private const string Secret = "forge_integration_test_secret_not_real";
     private readonly FakePasswordVerifier _passwords = new();
     private ForgeApiFactory _factory = null!;
     private HttpClient _client = null!;

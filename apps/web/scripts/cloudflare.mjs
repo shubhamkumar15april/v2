@@ -2,6 +2,39 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+/** Parses JSON with comments and trailing commas (wrangler.jsonc; Prettier adds trailing commas). Strings are kept as is. */
+function parseJsonc(text) {
+  const stringEnd = (i) => {
+    for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+    return i;
+  };
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      const end = stringEnd(i);
+      out += text.slice(i, end + 1);
+      i = end;
+    } else if (ch === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+      out += "\n";
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end < 0) throw new Error("Unterminated comment in JSONC.");
+      i = end + 1;
+    } else if (ch === ",") {
+      let j = i + 1;
+      while (/\s/.test(text[j] ?? "")) j++;
+      const nextIsComment = text[j] === "/" && (text[j + 1] === "/" || text[j + 1] === "*");
+      if (nextIsComment || (text[j] !== "}" && text[j] !== "]")) out += ch;
+      else continue;
+    } else {
+      out += ch;
+    }
+  }
+  return JSON.parse(out);
+}
+
 const projectPath = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const adapter = "node_modules/@opennextjs/cloudflare/dist/cli/index.js";
 const compiledEnv = projectPath(".open-next/cloudflare/next-env.mjs");
@@ -38,7 +71,7 @@ function deploy(dryRun) {
     throw new Error("Set FORGE_HYPERDRIVE_ID to the cache-disabled Cloudflare Hyperdrive configuration ID.");
   }
 
-  const config = JSON.parse(readFileSync(projectPath("wrangler.jsonc"), "utf8"));
+  const config = parseJsonc(readFileSync(projectPath("wrangler.jsonc"), "utf8"));
   if (hyperdrive) config.hyperdrive = [{ binding: "HYPERDRIVE", id: hyperdrive }];
   const target = projectPath(".wrangler-deploy.json");
   if (existsSync(target)) unlinkSync(target);

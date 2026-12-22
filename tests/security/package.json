@@ -1,0 +1,25 @@
+{
+  "name": "forge-security-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Forge black-box security tests (HTTP contract checks with node:test), OWASP ZAP scans and dependency audits",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
+  },
+  "scripts": {
+    "test": "node scripts/run-tests.mjs",
+    "zap:baseline": "node scripts/run-zap.mjs baseline",
+    "zap:api": "node scripts/run-zap.mjs api",
+    "audit:deps": "node scripts/audit-deps.mjs",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --write \"**/*.{ts,mjs,json,md}\"",
+    "format:check": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --check \"**/*.{ts,mjs,json}\"",
+    "verify": "npm run format:check && npm run typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "forge-performance-tests",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Forge load, stress, spike and soak tests (Grafana k6, TypeScript) against the spec A10.2 response-time budgets",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
+  },
+  "scripts": {
+    "smoke": "node scripts/run-k6.mjs smoke",
+    "load": "node scripts/run-k6.mjs load",
+    "stress": "node scripts/run-k6.mjs stress",
+    "spike": "node scripts/run-k6.mjs spike",
+    "soak": "node scripts/run-k6.mjs soak",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --write \"**/*.{ts,mjs,json,md}\"",
+    "format:check": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --check \"**/*.{ts,mjs,json}\"",
+    "verify": "npm run format:check && npm run typecheck"
+  },
+  "devDependencies": {
+    "@types/k6": "2.4.1",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3"
+  }
+}

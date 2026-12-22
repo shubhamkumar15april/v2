@@ -1,0 +1,37 @@
+{
+  "name": "forge-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Forge browser acceptance framework: Playwright, page objects, custom fixtures, Excel-driven test data",
+  "engines": {
+    "node": ">=24.0.0 <25.0.0"
+  },
+  "scripts": {
+    "test": "node scripts/run-suite.mjs demo",
+    "test:demo": "node scripts/run-suite.mjs demo",
+    "test:server": "node scripts/run-suite.mjs server",
+    "report": "playwright show-report reports/html",
+    "browsers:install": "playwright install chromium",
+    "data:create": "node scripts/create-test-data.mjs",
+    "data:check": "node scripts/run-suite.mjs data-check",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --ignore-path ../../.prettierignore --write \"**/*.{ts,mjs,json,md}\"",
+    "format:check": "prettier --ignore-path ../../.prettierignore --check \"**/*.{ts,mjs,json}\"",
+    "verify": "npm run lint && npm run format:check && npm run typecheck && npm run data:check"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.0",
+    "fflate": "0.8.4",
+    "read-excel-file": "9.3.27"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "eslint": "9.39.5",
+    "eslint-plugin-playwright": "2.12.2",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0"
+  }
+}

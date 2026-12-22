@@ -5,6 +5,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Types follow the Node 24 runtime (CLAUDE.md); raise them together with Node.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       npm-minor-and-patch:
         update-types: [minor, patch]
@@ -14,6 +18,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Types follow the Node 24 runtime (CLAUDE.md); raise them together with Node.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       e2e-minor-and-patch:
         update-types: [minor, patch]
@@ -23,6 +31,10 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # Types follow the Node 24 runtime (CLAUDE.md); raise them together with Node.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       nonfunctional-tests-minor-and-patch:
         update-types: [minor, patch]
@@ -42,6 +54,13 @@ updates:
         update-types: [version-update:semver-major]
       - dependency-name: "FluentAssertions"
         update-types: [version-update:semver-major]
+      # Major versions of these track the .NET major (11.x needs .NET 11).
+      - dependency-name: "dotnet-ef"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.AspNetCore"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.Settings.Configuration"
+        update-types: [version-update:semver-major]
     groups:
       nuget-minor-and-patch:
         update-types: [minor, patch]
@@ -57,8 +76,16 @@ updates:
     schedule:
       interval: weekly
     ignore:
+      # Dependabot names these images "dotnet/sdk" and "dotnet/aspnet"; stay on .NET 10.
+      - dependency-name: "dotnet/*"
+        update-types: [version-update:semver-major]
       - dependency-name: "mcr.microsoft.com/dotnet/*"
         update-types: [version-update:semver-major]
+      # Node 24 LTS (CLAUDE.md) and Python 3.13 (apps/analytics) are pinned; move them deliberately.
+      - dependency-name: "node"
+        update-types: [version-update:semver-major]
+      - dependency-name: "python"
+        update-types: [version-update:semver-major, version-update:semver-minor]
 
   # Service images in infra/docker/compose.yaml (nginx, postgres)
   - package-ecosystem: docker-compose

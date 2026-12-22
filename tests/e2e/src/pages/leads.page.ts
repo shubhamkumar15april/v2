@@ -17,6 +17,7 @@ export class LeadsPage extends BasePage {
       await this.page.locator("#first-name").fill(lead.firstName);
       await this.page.locator("#last-name").fill(lead.lastName);
       await this.page.locator("#phone").fill(lead.phone);
+      await this.page.locator("#email").fill(lead.email);
       await this.page.getByRole("button", { name: "Save lead" }).click();
       await expect(this.page).toHaveURL(/\/leads/);
       await expect(this.leadLink(lead)).toBeVisible();

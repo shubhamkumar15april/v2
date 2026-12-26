@@ -1,19 +1,28 @@
 import { expect } from "@playwright/test";
 import { BasePage } from "./base.page";
 
-/** Members without an active plan (expired, frozen, no plan) and active members who stopped visiting. */
-export class InactiveMembersPage extends BasePage {
-  protected readonly path = "/members/inactive";
+const GROUPS = {
+  "All inactive members": "not_active",
+  "Plan expired": "expired",
+  Frozen: "frozen",
+  "No plan": "none",
+  "Not visiting": "not_visiting",
+  "Left the gym": "inactive",
+} as const;
 
-  async showGroup(name: "Expired" | "Frozen" | "No plan" | "Not visiting"): Promise<void> {
+/** The directory filtered to inactive members: a group in its status dropdown. */
+export class InactiveMembersPage extends BasePage {
+  protected readonly path = "/members?status=not_active";
+
+  async showGroup(name: keyof typeof GROUPS): Promise<void> {
     await this.step(`show ${name}`, async () => {
-      const tab = this.page.getByRole("tab", { name: new RegExp(`^${name}`) });
-      await tab.click();
-      await expect(tab).toHaveAttribute("aria-selected", "true");
+      const status = this.page.getByLabel("Filter by status");
+      await status.selectOption(GROUPS[name]);
+      await expect(status).toHaveValue(GROUPS[name]);
     });
   }
 
-  /** Opens Add member for the member, on the Membership step. */
+  /** Opens Enroll and pay for the member, on the Plan step. */
   async reEnroll(memberName: string): Promise<void> {
     await this.step(`re-enroll ${memberName}`, async () => {
       const row = this.page.getByRole("row").filter({ hasText: memberName });

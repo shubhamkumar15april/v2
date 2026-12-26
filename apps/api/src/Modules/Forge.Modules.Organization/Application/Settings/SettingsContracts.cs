@@ -8,7 +8,10 @@ public sealed record SettingsBranch(
     string Currency,
     string DefaultCountryCode,
     int FinancialYearStartMonth,
-    int Version);
+    int Version,
+    string? Address,
+    string? UpiVpa,
+    string? UpiPayeeName);
 
 /// <summary>A connector's status line in settings.</summary>
 public sealed record IntegrationStatus(string Name, string Status, string? Missing);

@@ -1,20 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages } from "@/shared/api/use-api-read";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
-import {
-  createAnnouncement,
-  listAnnouncements,
-  type Announcement,
-  type AnnouncementAudience,
-} from "../api/announcements";
+import { createAnnouncement, listAnnouncements, type AnnouncementAudience } from "../api/announcements";
 import { formatDateTime, formatStatus } from "@/shared/lib/format";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { wallInputToIso, zonedTimestamp } from "@/shared/lib/zoned-time";
@@ -22,13 +19,17 @@ import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function AnnouncementsScreen() {
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
+  const { user, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const timeZone = useBranchTimeZone();
   const annView = prefs.views.announcements;
   const [audienceFilterOverride, setAudienceFilterOverride] = useState<string | null>(null);
   const audienceFilter = audienceFilterOverride ?? annView.defaultFilter;
-  const [items, setItems] = useState<Announcement[]>([]);
+  const announcements = useApiPages(
+    `announcements/${annView.pageSize}`,
+    (api, cursor) => listAnnouncements(api, { limit: annView.pageSize, cursor }),
+    "Failed to load announcements.",
+  );
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [audience, setAudience] = useState<AnnouncementAudience>("all_staff");
@@ -42,31 +43,6 @@ export default function AnnouncementsScreen() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const canManage = user?.role === "owner" || user?.role === "manager";
-
-  const load = useCallback(async () => {
-    if (demo || !authenticated) return;
-    try {
-      setItems(await listAnnouncements(apiFetch));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load announcements.");
-    }
-  }, [apiFetch, authenticated, demo]);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void listAnnouncements(apiFetch)
-      .then((rows) => {
-        if (active) setItems(rows);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load announcements.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +62,7 @@ export default function AnnouncementsScreen() {
       setBody("");
       setExpiresAt("");
       setFeedback("Announcement published.");
-      await load();
+      await announcements.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to create announcement.");
     } finally {
@@ -94,10 +70,7 @@ export default function AnnouncementsScreen() {
     }
   };
 
-  const filteredItems = useMemo(() => {
-    const filtered = audienceFilter === "all" ? items : items.filter((a) => a.audience === audienceFilter);
-    return filtered.slice(0, annView.pageSize);
-  }, [annView.pageSize, audienceFilter, items]);
+  const filteredItems = announcements.items.filter((a) => audienceFilter === "all" || a.audience === audienceFilter);
 
   if (demo) {
     return (
@@ -153,7 +126,7 @@ export default function AnnouncementsScreen() {
       {canManage ? (
         <Card>
           <CardTitle className="mb-3">Post announcement</CardTitle>
-          <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-2">
+          <form onSubmit={handleCreate} className="grid gap-3 @xl:grid-cols-2">
             <div>
               <label htmlFor="ann-title" className="mb-1 block text-xs font-medium">
                 Title
@@ -164,7 +137,7 @@ export default function AnnouncementsScreen() {
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -175,14 +148,14 @@ export default function AnnouncementsScreen() {
                 id="ann-aud"
                 value={audience}
                 onChange={(e) => setAudience(e.target.value as AnnouncementAudience)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               >
                 <option value="all_staff">All staff</option>
                 <option value="trainers">Trainers only</option>
                 <option value="members">Members</option>
               </select>
             </div>
-            <div className="sm:col-span-2">
+            <div className="@xl:col-span-2">
               <label htmlFor="ann-body" className="mb-1 block text-xs font-medium">
                 Message
                 <RequiredMark />
@@ -193,7 +166,7 @@ export default function AnnouncementsScreen() {
                 required
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                className="w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -206,7 +179,7 @@ export default function AnnouncementsScreen() {
                 required
                 value={publishAt}
                 onChange={(e) => setPublishAt(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -218,10 +191,10 @@ export default function AnnouncementsScreen() {
                 type="datetime-local"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
-            <div className="sm:col-span-2">
+            <div className="@xl:col-span-2">
               <Button type="submit" disabled={submitting}>
                 {submitting ? "Publishing…" : "Publish announcement"}
               </Button>
@@ -230,27 +203,36 @@ export default function AnnouncementsScreen() {
         </Card>
       ) : null}
 
-      {filteredItems.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No active announcements match this view.</p>
-        </Card>
-      ) : (
-        <div className={annView.density === "compact" ? "space-y-2" : "space-y-3"}>
-          {filteredItems.map((a) => (
-            <Card key={a.id} className={annView.density === "compact" ? "space-y-1.5 p-3.5" : "space-y-2"}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle>{a.title}</CardTitle>
-                <StatusBadge tone="scheduled" label={formatStatus(a.audience)} />
-              </div>
-              <p className="text-sm text-[var(--color-text-primary)]">{a.body}</p>
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                Publish: {formatDateTime(a.publishAt, timeZone)}
-                {a.expiresAt ? ` · Expires: ${formatDateTime(a.expiresAt, timeZone)}` : ""}
+      <ReadSection read={announcements} label="announcements">
+        {() =>
+          filteredItems.length === 0 ? (
+            <Card>
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                {announcements.hasMore
+                  ? "None of the announcements loaded so far match this view."
+                  : "No active announcements match this view."}
               </p>
             </Card>
-          ))}
-        </div>
-      )}
+          ) : (
+            <div className={annView.density === "compact" ? "space-y-2" : "space-y-3"}>
+              {filteredItems.map((a) => (
+                <Card key={a.id} className={annView.density === "compact" ? "space-y-1.5 p-4" : "space-y-2"}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <CardTitle>{a.title}</CardTitle>
+                    <StatusBadge tone="scheduled" label={formatStatus(a.audience)} />
+                  </div>
+                  <p className="text-sm text-[var(--color-text-primary)]">{a.body}</p>
+                  <p className="text-xs text-[var(--color-text-secondary)]">
+                    Publish: {formatDateTime(a.publishAt, timeZone)}
+                    {a.expiresAt ? ` · Expires: ${formatDateTime(a.expiresAt, timeZone)}` : ""}
+                  </p>
+                </Card>
+              ))}
+            </div>
+          )
+        }
+      </ReadSection>
+      <LoadMore read={announcements} label="Load more announcements" />
     </div>
   );
 }

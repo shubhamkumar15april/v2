@@ -8,12 +8,11 @@ public sealed record SessionUser(string Id, string DisplayName, string Role, IRe
 /// <summary>A newly issued session (<c>issue()</c>).</summary>
 public sealed record IssuedSession(SessionUser User, bool MustChangePassword, string ExpiresAt, string CsrfToken);
 
-/// <summary><c>GET /session</c>.</summary>
+/// <summary><c>GET /session</c>; <paramref name="Initialized"/> is false until the first branch and Owner exist.</summary>
 public sealed record SessionState(
-    bool Authenticated, SessionUser? User, string? BranchId, string? BranchName, string? ExpiresAt, string CsrfToken, bool MustChangePassword);
-
-/// <summary><c>GET /setup/status</c>.</summary>
-public sealed record SetupStatus(bool Initialized);
+    bool Initialized, bool Authenticated, SessionUser? User, string? BranchId, string? BranchName,
+    string? BranchCurrency, string? BranchTimeZone, bool BranchClosed, string? ExpiresAt, string CsrfToken,
+    bool MustChangePassword, MfaStatus? Mfa);
 
 public sealed record SetupBranch(string Id, string Name);
 
@@ -35,7 +34,7 @@ public sealed record PasswordChanged(bool Changed, string CsrfToken);
 /// <summary><c>POST /auth/switch-branch</c>.</summary>
 public sealed record BranchSwitched(string BranchId, string BranchName, string Currency, string TimeZone);
 
-/// <summary><c>GET /auth/mfa/status</c>.</summary>
+/// <summary>The signed-in user's two-step sign-in, part of <c>GET /session</c>.</summary>
 public sealed record MfaStatus(bool MfaEnabled, string? VerifiedAt, int RemainingRecoveryCodes);
 
 /// <summary><c>POST /auth/mfa/setup</c>.</summary>
@@ -60,7 +59,8 @@ public sealed record UserRecord(
     bool AuthChangePending,
     string? AuthPasswordVersion,
     string? AuthSelfChange,
-    Instant? LockedUntil);
+    Instant? LockedUntil,
+    Instant? TemporaryPasswordExpiresAt);
 
 /// <summary>A target account of admin.ts (<c>Account</c>).</summary>
 public sealed record AccountRecord(
@@ -70,7 +70,7 @@ public sealed record AccountRecord(
 /// <summary>A row of <c>GET /users</c>.</summary>
 public sealed record UserListItem(
     string Id, string Email, string DisplayName, string Role, string Status, bool MustChangePassword, bool MfaEnabled, string? MemberId, string? TrainerId, int Version,
-    string CreatedAt, IReadOnlyList<string> BranchIds);
+    string CreatedAt, IReadOnlyList<string> BranchIds, string? TemporaryPasswordExpiresAt);
 
 public sealed record UserCursor(string CreatedAt, string Id);
 
@@ -80,7 +80,7 @@ public sealed record CreatedUser(
     string Id, string Email, string DisplayName, string Role, string Status, bool MustChangePassword, int Version, IReadOnlyList<string> BranchIds);
 
 /// <summary><c>POST /users</c>.</summary>
-public sealed record UserCreated(CreatedUser User, string TemporaryPassword);
+public sealed record UserCreated(CreatedUser User, string TemporaryPassword, string? TemporaryPasswordExpiresAt);
 
 /// <summary><c>PUT /users/{id}/branches</c>.</summary>
 public sealed record UserBranchesChanged(string Id, int Version, IReadOnlyList<string> BranchIds);
@@ -88,11 +88,8 @@ public sealed record UserBranchesChanged(string Id, int Version, IReadOnlyList<s
 /// <summary><c>PATCH /users/{id}</c>.</summary>
 public sealed record UserUpdated(string Id, string DisplayName, string Role, string Status, int Version);
 
-/// <summary><c>PUT /users/{id}/status</c>.</summary>
-public sealed record UserStatusChanged(string Id, string Status);
-
 /// <summary><c>POST /users/{id}/reset-password</c>.</summary>
-public sealed record UserPasswordReset(string Id, string TemporaryPassword, bool MustChangePassword);
+public sealed record UserPasswordReset(string Id, string TemporaryPassword, string? TemporaryPasswordExpiresAt, bool MustChangePassword);
 
 public sealed record UserSessionItem(
     string Id, string SessionId, string CreatedAt, string LastSeenAt, string IdleExpiresAt, string AbsoluteExpiresAt, string? ClientSummary);
@@ -194,15 +191,21 @@ public interface IIdentityStore
 
     Task ReplaceBranchesAsync(string userId, IReadOnlyList<string> branchIds, CancellationToken ct);
 
-    Task UpdateProfileAsync(string userId, string displayName, string role, string securityStamp, CancellationToken ct);
+    /// <summary>Setting a status (even the same one) also rotates the security stamp and clears a sign-in lock.</summary>
+    /// <summary>Whether the trainer can be assigned members and classes; follows the trainer's login.</summary>
+    Task SetTrainerStatusAsync(string trainerId, string status, CancellationToken ct);
 
-    Task SetStatusAsync(string userId, string status, string securityStamp, CancellationToken ct);
+    Task UpdateProfileAsync(
+        string userId, string displayName, string role, string securityStamp, string status, bool statusGiven, CancellationToken ct);
 
     Task BeginPasswordResetAsync(string userId, string operation, CancellationToken ct);
 
     Task<bool> PasswordResetPendingAsync(string userId, string operation, CancellationToken ct);
 
     Task CompletePasswordResetAsync(string userId, string operation, CancellationToken ct);
+
+    /// <summary>Starts the 72 hours a temporary password works; null while the database has no column for it.</summary>
+    Task<Instant?> StartTemporaryPasswordAsync(string userId, CancellationToken ct);
 
     Task<IReadOnlyList<UserSessionItem>> SessionsAsync(string userId, CancellationToken ct);
 

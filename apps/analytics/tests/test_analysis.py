@@ -63,8 +63,15 @@ def test_owner_totals_include_branches_with_no_rows(repo):
 
 
 def test_monthly_trends_group_by_month_with_fill_rate(repo):
-    months = analysis.monthly_trends(repo.daily(("br_a",), date(2026, 1, 1), date(2027, 1, 31)))
+    window = (("br_a",), date(2026, 1, 1), date(2027, 1, 31))
+    months = analysis.monthly_trends(repo.daily(*window), repo.payment_methods(*window))
     assert [m["month"] for m in months] == ["2026-12", "2027-01"]
+    assert months[0]["paymentMethods"] == [
+        {"method": "=upi", "amountMinor": 40_000},
+        {"method": "cash", "amountMinor": 110_000},
+    ]
+    assert sum(m["amountMinor"] for m in months[0]["paymentMethods"]) == months[0]["grossPaymentsMinor"]
+    assert months[1]["paymentMethods"] == []
     assert months[0]["netCashCollectedMinor"] == 140_000
     assert months[0]["averageActiveMembers"] == 41
     assert months[0]["classFillRate"] == 0.75

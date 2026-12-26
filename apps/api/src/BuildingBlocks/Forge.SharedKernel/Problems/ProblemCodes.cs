@@ -14,6 +14,7 @@ public static class ProblemCodes
     public const string RateLimitExceeded = "rate-limit-exceeded";
     public const string CsrfValidationFailed = "csrf-validation-failed";
     public const string PasswordChangeRequired = "password-change-required";
+    public const string TemporaryPasswordExpired = "temporary-password-expired";
     public const string MethodOverrideForbidden = "method-override-forbidden";
     public const string MethodNotAllowed = "method-not-allowed";
     public const string InvalidPath = "invalid-path";
@@ -24,6 +25,11 @@ public static class ProblemCodes
     public const string AuthUnavailable = "auth-unavailable";
     public const string StepUpRequired = "step-up-required";
     public const string MfaStepUpRequired = "mfa-step-up-required";
+    public const string BranchChanged = "branch-changed";
+    public const string BranchClosed = "branch-closed";
+    public const string InvalidApiKey = "invalid-api-key";
+    public const string OperationNotPublic = "operation-not-public";
+    public const string InsufficientScope = "insufficient-scope";
 
     /// <summary>Base URI of the problem <c>type</c> member. Kept byte-identical with the TypeScript BFF.</summary>
     public const string TypeBaseUri = "https://forge.invalid/problems/";

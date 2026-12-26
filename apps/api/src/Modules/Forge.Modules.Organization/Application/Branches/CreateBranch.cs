@@ -30,7 +30,7 @@ public sealed class CreateBranch(
             async ct =>
             {
                 await store.LockAsync("forge-branch-names", ct).ConfigureAwait(false);
-                if (await store.BranchNameTakenAsync(values.Name, ct).ConfigureAwait(false))
+                if (await store.BranchNameTakenAsync(values.Name, exceptId: null, ct).ConfigureAwait(false))
                 {
                     throw Problem.Conflict("A branch with this name already exists.");
                 }

@@ -23,11 +23,16 @@ public sealed class ForgeAccess
 
     public bool IsPublic => Policy == Policies.Public;
 
+    /// <summary>For a program with an API key and nobody else.</summary>
+    public bool IsApiKey => Policy == Policies.ApiKey;
+
     public static readonly ForgeAccess Public = new(Policies.Public, null);
     public static readonly ForgeAccess Session = new(Policies.Session, null);
+    public static readonly ForgeAccess ApiKey = new(Policies.ApiKey, null);
     public static readonly ForgeAccess Owners = new(Policies.Owners, SharedKernel.Common.Roles.Owners);
     public static readonly ForgeAccess Management = new(Policies.Management, SharedKernel.Common.Roles.Management);
     public static readonly ForgeAccess Desk = new(Policies.Desk, SharedKernel.Common.Roles.Desk);
+    public static readonly ForgeAccess Payers = new(Policies.Payers, SharedKernel.Common.Roles.Payers);
     public static readonly ForgeAccess Staff = new(Policies.Staff, SharedKernel.Common.Roles.Staff);
 
     /// <summary>
@@ -47,9 +52,11 @@ public static class Policies
 {
     public const string Public = "forge:public";
     public const string Session = "forge:session";
+    public const string ApiKey = "forge:api-key";
     public const string Owners = "forge:owners";
     public const string Management = "forge:management";
     public const string Desk = "forge:desk";
+    public const string Payers = "forge:payers";
     public const string Staff = "forge:staff";
     public const string Deny = "forge:deny";
 
@@ -57,9 +64,11 @@ public static class Policies
     {
         ArgumentNullException.ThrowIfNull(options);
         options.AddPolicy(Session, p => p.RequireAuthenticatedUser());
+        options.AddPolicy(ApiKey, p => p.RequireAuthenticatedUser());
         options.AddPolicy(Owners, p => p.RequireAuthenticatedUser().RequireRole(Roles.Owners));
         options.AddPolicy(Management, p => p.RequireAuthenticatedUser().RequireRole(Roles.Management));
         options.AddPolicy(Desk, p => p.RequireAuthenticatedUser().RequireRole(Roles.Desk));
+        options.AddPolicy(Payers, p => p.RequireAuthenticatedUser().RequireRole(Roles.Payers));
         options.AddPolicy(Staff, p => p.RequireAuthenticatedUser().RequireRole(Roles.Staff));
         options.AddPolicy(Deny, p => p.RequireAuthenticatedUser().RequireAssertion(_ => false));
     }

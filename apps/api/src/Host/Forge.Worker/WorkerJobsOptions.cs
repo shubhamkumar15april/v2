@@ -13,7 +13,7 @@ public sealed class WorkerJobsOptions
     public DashboardOptionsSection Dashboard { get; set; } = new();
 
     /// <summary>
-    /// Module recurring tasks by job id (<c>forge-reminder-dispatch</c>, <c>forge-auth-erasure</c>). Each is off until
+    /// Module recurring tasks by job id (<c>forge-reminder-dispatch</c>, <c>forge-punch-fetch</c>, <c>forge-auto-renew</c>, <c>forge-refund-check</c>, <c>forge-auth-erasure</c>). Each is off until
     /// enabled; a disabled task is removed from Hangfire at start-up.
     /// </summary>
     public Dictionary<string, RecurringTaskOptions> Recurring { get; set; } = new(StringComparer.Ordinal);

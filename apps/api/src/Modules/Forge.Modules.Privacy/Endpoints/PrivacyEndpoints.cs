@@ -12,8 +12,8 @@ internal static class PrivacyEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/retention/due", async (ListRetentionDue useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(ct).ConfigureAwait(false)))
+        api.MapGet("/retention/due", async (HttpRequest request, ListRetentionDue useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("ListRetentionDue", "Members whose assessments are due for retention deletion.");
 
         api.MapPost("/retention/legal-holds", async (HttpRequest request, CreateLegalHold useCase, CancellationToken ct) =>

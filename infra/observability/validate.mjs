@@ -14,6 +14,13 @@ const read = (file) => {
   }
 };
 
+/** Names that Prometheus never stores, so the query would match nothing and its alert would stay silent. */
+const checkQuery = (where, expr = "") => {
+  if (/[{,(]\s*job\s*(=|!|,|\))/.test(expr))
+    errors.push(`${where}: "job" is the service's own label in Prometheus; a Forge job is in "job_name"`);
+  if (/_unixtime\b(?!_)/.test(expr)) errors.push(`${where}: a metric in seconds ends in "_seconds"`);
+};
+
 for (const name of readdirSync(path.join(here, "dashboards"))) {
   const file = `dashboards/${name}`;
   const d = read(path.join(here, file));
@@ -23,6 +30,7 @@ for (const name of readdirSync(path.join(here, "dashboards"))) {
   for (const p of d.panels ?? []) {
     if (!p.targets?.length || p.targets.some((t) => !t.expr || !t.refId))
       errors.push(`${file}: panel "${p.title}" needs targets with refId and expr`);
+    for (const t of p.targets ?? []) checkQuery(`${file}: panel "${p.title}"`, t.expr);
   }
   if (new Set((d.panels ?? []).map((p) => p.id)).size !== (d.panels ?? []).length)
     errors.push(`${file}: duplicate panel ids`);
@@ -40,6 +48,7 @@ for (const name of readdirSync(path.join(here, "alerts"))) {
     const refs = new Set((rule.data ?? []).map((d) => d.refId));
     if (!rule.title || !rule.for || !refs.has(rule.condition))
       errors.push(`${file}: rule ${rule.uid} needs title, for and a condition that names a data refId`);
+    for (const d of rule.data ?? []) checkQuery(`${file}: rule ${rule.uid}`, d.model?.expr);
     if (!rule.annotations?.summary) errors.push(`${file}: rule ${rule.uid} needs an annotations.summary`);
   }
 }

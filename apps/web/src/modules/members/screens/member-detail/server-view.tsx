@@ -1,41 +1,60 @@
 "use client";
 
+// Server-mode member profile. Laid out like the other detail pages: header, an at-a-glance row, then cards that
+// each do one job (membership, trainer, history), with the owner's delete/anonymise in a separate danger zone.
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CreditCard } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
-import { Card, CardTitle } from "@/shared/ui/card";
+import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
-import {
-  getInvoice,
-  PaidInvoiceReceiptCard,
-  recordPayment,
-  type GeneratedInvoiceDocument,
-  type GeneratedInvoiceLine,
-} from "@/modules/billing";
-import { enrollBiometricMember, removeBiometricMapping, resyncBiometricMapping } from "@/modules/biometrics";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
+import { listInvoices, minorFromAmountInput, recordPayment, type PayableInvoice } from "@/modules/billing";
 import { cancelMembership, freezeMembership, renewMembership, resumeMembership } from "@/modules/memberships";
+import type { DerivedMemberStatus } from "@/demo/types";
+import type { PersonDetails } from "@/shared/lib/person-details";
+import { formatMoneyMinor } from "@/shared/lib/format";
+import { majorAmountRule } from "@/shared/lib/money";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { dayInZone } from "@/shared/lib/zoned-time";
+import { ApiProblemError, useSession, type ApiFetch } from "@/shared/auth/session-context";
 import {
-  anonymizeMember,
   assignMemberTrainer,
-  deleteMember,
-  getMemberDeleteCheck,
   getMemberWorkspace,
   memberExportUrl,
+  transferMember,
   updateMember,
   updateMessagingConsent,
 } from "../../api/members";
+import type { MemberSuspension } from "../../api/standing";
 import { MemberStatusBadge } from "../../components/member-status-badge";
 import { MembershipControls, SuspensionControls } from "./standing-controls";
-import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
-import type { DemoPayment, DerivedMemberStatus } from "@/demo/types";
-import { addDaysIso, formatMoneyMinor, formatDate } from "@/shared/lib/format";
-import { ApiProblemError, useSession, type ApiFetch } from "@/shared/auth/session-context";
-import { RequiredMark } from "@/shared/ui/required-mark";
-
-// Server-mode member detail view, moved out of app/(operations)/members/[id]/page.tsx (now members/view) unchanged (RefactoringRoadmap R12).
+import { ProfileCard } from "./edit-profile-card";
+import { DangerZoneCard } from "./danger-zone-card";
+import {
+  BiometricCard,
+  ConsentCard,
+  type MemberBioDevice,
+  type MemberBioMapping,
+  type MessagingConsent,
+} from "./server-side-cards";
+import { currentMembership } from "./member-detail-model";
+import { AutoRenewStatus, LeftGymControls, PlannedFreezeNotice } from "./membership-parts";
+import {
+  BookingsCard,
+  CancelMembershipAction,
+  CancelMembershipDialog,
+  CheckInsCard,
+  FeedbackNotice,
+  FreezeForm,
+  MemberAtAGlance,
+  MemberPaymentPanel,
+  MembershipHeading,
+  TrainerCard,
+  type Feedback,
+} from "./shared";
+import { TransferMemberControls } from "./transfer-member";
+import { memberSubtitle } from "../../lib/contact-details";
 
 interface ServerMemberProfile {
   id: string;
@@ -45,6 +64,8 @@ interface ServerMemberProfile {
   phone: string | null;
   email: string | null;
   notes: string | null;
+  /** Null while the database can't store them yet. */
+  details: PersonDetails | null;
   allowDuplicatePhone?: boolean;
   duplicatePhoneReason?: string | null;
   status: string;
@@ -60,6 +81,8 @@ interface ServerMemberProfile {
     endDate: string;
     planName?: string;
     versionNo?: number;
+    autoRenew: boolean;
+    freeze: { status: string; startDate: string; plannedResumeDate: string } | null;
   }[];
   trainerHistory: {
     id: string;
@@ -70,6 +93,8 @@ interface ServerMemberProfile {
   }[];
   recentAttendance: { id: string; checkedInAt: string; gymDay: string; source: string }[];
   upcomingBookings: { id: string; classId: string; className: string; startsAt: string; status: string }[];
+  suspensions: MemberSuspension[] | null;
+  messagingConsent: MessagingConsent;
 }
 
 interface ServerPlanOption {
@@ -85,108 +110,52 @@ interface ServerTrainerOption {
   status: string;
 }
 
-interface MemberBioMapping {
-  id: string;
-  deviceSerial: string;
-  deviceName: string | null;
-  externalUserId: string;
-  syncStatus: string;
-  accessTo: string | null;
-  lastError: string | null;
-}
-
-interface MemberBioDevice {
-  id: string;
-  serialNumber: string;
-  deviceName: string;
-  revokedAt: string | null;
-}
-
-/** The workspace read, narrowed to the shape this view renders (the member is always present on success). */
-async function loadWorkspace(apiFetch: ApiFetch, id: string): Promise<MemberWorkspaceResponse> {
-  return (await getMemberWorkspace(apiFetch, id)) as MemberWorkspaceResponse;
-}
-
 interface MemberWorkspaceResponse {
   member: ServerMemberProfile;
   trainers: { items: ServerTrainerOption[] } | null;
   plans: { items: ServerPlanOption[] } | null;
-  messagingConsent: { smsOptIn: boolean; whatsappOptIn: boolean; emailOptIn: boolean } | null;
   biometrics: { connector: { enabled: boolean } | null; devices: MemberBioDevice[] } | null;
   biometricMappings: { items: MemberBioMapping[] } | null;
-  unavailable: string[];
 }
 
-interface MemberDeleteCheck {
-  eligibleForHardDelete: boolean;
-  eligibleForAnonymize: boolean;
-  hasLegalHold: boolean;
-  activeMembershipCount: number;
-  membershipCount: number;
-  invoiceCount: number;
-  paymentCount: number;
-  refundCount: number;
-  attendanceCount: number;
-  biometricMappingCount: number;
-  hasLinkedPortalAccount: boolean;
-  ownerMfaEnabled: boolean;
-  blockers: string[];
-  version: number;
+/** The page's one read, narrowed to the shape this view renders (the member is always present on success). */
+async function loadWorkspace(apiFetch: ApiFetch, id: string): Promise<MemberWorkspaceResponse> {
+  return (await getMemberWorkspace(apiFetch, id)) as MemberWorkspaceResponse;
 }
+
+const problemText = (err: unknown, fallback: string) => (err instanceof ApiProblemError ? err.message : fallback);
 
 export function ServerMemberDetailView({ id }: { id: string }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const enrolledParam = searchParams.get("enrolled") === "1";
   const invoiceIdParam = searchParams.get("invoiceId");
-  const { user, branchId, branchName, authenticated, apiFetch } = useSession();
+  const { user, branchId, authenticated, apiFetch } = useSession();
+  const today = dayInZone(new Date(), useBranchTimeZone());
   const [profile, setProfile] = useState<ServerMemberProfile | null>(null);
   const [plans, setPlans] = useState<ServerPlanOption[]>([]);
+  const [trainers, setTrainers] = useState<ServerTrainerOption[]>([]);
+  const [renewPlanVersionId, setRenewPlanVersionId] = useState("");
   const [renewDiscountMajor, setRenewDiscountMajor] = useState("");
   const [renewDiscountReason, setRenewDiscountReason] = useState("");
-  const [trainers, setTrainers] = useState<ServerTrainerOption[]>([]);
   const [freezeOpen, setFreezeOpen] = useState(false);
-  const [freezeStart, setFreezeStart] = useState(() => new Date().toISOString().slice(0, 10));
-  const [freezeResume, setFreezeResume] = useState(() => addDaysIso(new Date().toISOString().slice(0, 10), 7));
-  const [freezeReason, setFreezeReason] = useState("");
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
-  const [privacyActionMode, setPrivacyActionMode] = useState<"closed" | "delete" | "anonymize">("closed");
-  const [deleteCheck, setDeleteCheck] = useState<MemberDeleteCheck | null>(null);
-  const [deleteCheckLoading, setDeleteCheckLoading] = useState(false);
-  const [privacyConfirmInput, setPrivacyConfirmInput] = useState("");
-  const [privacyReason, setPrivacyReason] = useState("");
-  const [ownerPassword, setOwnerPassword] = useState("");
-  const [ownerTotp, setOwnerTotp] = useState("");
-  const [renewPlanVersionId, setRenewPlanVersionId] = useState("");
-  const [selectedTrainerId, setSelectedTrainerId] = useState("");
   const [bioEnabled, setBioEnabled] = useState(false);
   const [bioDevices, setBioDevices] = useState<MemberBioDevice[]>([]);
   const [bioMappings, setBioMappings] = useState<MemberBioMapping[]>([]);
-  const [bioTargetSerial, setBioTargetSerial] = useState("");
-  const [consent, setConsent] = useState<{ smsOptIn: boolean; whatsappOptIn: boolean; emailOptIn: boolean } | null>(
-    null,
-  );
-  const [editOpen, setEditOpen] = useState(false);
-  const [editFirstName, setEditFirstName] = useState("");
-  const [editLastName, setEditLastName] = useState("");
-  const [editPhone, setEditPhone] = useState("");
-  const [editEmail, setEditEmail] = useState("");
-  const [editNotes, setEditNotes] = useState("");
-  const [editAllowDuplicate, setEditAllowDuplicate] = useState(false);
-  const [editDuplicateReason, setEditDuplicateReason] = useState("");
+  const [consent, setConsent] = useState<MessagingConsent | null>(null);
+  const editMode = useEditMode();
   const [busyAction, setBusyAction] = useState(false);
-  const [payBoxOpen, setPayBoxOpen] = useState(false);
-  const [payMajor, setPayMajor] = useState("0");
-  const [payMethod, setPayMethod] = useState<DemoPayment["method"]>("upi_manual");
-  const [payReference, setPayReference] = useState("");
-  const [paidInvoiceDoc, setPaidInvoiceDoc] = useState<GeneratedInvoiceDocument | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [payOpen, setPayOpen] = useState(false);
+  const [openInvoices, setOpenInvoices] = useState<PayableInvoice[] | null>(null);
+  const [payPrefillMinor, setPayPrefillMinor] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const isManagement = user?.role === "owner" || user?.role === "manager";
   const isDesk = isManagement || user?.role === "reception";
 
-  // One request for the whole screen (GET /members/{id}/workspace). Feeds the caller's role may not read,
+  // One request for the whole screen (GET /members/{id}?include=…). Feeds the caller's role may not read,
   // or that failed, come back null and keep their previous/empty state, as the separate calls used to.
   const applyWorkspace = useCallback(
     (ws: MemberWorkspaceResponse, refresh: boolean) => {
@@ -197,14 +166,11 @@ export function ServerMemberDetailView({ id }: { id: string }) {
       setPlans(planItems);
       const latestVer = planItems.find((p) => p.active)?.versions.at(-1);
       if (latestVer) setRenewPlanVersionId((prev) => (refresh ? prev || latestVer.id : latestVer.id));
-      if (ws.messagingConsent) setConsent(ws.messagingConsent);
+      setConsent(ws.member.messagingConsent);
       if (!isManagement) return;
-      const devices = ws.biometrics?.devices ?? [];
-      const activeDevs = devices.filter((d) => !d.revokedAt);
       setBioEnabled(Boolean(ws.biometrics?.connector?.enabled));
-      setBioDevices(activeDevs);
+      setBioDevices((ws.biometrics?.devices ?? []).filter((d) => !d.revokedAt));
       setBioMappings(ws.biometricMappings?.items ?? []);
-      if (activeDevs.length > 0) setBioTargetSerial((prev) => prev || activeDevs[0]!.serialNumber);
     },
     [isDesk, isManagement],
   );
@@ -213,7 +179,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     try {
       applyWorkspace(await loadWorkspace(apiFetch, id), true);
     } catch (err) {
-      setLoadError(err instanceof ApiProblemError ? err.message : "Failed to load member profile.");
+      setLoadError(problemText(err, "Failed to load member profile."));
     }
   }, [apiFetch, applyWorkspace, id]);
 
@@ -225,16 +191,35 @@ export function ServerMemberDetailView({ id }: { id: string }) {
         if (active) applyWorkspace(data, false);
       })
       .catch((err) => {
-        if (active) setLoadError(err instanceof ApiProblemError ? err.message : "Member not found.");
+        if (active) setLoadError(problemText(err, "Member not found."));
       });
     return () => {
       active = false;
     };
   }, [apiFetch, applyWorkspace, authenticated, branchId, id]);
 
+  useEffect(() => {
+    if (!payOpen || !isDesk) return;
+    let active = true;
+    listInvoices(apiFetch, { memberId: id, status: "outstanding", limit: 20 })
+      .then((page) => {
+        if (!active) return;
+        // The invoice the desk came for first, then the oldest.
+        const rank = (invoiceId: string) => (invoiceId === invoiceIdParam ? 0 : 1);
+        setOpenInvoices([...page.items].sort((a, b) => rank(a.id) - rank(b.id) || a.dueDate.localeCompare(b.dueDate)));
+      })
+      .catch(() => {
+        // Pay online then says there is no invoice; the other methods still work.
+        if (active) setOpenInvoices([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiFetch, id, invoiceIdParam, isDesk, payOpen]);
+
   if (loadError) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Member not found" backHref="/members" />
         <Card>
           <p role="alert" className="text-sm text-[var(--color-danger-text)]">
@@ -247,7 +232,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
 
   if (!profile) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Member profile" backHref="/members" />
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">Loading member profile...</p>
@@ -256,35 +241,34 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     );
   }
 
-  const currentMs =
-    profile.memberships.find((m) => m.status === "active" || m.status === "frozen" || m.status === "scheduled") ??
-    profile.memberships[0] ??
-    null;
-
+  const currentMs = currentMembership(profile.memberships);
+  const live = currentMs && currentMs.status !== "cancelled" && currentMs.status !== "expired";
+  const anonymized = profile.status === "anonymized";
+  // Edit mode opens everything that changes the record itself; payments, renewals and freezes never need it.
+  const editing = isDesk && !anonymized && editMode.on;
+  const plannedFreeze =
+    currentMs?.status === "active" && currentMs.freeze?.status === "scheduled" ? currentMs.freeze : null;
   const activeTrainerEntry = profile.trainerHistory.find((a) => !a.assignedTo);
-  const currentTrainer = trainers.find((t) => t.id === activeTrainerEntry?.trainerId) ?? null;
-
-  const openEditProfile = () => {
-    setEditFirstName(profile.firstName);
-    setEditLastName(profile.lastName);
-    setEditPhone(profile.phone ?? "");
-    setEditEmail(profile.email ?? "");
-    setEditNotes(profile.notes ?? "");
-    setEditAllowDuplicate(Boolean(profile.allowDuplicatePhone));
-    setEditDuplicateReason(profile.duplicatePhoneReason ?? "");
-    setEditOpen((v) => !v);
-  };
+  const trainerName = (entry: { trainerId: string; trainerName?: string | null }) =>
+    trainers.find((t) => t.id === entry.trainerId)?.name ?? entry.trainerName ?? entry.trainerId;
+  const seesMoney = user?.role !== "trainer" && typeof profile.outstandingMinor === "number";
+  const planOptions = plans
+    .filter((p) => p.active && p.versions.length > 0)
+    .flatMap((p) => {
+      const v = p.versions.at(-1);
+      return v ? [{ id: v.id, label: `${p.name} (${formatMoneyMinor(v.priceMinor, v.currency)})` }] : [];
+    });
+  const discountMinor = minorFromAmountInput(renewDiscountMajor, profile.currency);
 
   const runAction = async (fn: () => Promise<string>) => {
     if (busyAction) return;
     setBusyAction(true);
     setFeedback(null);
     try {
-      const msg = await fn();
-      setFeedback(msg);
+      setFeedback({ tone: "success", text: await fn() });
       await loadProfile();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Action failed.");
+      setFeedback({ tone: "error", text: problemText(err, "Action failed.") });
     } finally {
       setBusyAction(false);
     }
@@ -294,16 +278,12 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={`${profile.firstName} ${profile.lastName}`}
-        subtitle={`${profile.memberCode} · ${profile.phone ?? "No phone"} · ${profile.email ?? "No email"}`}
+        subtitle={memberSubtitle(profile, user?.role)}
         breadcrumbs={[{ label: "Members", href: "/members" }, { label: `${profile.firstName} ${profile.lastName}` }]}
         status={<MemberStatusBadge status={profile.accessStatus} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {isDesk && profile.status !== "anonymized" ? (
-              <Button type="button" variant="secondary" disabled={busyAction} onClick={openEditProfile}>
-                {editOpen ? "Close edit" : "Edit profile"}
-              </Button>
-            ) : null}
+            {isDesk && !anonymized ? <EditModeSwitch mode={editMode} disabled={busyAction} /> : null}
             {isDesk ? (
               <Button asChild variant="secondary">
                 <Link href={`/members/history?id=${profile.id}`}>History</Link>
@@ -320,465 +300,190 @@ export function ServerMemberDetailView({ id }: { id: string }) {
         }
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <MemberAtAGlance
+        membership={currentMs}
+        today={today}
+        outstandingMinor={seesMoney ? (profile.outstandingMinor ?? 0) : null}
+        unallocatedMinor={profile.unallocatedMinor ?? null}
+        currency={profile.currency}
+        lastVisit={profile.recentAttendance[0]?.gymDay ?? null}
+        visitCount={profile.recentAttendance.length}
+        trainerName={activeTrainerEntry ? trainerName(activeTrainerEntry) : null}
+      />
 
-      {paidInvoiceDoc ? (
-        <PaidInvoiceReceiptCard doc={paidInvoiceDoc} onDismiss={() => setPaidInvoiceDoc(null)} />
-      ) : null}
+      <FeedbackNotice feedback={feedback} />
 
-      {isDesk && (profile.outstandingMinor ?? 0) > 0 && !paidInvoiceDoc ? (
-        <Card className="no-print space-y-4 border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)]/25">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold tracking-wider text-[var(--color-accent-text)] uppercase">
-                {enrolledParam ? "Enrollment Confirmed · Payment Pending" : "Outstanding Balance Due"}
-              </p>
-              <p className="mt-0.5 text-sm font-semibold text-[var(--color-text-primary)]">
-                Amount payable:{" "}
-                <span className="tabular-nums text-[var(--color-accent-text)]">
-                  {formatMoneyMinor(profile.outstandingMinor ?? 0, profile.currency)}
-                </span>
-              </p>
-            </div>
-            {!payBoxOpen && (profile.outstandingMinor ?? 0) > 0 ? (
-              <Button
-                type="button"
-                disabled={busyAction}
-                onClick={() => {
-                  setPayMajor(((profile.outstandingMinor ?? 0) / 100).toFixed(2).replace(/\.00$/, ""));
-                  setPayBoxOpen(true);
-                }}
-              >
-                <CreditCard className="h-4 w-4" aria-hidden="true" />
-                <span>Pay now</span>
-              </Button>
-            ) : null}
-          </div>
-
-          {payBoxOpen ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const amountMinor = Math.round(Number(payMajor || "0") * 100);
-                if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
-                  setFeedback("Enter a positive payment amount.");
-                  return;
-                }
-                void runAction(async () => {
-                  const data = await recordPayment(apiFetch, {
-                    memberId: profile.id,
-                    amountMinor,
-                    currency: profile.currency,
-                    method: payMethod,
-                    externalReference: payReference.trim() || null,
-                  });
-
-                  const resolvedInvoiceId = invoiceIdParam ?? data.allocations?.[0]?.invoiceId ?? null;
-                  type FetchedInvoicePayload = {
-                    id: string;
-                    number: string;
-                    status: string;
-                    issueDate: string;
-                    dueDate: string;
-                    totalMinor: number;
-                    allocatedMinor: number;
-                    outstandingMinor: number;
-                    lines: GeneratedInvoiceLine[];
-                  };
-                  let invDetail: FetchedInvoicePayload | null = null;
-                  if (resolvedInvoiceId) {
-                    try {
-                      invDetail = await getInvoice(apiFetch, resolvedInvoiceId);
-                    } catch {
-                      // Fallback to payment summary
-                    }
-                  }
-
-                  setPaidInvoiceDoc({
-                    invoiceId: invDetail?.id ?? resolvedInvoiceId,
-                    invoiceNumber: invDetail?.number ?? null,
-                    invoiceStatus: invDetail?.status ?? "paid",
-                    issueDate: invDetail?.issueDate ?? null,
-                    dueDate: invDetail?.dueDate ?? null,
-                    totalMinor: invDetail?.totalMinor ?? data.payment.amountMinor,
-                    allocatedMinor: invDetail?.allocatedMinor ?? data.payment.netAllocatedMinor,
-                    outstandingMinor: invDetail?.outstandingMinor ?? 0,
-                    lines: invDetail?.lines,
-                    receiptNumber: `RCPT-${data.payment.id.slice(-6).toUpperCase()}`,
-                    paymentId: data.payment.id,
-                    branchName: branchName || "Forge Branch",
-                    memberName: `${profile.firstName} ${profile.lastName}`.trim(),
-                    memberCode: profile.memberCode,
-                    amountPaidMinor: data.payment.amountMinor,
-                    netAllocatedMinor: data.payment.netAllocatedMinor,
-                    unallocatedMinor: data.payment.unallocatedMinor,
-                    currency: data.payment.currency,
-                    method: data.payment.method,
-                    reference: payReference.trim() || null,
-                    issuedAt: new Date().toISOString(),
-                  });
-                  setPayBoxOpen(false);
-                  setPayReference("");
-                  return "Payment completed and paid invoice generated below.";
-                });
-              }}
-              className="grid gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4 sm:grid-cols-4"
-            >
-              <div>
-                <label htmlFor="prof-pay-amt" className="mb-1 block text-xs font-medium">
-                  Amount ({profile.currency})
-                </label>
-                <input
-                  id="prof-pay-amt"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={payMajor}
-                  onChange={(e) => setPayMajor(e.target.value)}
-                  className="min-h-10 w-full rounded border border-[var(--color-border)] px-2.5 text-sm tabular-nums"
-                />
-              </div>
-              <div>
-                <label htmlFor="prof-pay-method" className="mb-1 block text-xs font-medium">
-                  Method
-                </label>
-                <select
-                  id="prof-pay-method"
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value as DemoPayment["method"])}
-                  className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 text-sm"
-                >
-                  <option value="upi_manual">UPI</option>
-                  <option value="cash">Cash</option>
-                  <option value="card_manual">Card (POS)</option>
-                  <option value="bank_transfer">Bank transfer</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="prof-pay-ref" className="mb-1 block text-xs font-medium">
-                  Reference / UTR
-                </label>
-                <input
-                  id="prof-pay-ref"
-                  placeholder="Optional UTR/Slip #"
-                  value={payReference}
-                  onChange={(e) => setPayReference(e.target.value)}
-                  className="min-h-10 w-full rounded border border-[var(--color-border)] px-2.5 text-sm"
-                />
-              </div>
-              <div className="flex items-end gap-2">
-                <Button type="submit" disabled={busyAction} className="flex-1">
-                  {busyAction ? "Paying..." : "Confirm & generate invoice"}
-                </Button>
-                <Button type="button" variant="secondary" disabled={busyAction} onClick={() => setPayBoxOpen(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {editOpen && isDesk && profile.status !== "anonymized" ? (
-        <Card>
-          <CardTitle className="mb-3">Edit member profile</CardTitle>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void runAction(async () => {
-                await updateMember(apiFetch, profile.id, profile.version, {
-                  firstName: editFirstName.trim(),
-                  lastName: editLastName.trim(),
-                  phone: editPhone.trim() || null,
-                  email: editEmail.trim() || null,
-                  notes: editNotes.trim() || null,
-                  ...(user?.role === "owner"
-                    ? {
-                        allowDuplicatePhone: editAllowDuplicate,
-                        duplicatePhoneReason: editAllowDuplicate ? editDuplicateReason.trim() : null,
-                      }
-                    : {}),
-                });
-                setEditOpen(false);
-                return "Member profile updated.";
+      {isDesk && seesMoney ? (
+        <MemberPaymentPanel
+          outstandingMinor={profile.outstandingMinor ?? 0}
+          currency={profile.currency}
+          memberCode={profile.memberCode}
+          enrolled={enrolledParam}
+          open={payOpen}
+          onOpenChange={(open) => {
+            setPayOpen(open);
+            if (!open) {
+              setPayPrefillMinor(null);
+              setOpenInvoices(null);
+            }
+          }}
+          prefillMinor={payPrefillMinor}
+          invoices={openInvoices}
+          onPaidOnline={() => {
+            setFeedback(null);
+            void loadProfile();
+          }}
+          onRecord={async ({ amountMinor, method, externalReference }) => {
+            try {
+              const data = await recordPayment(apiFetch, {
+                memberId: profile.id,
+                amountMinor,
+                currency: profile.currency,
+                method,
+                externalReference,
               });
-            }}
-            className="space-y-3"
-          >
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label htmlFor="edit-first-name" className="mb-1 block text-xs font-medium">
-                  First name
-                  <RequiredMark />
-                </label>
-                <input
-                  id="edit-first-name"
-                  required
-                  value={editFirstName}
-                  onChange={(e) => setEditFirstName(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-                />
-              </div>
-              <div>
-                <label htmlFor="edit-last-name" className="mb-1 block text-xs font-medium">
-                  Last name
-                  <RequiredMark />
-                </label>
-                <input
-                  id="edit-last-name"
-                  required
-                  value={editLastName}
-                  onChange={(e) => setEditLastName(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-                />
-              </div>
-              <div>
-                <label htmlFor="edit-phone" className="mb-1 block text-xs font-medium">
-                  Mobile number
-                  <RequiredMark />
-                </label>
-                <input
-                  id="edit-phone"
-                  type="tel"
-                  required
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  placeholder="+919000000099"
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-                />
-              </div>
-              <div>
-                <label htmlFor="edit-email" className="mb-1 block text-xs font-medium">
-                  Email
-                  <RequiredMark />
-                </label>
-                <input
-                  id="edit-email"
-                  type="email"
-                  required
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                  placeholder="member@example.com"
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-                />
-              </div>
-            </div>
-            <div>
-              <label htmlFor="edit-notes" className="mb-1 block text-xs font-medium">
-                Notes
-              </label>
-              <textarea
-                id="edit-notes"
-                rows={2}
-                value={editNotes}
-                onChange={(e) => setEditNotes(e.target.value)}
-                className="w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5 text-sm text-[var(--color-text-primary)]"
-              />
-            </div>
-            {user?.role === "owner" ? (
-              <div className="space-y-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-xs">
-                <label className="inline-flex items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={editAllowDuplicate}
-                    onChange={(e) => setEditAllowDuplicate(e.target.checked)}
-                  />
-                  <span>Owner override: allow duplicate branch phone number</span>
-                </label>
-                {editAllowDuplicate ? (
-                  <input
-                    aria-label="Duplicate phone override reason"
-                    required
-                    placeholder="Required reason..."
-                    value={editDuplicateReason}
-                    onChange={(e) => setEditDuplicateReason(e.target.value)}
-                    className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 text-sm"
-                  />
-                ) : null}
-              </div>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={busyAction}>
-                {busyAction ? "Saving..." : "Save changes"}
-              </Button>
-              <Button type="button" variant="secondary" disabled={busyAction} onClick={() => setEditOpen(false)}>
-                Cancel
-              </Button>
-            </div>
-          </form>
-        </Card>
+              setFeedback(null);
+              await loadProfile();
+              return {
+                paymentId: data.payment.id,
+                amountMinor: data.payment.amountMinor,
+                currency: data.payment.currency,
+                method: data.payment.method,
+                invoiceId: data.allocations[0]?.invoiceId ?? invoiceIdParam,
+                unallocatedMinor: data.payment.unallocatedMinor,
+              };
+            } catch (err) {
+              return problemText(err, "Payment failed.");
+            }
+          }}
+        />
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="space-y-3 lg:col-span-2">
-          <div className="flex items-center justify-between">
-            <CardTitle>Membership</CardTitle>
-            {currentMs ? (
-              <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
-                {currentMs.planName ? `${currentMs.planName} · ` : ""}
-                {formatDate(currentMs.startDate)} to {formatDate(currentMs.endDate)} ({currentMs.status})
-              </span>
-            ) : null}
-          </div>
+      {isDesk && !anonymized ? (
+        <ProfileCard
+          mode={editMode}
+          profile={profile}
+          today={today}
+          isOwner={user?.role === "owner"}
+          busy={busyAction}
+          onSave={(values) =>
+            void runAction(async () => {
+              await updateMember(apiFetch, profile.id, profile.version, values);
+              editMode.finish();
+              return "Member profile updated.";
+            })
+          }
+        />
+      ) : null}
 
-          {isDesk ? (
-            currentMs ? (
-              <div className="flex flex-wrap gap-2">
-                {currentMs.status === "active" ? (
-                  <Button type="button" variant="secondary" onClick={() => setFreezeOpen((v) => !v)}>
-                    Freeze membership
-                  </Button>
-                ) : null}
-                {currentMs.status === "frozen" ? (
-                  <Button
-                    type="button"
-                    onClick={() =>
-                      void runAction(async () => {
-                        await resumeMembership(apiFetch, currentMs.id, "Staff resume");
-                        return "Membership resumed.";
-                      })
-                    }
-                  >
-                    Resume now
-                  </Button>
-                ) : null}
-                {isManagement && currentMs.status !== "cancelled" && currentMs.status !== "expired" ? (
-                  <Button type="button" variant="danger" onClick={() => setCancelConfirmOpen(true)}>
-                    Cancel membership
-                  </Button>
-                ) : null}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <p className="text-sm text-[var(--color-text-secondary)]">No membership on record.</p>
-                <Button asChild>
-                  <Link href={`/members/new?memberId=${encodeURIComponent(profile.id)}`}>Enroll in plan</Link>
+      <div className="grid gap-6 @3xl:grid-cols-3">
+        <Card id="membership" className="space-y-4 @3xl:col-span-2">
+          <MembershipHeading membership={currentMs} />
+
+          {isDesk && !anonymized ? (
+            <div className="flex flex-wrap gap-2">
+              {currentMs?.status === "active" && !plannedFreeze ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={busyAction}
+                  onClick={() => setFreezeOpen((v) => !v)}
+                >
+                  {freezeOpen ? "Close freeze" : "Freeze"}
                 </Button>
-              </div>
-            )
+              ) : null}
+              {currentMs?.status === "frozen" ? (
+                <Button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() =>
+                    void runAction(async () => {
+                      await resumeMembership(apiFetch, currentMs.id);
+                      return "Membership resumed.";
+                    })
+                  }
+                >
+                  Resume now
+                </Button>
+              ) : null}
+              {!currentMs || currentMs.status === "cancelled" ? (
+                <Button asChild>
+                  <Link href={`/members/new?memberId=${encodeURIComponent(profile.id)}`}>
+                    {currentMs ? "Start a new plan" : "Enroll in plan"}
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!currentMs ? <p className="text-sm text-[var(--color-text-secondary)]">No membership on record.</p> : null}
+
+          {currentMs && plannedFreeze ? (
+            <PlannedFreezeNotice
+              freeze={plannedFreeze}
+              busy={busyAction}
+              onCallOff={
+                isDesk
+                  ? () =>
+                      void runAction(async () => {
+                        await resumeMembership(apiFetch, currentMs.id);
+                        return "Planned freeze called off.";
+                      })
+                  : undefined
+              }
+            />
           ) : null}
 
           {freezeOpen && currentMs ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
+            <FreezeForm
+              today={today}
+              busy={busyAction}
+              onCancel={() => setFreezeOpen(false)}
+              onSubmit={(values) =>
                 void runAction(async () => {
-                  await freezeMembership(apiFetch, currentMs.id, {
-                    startDate: freezeStart,
-                    plannedResumeDate: freezeResume,
-                    reason: freezeReason,
-                  });
+                  await freezeMembership(apiFetch, currentMs.id, values);
                   setFreezeOpen(false);
-                  return "Membership frozen.";
-                });
-              }}
-              className="space-y-3 rounded-md bg-[var(--color-bg-subtle)] p-4"
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label htmlFor="frz-start" className="mb-1 block text-xs font-medium">
-                    Start date
-                  </label>
-                  <input
-                    id="frz-start"
-                    type="date"
-                    required
-                    value={freezeStart}
-                    onChange={(e) => setFreezeStart(e.target.value)}
-                    className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 text-sm text-[var(--color-text-primary)]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="frz-resume" className="mb-1 block text-xs font-medium">
-                    Planned resume date
-                  </label>
-                  <input
-                    id="frz-resume"
-                    type="date"
-                    required
-                    min={freezeStart}
-                    value={freezeResume}
-                    onChange={(e) => setFreezeResume(e.target.value)}
-                    className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 text-sm text-[var(--color-text-primary)]"
-                  />
-                </div>
-              </div>
-              <div>
-                <label htmlFor="frz-reason" className="mb-1 block text-xs font-medium">
-                  Reason
-                  <RequiredMark />
-                </label>
-                <input
-                  id="frz-reason"
-                  required
-                  value={freezeReason}
-                  onChange={(e) => setFreezeReason(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 text-sm text-[var(--color-text-primary)]"
-                />
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="submit">Confirm freeze</Button>
-                <Button type="button" variant="secondary" onClick={() => setFreezeOpen(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </form>
+                  return values.startDate > today ? "Freeze planned." : "Membership frozen.";
+                })
+              }
+            />
           ) : null}
 
-          {currentMs && (currentMs.status === "active" || currentMs.status === "expired") ? (
-            <div id="renew" className="border-t border-[var(--color-border)] pt-3">
-              <p className="mb-2 text-xs font-semibold uppercase text-[var(--color-text-secondary)]">Quick renew</p>
+          {isDesk && currentMs && (currentMs.status === "active" || currentMs.status === "expired") ? (
+            <div id="renew" className="space-y-2 border-t border-[var(--color-border)] pt-3">
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Renew</p>
               <div className="flex flex-wrap gap-2">
                 <select
                   aria-label="Renewal plan"
                   value={renewPlanVersionId}
                   onChange={(e) => setRenewPlanVersionId(e.target.value)}
-                  className="min-h-11 min-w-0 max-w-full flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
+                  className="field max-w-full min-w-0 flex-1"
                 >
-                  {plans.filter((p) => p.active && p.versions.length > 0).length === 0 ? (
-                    <option value="">No active plans</option>
-                  ) : null}
-                  {plans
-                    .filter((p) => p.active && p.versions.length > 0)
-                    .map((p) => {
-                      const v = p.versions.at(-1);
-                      if (!v) return null;
-                      return (
-                        <option key={v.id} value={v.id}>
-                          {p.name} ({formatMoneyMinor(v.priceMinor, v.currency)})
-                        </option>
-                      );
-                    })}
+                  {planOptions.length === 0 ? <option value="">No active plans</option> : null}
+                  {planOptions.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
                 </select>
                 {isManagement ? (
                   <>
                     <input
                       aria-label="Renewal discount"
                       placeholder="Discount (optional)"
-                      type="number"
-                      min="0"
-                      step="0.01"
+                      inputMode="decimal"
                       value={renewDiscountMajor}
                       onChange={(e) => setRenewDiscountMajor(e.target.value)}
-                      className="min-h-11 w-36 rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
+                      className="field w-36"
                     />
-                    {Number(renewDiscountMajor || "0") > 0 ? (
+                    {discountMinor !== null ? (
                       <input
                         aria-label="Renewal discount reason"
                         placeholder="Discount reason"
                         maxLength={200}
                         value={renewDiscountReason}
                         onChange={(e) => setRenewDiscountReason(e.target.value)}
-                        className="min-h-11 w-48 rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
+                        className="field w-48"
                       />
                     ) : null}
                   </>
@@ -786,23 +491,33 @@ export function ServerMemberDetailView({ id }: { id: string }) {
                 <Button
                   type="button"
                   disabled={!renewPlanVersionId || busyAction}
-                  onClick={() =>
+                  onClick={() => {
+                    if (renewDiscountMajor.trim() && discountMinor === null) {
+                      setFeedback({
+                        tone: "error",
+                        text: `Enter the discount as ${majorAmountRule(profile.currency)}.`,
+                      });
+                      return;
+                    }
                     void runAction(async () => {
-                      const renewDiscountMinor = Math.round(Number(renewDiscountMajor || "0") * 100);
                       const data = await renewMembership(
                         apiFetch,
                         currentMs.id,
                         renewPlanVersionId,
                         null,
-                        renewDiscountMinor > 0
-                          ? { discountMinor: renewDiscountMinor, discountReason: renewDiscountReason.trim() }
-                          : null,
+                        discountMinor !== null ? { discountMinor, discountReason: renewDiscountReason.trim() } : null,
                       );
                       setRenewDiscountMajor("");
                       setRenewDiscountReason("");
-                      return `Renewed! Created invoice ${data.invoice.number} (status: open).`;
-                    })
-                  }
+                      // Renewal raises an open invoice: open the payment form on its amount so the desk collects in one go.
+                      if (data.invoice.totalMinor > 0) {
+                        setPayPrefillMinor(data.invoice.totalMinor);
+                        setPayOpen(true);
+                        return `Renewed. Invoice ${data.invoice.number} is open: collect payment above, or later from Billing.`;
+                      }
+                      return `Renewed. Invoice ${data.invoice.number} raised.`;
+                    });
+                  }}
                 >
                   Renew membership
                 </Button>
@@ -811,551 +526,131 @@ export function ServerMemberDetailView({ id }: { id: string }) {
           ) : null}
 
           {isDesk && currentMs && (currentMs.status === "active" || currentMs.status === "frozen") ? (
-            <MembershipControls
-              membershipId={currentMs.id}
-              busy={busyAction}
-              run={runAction}
-              planVersions={plans
-                .filter((p) => p.active && p.versions.length > 0)
-                .flatMap((p) => {
-                  const v = p.versions.at(-1);
-                  return v ? [{ id: v.id, label: `${p.name} (${formatMoneyMinor(v.priceMinor, v.currency)})` }] : [];
-                })}
+            editing ? (
+              <MembershipControls
+                membershipId={currentMs.id}
+                autoRenew={currentMs.autoRenew}
+                busy={busyAction}
+                run={runAction}
+                planVersions={planOptions}
+              />
+            ) : (
+              <AutoRenewStatus on={currentMs.autoRenew} />
+            )
+          ) : null}
+
+          {isDesk ? (
+            <SuspensionControls
+              memberId={profile.id}
+              suspensions={profile.suspensions ?? []}
+              anonymized={anonymized}
+              editing={editing}
+              onChanged={loadProfile}
             />
           ) : null}
 
-          {isDesk ? <SuspensionControls memberId={profile.id} anonymized={profile.status === "anonymized"} /> : null}
+          {editing && isManagement && !live ? (
+            <LeftGymControls
+              left={profile.status === "inactive"}
+              busy={busyAction}
+              onChange={(status) =>
+                void runAction(async () => {
+                  await updateMember(apiFetch, profile.id, profile.version, { status });
+                  return status === "inactive" ? "Marked as left the gym." : "Member brought back.";
+                })
+              }
+            />
+          ) : null}
 
-          {user?.role === "owner" && profile.status !== "anonymized" ? (
-            <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="danger"
-                  onClick={() => {
-                    const nextMode = privacyActionMode === "delete" ? "closed" : "delete";
-                    setPrivacyActionMode(nextMode);
-                    setPrivacyConfirmInput("");
-                    setOwnerPassword("");
-                    setOwnerTotp("");
-                    if (nextMode !== "closed") {
-                      setDeleteCheckLoading(true);
-                      void getMemberDeleteCheck(apiFetch, profile.id)
-                        .then((data) => {
-                          setDeleteCheck(data);
-                          if (!data.eligibleForHardDelete) {
-                            setPrivacyActionMode("anonymize");
-                          }
-                        })
-                        .catch((err) => {
-                          setFeedback(
-                            err instanceof ApiProblemError ? err.message : "Failed to run deletion pre-checks.",
-                          );
-                        })
-                        .finally(() => setDeleteCheckLoading(false));
-                    }
-                  }}
-                >
-                  {privacyActionMode === "closed" ? "Owner Delete / Privacy Action" : "Close Owner Verification"}
-                </Button>
-              </div>
+          {editing && user?.role === "owner" && profile.status === "active" ? (
+            <TransferMemberControls
+              memberName={`${profile.firstName} ${profile.lastName}`}
+              busy={busyAction}
+              onTransfer={(input) =>
+                runAction(async () => {
+                  const moved = await transferMember(apiFetch, profile.id, input);
+                  return `Moved to ${moved.branchName}. Their member ID there is ${moved.memberCode}.`;
+                })
+              }
+            />
+          ) : null}
 
-              {privacyActionMode !== "closed" ? (
-                <div className="space-y-3 rounded-xl border border-[var(--color-danger)]/40 bg-[var(--color-danger-bg)] p-4 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-semibold text-[var(--color-danger-text)]">
-                      Owner Verification &amp; Pre-Deletion Validation
-                    </p>
-                    {deleteCheck ? (
-                      <div className="flex gap-1.5">
-                        {deleteCheck.eligibleForHardDelete ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPrivacyActionMode("delete");
-                              setPrivacyConfirmInput("");
-                            }}
-                            className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                              privacyActionMode === "delete"
-                                ? "bg-[var(--color-danger)] text-white"
-                                : "border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)]"
-                            }`}
-                          >
-                            Permanent Delete
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPrivacyActionMode("anonymize");
-                            setPrivacyConfirmInput("");
-                          }}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
-                            privacyActionMode === "anonymize"
-                              ? "bg-[var(--color-danger)] text-white"
-                              : "border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)]"
-                          }`}
-                        >
-                          Anonymize PII
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {deleteCheckLoading ? (
-                    <p className="text-[var(--color-text-secondary)]">
-                      Checking ledger, memberships, attendance, and legal holds...
-                    </p>
-                  ) : deleteCheck ? (
-                    <div className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-[var(--color-text-primary)]">
-                      <div className="grid gap-1.5 sm:grid-cols-3">
-                        <span>
-                          Legal holds: <strong>{deleteCheck.hasLegalHold ? "ACTIVE" : "None"}</strong>
-                        </span>
-                        <span>
-                          Memberships: <strong>{deleteCheck.membershipCount}</strong>
-                        </span>
-                        <span>
-                          Invoices: <strong>{deleteCheck.invoiceCount}</strong>
-                        </span>
-                        <span>
-                          Payments/Refunds: <strong>{deleteCheck.paymentCount + deleteCheck.refundCount}</strong>
-                        </span>
-                        <span>
-                          Attendance logs: <strong>{deleteCheck.attendanceCount}</strong>
-                        </span>
-                        <span>
-                          Biometric links: <strong>{deleteCheck.biometricMappingCount}</strong>
-                        </span>
-                      </div>
-                      {deleteCheck.blockers.length > 0 ? (
-                        <div className="rounded-md bg-[var(--color-bg-subtle)] p-2 text-[var(--color-text-secondary)]">
-                          <p className="font-semibold text-[var(--color-text-primary)]">
-                            Permanent deletion is blocked to preserve double-entry ledgers:
-                          </p>
-                          <ul className="mt-1 list-disc pl-4">
-                            {deleteCheck.blockers.map((b) => (
-                              <li key={b}>{b}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : (
-                        <p className="font-medium text-[var(--color-success-text)]">
-                          Pre-checks passed: member has no financial, membership, attendance, or legal-hold blockers and
-                          may be permanently deleted.
-                        </p>
-                      )}
-                    </div>
-                  ) : null}
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const expectedToken =
-                        privacyActionMode === "delete"
-                          ? `DELETE ${profile.memberCode}`
-                          : `ANONYMIZE ${profile.memberCode}`;
-                      if (privacyConfirmInput !== expectedToken) {
-                        setFeedback(`Confirmation text must match exactly: ${expectedToken}`);
-                        return;
-                      }
-                      if (privacyReason.trim().length < 10) {
-                        setFeedback("Verification reason must be at least 10 characters.");
-                        return;
-                      }
-                      void runAction(async () => {
-                        if (privacyActionMode === "delete") {
-                          await deleteMember(apiFetch, profile.id, deleteCheck?.version ?? profile.version, {
-                            reason: privacyReason.trim(),
-                            confirmationText: privacyConfirmInput,
-                            currentPassword: ownerPassword,
-                            ...(ownerTotp.trim() ? { totpCode: ownerTotp.trim() } : {}),
-                          });
-                          setPrivacyActionMode("closed");
-                          router.push("/members");
-                          return `Member ${profile.memberCode} permanently deleted after Owner verification.`;
-                        }
-                        await anonymizeMember(apiFetch, profile.id, {
-                          reason: privacyReason.trim(),
-                          currentPassword: ownerPassword,
-                          ...(ownerTotp.trim() ? { totpCode: ownerTotp.trim() } : {}),
-                        });
-                        setPrivacyActionMode("closed");
-                        return "Personal details are removed; payment and attendance history is kept.";
-                      });
-                    }}
-                    className="space-y-2.5"
-                  >
-                    <p className="text-[var(--color-danger-text)]">
-                      {privacyActionMode === "delete"
-                        ? "Irreversible hard delete: permanently removes this unbilled member profile, portal access, and biometric links, while writing an immutable tombstone."
-                        : "Irreversible anonymization: scrubs personal details and blocks future check-ins while preserving audited ledger history."}
-                    </p>
-                    <input
-                      aria-label={privacyActionMode === "delete" ? "Deletion reason" : "Anonymize reason"}
-                      required
-                      minLength={10}
-                      placeholder={
-                        privacyActionMode === "delete"
-                          ? "Reason for permanent deletion (min 10 chars)..."
-                          : "Approved deletion/anonymization reason (min 10 chars)..."
-                      }
-                      value={privacyReason}
-                      onChange={(e) => setPrivacyReason(e.target.value)}
-                      className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 text-sm text-[var(--color-text-primary)]"
-                    />
-                    <input
-                      aria-label={privacyActionMode === "delete" ? "Delete confirmation" : "Anonymize confirmation"}
-                      required
-                      placeholder={`Type ${privacyActionMode === "delete" ? "DELETE" : "ANONYMIZE"} ${profile.memberCode}`}
-                      value={privacyConfirmInput}
-                      onChange={(e) => setPrivacyConfirmInput(e.target.value)}
-                      className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 font-mono text-sm text-[var(--color-text-primary)]"
-                    />
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      <input
-                        type="password"
-                        aria-label="Owner current password"
-                        required
-                        autoComplete="current-password"
-                        placeholder="Owner current password"
-                        value={ownerPassword}
-                        onChange={(e) => setOwnerPassword(e.target.value)}
-                        className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 text-sm text-[var(--color-text-primary)]"
-                      />
-                      <input
-                        aria-label="Owner MFA TOTP code"
-                        inputMode="numeric"
-                        maxLength={12}
-                        required={Boolean(deleteCheck?.ownerMfaEnabled)}
-                        placeholder={
-                          deleteCheck?.ownerMfaEnabled
-                            ? "6-digit authenticator code"
-                            : "Authenticator code (if MFA enabled)"
-                        }
-                        value={ownerTotp}
-                        onChange={(e) => setOwnerTotp(e.target.value)}
-                        className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 font-mono text-sm text-[var(--color-text-primary)]"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="submit"
-                        variant="danger"
-                        disabled={
-                          busyAction ||
-                          (privacyActionMode === "delete" && !deleteCheck?.eligibleForHardDelete) ||
-                          (privacyActionMode === "anonymize" && Boolean(deleteCheck?.hasLegalHold))
-                        }
-                      >
-                        {privacyActionMode === "delete" ? "Confirm permanent delete" : "Confirm anonymization"}
-                      </Button>
-                      <Button type="button" variant="secondary" onClick={() => setPrivacyActionMode("closed")}>
-                        Cancel
-                      </Button>
-                    </div>
-                  </form>
-                </div>
-              ) : null}
-            </div>
+          {editing && isManagement && currentMs && live ? (
+            <CancelMembershipAction disabled={busyAction} onClick={() => setCancelConfirmOpen(true)} />
           ) : null}
         </Card>
 
-        <div className="space-y-4">
-          {user?.role !== "trainer" && typeof profile.outstandingMinor === "number" ? (
-            <Card>
-              <CardTitle>Balances</CardTitle>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between">
-                  <dt className="text-[var(--color-text-secondary)]">Outstanding</dt>
-                  <dd className="tabular-nums font-semibold text-[var(--color-danger-text)]">
-                    {formatMoneyMinor(profile.outstandingMinor ?? 0, profile.currency)}
-                  </dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-[var(--color-text-secondary)]">Unallocated credit</dt>
-                  <dd className="tabular-nums font-semibold text-[var(--color-success-text)]">
-                    {formatMoneyMinor(profile.unallocatedMinor ?? 0, profile.currency)}
-                  </dd>
-                </div>
-              </dl>
-            </Card>
-          ) : null}
-
-          <Card>
-            <CardTitle>Trainer assignment</CardTitle>
-            <p className="mt-1 text-sm">
-              Current: <strong>{currentTrainer?.name ?? "Unassigned"}</strong>
-            </p>
-            {isDesk ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <select
-                  aria-label="Assign trainer"
-                  value={selectedTrainerId}
-                  onChange={(e) => setSelectedTrainerId(e.target.value)}
-                  className="min-h-11 min-w-0 flex-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 text-sm text-[var(--color-text-primary)]"
-                >
-                  <option value="">Select trainer...</option>
-                  {trainers
-                    .filter((t) => t.status === "active")
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                </select>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!selectedTrainerId || busyAction}
-                  onClick={() => {
-                    if (!selectedTrainerId) return;
-                    void runAction(async () => {
-                      await assignMemberTrainer(apiFetch, profile.id, selectedTrainerId);
-                      return "Trainer assigned.";
-                    });
-                  }}
-                >
-                  Assign
-                </Button>
-              </div>
-            ) : null}
-            {profile.trainerHistory.length > 0 ? (
-              <ul className="mt-3 space-y-1 text-xs text-[var(--color-text-secondary)]">
-                {profile.trainerHistory.map((a) => {
-                  const t = trainers.find((tr) => tr.id === a.trainerId);
-                  return (
-                    <li key={a.id}>
-                      {t?.name ?? a.trainerName ?? a.trainerId}: {a.assignedFrom} → {a.assignedTo ?? "Present"}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : null}
-          </Card>
-        </div>
+        <TrainerCard
+          currentName={activeTrainerEntry ? trainerName(activeTrainerEntry) : null}
+          options={trainers.filter((t) => t.status === "active")}
+          history={profile.trainerHistory.map((a) => ({
+            id: a.id,
+            name: trainerName(a),
+            assignedFrom: a.assignedFrom,
+            assignedTo: a.assignedTo,
+          }))}
+          canAssign={editing}
+          busy={busyAction}
+          onAssign={(trainerId) =>
+            void runAction(async () => {
+              await assignMemberTrainer(apiFetch, profile.id, profile.version, trainerId);
+              return "Trainer assigned.";
+            })
+          }
+        />
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardTitle>Last 10 check-ins</CardTitle>
-          {profile.recentAttendance.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No check-ins recorded.</p>
-          ) : (
-            <ul className="mt-3 space-y-1.5 text-sm">
-              {profile.recentAttendance.map((a) => (
-                <li key={a.id} className="flex justify-between border-b border-[var(--color-border)] pb-1.5">
-                  <span className="tabular-nums">{formatDate(a.gymDay)}</span>
-                  <span className="text-xs text-[var(--color-text-secondary)]">{a.source}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card>
-          <CardTitle>Upcoming class bookings</CardTitle>
-          {profile.upcomingBookings.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No active bookings.</p>
-          ) : (
-            <ul className="mt-3 space-y-1.5 text-sm">
-              {profile.upcomingBookings.map((b) => (
-                <li key={b.id} className="flex justify-between border-b border-[var(--color-border)] pb-1.5">
-                  <Link
-                    href={`/classes/view?id=${b.classId}`}
-                    className="text-[var(--color-accent-text)] hover:underline"
-                  >
-                    {b.className}
-                  </Link>
-                  <span className="text-xs uppercase">{b.status}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+      <div className="grid gap-6 @3xl:grid-cols-2">
+        <CheckInsCard items={profile.recentAttendance} />
+        <BookingsCard items={profile.upcomingBookings} />
       </div>
 
       {isDesk && consent ? (
-        <Card className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>Notification consent (SMS / WhatsApp / email)</CardTitle>
-              <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                Reminder jobs respect per-channel opt-in consent before dispatching.
-              </p>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                void runAction(async () => {
-                  await updateMessagingConsent(apiFetch, profile.id, { ...consent, source: "member_profile" });
-                  return "Updated notification opt-in preferences.";
-                })
-              }
-            >
-              Save preferences
-            </Button>
-          </div>
-          <div className="flex flex-wrap gap-5 text-xs">
-            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={consent.smsOptIn}
-                onChange={(e) => setConsent((c) => (c ? { ...c, smsOptIn: e.target.checked } : c))}
-              />
-              <span>SMS Opt-In</span>
-            </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={consent.whatsappOptIn}
-                onChange={(e) => setConsent((c) => (c ? { ...c, whatsappOptIn: e.target.checked } : c))}
-              />
-              <span>WhatsApp Opt-In</span>
-            </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 font-medium">
-              <input
-                type="checkbox"
-                checked={consent.emailOptIn}
-                onChange={(e) => setConsent((c) => (c ? { ...c, emailOptIn: e.target.checked } : c))}
-              />
-              <span>Email Opt-In</span>
-            </label>
-          </div>
-        </Card>
+        <ConsentCard
+          key={JSON.stringify(consent)}
+          initial={consent}
+          busy={busyAction}
+          editing={editing}
+          onSave={(next) =>
+            void runAction(async () => {
+              await updateMessagingConsent(apiFetch, profile.id, { ...next, source: "member_profile" });
+              return "Updated notification opt-in preferences.";
+            })
+          }
+        />
       ) : null}
 
       {isManagement && bioEnabled ? (
-        <Card className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>Biometric access terminals (TimeWatch iDMS)</CardTitle>
-              <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-                Manage hardware access sync for {profile.memberCode}. Validity windows follow active membership dates.
-              </p>
-            </div>
-            <Link
-              href="/settings/integrations"
-              className="text-xs font-medium text-[var(--color-accent-text)] hover:underline"
-            >
-              Integration settings →
-            </Link>
-          </div>
-
-          {bioMappings.length > 0 ? (
-            <ul className="space-y-2 text-xs">
-              {bioMappings.map((mp) => (
-                <li
-                  key={mp.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-[var(--color-text-primary)]">
-                        {mp.deviceName ?? mp.deviceSerial}
-                      </span>
-                      <StatusBadge
-                        tone={mp.syncStatus === "synced" ? "active" : mp.syncStatus === "failed" ? "danger" : "warning"}
-                        label={mp.syncStatus}
-                      />
-                    </div>
-                    <p className="mt-0.5 text-[var(--color-text-secondary)]">
-                      UserID: <span className="font-mono">{mp.externalUserId}</span>
-                      {mp.accessTo ? ` · Valid thru ${mp.accessTo.slice(0, 10)}` : " · Suspended"}
-                      {mp.lastError ? ` · ${mp.lastError}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await resyncBiometricMapping(apiFetch, mp.id);
-                          return `Re-synced ${mp.deviceSerial}.`;
-                        })
-                      }
-                    >
-                      Re-sync
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="danger"
-                      onClick={() =>
-                        void runAction(async () => {
-                          await removeBiometricMapping(apiFetch, mp.id);
-                          return `Removed from ${mp.deviceSerial}.`;
-                        })
-                      }
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-xs text-[var(--color-text-secondary)]">Not enrolled on any biometric terminal yet.</p>
-          )}
-
-          {bioDevices.length > 0 ? (
-            <div className="flex flex-wrap items-end gap-2 pt-1">
-              <div className="min-w-52 flex-1">
-                <label htmlFor="mem-bio-serial" className="mb-1 block text-xs font-medium">
-                  Enroll on terminal
-                </label>
-                <select
-                  id="mem-bio-serial"
-                  value={bioTargetSerial}
-                  onChange={(e) => setBioTargetSerial(e.target.value)}
-                  className="min-h-10 w-full rounded border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-2 text-xs"
-                >
-                  {bioDevices.map((d) => (
-                    <option key={d.id} value={d.serialNumber}>
-                      {d.deviceName} ({d.serialNumber})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() =>
-                  void runAction(async () => {
-                    await enrollBiometricMember(apiFetch, {
-                      memberId: profile.id,
-                      serial: bioTargetSerial,
-                      externalUserId: profile.memberCode,
-                    });
-                    return `Synced biometric access to ${bioTargetSerial}.`;
-                  })
-                }
-              >
-                Enroll / Sync
-              </Button>
-            </div>
-          ) : null}
-        </Card>
+        <BiometricCard
+          key={bioDevices.map((d) => d.id).join(",")}
+          apiFetch={apiFetch}
+          memberId={profile.id}
+          memberCode={profile.memberCode}
+          mappings={bioMappings}
+          devices={bioDevices}
+          editing={editing}
+          run={runAction}
+        />
       ) : null}
 
-      {currentMs ? (
-        <ConfirmDialog
-          open={cancelConfirmOpen}
-          onOpenChange={setCancelConfirmOpen}
-          title="Cancel membership"
-          description={`Cancel ${profile.firstName} ${profile.lastName}'s membership immediately?`}
-          consequence="Status becomes cancelled immediately. No automatic refund is issued."
-          confirmLabel="Cancel membership"
-          onConfirm={async () => {
+      {editing && user?.role === "owner" ? (
+        <DangerZoneCard
+          apiFetch={apiFetch}
+          profile={profile}
+          busy={busyAction}
+          run={runAction}
+          onError={(text) => setFeedback({ tone: "error", text })}
+          onDeleted={() => router.push("/members")}
+        />
+      ) : null}
+
+      {currentMs && cancelConfirmOpen ? (
+        <CancelMembershipDialog
+          memberName={`${profile.firstName} ${profile.lastName}`}
+          onClose={() => setCancelConfirmOpen(false)}
+          onConfirm={async (reason) => {
             await runAction(async () => {
-              await cancelMembership(apiFetch, currentMs.id, {
-                effectiveDate: null,
-                reason: "Staff cancelled immediately",
-              });
+              await cancelMembership(apiFetch, currentMs.id, { effectiveDate: null, reason });
               setCancelConfirmOpen(false);
               return "Membership cancelled (no automatic refund).";
             });

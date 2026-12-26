@@ -13,6 +13,11 @@ const noServer = {
   group: ["@/server", "@/server/*"],
   message: "UI code must not import the BFF server code; call the API through @/shared/api.",
 };
+// Browser code never talks to Supabase itself: tables and accounts are reached through /api/v1 only.
+const noSupabase = {
+  group: ["@supabase/*", "supabase"],
+  message: "UI code must not use Supabase; call the API through @/shared/api.",
+};
 
 // Naming conventions: camelCase values, PascalCase types and React components, UPPER_CASE constants.
 // Object properties are not checked: they mirror JSON contracts and database columns.
@@ -41,15 +46,25 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   namingConvention,
-  { files: ["src/app/**/*.{ts,tsx}"], ignores: ["src/app/api/**"], ...restrict([noDeepModuleImports, noServer]) },
+  {
+    files: ["src/app/**/*.{ts,tsx}"],
+    ignores: ["src/app/api/**"],
+    ...restrict([noDeepModuleImports, noServer, noSupabase]),
+  },
   {
     files: ["src/modules/**/*.{ts,tsx}"],
-    ...restrict([noDeepModuleImports, noServer, { group: ["@/app/*"], message: "Modules must not import routes." }]),
+    ...restrict([
+      noDeepModuleImports,
+      noServer,
+      noSupabase,
+      { group: ["@/app/*"], message: "Modules must not import routes." },
+    ]),
   },
   {
     files: ["src/shared/**/*.{ts,tsx}", "src/demo/**/*.{ts,tsx}", "src/generated/**/*.{ts,tsx}"],
     ...restrict([
       noServer,
+      noSupabase,
       {
         group: ["@/modules", "@/modules/*", "@/app/*"],
         message: "shared/, demo/ and generated/ sit below modules and routes.",

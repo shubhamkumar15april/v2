@@ -15,6 +15,12 @@ public sealed class ForgeCookies(IOptions<ForgeOptions> options, IHostEnvironmen
     public const string Csrf = "forge_csrf";
     public const string AccessToken = "forge_access";
 
+    /// <summary>
+    /// Lifetime of the Supabase session cookies. <c>@supabase/ssr</c> defaults to 400 days; they hold a refresh token,
+    /// so they may not outlive the Forge session (<c>authCookieMaxAge</c> in platform/supabase-auth.ts).
+    /// </summary>
+    public TimeSpan AuthCookieMaxAge => TimeSpan.FromHours(options.Value.Session.AbsoluteHours);
+
     /// <summary>Appends a cookie; <paramref name="maxAge"/> of zero deletes it, null makes it a session cookie.</summary>
     public void Write(HttpContext context, string name, string value, TimeSpan? maxAge = null)
     {

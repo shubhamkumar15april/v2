@@ -14,14 +14,17 @@ const buttonVariants = cva(
       variant: {
         primary: "bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:bg-[var(--color-accent-hover)]",
         secondary:
-          "border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]",
+          "border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)]",
         danger: "bg-[var(--color-danger-solid)] text-[var(--color-danger-ink)] hover:opacity-90",
+        // For opening a destructive step from a row or a header; the solid red one is the step's own confirm button.
+        dangerOutline:
+          "border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-danger-text)] hover:border-[var(--color-danger)]/50 hover:bg-[var(--color-danger-bg)]",
         ghost:
           "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]",
       },
       size: {
         default: "min-h-11 px-4 py-2 text-sm",
-        sm: "min-h-11 sm:min-h-9 px-3 py-1.5 text-xs",
+        sm: "min-h-11 sm:min-h-9 px-3 py-1.5 text-xs whitespace-nowrap",
       },
     },
     defaultVariants: {

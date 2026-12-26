@@ -14,7 +14,7 @@ public sealed class CreateTrainer(ICurrentSession currentSession, IUnitOfWork un
         return unitOfWork.InTransactionAsync(
             async ct =>
             {
-                var trainer = TrainerInput.Apply(input, null, ForgeId.New("tr"));
+                var trainer = TrainerInput.Read(input, ForgeId.New("tr"));
                 await store.InsertAsync(trainer, session.BranchId, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                 await audit.WriteAsync("trainer.created", "trainer", trainer.Id, cancellationToken: ct).ConfigureAwait(false);
                 return trainer;

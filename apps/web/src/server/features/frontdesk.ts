@@ -1,10 +1,10 @@
 // Front-desk workflows added from the workflow specification (docs/audit/WORKFLOWS.md, round 8):
 // WF-26 check-out and occupancy, WF-13/14 member suspension and reactivation.
-import { branch } from "./branches";
+import type { Branch } from "./branches";
 import { desk, management } from "../domain/access";
-import { json, optional, queryKeys, string } from "../api/input";
+import { json, optional, string, type Data } from "../api/input";
 import { audit } from "../services/audit";
-import { conflict, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../api/problem";
 import { identify, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
@@ -12,15 +12,25 @@ import { insert } from "../platform/postgres";
 import { member } from "./members";
 import { syncMemberBiometricsBestEffort } from "./biometrics";
 import { openSuspension } from "../services/suspensions";
+import { tableReady } from "../services/table-ready";
+
+/**
+ * Whether 20261221000300_operational_workflows.sql is applied. Until it is, the attendance log and check-in keep working;
+ * only check-out and who is inside are unavailable.
+ */
+const checkOutsReady = (context: Context) => tableReady(context, "forge.attendance_checkouts");
 
 async function checkOut(context: Context) {
   const a = identify(context);
   const row = await context.db.transaction(async () => {
+    // No FOR UPDATE: forge_runtime cannot update attendance (append-only), and a row lock needs that right. The
+    // primary key of attendance_checkouts keeps a second check-out from being recorded.
     const attendance = await context.db.one<{ id: string; member_id: string; checked_in_at: Date }>(
-      "SELECT id,member_id,checked_in_at FROM forge.attendance WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+      "SELECT id,member_id,checked_in_at FROM forge.attendance WHERE id=$1 AND branch_id=$2",
       [context.params.id, a.branchId],
     );
     if (!attendance) missing("Check-in not found.");
+    if (!(await checkOutsReady(context))) conflict("Check-out needs the latest database update first.");
     const now = new Date();
     if (now <= attendance.checked_in_at) conflict("Check-out must be after the check-in time.");
     const inserted = await context.db.rows<{ checked_out_at: Date }>(
@@ -40,9 +50,9 @@ async function checkOut(context: Context) {
   return row;
 }
 
-async function occupancy(context: Context) {
-  queryKeys(context, []);
-  const b = await branch(context);
+/** Who is in the gym now; null while the database cannot record check-outs, because "inside" is then not known. */
+export async function occupancy(context: Context, b: Branch) {
+  if (!(await checkOutsReady(context))) return null;
   const today = gymDay(b.timeZone);
   const totals = await context.db.one<{ checkedIn: number; inside: number }>(
     `SELECT count(*)::int AS "checkedIn",
@@ -62,22 +72,8 @@ async function occupancy(context: Context) {
   return { gymDay: today, checkedIn: totals?.checkedIn ?? 0, inside: totals?.inside ?? 0, present };
 }
 
-async function suspensions(context: Context) {
-  queryKeys(context, []);
+async function suspend(context: Context, input: Data) {
   const a = identify(context);
-  const m = await member(context);
-  const items = await context.db.rows(
-    `SELECT id,reason,suspended_at AS "suspendedAt",suspended_by AS "suspendedBy",lifted_at AS "liftedAt",
-       lifted_by AS "liftedBy",lift_note AS "liftNote"
-     FROM forge.member_suspensions WHERE branch_id=$1 AND member_id=$2 ORDER BY suspended_at DESC,id LIMIT 50`,
-    [a.branchId, m.id],
-  );
-  return { memberId: m.id, suspended: items.some((item) => !(item as { liftedAt: unknown }).liftedAt), items };
-}
-
-async function suspend(context: Context) {
-  const a = identify(context);
-  const input = await json(context);
   const reason = string(input.reason, "reason", 300);
   const result = await context.db.transaction(async () => {
     const m = await member(context, context.params.id, { lock: true });
@@ -93,15 +89,14 @@ async function suspend(context: Context) {
       suspended_by: a.userId,
     });
     await audit(context, "member.suspended", "member", m.id, { suspensionId: row.id });
-    return { id: row.id, memberId: m.id, reason, suspendedAt: row.suspendedAt.toISOString() };
+    return { id: row.id, memberId: m.id, suspended: true, changedAt: row.suspendedAt.toISOString() };
   });
   await syncMemberBiometricsBestEffort(context, result.memberId);
-  return context.respond(result, 201);
+  return result;
 }
 
-async function reactivate(context: Context) {
+async function reactivate(context: Context, input: Data) {
   const a = identify(context);
-  const input = await json(context);
   const note = optional(input.note, "note", 300);
   const result = await context.db.transaction(async () => {
     const m = await member(context, context.params.id, { lock: true });
@@ -113,16 +108,20 @@ async function reactivate(context: Context) {
       [open.id, liftedAt, a.userId, note],
     );
     await audit(context, "member.reactivated", "member", m.id, { suspensionId: open.id });
-    return { id: open.id, memberId: m.id, liftedAt: liftedAt.toISOString() };
+    return { id: open.id, memberId: m.id, suspended: false, changedAt: liftedAt.toISOString() };
   });
   await syncMemberBiometricsBestEffort(context, result.memberId);
   return result;
 }
 
+/** One switch for both directions, so the two states cannot be set by two different operations. */
+async function setSuspension(context: Context) {
+  const input = await json(context);
+  if (typeof input.suspended !== "boolean") invalid("suspended must be true or false.");
+  return input.suspended ? suspend(context, input) : reactivate(context, input);
+}
+
 export const frontDeskRoutes: Route[] = [
   { method: "POST", path: "/check-ins/{id}/check-out", access: desk, handler: checkOut },
-  { method: "GET", path: "/occupancy", access: desk, handler: occupancy },
-  { method: "GET", path: "/members/{id}/suspensions", access: desk, handler: suspensions },
-  { method: "POST", path: "/members/{id}/suspend", access: management, handler: suspend },
-  { method: "POST", path: "/members/{id}/reactivate", access: management, handler: reactivate },
+  { method: "PUT", path: "/members/{id}/suspension", access: management, handler: setSuspension },
 ];

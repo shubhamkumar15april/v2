@@ -20,13 +20,13 @@ public sealed class Mfa(
     IUnitOfWork unitOfWork,
     IAuditWriter audit)
 {
-    public async Task<MfaStatus?> StatusAsync(CancellationToken ct) =>
-        await store.MfaStatusAsync(currentSession.Require().UserId, ct).ConfigureAwait(false);
-
-    public Task<MfaSetup> SetupAsync(CancellationToken ct)
+    public async Task<MfaSetup> SetupAsync(JsonElement body, CancellationToken ct)
     {
         var session = currentSession.Require();
-        return unitOfWork.InTransactionAsync(
+
+        // Otherwise an open, unattended session could enrol a stranger's authenticator and shut the owner of the account out.
+        await stepUp.VerifyActorAsync(body, "mfa.setup", ct).ConfigureAwait(false);
+        return await unitOfWork.InTransactionAsync(
             async tx =>
             {
                 var user = await store.LockUserAsync(session.UserId, tx).ConfigureAwait(false) ?? throw Problem.Missing();
@@ -39,7 +39,7 @@ public sealed class Mfa(
                 await store.SaveMfaSecretAsync(ForgeId.New("mfa"), user.Id, secrets.Protect(raw, user.Id), tx).ConfigureAwait(false);
                 return new MfaSetup(raw, $"otpauth://totp/Forge:{Uri.EscapeDataString(user.Email)}?secret={raw}&issuer=Forge&digits=6&period=30");
             },
-            ct);
+            ct).ConfigureAwait(false);
     }
 
     public async Task<MfaEnabled> VerifyAsync(JsonElement body, CancellationToken ct)
@@ -82,7 +82,9 @@ public sealed class Mfa(
         var attempts = await throttle.HitAsync("mfa-challenge", challengeToken, 5, ThrottleScope.Global, ct).ConfigureAwait(false);
         await throttle.HitAsync("auth", string.Empty, 10, ThrottleScope.Ip, ct).ConfigureAwait(false);
         var claims = await provider.ClaimsAsync(ct).ConfigureAwait(false) ?? throw Credentials.BadLogin();
-        return await unitOfWork.InTransactionAsync(
+        // A wrong code is an outcome, not an exception, inside the transaction: throwing there would roll back its record.
+        ChallengeAccount? rejected = null;
+        var completed = await unitOfWork.InTransactionAsync<IssuedSession?>(
                 async tx =>
                 {
                     var found = await store.ChallengeAsync(challengeToken, claims.AuthSessionId, claims.AuthUserId, tx).ConfigureAwait(false)
@@ -94,7 +96,8 @@ public sealed class Mfa(
                     {
                         if (!await store.UseRecoveryCodeAsync(account.Id, hasher.Hash(recovery.ToUpperInvariant()), tx).ConfigureAwait(false))
                         {
-                            await FailAsync(found.ChallengeId, attempts, tx).ConfigureAwait(false);
+                            rejected = found;
+                            return null;
                         }
                     }
                     else
@@ -102,10 +105,11 @@ public sealed class Mfa(
                         var step = Input.Get(body, "code") is { ValueKind: JsonValueKind.String } c ? secrets.Match(found.SecretEnvelope, account.Id, c.GetString()) : null;
                         if (step is null)
                         {
-                            await FailAsync(found.ChallengeId, attempts, tx).ConfigureAwait(false);
+                            rejected = found;
+                            return null;
                         }
 
-                        if (await store.TotpReplayedAsync(account.Id, step!.Value, tx).ConfigureAwait(false))
+                        if (await store.TotpReplayedAsync(account.Id, step.Value, tx).ConfigureAwait(false))
                         {
                             throw Credentials.BadLogin();
                         }
@@ -114,6 +118,7 @@ public sealed class Mfa(
                     }
 
                     await store.ConsumeChallengeAsync(found.ChallengeId, tx).ConfigureAwait(false);
+                    await store.ResetFailuresAsync(account.Id, tx).ConfigureAwait(false);
                     await store.TouchLastLoginAsync(account.Id, tx).ConfigureAwait(false);
                     var issued = await issuer.IssueAsync(account, claims.AuthSessionId, null, tx).ConfigureAwait(false);
                     if (await store.FirstBranchAsync(account.Id, tx).ConfigureAwait(false) is { } branch)
@@ -134,6 +139,17 @@ public sealed class Mfa(
                 },
                 ct)
             .ConfigureAwait(false);
+        if (completed is not null)
+        {
+            return completed;
+        }
+
+        if (rejected is not null)
+        {
+            await RecordFailureAsync(rejected, attempts, ct).ConfigureAwait(false);
+        }
+
+        throw Credentials.BadLogin();
     }
 
     public async Task<MfaReset> ResetAsync(string userId, JsonElement body, CancellationToken ct)
@@ -164,14 +180,21 @@ public sealed class Mfa(
         return string.Join('-', Enumerable.Range(0, 4).Select(i => hex.Substring(i * 5, 5)));
     }
 
-    /// <summary>A wrong code; the fifth wrong attempt also consumes the challenge, as mfa.ts does.</summary>
-    private async Task FailAsync(string challengeId, int attempts, CancellationToken ct)
-    {
-        if (attempts >= 5)
-        {
-            await store.ConsumeChallengeAsync(challengeId, ct).ConfigureAwait(false);
-        }
+    /// <summary>
+    /// A wrong code counts toward the same account lock as a wrong password; the fifth wrong attempt, or a lock, also
+    /// consumes the challenge (<c>recordMfaFailure()</c> in mfa.ts).
+    /// </summary>
+    private Task<bool> RecordFailureAsync(ChallengeAccount rejected, int attempts, CancellationToken ct) =>
+        unitOfWork.InTransactionAsync(
+            async tx =>
+            {
+                await store.RecordFailedLoginAsync(rejected.User.Id, tx).ConfigureAwait(false);
+                if (attempts >= 5)
+                {
+                    await store.ConsumeChallengeAsync(rejected.ChallengeId, tx).ConfigureAwait(false);
+                }
 
-        throw Credentials.BadLogin();
-    }
+                return true;
+            },
+            ct);
 }

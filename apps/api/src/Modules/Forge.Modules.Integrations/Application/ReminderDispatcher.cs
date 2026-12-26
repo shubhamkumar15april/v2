@@ -19,8 +19,9 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
     /// <summary>
     /// Returns null when the branch has no enabled HTTPS messaging gateway with a secret. <paramref name="auditEntityId"/>
     /// is the audited branch id (the session's for a desk request); <paramref name="actor"/> null means the current session.
+    /// <paramref name="maxAgeHours"/> leaves reminders queued longer ago for a person to send.
     /// </summary>
-    public async Task<ReminderDispatch?> DispatchAsync(string branchId, string? auditEntityId, AuditActor? actor, CancellationToken cancellationToken)
+    public async Task<ReminderDispatch?> DispatchAsync(string branchId, string? auditEntityId, AuditActor? actor, CancellationToken cancellationToken, int? maxAgeHours = null)
     {
         var connector = await store.ProviderAsync(branchId, "messaging", forUpdate: false, cancellationToken).ConfigureAwait(false);
         if (connector is not { Enabled: true, EndpointUrl: { } endpoint, SecretCiphertext: { } ciphertext })
@@ -31,8 +32,11 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
         var secret = connectivity.UnprotectSecret(ciphertext, $"provider:{branchId}:messaging");
         await connectivity.AssertSafeTargetAsync(endpoint, cancellationToken).ConfigureAwait(false);
 
-        var due = await store.DueRemindersAsync(branchId, cancellationToken).ConfigureAwait(false);
+        // Consent is checked again at sending time: a member may have opted out after the message was queued.
+        var skipped = await store.SkipOptedOutRemindersAsync(branchId, cancellationToken).ConfigureAwait(false);
+        var due = await store.DueRemindersAsync(branchId, maxAgeHours, cancellationToken).ConfigureAwait(false);
         int sent = 0, retried = 0, failed = 0;
+        string? lastError = null;
         foreach (var job in due)
         {
             var attempt = job.AttemptCount + 1;
@@ -48,12 +52,13 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
             catch (MessagingDeliveryException ex)
             {
                 var exhausted = attempt >= job.MaxAttempts;
+                lastError = connectivity.Redact(ex.Message, [secret]);
                 await store.MarkReminderFailedAsync(
                     job.Id,
                     exhausted ? "failed" : "retry_scheduled",
                     attempt,
                     RetryBackoff.Seconds(attempt),
-                    connectivity.Redact(ex.Message, [secret]),
+                    lastError,
                     cancellationToken).ConfigureAwait(false);
                 if (exhausted)
                 {
@@ -66,15 +71,24 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
             }
         }
 
-        await store.TouchProviderAsync(branchId, "messaging", clearError: false, cancellationToken).ConfigureAwait(false);
+        // One accepted message proves the gateway works; when none was accepted the connection shows why.
+        if (sent > 0)
+        {
+            await store.TouchProviderAsync(branchId, "messaging", clearError: true, cancellationToken).ConfigureAwait(false);
+        }
+        else if (lastError is not null)
+        {
+            await store.ProviderFailedAsync(branchId, "messaging", lastError, cancellationToken).ConfigureAwait(false);
+        }
+
         await audit.WriteAsync(
             "reminder.batch_dispatched",
             "branch",
             auditEntityId ?? branchId,
-            new Dictionary<string, object?> { ["processed"] = due.Count, ["sent"] = sent, ["retried"] = retried, ["failed"] = failed },
+            new Dictionary<string, object?> { ["processed"] = due.Count, ["sent"] = sent, ["retried"] = retried, ["failed"] = failed, ["skipped"] = skipped },
             actor,
             cancellationToken).ConfigureAwait(false);
-        return new ReminderDispatch(due.Count, sent, retried, failed);
+        return new ReminderDispatch(due.Count, sent, retried, failed, skipped);
     }
 
     /// <summary>The relay body exactly as <c>JSON.stringify</c> writes it (compact, payload keys in stored order).</summary>

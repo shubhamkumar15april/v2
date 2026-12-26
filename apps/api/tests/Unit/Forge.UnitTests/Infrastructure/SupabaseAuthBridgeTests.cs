@@ -93,7 +93,7 @@ public sealed class SupabaseAuthBridgeTests : IAsyncLifetime
         claims.Should().Be(new SupabaseClaims(_goTrue.UserId, sid));
         _goTrue.RefreshCalls.Should().Be(1);
         var cookie = SetCookies(http).Should().ContainSingle().Which;
-        cookie.Should().StartWith("forge_auth=base64-").And.Contain("max-age=34560000").And.Contain("httponly").And.Contain("samesite=lax");
+        cookie.Should().StartWith("forge_auth=base64-").And.Contain("max-age=43200").And.Contain("httponly").And.Contain("samesite=lax");
         var stored = SupabaseSessionCookie.Read(new Dictionary<string, string> { ["forge_auth"] = cookie.Split(';')[0]["forge_auth=".Length..] }, "forge_auth")!;
         stored["refresh_token"]!.GetValue<string>().Should().Be($"good-{sid}");
         stored["expires_at"]!.GetValue<long>().Should().BeCloseTo(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds(), 5);

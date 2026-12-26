@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Forge.Application.Abstractions;
+using Forge.Infrastructure.Security.Supabase;
+using Forge.IntegrationTests.Api.Pipeline;
 using Forge.Modules.Biometrics.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -16,12 +18,13 @@ namespace Forge.IntegrationTests.Api.Modules.Biometrics;
 public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
 {
     private const string ApiKey = "Kx9mQ2vL7pZr4TbW";
+    private readonly FakePasswordVerifier _passwords = new();
     private ForgeApiFactory _factory = null!;
     private HttpClient _client = null!;
 
     public ValueTask InitializeAsync()
     {
-        _factory = new ForgeApiFactory(database.RuntimeConnection);
+        _factory = new ForgeApiFactory(database.RuntimeConnection, services: s => s.AddSingleton<IPasswordVerifier>(_passwords));
         _client = _factory.CreateApiClient();
         return ValueTask.CompletedTask;
     }
@@ -98,20 +101,26 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
     [Fact]
     public async Task Connector_requires_a_first_key_and_masks_it()
     {
-        var owner = await database.SeedSessionAsync();
+        var authUserId = Guid.NewGuid();
+        var owner = await database.SeedSessionAsync(new SessionSeed { AuthUserId = authUserId });
+        _passwords.Accept(FakePasswordVerifier.Password, authUserId);
         var token = owner.RawToken;
+        var unconfirmed = await SendAsync(
+            HttpMethod.Put, "/api/v1/integrations/biometrics", token, $$"""{"baseUrl":"https://idms.example.com","apiKey":"{{ApiKey}}"}""");
+        unconfirmed.Status.Should().Be(HttpStatusCode.Forbidden);
+        Detail(unconfirmed.Body).Should().Be("Enter your current Owner password to authorize this sensitive action.");
 
         var empty = await SendAsync(HttpMethod.Get, "/api/v1/integrations/biometrics", token);
         empty.Status.Should().Be(HttpStatusCode.OK);
         empty.Body.GetProperty("connector").ValueKind.Should().Be(JsonValueKind.Null);
         empty.Body.GetProperty("devices").GetArrayLength().Should().Be(0);
 
-        var noKey = await SendAsync(HttpMethod.Put, "/api/v1/integrations/biometrics", token, """{"baseUrl":"https://idms.example.com"}""");
+        var noKey = await SendAsync(HttpMethod.Put, "/api/v1/integrations/biometrics", token, """{"baseUrl":"https://idms.example.com","currentPassword":"correct horse"}""");
         noKey.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         Detail(noKey.Body).Should().Be("An API key secret is required when setting up the biometric gateway for the first time.");
 
         var saved = await SendAsync(
-            HttpMethod.Put, "/api/v1/integrations/biometrics", token, $$"""{"baseUrl":"https://idms.example.com","apiKey":"{{ApiKey}}"}""");
+            HttpMethod.Put, "/api/v1/integrations/biometrics", token, $$"""{"baseUrl":"https://idms.example.com","apiKey":"{{ApiKey}}","currentPassword":"correct horse"}""");
         saved.Status.Should().Be(HttpStatusCode.OK);
         var connector = saved.Body.GetProperty("connector");
         connector.GetProperty("provider").GetString().Should().Be("timewatch_idms");
@@ -126,7 +135,7 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
         stored.Should().NotContain(ApiKey);
 
         var disabled = await SendAsync(
-            HttpMethod.Put, "/api/v1/integrations/biometrics", token, """{"baseUrl":"https://idms.example.com","enabled":false}""");
+            HttpMethod.Put, "/api/v1/integrations/biometrics", token, """{"baseUrl":"https://idms.example.com","enabled":false,"currentPassword":"correct horse"}""");
         disabled.Body.GetProperty("connector").GetProperty("enabled").GetBoolean().Should().BeFalse();
         disabled.Body.GetProperty("connector").GetProperty("version").GetInt32().Should().Be(2);
 
@@ -155,6 +164,9 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
                 HttpMethod.Post, "/api/v1/integrations/biometrics/punches/ingest", token, """{"fromDate":"2026-02-01","toDate":"2026-01-01"}""")).Body)
             .Should().Be("toDate cannot precede fromDate.");
         (await SendAsync(HttpMethod.Post, "/api/v1/integrations/biometrics/punches/ingest", token)).Status.Should().Be(HttpStatusCode.Conflict);
+        (await SendAsync(HttpMethod.Post, "/api/v1/integrations/biometrics/punches/ingest", token, "{not json")).Status
+            .Should().Be(HttpStatusCode.BadRequest, "only an absent body means the defaults");
+        await ThrottleTests.ShouldLimitAsync(async () => (await SendAsync(HttpMethod.Post, "/api/v1/integrations/biometrics/devices/sync", token)).Status);
 
         var serial = "SN" + Guid.NewGuid().ToString("N")[..8];
         await SeedDeviceAsync(owner, serial);
@@ -255,6 +267,46 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
         var again = await SendAsync(HttpMethod.Delete, $"/api/v1/integrations/biometrics/mappings/{mappingId}?force=true", token);
         again.Status.Should().Be(HttpStatusCode.NotFound);
         Detail(again.Body).Should().Be("Biometric member mapping not found.");
+    }
+
+    [Fact]
+    public async Task Mappings_page_without_gaps_when_a_bulk_update_gave_them_one_timestamp()
+    {
+        var owner = await database.SeedSessionAsync();
+        var token = owner.RawToken;
+        var serial = "SN" + Guid.NewGuid().ToString("N")[..8];
+        await SeedDeviceAsync(owner, serial);
+        var ids = new List<string>();
+        for (var i = 0; i < 5; i++)
+        {
+            ids.Add(await SeedMappingAsync(owner, await SeedMemberAsync(owner), serial, $"P{i}"));
+        }
+
+        await database.ExecuteAsync("UPDATE forge.biometric_member_mappings SET updated_at='2026-12-01T10:00:00.123456Z' WHERE branch_id=@b", ("b", owner.BranchId));
+        await database.ExecuteAsync("UPDATE forge.biometric_member_mappings SET sync_status='failed' WHERE id=@id", ("id", ids[3]));
+
+        var url = "/api/v1/integrations/biometrics/mappings?limit=2";
+        var seen = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var page = await SendAsync(HttpMethod.Get, cursor is null ? url : $"{url}&cursor={cursor}", token);
+            page.Status.Should().Be(HttpStatusCode.OK);
+            seen.AddRange(page.Body.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("id").GetString()!));
+            cursor = page.Body.GetProperty("nextCursor").GetString();
+        }
+        while (cursor is not null && seen.Count < 10);
+
+        seen.Should().BeEquivalentTo(ids).And.OnlyHaveUniqueItems();
+
+        var failed = await SendAsync(HttpMethod.Get, "/api/v1/integrations/biometrics/mappings?status=failed", token);
+        failed.Body.GetProperty("items").EnumerateArray().Single().GetProperty("id").GetString().Should().Be(ids[3]);
+        var search = await SendAsync(HttpMethod.Get, "/api/v1/integrations/biometrics/mappings?q=p4", token);
+        search.Body.GetProperty("items").EnumerateArray().Single().GetProperty("externalUserId").GetString().Should().Be("P4");
+        var firstPage = await SendAsync(HttpMethod.Get, url, token);
+        var mismatched = await SendAsync(HttpMethod.Get, $"{url}&status=failed&cursor={firstPage.Body.GetProperty("nextCursor").GetString()}", token);
+        mismatched.Status.Should().Be(HttpStatusCode.BadRequest);
+        (await SendAsync(HttpMethod.Get, "/api/v1/integrations/biometrics/mappings?status=nope", token)).Status.Should().Be((HttpStatusCode)422);
     }
 
     [Fact]

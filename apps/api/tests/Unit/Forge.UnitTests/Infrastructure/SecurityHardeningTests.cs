@@ -63,6 +63,18 @@ public sealed class SecurityHardeningTests
     public void Connect_time_rule_rejects_embedded_internal_addresses(string address) =>
         OutboundGuard.IsAllowedAddress(IPAddress.Parse(address), allowPrivateLan: true).Should().BeFalse();
 
+    /// <summary>F-13: a public name that resolves here is judged by its address, not its name.</summary>
+    [Theory]
+    [InlineData("127.0.0.1", false, false)]
+    [InlineData("127.0.0.1", true, false)]
+    [InlineData("::1", false, false)]
+    [InlineData("169.254.169.254", true, false)]
+    [InlineData("192.168.1.66", false, false)]
+    [InlineData("192.168.1.66", true, true)]
+    [InlineData("93.184.216.34", false, true)]
+    public void Connect_time_rule_judges_the_resolved_address(string address, bool allowPrivateLan, bool allowed) =>
+        OutboundGuard.IsAllowedAddress(IPAddress.Parse(address), allowPrivateLan).Should().Be(allowed);
+
     [Theory]
     [InlineData("/api/v1/privacy-exports/abc123", "/api/v1/privacy-exports/[redacted]")]
     [InlineData("/API/V1/webhooks/media/0123456789abcdef", "/api/v1/webhooks/media/[redacted]")]

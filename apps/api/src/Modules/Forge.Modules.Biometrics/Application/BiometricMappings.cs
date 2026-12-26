@@ -18,17 +18,29 @@ public sealed partial class BiometricMappings(
     IMemberLifecycle lifecycle,
     IBiometricGateway gateway,
     IBiometricStore store,
+    IKeysetCursorCodec cursors,
     BiometricSupport support)
 {
+    private static readonly string[] SyncStatuses = ["pending", "synced", "failed", "suspended", "revoked"];
+
+    /// <summary><c>GET /integrations/biometrics/mappings</c>: latest change first, one signed keyset page at a time.</summary>
     public async Task<BiometricMappingList> ListAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        query.Allow("serial", "memberId");
+        query.Allow("serial", "memberId", "status", "q", "cursor", "limit");
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var serial = BiometricSupport.OptionalQuery(query.Get("serial"), "serial", 128);
         var memberId = BiometricSupport.OptionalQuery(query.Get("memberId"), "memberId", 64);
-        var items = await store.MappingsAsync(branch.Id, serial, memberId, cancellationToken).ConfigureAwait(false);
-        return new BiometricMappingList(await support.WithAccessAsync(branch, items, cancellationToken).ConfigureAwait(false));
+        var rawStatus = query.Get("status");
+        var status = string.IsNullOrEmpty(rawStatus) ? null : Input.Choice(BiometricSupport.Element(rawStatus), "status", SyncStatuses);
+        var pattern = cursors.IlikePattern(query.Get("q"));
+        var pageSize = Input.Limit(query.Get("limit"), 50);
+        var filterKey = cursors.FilterKey("biometric-mappings", serial, memberId, status, pattern);
+        var after = cursors.Decode<BiometricMappingCursor>(query.Get("cursor"), filterKey);
+        var rows = await store.MappingsAsync(new BiometricMappingFilter(branch.Id, serial, memberId, status, pattern), after, pageSize + 1, cancellationToken)
+            .ConfigureAwait(false);
+        var page = cursors.Finalize(rows.ToList(), pageSize, filterKey, row => new BiometricMappingCursor(row.UpdatedAt, row.Id));
+        return new BiometricMappingList(await support.WithAccessAsync(branch, page.Items, cancellationToken).ConfigureAwait(false), page.NextCursor);
     }
 
     public async Task<BiometricMappingEnrolled> EnrollAsync(JsonElement input, CancellationToken cancellationToken)

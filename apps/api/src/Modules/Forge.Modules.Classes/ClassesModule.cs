@@ -8,7 +8,8 @@ using Forge.Modules.Classes.Infrastructure;
 namespace Forge.Modules.Classes;
 
 /// <summary>
-/// Port of apps/web/src/server/features/classes.ts (all 11 operations: classes, bookings, check-ins, attendance).
+/// Port of apps/web/src/server/features/classes.ts (classes, bookings, check-ins, attendance) and of check-out and
+/// occupancy from frontdesk.ts (10 operations).
 /// Enabled by <c>Forge:Migration:Modules:Classes</c>.
 /// </summary>
 public sealed class ClassesModule : IForgeModule
@@ -22,11 +23,12 @@ public sealed class ClassesModule : IForgeModule
         services.AddScoped<GetClass>();
         services.AddScoped<SaveClass>();
         services.AddScoped<CancelClass>();
-        services.AddScoped<ListClassBookings>();
+        services.AddScoped<MarkAttendance>();
         services.AddScoped<CancelBooking>();
 
         services.AddScoped<IAttendanceStore, AttendanceStore>();
         services.AddScoped<ListAttendance>();
+        services.AddScoped<CheckOut>();
 
         services.AddScoped<IFrontDeskStore, FrontDeskStore>();
         services.AddScoped<CheckIn>();

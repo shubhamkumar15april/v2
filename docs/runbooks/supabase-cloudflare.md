@@ -24,6 +24,15 @@ For Node.js connections to a hosted database, download Supabase’s CA certifica
 
 For local Workers preview, put the Worker settings from step 3 and the restricted `FORGE_DATABASE_URL` in `apps/web/.dev.vars`, then run `npm run cf:preview`. Keep operator and recovery variables in the operator environment.
 
+### Five-minute timer
+
+`wrangler.jsonc` gives the Worker a Cron Trigger (`*/5 * * * *`), so every deployment starts it. It sends due messages, fetches door punches and asks Razorpay about refunds still on their way for each branch whose connection is switched on, and in the first run of each hour renews the memberships set to renew by themselves (`apps/web/worker/scheduled.ts` → `/api/internal/jobs` → `server/features/scheduled-jobs.ts`). It needs no extra secret: the Worker signs its own call with `FORGE_APP_SECRET`, and the edge answers 404 to that address from outside.
+
+- After a deployment, open the Worker's **Settings → Triggers → Cron Events** and confirm that a run succeeded. A run that found nothing to do costs one database query.
+- To stop it, set `"crons": []` and deploy. Removing the `triggers` block leaves the old schedule in place.
+- `npm run dev` and the static export have no timer. There, use the buttons on Messages and Door punches.
+- The Free plan's 10 ms CPU limit also applies to these runs.
+
 ## Verify and recover
 
 Run `npm --prefix apps/web run lint`, `npm --prefix apps/web run typecheck`, and `npm --prefix apps/web test`. For browser acceptance, run the Next.js server on `127.0.0.1:3005` against a disposable Supabase project, set `FORGE_E2E_SETUP_TOKEN` to its token, and run `npm run test:e2e:server` (the framework lives in `tests/e2e`; see its README). Build separately with `NEXT_PUBLIC_FORGE_MODE=demo` before running the demo suite (`npm run test:e2e`).

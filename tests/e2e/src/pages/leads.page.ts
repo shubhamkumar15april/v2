@@ -11,15 +11,16 @@ export class LeadsPage extends BasePage {
 
   async createLead(lead: LeadData): Promise<void> {
     await this.step(`create lead ${lead.firstName} ${lead.lastName}`, async () => {
-      // Leads are added on the Add member form, switched to Lead; saving returns to the pipeline.
-      await this.page.getByRole("link", { name: "Add lead" }).click();
-      await expect(this.page.getByRole("button", { name: "Lead (enquiry)" })).toHaveAttribute("aria-pressed", "true");
+      // The page's New enquiry button opens the form; saving returns to the pipeline.
+      await this.page.getByRole("link", { name: "New enquiry", exact: true }).click();
+      await expect(this.page).toHaveURL(/\/leads\/new/);
       await this.page.locator("#first-name").fill(lead.firstName);
       await this.page.locator("#last-name").fill(lead.lastName);
       await this.page.locator("#phone").fill(lead.phone);
+      await this.page.getByRole("button", { name: "Add Email and personal details" }).click();
       await this.page.locator("#email").fill(lead.email);
-      await this.page.getByRole("button", { name: "Save lead" }).click();
-      await expect(this.page).toHaveURL(/\/leads/);
+      await this.page.getByRole("button", { name: "Save enquiry" }).click();
+      await expect(this.page).toHaveURL(/\/leads\?created=/);
       await expect(this.leadLink(lead)).toBeVisible();
     });
   }
@@ -49,12 +50,18 @@ export class LeadDetailPage extends BasePage {
     });
   }
 
-  /** Converts the lead, which opens Add member for the new member on the Membership step. */
+  /** Enrolls the lead on the first plan through Enroll and pay; saving makes it a member. */
   async convertToMember(): Promise<void> {
     await this.step("convert to member", async () => {
-      await this.page.getByRole("button", { name: /^(Convert & enroll|Link to .* & enroll)$/ }).click();
-      await expect(this.page).toHaveURL(/\/members\/new\?memberId=mem_[^&]+&leadId=/);
-      await expect(this.page.getByRole("navigation", { name: "Add member steps" })).toBeVisible();
+      await this.page.getByRole("link", { name: "Enroll and pay" }).last().click();
+      await expect(this.page).toHaveURL(/\/members\/new\?leadId=/);
+      await expect(this.page.getByRole("button", { name: "Choose someone else" })).toBeVisible();
+      await this.page.getByRole("button", { name: "Continue to Plan" }).click();
+      await this.page.getByRole("button", { name: "Continue to Payment" }).click();
+      await this.page.getByRole("radio", { name: /^Paid another way/ }).check();
+      await this.page.getByLabel("How was it paid?").selectOption("cash");
+      await this.page.getByRole("button", { name: /^Save and collect/ }).click();
+      await expect(this.page.getByText("Member enrolled")).toBeVisible();
     });
   }
 }

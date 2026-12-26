@@ -8,6 +8,7 @@ public sealed record AuditEventItem(
     string Id,
     string OccurredAt,
     string? ActorUserId,
+    string? ActorName,
     string ActorRole,
     string Action,
     string EntityType,

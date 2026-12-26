@@ -3,7 +3,7 @@ using Forge.SharedKernel.Common;
 namespace Forge.Modules.Reports.Application.Exports;
 
 /// <summary>
-/// The shape of one report (reports.ts <c>config</c>): row keys, CSV columns, file name, JSON array name, the total a
+/// The shape of one report (reports.ts <c>config</c>): row keys, CSV columns, file name, JSON array name, the totals a
 /// JSON response adds, and fields CSV includes but JSON leaves out.
 /// </summary>
 public sealed record ReportSpec(
@@ -11,7 +11,7 @@ public sealed record ReportSpec(
     IReadOnlyList<(string Title, string Key)> CsvColumns,
     Func<ReportQuery, string> FileName,
     string ArrayName = "rows",
-    (string Name, string Key)? Total = null,
+    IReadOnlyList<(string Name, string Key)>? Totals = null,
     IReadOnlyList<string>? JsonOmits = null)
 {
     public static readonly IReadOnlyDictionary<string, ReportSpec> All = new Dictionary<string, ReportSpec>(StringComparer.Ordinal)
@@ -25,7 +25,7 @@ public sealed record ReportSpec(
             ["id", "number", "memberId", "dueDate", "totalMinor", "outstandingMinor", "currency"],
             [("invoice_number", "number"), ("member_id", "memberId"), ("due_date", "dueDate"), ("total_minor", "totalMinor"), ("outstanding_minor", "outstandingMinor"), ("currency", "currency")],
             _ => "forge-outstanding-balances.csv",
-            Total: ("totalOutstandingMinor", "outstandingMinor")),
+            Totals: [("totalOutstandingMinor", "outstandingMinor")]),
         ["lead_funnel"] = new(
             ["stage", "count"],
             [("stage", "stage"), ("count", "count")],
@@ -51,7 +51,18 @@ public sealed record ReportSpec(
             ["id", "category", "amountMinor", "currency", "expenseDate", "supplier", "reference", "reversesExpenseId", "reversalReason"],
             [("id", "id"), ("category", "category"), ("amount_minor", "amountMinor"), ("currency", "currency"), ("expense_date", "expenseDate"), ("supplier", "supplier"), ("reference", "reference"), ("reverses_expense_id", "reversesExpenseId"), ("reversal_reason", "reversalReason")],
             q => $"forge-expenses-{q.From}-to-{q.To}.csv",
-            Total: ("netExpensesMinor", "amountMinor")),
+            Totals: [("netExpensesMinor", "amountMinor")]),
+        // The account reports (account-reports.ts). CSV amounts are in major units (rupees); JSON keeps minor units.
+        ["monthly_accounts"] = new(
+            ["month", "cashMinor", "upiMinor", "cardMinor", "bankTransferMinor", "onlineMinor", "otherMinor", "receivedMinor", "refundsMinor", "expensesMinor", "balanceMinor"],
+            [("month", "month"), ("cash", "cashMinor"), ("upi", "upiMinor"), ("card", "cardMinor"), ("bank_transfer", "bankTransferMinor"), ("online", "onlineMinor"), ("other", "otherMinor"), ("received", "receivedMinor"), ("refunds", "refundsMinor"), ("expenses", "expensesMinor"), ("balance", "balanceMinor")],
+            q => $"forge-accounts-by-month-{q.From}-to-{q.To}.csv",
+            Totals: [("totalReceivedMinor", "receivedMinor"), ("totalRefundsMinor", "refundsMinor"), ("totalExpensesMinor", "expensesMinor"), ("totalBalanceMinor", "balanceMinor")]),
+        ["day_book"] = new(
+            ["date", "type", "detail", "invoice", "reference", "party", "note", "moneyInMinor", "moneyOutMinor", "id"],
+            [("date", "date"), ("type", "type"), ("detail", "detail"), ("invoice", "invoice"), ("reference", "reference"), ("party", "party"), ("note", "note"), ("money_in", "moneyInMinor"), ("money_out", "moneyOutMinor"), ("forge_id", "id")],
+            q => $"forge-day-book-{q.From}-to-{q.To}.csv",
+            Totals: [("totalMoneyInMinor", "moneyInMinor"), ("totalMoneyOutMinor", "moneyOutMinor")]),
     };
 
     /// <summary>The fields every JSON response carries besides the rows (reports.ts <c>extra</c>).</summary>
@@ -62,7 +73,7 @@ public sealed record ReportSpec(
         var extra = new Dictionary<string, object?>(StringComparer.Ordinal) { ["report"] = query.Name };
         switch (query.Name)
         {
-            case "cash_summary":
+            case "cash_summary" or "monthly_accounts" or "day_book":
                 (extra["timeZone"], extra["from"], extra["to"], extra["currency"]) = (b.TimeZone, query.From, query.To, b.Currency);
                 break;
             case "outstanding_balances" or "expenses":

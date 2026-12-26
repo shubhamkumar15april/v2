@@ -13,6 +13,7 @@
     "stress": "node scripts/run-k6.mjs stress",
     "spike": "node scripts/run-k6.mjs spike",
     "soak": "node scripts/run-k6.mjs soak",
+    "mixed": "node scripts/run-k6.mjs mixed",
     "typecheck": "tsc --noEmit",
     "format": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --write \"**/*.{ts,mjs,json,md}\"",
     "format:check": "prettier --ignore-path ../../.prettierignore --ignore-path .gitignore --check \"**/*.{ts,mjs,json}\"",

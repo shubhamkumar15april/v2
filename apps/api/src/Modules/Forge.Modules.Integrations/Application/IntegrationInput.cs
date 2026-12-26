@@ -9,10 +9,6 @@ internal static class IntegrationInput
 {
     public static JsonElement Element(string value) => JsonSerializer.SerializeToElement(value);
 
-    /// <summary><c>optional(context.query.get(key), key, limit)</c>.</summary>
-    public static string? OptionalQuery(string? value, string field, int limit) =>
-        value is null ? null : Input.Optional(Element(value), field, limit);
-
     /// <summary><c>a ?? b</c> over parsed JSON values.</summary>
     public static JsonElement? Coalesce(JsonElement? first, JsonElement? second) => Input.IsNullish(first) ? second : first;
 

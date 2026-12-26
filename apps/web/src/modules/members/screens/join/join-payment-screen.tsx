@@ -6,28 +6,21 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { RequiredMark } from "@/shared/ui/required-mark";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
-import { listInvoices, recordPayment as recordServerPayment } from "@/modules/billing";
+import {
+  CollectPaymentForm,
+  listInvoices,
+  recordPayment as recordServerPayment,
+  type PaymentFormValues,
+} from "@/modules/billing";
 import { useDemoStore } from "@/demo/demo-store";
-import type { DemoPayment } from "@/demo/types";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { formatDate, formatMoneyMinor } from "@/shared/lib/format";
+import { MemberCombobox } from "../../components/member-combobox";
 import type { MemberOpenInvoice } from "../../components/panels/types";
-import {
-  JoinAlert,
-  JoinFrame,
-  JoinLoading,
-  JoinSuspense,
-  joinHref,
-  joinInputClass,
-  joinLabelClass,
-  toMajor,
-  useJoinMember,
-  useJoinParams,
-} from "./join-flow";
+import { JoinAlert, JoinFrame, JoinLoading, JoinSuspense, joinHref, useJoinMember, useJoinParams } from "./join-flow";
 
 function JoinPaymentContent() {
   const router = useRouter();
@@ -39,11 +32,7 @@ function JoinPaymentContent() {
 
   const [serverInvoices, setServerInvoices] = useState<{ memberId: string; items: MemberOpenInvoice[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [amount, setAmount] = useState<string | null>(null);
-  const [method, setMethod] = useState<DemoPayment["method"]>("upi_manual");
-  const [reference, setReference] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [advance, setAdvance] = useState(false);
 
   useEffect(() => {
     if (demo || !authenticated || !params.memberId) return;
@@ -83,8 +72,6 @@ function JoinPaymentContent() {
   const target = openInvoices.find((i) => i.id === params.invoiceId) ?? openInvoices[0] ?? null;
   const currency = target?.currency ?? member?.currency ?? "INR";
   const totalDueMinor = openInvoices.reduce((sum, i) => sum + i.outstandingMinor, 0);
-  const amountValue = amount ?? (target ? toMajor(target.outstandingMinor) : "");
-  const amountMinor = Math.round(Number(amountValue || "0") * 100);
   const afterHref = (paymentId: string) =>
     joinHref(params.invoiceId || target ? "invoice" : "account", {
       ...params,
@@ -92,64 +79,51 @@ function JoinPaymentContent() {
       paymentId,
     });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
-      setError("Enter a positive payment amount.");
-      return;
+  const record = async ({ amountMinor, method, externalReference }: PaymentFormValues): Promise<string | null> => {
+    if (demo) {
+      // The demo allocates oldest-due first, like the server does without explicit allocations.
+      const res = recordPayment({ memberId: params.memberId, amountMinor, method, externalReference });
+      if (!res.ok || !res.data) return res.error ?? "Failed to record payment.";
+      router.push(afterHref(res.data.id));
+      return null;
     }
-    setBusy(true);
     try {
-      let paymentId: string;
-      if (demo) {
-        // The demo allocates oldest-due first, like the server does without explicit allocations.
-        const res = recordPayment({
-          memberId: params.memberId,
-          amountMinor,
-          method,
-          externalReference: reference.trim() || null,
-        });
-        if (!res.ok || !res.data) {
-          setError(res.error ?? "Failed to record payment.");
-          return;
-        }
-        paymentId = res.data.id;
-      } else {
-        const allocations =
-          target && target.outstandingMinor > 0
-            ? [{ invoiceId: target.id, amountMinor: Math.min(amountMinor, target.outstandingMinor) }]
-            : undefined;
-        const data = await recordServerPayment(apiFetch, {
-          memberId: params.memberId,
-          amountMinor,
-          currency,
-          method,
-          externalReference: reference.trim() || null,
-          ...(allocations ? { allocations } : {}),
-        });
-        paymentId = data.payment.id;
-      }
-      router.push(afterHref(paymentId));
+      const data = await recordServerPayment(apiFetch, {
+        memberId: params.memberId,
+        amountMinor,
+        currency,
+        method,
+        externalReference,
+        ...(target
+          ? { allocations: [{ invoiceId: target.id, amountMinor: Math.min(amountMinor, target.outstandingMinor) }] }
+          : {}),
+      });
+      router.push(afterHref(data.payment.id));
+      return null;
     } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Payment collection failed.");
-    } finally {
-      setBusy(false);
+      return err instanceof ApiProblemError ? err.message : "Payment collection failed.";
     }
   };
 
   if (!params.memberId) {
     return (
       <JoinFrame step="payment" params={params} title="Collect payment">
-        <EmptyState
-          title="No member selected"
-          description="Start from the first step to choose who is paying."
-          action={
-            <Button asChild size="sm">
-              <Link href="/members">Choose member</Link>
-            </Button>
-          }
-        />
+        <Card className="max-w-2xl space-y-4">
+          <div>
+            <CardTitle>Who is paying?</CardTitle>
+            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+              Choose a member to see what they owe, then take the payment.
+            </p>
+          </div>
+          <MemberCombobox
+            id="join-pay-member"
+            label="Member"
+            value=""
+            onChange={(memberId) => {
+              if (memberId) router.push(joinHref("payment", { ...params, memberId }));
+            }}
+          />
+        </Card>
       </JoinFrame>
     );
   }
@@ -168,79 +142,71 @@ function JoinPaymentContent() {
     >
       {memberError ? <JoinAlert>{memberError}</JoinAlert> : null}
       {loadError ? <JoinAlert>{loadError}</JoinAlert> : null}
-      {error ? <JoinAlert>{error}</JoinAlert> : null}
 
       {!loaded ? (
         <JoinLoading label="Loading open invoices..." />
+      ) : !target && advance ? (
+        <div className="max-w-3xl space-y-3">
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            There is no invoice yet, so Pay now is not available. The amount is kept as credit for this member.
+          </p>
+          <CollectPaymentForm
+            idPrefix="join-advance"
+            title="Record an advance payment"
+            qrNote={member?.memberCode ?? ""}
+            currency={currency}
+            outstandingMinor={0}
+            onCancel={() => setAdvance(false)}
+            onSubmit={record}
+          />
+        </div>
       ) : !target ? (
-        <EmptyState
-          title="Nothing to collect"
-          description="This member has no open invoice."
-          action={
-            <Button asChild size="sm">
-              <Link href={payLaterHref}>
-                <span>{params.invoiceId ? "Open invoice" : "Account history"}</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </Button>
-          }
-        />
+        loadError ? null : (
+          <EmptyState
+            title="Nothing to collect"
+            description="This member has no open invoice. Enroll them on a plan to raise one, or record money paid in advance."
+            action={
+              <>
+                <Button type="button" size="sm" variant="secondary" onClick={() => setAdvance(true)}>
+                  Record an advance
+                </Button>
+                <Button asChild size="sm">
+                  <Link href={payLaterHref}>
+                    <span>{params.invoiceId ? "Open invoice" : "Account history"}</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </>
+            }
+          />
+        )
       ) : (
-        <form onSubmit={handleSubmit} className="grid gap-5 xl:grid-cols-12">
-          <Card className="space-y-4 xl:col-span-8">
-            <CardTitle id="join-pay-heading">Collect payment</CardTitle>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label htmlFor="join-pay-amount" className={joinLabelClass}>
-                  Amount received ({currency})
-                  <RequiredMark />
-                </label>
-                <input
-                  id="join-pay-amount"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={amountValue}
-                  onChange={(e) => setAmount(e.target.value)}
-                  className={`${joinInputClass} tabular-nums`}
-                />
-              </div>
-              <div>
-                <label htmlFor="join-pay-method" className={joinLabelClass}>
-                  Payment method
-                </label>
-                <select
-                  id="join-pay-method"
-                  value={method}
-                  onChange={(e) => setMethod(e.target.value as DemoPayment["method"])}
-                  className={joinInputClass}
-                >
-                  <option value="upi_manual">UPI</option>
-                  <option value="cash">Cash</option>
-                  <option value="card_manual">Card (POS)</option>
-                  <option value="bank_transfer">Bank transfer</option>
-                  <option value="other">Other</option>
-                </select>
-              </div>
-              <div>
-                <label htmlFor="join-pay-ref" className={joinLabelClass}>
-                  Reference (UTR / slip)
-                </label>
-                <input
-                  id="join-pay-ref"
-                  value={reference}
-                  onChange={(e) => setReference(e.target.value)}
-                  className={joinInputClass}
-                />
-              </div>
-            </div>
+        <div className="grid gap-6 @5xl:grid-cols-12">
+          <div className="space-y-3 @5xl:col-span-8">
+            <CollectPaymentForm
+              key={target.id}
+              idPrefix="join-pay"
+              title={`Collect payment for ${target.number}`}
+              qrNote={target.number}
+              currency={currency}
+              outstandingMinor={target.outstandingMinor}
+              online={{ invoices: [target], onPaid: (paid) => router.push(afterHref(paid.paymentId ?? "")) }}
+              cancelLabel="Pay later"
+              onCancel={() => router.push(payLaterHref)}
+              onSubmit={record}
+            />
             <p className="text-xs text-[var(--color-text-secondary)]">
               A smaller amount leaves the invoice partly paid; the rest stays under dues.
             </p>
-          </Card>
+            <Button asChild variant="secondary" size="sm">
+              <Link href={backHref}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Back to profile</span>
+              </Link>
+            </Button>
+          </div>
 
-          <Card className="space-y-3 self-start xl:col-span-4">
+          <Card className="space-y-4 self-start @5xl:col-span-4">
             <CardTitle className="text-sm">Open invoices</CardTitle>
             <ul className="space-y-2 text-xs">
               {openInvoices.slice(0, 5).map((inv) => (
@@ -263,24 +229,8 @@ function JoinPaymentContent() {
                 </span>
               </li>
             </ul>
-            <div className="flex flex-wrap justify-between gap-2">
-              <Button asChild variant="secondary">
-                <Link href={backHref}>
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>Back to profile</span>
-                </Link>
-              </Button>
-              <div className="flex flex-wrap gap-2">
-                <Button asChild variant="secondary">
-                  <Link href={payLaterHref}>Pay later</Link>
-                </Button>
-                <Button type="submit" disabled={busy}>
-                  {busy ? "Saving..." : "Record payment"}
-                </Button>
-              </div>
-            </div>
           </Card>
-        </form>
+        </div>
       )}
     </JoinFrame>
   );

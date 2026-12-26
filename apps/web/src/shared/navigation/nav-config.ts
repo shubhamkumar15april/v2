@@ -1,5 +1,5 @@
 /**
- * The one list of places in Forge (docs/architecture/navigation.md). The primary sidebar, the secondary sidebars, the
+ * The one list of places in Forge (docs/architecture/navigation.md). The primary sidebar, the sub-navigation bars, the
  * command palette, the mobile bar and Settings › Appearance & menu are all built from it by `nav-model.ts`; no other
  * file keeps its own list of destinations.
  *
@@ -11,7 +11,9 @@ import {
   BarChart3,
   Building2,
   Calendar,
+  CalendarPlus,
   ClipboardList,
+  Cpu,
   CreditCard,
   Dumbbell,
   FileText,
@@ -22,9 +24,9 @@ import {
   LayoutGrid,
   MapPin,
   Megaphone,
+  MessageSquare,
   Package,
   Palette,
-  Plug,
   RefreshCw,
   Settings,
   Shield,
@@ -34,7 +36,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
-  UserX,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 import type { AppRole } from "../auth/route-access";
@@ -82,7 +84,11 @@ export interface SecondaryItem {
   roles?: readonly AppRole[];
   /** Hidden in Demo Mode, where the screen needs the server. */
   serverOnly?: boolean;
-  /** Extra words the filter boxes and the command palette match. */
+  /** An action that already has a button of its own (top bar or page header), so the bar's Actions menu leaves it out. */
+  ownButton?: boolean;
+  /** An action shown as a button at the end of the bar, beside the Actions menu: one "primary", the rest "secondary". */
+  barButton?: "primary" | "secondary";
+  /** Extra words the command palette matches. */
   keywords?: string;
 }
 
@@ -94,10 +100,8 @@ export interface SecondarySection {
 }
 
 export interface SecondaryMenu {
-  /** Names the menu for screen readers and the collapse button ("Members menu"). */
+  /** Names the menu for screen readers ("Members menu"). */
   label: string;
-  /** Key for the remembered collapse state. */
-  key: string;
   sections: readonly SecondarySection[];
 }
 
@@ -113,16 +117,15 @@ export interface PrimaryItem {
   owns?: readonly string[];
   serverOnly?: boolean;
   keywords?: string;
-  /** Task shortcuts offered in the command palette for a module without a secondary sidebar. */
+  /** Task shortcuts offered in the command palette for a module without a sub-navigation bar. */
   paletteActions?: readonly SecondaryItem[];
   secondary?: SecondaryMenu;
 }
 
-const { desk, management } = ROLE_GROUPS;
+const { desk, management, staff } = ROLE_GROUPS;
 
 export const MEMBERS_MENU: SecondaryMenu = {
   label: "Members menu",
-  key: "members",
   sections: [
     {
       title: "Members",
@@ -133,16 +136,17 @@ export const MEMBERS_MENU: SecondaryMenu = {
           label: "Directory",
           href: "/members",
           icon: Users,
-          description: "Search and filter members",
-          keywords: "list search profiles",
+          description: "All members, active and inactive",
+          keywords: "list search profiles inactive lapsed expired frozen no plan win back",
         },
         {
-          id: "inactive",
-          label: "Inactive members",
-          href: "/members/inactive",
-          icon: UserX,
-          description: "Expired, frozen or no plan",
-          keywords: "lapsed expired frozen win back",
+          id: "plans",
+          label: "Membership plans",
+          href: "/plans",
+          icon: FileText,
+          description: "Prices, duration and freeze rules",
+          roles: desk,
+          keywords: "plans prices pricing duration days",
         },
         {
           id: "leads",
@@ -155,7 +159,7 @@ export const MEMBERS_MENU: SecondaryMenu = {
         },
         {
           id: "account",
-          label: "Member balance",
+          label: "Member accounts",
           href: "/members?tab=account",
           icon: UserCheck,
           description: "Balances, invoices and history",
@@ -164,12 +168,12 @@ export const MEMBERS_MENU: SecondaryMenu = {
         },
         {
           id: "issues",
-          label: "Needs attention",
+          label: "Issues",
           href: "/members?tab=issues",
           icon: ShieldAlert,
           description: "Dues, door sync and requests",
           roles: desk,
-          keywords: "member issues dues door sync requests problems",
+          keywords: "member needs attention dues door sync requests problems",
         },
       ],
     },
@@ -179,12 +183,24 @@ export const MEMBERS_MENU: SecondaryMenu = {
       items: [
         {
           id: "add",
-          label: "Add member",
+          label: "Enroll and pay",
           href: "/members/new",
           icon: UserPlus,
-          description: "Details, plan, payment and review",
+          description: "New member, existing member or lead",
+          barButton: "primary",
           roles: desk,
-          keywords: "new create register join enroll sell plan membership",
+          keywords: "add member new create register join enroll sell plan membership payment pay now razorpay",
+        },
+        {
+          id: "enquiry",
+          label: "New enquiry",
+          href: "/leads/new",
+          icon: Activity,
+          description: "Someone asking about the gym",
+          serverOnly: true,
+          ownButton: true,
+          roles: desk,
+          keywords: "add lead enquiry prospect walk in",
         },
         {
           id: "import",
@@ -201,9 +217,70 @@ export const MEMBERS_MENU: SecondaryMenu = {
   ],
 };
 
+export const CLASSES_MENU: SecondaryMenu = {
+  label: "Classes menu",
+  sections: [
+    {
+      title: "Classes",
+      kind: "destinations",
+      items: [
+        {
+          id: "schedule",
+          label: "Schedule",
+          href: "/classes",
+          icon: Calendar,
+          description: "The calendar by month, week or day, or as a list",
+          keywords: "timetable calendar month week day agenda sessions",
+        },
+        {
+          id: "assignments",
+          label: "Assignments",
+          href: "/classes?tab=assignments",
+          icon: UserCheck,
+          description: "Who teaches each class, and members to add",
+          roles: desk,
+          keywords: "assign trainer coach instructor teacher unassigned member seat",
+        },
+        {
+          id: "bookings",
+          label: "Bookings & waitlists",
+          href: "/classes?tab=bookings",
+          icon: ClipboardList,
+          description: "Seats taken, places left and who waits",
+          roles: staff,
+          keywords: "booked capacity full seats waitlist waiting attendance",
+        },
+        {
+          id: "on-demand",
+          label: "On-demand classes",
+          href: "/classes?tab=on-demand",
+          icon: Video,
+          description: "Recorded classes to watch any time",
+          keywords: "video library recorded online stream",
+        },
+      ],
+    },
+    {
+      title: "Quick actions",
+      kind: "actions",
+      items: [
+        {
+          id: "new-class",
+          label: "Schedule class",
+          href: "/classes/new",
+          icon: CalendarPlus,
+          description: "Studio, hybrid or online session",
+          ownButton: true,
+          roles: desk,
+          keywords: "new class create add session",
+        },
+      ],
+    },
+  ],
+};
+
 export const ATTENDANCE_MENU: SecondaryMenu = {
   label: "Attendance menu",
-  key: "attendance",
   sections: [
     {
       title: "On this page",
@@ -227,12 +304,58 @@ export const ATTENDANCE_MENU: SecondaryMenu = {
         },
       ],
     },
+    {
+      title: "Follow-up",
+      kind: "destinations",
+      items: [
+        {
+          id: "renewals",
+          label: "Renewals",
+          href: "/renewals",
+          icon: RefreshCw,
+          description: "Plans that ended or end soon",
+          keywords: "expiring expired follow-up reminders",
+        },
+        {
+          id: "messages",
+          label: "Messages",
+          href: "/messages",
+          icon: MessageSquare,
+          description: "Reminders waiting and sent",
+          serverOnly: true,
+          keywords: "sms whatsapp email reminders queue gateway relay integration",
+        },
+      ],
+    },
+    {
+      title: "Door access",
+      kind: "destinations",
+      items: [
+        {
+          id: "punches",
+          label: "Door punches",
+          href: "/attendance/punches",
+          icon: Fingerprint,
+          description: "Fetch and review terminal entries",
+          serverOnly: true,
+          keywords: "biometric punch review fingerprint face terminal",
+        },
+        {
+          id: "devices",
+          label: "Biometric devices",
+          href: "/attendance/devices",
+          icon: Cpu,
+          description: "Terminals, gateway & linked members",
+          serverOnly: true,
+          keywords: "biometric device terminal timewatch idms gateway fingerprint face",
+        },
+      ],
+    },
   ],
 };
 
 export const SETTINGS_MENU: SecondaryMenu = {
   label: "Settings menu",
-  key: "settings",
   sections: [
     {
       title: "Overview",
@@ -260,14 +383,6 @@ export const SETTINGS_MENU: SecondaryMenu = {
           description: "Timezone, currency & gym rules",
           keywords: "timezone currency freeze grace renewal booking policy",
         },
-        {
-          id: "integrations",
-          label: "Integrations",
-          href: "/settings/integrations",
-          icon: Plug,
-          description: "Payments, SMS, biometrics & accounting",
-          keywords: "payments sms whatsapp email biometric devices accounting",
-        },
       ],
     },
     {
@@ -279,7 +394,7 @@ export const SETTINGS_MENU: SecondaryMenu = {
           label: "Branches",
           href: "/settings/locations",
           icon: MapPin,
-          description: "Switch or add gym branches",
+          description: "Switch between your branches",
           keywords: "locations branches multi-branch switch",
         },
       ],
@@ -337,6 +452,7 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     icon: UserCheck,
     group: "Operations",
     keywords: "check-in door",
+    owns: ["/attendance", "/renewals", "/messages"],
     secondary: ATTENDANCE_MENU,
   },
   {
@@ -345,16 +461,9 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     href: "/members",
     icon: Users,
     group: "Operations",
-    owns: ["/members", "/enroll", "/leads"],
+    owns: ["/members", "/enroll", "/leads", "/plans"],
+    keywords: "membership plans leads",
     secondary: MEMBERS_MENU,
-  },
-  {
-    id: "renewals",
-    label: "Renewals",
-    href: "/renewals",
-    icon: RefreshCw,
-    group: "Operations",
-    keywords: "expiring expired follow-up",
   },
   {
     id: "classes",
@@ -363,7 +472,7 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     icon: Calendar,
     group: "Operations",
     keywords: "schedule sessions bookings",
-    paletteActions: [{ id: "new-class", label: "New class", href: "/classes/new", icon: Calendar, roles: desk }],
+    secondary: CLASSES_MENU,
   },
   {
     id: "complaints",
@@ -381,7 +490,18 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     href: "/billing",
     icon: CreditCard,
     group: "Revenue",
-    keywords: "billing ledger receipts",
+    keywords: "billing ledger receipts razorpay upi pay now online",
+    paletteActions: [
+      {
+        id: "collect-payment",
+        label: "Collect payment",
+        href: "/enroll/payment",
+        icon: CreditCard,
+        roles: desk,
+        keywords: "pay now dues cash upi card advance",
+      },
+      { id: "pay-now-setup", label: "Pay now setup", href: "/billing/pay-now", icon: CreditCard, roles: management },
+    ],
   },
   {
     id: "counter",
@@ -400,14 +520,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     group: "Revenue",
     serverOnly: true,
     keywords: "stock products",
-  },
-  {
-    id: "plans",
-    label: "Membership plans",
-    href: "/plans",
-    icon: FileText,
-    group: "Revenue",
-    keywords: "plans prices pricing",
   },
   { id: "expenses", label: "Expenses", href: "/expenses", icon: TrendingUp, group: "Revenue", serverOnly: true },
   // Team & floor
@@ -468,7 +580,7 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     icon: FileText,
     group: "Insights",
     serverOnly: true,
-    keywords: "reports exports csv",
+    keywords: "reports exports csv accounts accountant accounting day book monthly",
   },
   // Administration: who can sign in, what happened, privacy and money checks
   {
@@ -479,6 +591,14 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     group: "Administration",
     serverOnly: true,
     keywords: "staff team logins users roles",
+  },
+  {
+    id: "branches",
+    label: "Branches",
+    href: "/branches",
+    icon: Building2,
+    group: "Administration",
+    keywords: "locations gyms multi-branch add close reopen compare all branches",
   },
   { id: "audit", label: "Audit log", href: "/audit", icon: Shield, group: "Administration", serverOnly: true },
   {
@@ -504,7 +624,7 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
 /**
  * Pages that are steps of one workflow but live in different modules (navigation-review.md §4.6). Each page in a set
  * shows the others it can open as "Related" links under its title. A page is a route, or a Members tab
- * (`/members?tab=…`) when that tab is the page. Health data stays with the member and their trainer (decided
+ * (`/members?tab=…`) or status filter when that is the page. Health data stays with the member and their trainer (decided
  * 2026-12-22), so Assessments is not linked from the staff pages.
  */
 export interface RelatedSet {
@@ -516,13 +636,40 @@ export interface RelatedSet {
 
 export const RELATED_SETS: readonly RelatedSet[] = [
   { id: "stock", label: "Stock", pages: ["/counter", "/inventory", "/admin/reconciliation"] },
-  { id: "renewals", label: "Renewals", pages: ["/renewals", "/members/inactive"] },
-  { id: "door", label: "Door access", pages: ["/attendance", "/settings/integrations", "/members?tab=issues"] },
+  { id: "renewals", label: "Renewals", pages: ["/renewals", "/members?status=not_active", "/messages"] },
+  {
+    id: "door",
+    label: "Door access",
+    pages: ["/attendance", "/attendance/punches", "/attendance/devices", "/members?tab=issues"],
+  },
   { id: "privacy", label: "Privacy requests", pages: ["/retention", "/members?tab=issues"] },
   { id: "people", label: "People", pages: ["/trainers", "/shifts", "/accounts"] },
+  { id: "class-team", label: "Class team", pages: ["/classes", "/trainers"] },
 ];
 
-/** Reached from the header gear and the account menu, not the sidebar; owns its routes for active state and Back. */
+/**
+ * The header's main button: a new enquiry. Demo has no enquiries, so there it is Enroll and pay, and the Members bar
+ * leaves that one out.
+ */
+export const headerAction = (demo: boolean) =>
+  demo ? { label: "Enroll and pay", href: "/members/new" } : { label: "New enquiry", href: "/leads/new" };
+
+/**
+ * Views a related page can name that are not menu entries of their own: inactive members are a status in the Members
+ * directory's filter.
+ */
+export const RELATED_VIEWS: readonly SecondaryItem[] = [
+  {
+    id: "inactive",
+    label: "Inactive members",
+    href: "/members?status=not_active",
+    icon: Users,
+    description: "Expired, frozen or no plan",
+    roles: desk,
+  },
+];
+
+/** Reached from the header gear (the drawer on phones), not the sidebar; owns its routes for active state and Back. */
 export const SETTINGS_NAV: PrimaryItem = {
   id: "settings",
   label: "Settings",

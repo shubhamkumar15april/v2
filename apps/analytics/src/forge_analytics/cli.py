@@ -1,4 +1,4 @@
-"""`forge-analytics` command line: serve, rollup, schedule, export, set-role-passwords."""
+"""`forge-analytics` command line: run, serve, rollup, schedule, export, set-role-passwords."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import threading
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from . import telemetry
 from .config import Settings
 
 log = logging.getLogger("forge_analytics")
@@ -84,24 +85,59 @@ def _all_branch_ids(pool) -> tuple[str, ...]:  # type: ignore[no-untyped-def]
         return tuple(r[0] for r in conn.execute("SELECT id FROM forge.branches ORDER BY id").fetchall())
 
 
-def _schedule(settings: Settings) -> None:
+def _export_last_month(settings: Settings) -> None:
+    """Last month's workbooks, once: a marker file says they are written."""
+    last_month = (datetime.now(UTC).date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    marker = settings.reports_dir / "monthly" / f".{last_month}.done"
+    if not settings.read_url or marker.exists():
+        return
+    with telemetry.job("analytics-export"):
+        written = _export_month(settings, last_month, settings.reports_dir / "monthly", None)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(str(len(written)))
+    log.info(json.dumps({"event": "monthly-export", "month": last_month, "files": len(written)}))
+
+
+def _schedule(settings: Settings, stop: threading.Event) -> None:
     """Roll up every `schedule_seconds`; on the first run of a month, export last month's workbooks."""
-    stop = threading.Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stop.set())
     while not stop.is_set():
         try:
-            _rollup(settings, None, None)
-            last_month = (datetime.now(UTC).date().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-            marker = settings.reports_dir / "monthly" / f".{last_month}.done"
-            if settings.read_url and not marker.exists():
-                written = _export_month(settings, last_month, settings.reports_dir / "monthly", None)
-                marker.parent.mkdir(parents=True, exist_ok=True)
-                marker.write_text(str(len(written)))
-                log.info(json.dumps({"event": "monthly-export", "month": last_month, "files": len(written)}))
+            with telemetry.job("analytics-rollup"):
+                _rollup(settings, None, None)
+            _export_last_month(settings)
         except Exception:  # keep the loop alive; the next run retries (dirty days are not lost)
             log.exception("scheduled run failed")
         stop.wait(settings.schedule_seconds)
+
+
+def _serve(host: str, port: int) -> None:
+    import uvicorn
+
+    uvicorn.run(
+        "forge_analytics.api:production_app",
+        factory=True,
+        host=host,
+        port=port,
+        workers=1,
+        proxy_headers=False,
+        server_header=False,
+        access_log=False,
+    )
+
+
+def _run(settings: Settings, host: str, port: int) -> None:
+    """The service and the rollup loop in one process. The database does the adding up, so the loop mostly waits."""
+    if not settings.rollup_url:
+        raise SystemExit("Set FORGE_ROLLUP_DATABASE_URL, or use `serve` and roll up elsewhere.")
+    stop = threading.Event()
+    jobs = threading.Thread(target=_schedule, args=(settings, stop), name="rollup", daemon=True)
+    jobs.start()
+    try:
+        _serve(host, port)
+    finally:
+        # A rollup that is cut off is rolled back by the database, and the next start does its days again.
+        stop.set()
+        jobs.join(timeout=5)
 
 
 def _set_role_passwords() -> None:
@@ -132,9 +168,13 @@ def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     parser = argparse.ArgumentParser(prog="forge-analytics")
     sub = parser.add_subparsers(dest="command", required=True)
-    serve = sub.add_parser("serve", help="run the HTTP service")
-    serve.add_argument("--host", default="0.0.0.0")  # noqa: S104 - container network only
-    serve.add_argument("--port", type=int, default=8090)
+    for name, text in (
+        ("run", "run the HTTP service and the schedule in one process"),
+        ("serve", "run the HTTP service alone"),
+    ):
+        server = sub.add_parser(name, help=text)
+        server.add_argument("--host", default="0.0.0.0")  # noqa: S104 - container network only
+        server.add_argument("--port", type=int, default=8090)
     roll = sub.add_parser("rollup", help="roll up dirty days once")
     roll.add_argument("--branch", action="append", help="limit to a branch id (repeatable)")
     roll.add_argument("--rebuild-from", type=date.fromisoformat, help="recompute every day from this date")
@@ -147,23 +187,20 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     settings = Settings.from_env()
 
-    if args.command == "serve":
-        import uvicorn
+    if args.command in ("run", "serve", "schedule"):
+        telemetry.start()
 
-        uvicorn.run(
-            "forge_analytics.api:production_app",
-            factory=True,
-            host=args.host,
-            port=args.port,
-            workers=1,
-            proxy_headers=False,
-            server_header=False,
-            access_log=False,
-        )
+    if args.command == "run":
+        _run(settings, args.host, args.port)
+    elif args.command == "serve":
+        _serve(args.host, args.port)
     elif args.command == "rollup":
         _rollup(settings, args.branch, args.rebuild_from)
     elif args.command == "schedule":
-        _schedule(settings)
+        stop = threading.Event()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: stop.set())
+        _schedule(settings, stop)
     elif args.command == "export":
         out = args.out or settings.reports_dir / "monthly"
         for path in _export_month(settings, args.month, out, args.branch):

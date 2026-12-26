@@ -2,7 +2,14 @@
 import React from "react";
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sessionAnswer } from "../../../support/session-start";
 import { SessionProvider, useSession } from "@/shared/auth/session-context";
+
+const isSessionRead = (url: string) => /\/api\/v1\/session(\?|$)/.test(url);
+const sessionBody = (url: string, session: object) => {
+  const { pathname, search } = new URL(url, "http://localhost");
+  return JSON.stringify(sessionAnswer(pathname + search, () => session));
+};
 
 function wrapper({ children }: { children: React.ReactNode }) {
   return <SessionProvider>{children}</SessionProvider>;
@@ -31,11 +38,11 @@ describe("SessionProvider auth, CSRF retry, and logout lifecycle", () => {
       const method = (input instanceof Request ? input.method : (init?.method ?? "GET")).toUpperCase();
       const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
 
-      if (url.endsWith("/api/v1/session") && method === "GET") {
+      if (isSessionRead(url) && method === "GET") {
         sessionCallCount += 1;
         const csrfToken = sessionCallCount === 1 ? "stale_csrf_1" : "fresh_csrf_2";
         return new Response(
-          JSON.stringify({
+          sessionBody(url, {
             authenticated: false,
             user: null,
             csrfToken,
@@ -91,6 +98,27 @@ describe("SessionProvider auth, CSRF retry, and logout lifecycle", () => {
     expect(sessionCallCount).toBe(2);
   });
 
+  it("asks who is signed in again at most once a minute when the user returns to the window", async () => {
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL) =>
+        new Response(sessionBody(String(input), { authenticated: false, user: null, csrfToken: "c" }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const now = vi.spyOn(Date, "now");
+    now.mockReturnValue(1_000_000);
+    const { result } = renderHook(() => useSession(), { wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const reads = fetchMock.mock.calls.length;
+
+    now.mockReturnValue(1_000_000 + 59_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(fetchMock).toHaveBeenCalledTimes(reads);
+
+    now.mockReturnValue(1_000_000 + 61_000);
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(reads + 1));
+  });
+
   it("clears authenticated state on logout and on cross-tab logout / bfcache pageshow", async () => {
     let serverAuthed = true;
 
@@ -98,9 +126,9 @@ describe("SessionProvider auth, CSRF retry, and logout lifecycle", () => {
       const url = input instanceof Request ? input.url : String(input);
       const method = (input instanceof Request ? input.method : (init?.method ?? "GET")).toUpperCase();
 
-      if (url.endsWith("/api/v1/session") && method === "GET") {
+      if (isSessionRead(url) && method === "GET") {
         return new Response(
-          JSON.stringify({
+          sessionBody(url, {
             authenticated: serverAuthed,
             user: serverAuthed ? { id: "usr_1", displayName: "Owner", role: "owner", permissions: ["overview"] } : null,
             csrfToken: "csrf_tok",
@@ -150,10 +178,10 @@ describe("SessionProvider auth, CSRF retry, and logout lifecycle", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = input instanceof Request ? input.url : String(input);
-        if (url.endsWith("/api/v1/session")) {
+        if (isSessionRead(url)) {
           sessionReads += 1;
           return new Response(
-            JSON.stringify({
+            sessionBody(url, {
               authenticated: true,
               user: { id: "usr_1", displayName: "Owner", role: "owner", permissions: ["overview"] },
               csrfToken: "csrf_tok",

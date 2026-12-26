@@ -15,7 +15,7 @@ export interface ReportWindow {
   toDay: string;
 }
 
-function reportQuery(window: ReportWindow, format: "json" | "csv"): string {
+function reportQuery(window: ReportWindow, format: "json" | "csv" | "xlsx"): string {
   const qs = new URLSearchParams({ from: window.fromDay, to: window.toDay, format });
   return `/api/v1/reports/${encodeURIComponent(window.name)}?${qs.toString()}`;
 }
@@ -31,14 +31,16 @@ export function reportCsvUrl(window: ReportWindow): string {
   return reportQuery(window, "csv");
 }
 
+/** The Excel download of Accounts by month; offer it only when the report's answer says `excelAvailable`. */
+export function reportExcelUrl(window: ReportWindow): string {
+  return reportQuery(window, "xlsx");
+}
+
 /** KPI totals for a period and the attention counters. */
 export async function loadInsights(
   apiFetch: ApiFetch,
   period: InsightsPeriod,
 ): Promise<{ summary: InsightsSummary; attention: AttentionList }> {
-  const [summary, attention] = await Promise.all([
-    apiFetch<InsightsSummary>(`/api/v1/insights/summary?period=${period}`),
-    apiFetch<AttentionList>("/api/v1/insights/attention-list"),
-  ]);
-  return { summary: summary.data, attention: attention.data };
+  const { data } = await apiFetch<InsightsSummary>(`/api/v1/insights/summary?period=${period}`);
+  return { summary: data, attention: data.attention };
 }

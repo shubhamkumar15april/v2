@@ -17,7 +17,7 @@ internal sealed class RenewalStore(ISqlExecutor sql) : IRenewalStore
             END AS "openFollowUp"
         FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
         LEFT JOIN forge.renewal_follow_ups f ON f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status='open'
-        WHERE s.branch_id=$1 AND m.status<>'anonymized' AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
+        WHERE s.branch_id=$1 AND m.status NOT IN ('anonymized','inactive') AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
           AND s.end_date BETWEEN $2::date AND $3::date AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=s.id)
           AND ($4::text IS NULL OR m.search_text ILIKE $4)
           AND ($5::date IS NULL OR (s.end_date, s.id) > ($5::date, $6::text))

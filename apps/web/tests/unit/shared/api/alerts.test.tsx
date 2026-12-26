@@ -25,7 +25,7 @@ describe("owner alerts", () => {
     expect(lines[1]).toMatchObject({ title: "1 overdue invoice", detail: "INR 1500 outstanding", href: "/billing" });
     expect(lines[2]).toMatchObject({
       detail: "3 expired · 1 frozen · 2 no plan",
-      href: "/members/inactive",
+      href: "/members?status=not_active",
     });
 
     const off = alertLines(sample, { ...DEFAULT_ALERT_PREFERENCES, dues: false, planExpiries: false }, money);

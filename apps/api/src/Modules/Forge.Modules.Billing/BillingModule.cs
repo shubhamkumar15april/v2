@@ -1,9 +1,12 @@
 using Forge.Application.Abstractions;
 using Forge.Application.Jobs;
 using Forge.Modularity;
+using Forge.Modules.Billing.Application.CashDesk;
 using Forge.Modules.Billing.Application.Invoices;
 using Forge.Modules.Billing.Application.Ledger;
 using Forge.Modules.Billing.Application.Reconciliation;
+using Forge.Modules.Billing.Application.Reminders;
+using Forge.Modules.Billing.Application.Sales;
 using Forge.Modules.Billing.Endpoints;
 using Forge.Modules.Billing.Infrastructure;
 
@@ -11,7 +14,8 @@ namespace Forge.Modules.Billing;
 
 /// <summary>
 /// Ledger reconciliation moved out of PL/pgSQL (ADR 0004): <c>reconcile_ledgers</c> and the per-branch reconciliation
-/// part of <c>run_maintenance</c>, plus every billing.ts operation: invoices, payments, allocations and refunds.
+/// part of <c>run_maintenance</c>, plus every billing.ts operation (invoices, payments, allocations and refunds), the cash
+/// desk and counter sales of backoffice.ts, and the overdue reminder run of renewals.ts.
 /// </summary>
 public sealed class BillingModule : IForgeModule
 {
@@ -24,6 +28,17 @@ public sealed class BillingModule : IForgeModule
         services.AddScoped<ILedgerStore, LedgerStore>();
         services.AddScoped<Invoices>();
         services.AddScoped<Payments>();
+        services.AddScoped<IRefundRequestStore, RefundRequestStore>();
+        services.AddScoped<ProviderRefunds>();
+        services.AddScoped<IProviderRefundSettlement>(sp => sp.GetRequiredService<ProviderRefunds>());
+        services.AddScoped<PendingRefundsTask>();
+        services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<PendingRefundsTask>());
+        services.AddScoped<ICashDeskStore, CashDeskStore>();
+        services.AddScoped<CashDesks>();
+        services.AddScoped<ICounterSaleStore, CounterSaleStore>();
+        services.AddScoped<CounterSales>();
+        services.AddScoped<IOverdueReminderStore, OverdueReminderStore>();
+        services.AddScoped<OverdueReminders>();
         services.AddScoped<ILedgerReconciliationStore, LedgerReconciliationStore>();
         services.AddScoped<ReconcileLedgers>();
         services.AddScoped<IReconciliationIncidentStore, ReconciliationIncidentStore>();

@@ -279,8 +279,8 @@ Questions this review did not answer (business or permission policy, not navigat
 - Should owners and managers be able to open Workouts and Assessments? **Decided 2026-12-22: no.** Health data
   (workout plans, assessments, consents) stays with the member and their trainer, as the API already enforces
   (`healthMember` in `server/features/portal.ts`). No code change; the related-page links leave Assessments out.
-- Do owners with several branches need an all-branches view? **Design proposed** in `all-branches-view.md`, awaiting
-  approval. Nothing built.
+- Do owners with several branches need an all-branches view? **Built 2026-12-24** as the
+  Compare tab of the owner's Branches page (`all-branches-view.md`).
 
 ## 8. As applied (Round 17)
 
@@ -311,14 +311,14 @@ Questions this review did not answer (business or permission policy, not navigat
 ## 9. Related pages (Round 18)
 
 §4.6 is applied as `RELATED_SETS` in `nav-config.ts`: pages that are steps of one workflow in different modules.
-`PageHeader` shows the other pages of the set under the title, as "Related" links, filtered by what the viewer can
+`PageHeader` shows the other pages of the set beside Back, as "Related" links, filtered by what the viewer can
 open (`relatedPages` in `nav-model.ts`, the same `ROUTE_ROLES` and demo rules as the menus).
 
 | Set              | Pages                                                  |
 | ---------------- | ------------------------------------------------------ |
 | Stock            | Counter sales · Inventory · Reconciliation             |
-| Renewals         | Renewals · Inactive members                            |
-| Door access      | Attendance · Integrations (Settings) · Needs attention |
+| Renewals | Renewals · Inactive members · Messages (not repeated on Renewals, whose menu has it) |
+| Door access | Attendance · Door punches · Biometric devices · Issues |
 | Privacy requests | Health data & privacy · Needs attention                |
 | People           | Trainers · Shifts · Staff accounts                     |
 
@@ -331,5 +331,39 @@ open (`relatedPages` in `nav-model.ts`, the same `ROUTE_ROLES` and demo rules as
 
 "Add member" and "Enroll & collect" were two competing ways to add someone, and the header button could open
 either. They are now one flow at `/members/new` (Member details → Membership → Payment → Review → Complete), which
-saves nothing until Review. The control rules (Back, Next, Breadcrumb, Cancel) are in `navigation.md` §3.4. The flow
+saves nothing until Review. The control rules (Back, Next, Cancel) are in `navigation.md` §3.4. The flow
 and its decisions are in `member-onboarding.md`.
+
+## 11. Enquiry, Directory and Enroll and pay (2026-12-23, owner's request)
+
+Later names win over the ones used above:
+
+- Header button **Add member** → **Enquiry** (`/leads/new`, a page of its own instead of a mode of the member form).
+- **Inactive members** left the Members menu for the Directory. Since 2026-12-24 they are a group in its status dropdown
+  (`/members?status=not_active`, or one group of them); the old addresses forward there. The Renewals related set names the view (`RELATED_VIEWS` in `nav-config.ts`).
+- **Member balance** → **Member accounts**; **Needs attention** → **Issues**.
+- **Add member** → **Enroll and pay**, for a new member, an existing member or a lead (`member-onboarding.md`).
+
+## 12. No Integrations page (2026-12-24, owner's request)
+
+A list of connections says nothing about what they are for. Each one is now set up where it is used, and nothing in
+Forge is called Integrations any more:
+
+| Was on Settings › Integrations | Now |
+|---|---|
+| Razorpay | The payment form itself, and **Payments & invoices › Pay now setup** (`/billing/pay-now`, management) for the webhook, key changes and switching it off |
+| Biometric devices | **Attendance › Biometric devices** (`/attendance/devices`, management, server only) and **Door punches** (`/attendance/punches`, desk) |
+| SMS, WhatsApp and email messages | **Messages** (`/messages`, management; the gateway and the sending hours are the owner's) |
+| Video library account | **Classes**, under the on-demand classes (owner, and only on a server with video support) |
+| Connector status lists | Removed; each place shows its own status |
+
+- `/settings/integrations` forwards to Settings, so an old bookmark still opens.
+- The Door access related set is Attendance, Door punches, Biometric devices and Issues.
+- In-page entries of a module menu (`#check-in`) lead back to the module's page when opened from another of its pages.
+- No API changed. `GET /settings` still returns its `integrations` status list, which no screen reads now.
+
+## 13. Follow-up under Attendance (2026-12-24, owner's request)
+
+Renewals and Messages left the main sidebar for the Attendance menu, in a section called Follow-up. This replaces their
+place in section 2 and the "Put Renewals beside Members" advice. Addresses and roles are unchanged. A Related link is no
+longer shown for a page that is already in the menu beside it.

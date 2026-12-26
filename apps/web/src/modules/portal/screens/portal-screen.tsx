@@ -11,8 +11,9 @@ import { MemberStatusBadge } from "@/modules/members";
 import type { DerivedMemberStatus } from "@/demo/types";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { getMemberPortal, getTrainerPortal, PORTAL_EXPORT_URL, requestMyDeletion } from "../api/portal";
-import { formatMoneyMinor, formatDate, formatDateTime } from "@/shared/lib/format";
+import { getPortal, PORTAL_EXPORT_URL, requestMyDeletion } from "../api/portal";
+import { MyInvoices, type MyInvoice } from "../components/my-invoices";
+import { formatDate, formatDateTime, formatStatus } from "@/shared/lib/format";
 import { getDeliveryBadgeTone, getDeliveryLabel, getJoinButtonLabel } from "@/modules/classes";
 import { VideoLibrary } from "@/modules/media";
 
@@ -28,14 +29,7 @@ interface MemberPortalData {
     currency: string;
   };
   memberships: { id: string; startDate: string; endDate: string; status: string }[];
-  invoices: {
-    id: string;
-    number: string;
-    status: string;
-    totalMinor: number;
-    outstandingMinor: number;
-    currency: string;
-  }[];
+  invoices: MyInvoice[];
   recentAttendance: { id: string; gymDay: string; source: string }[];
   upcomingBookings: {
     id: string;
@@ -81,6 +75,7 @@ export default function PortalScreen() {
   const [submittingDel, setSubmittingDel] = useState(false);
   const [loadingPortal, setLoadingPortal] = useState(!demo);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -91,17 +86,12 @@ export default function PortalScreen() {
         if (active) setLoadingPortal(true);
       })
       .then(() => {
-        if (user.role === "member") {
-          return getMemberPortal(apiFetch).then((data) => {
-            if (active) setMemberData(data as MemberPortalData);
-          });
-        }
-        if (user.role === "trainer") {
-          return getTrainerPortal(apiFetch).then((data) => {
-            if (active) setTrainerData(data as TrainerPortalData);
-          });
-        }
-        return undefined;
+        if (user.role !== "member" && user.role !== "trainer") return undefined;
+        return getPortal(apiFetch).then((data) => {
+          if (!active) return;
+          if (data.member) setMemberData(data.member as MemberPortalData);
+          if (data.trainer) setTrainerData(data.trainer as TrainerPortalData);
+        });
       })
       .catch((err) => {
         if (active) {
@@ -118,7 +108,7 @@ export default function PortalScreen() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, user]);
+  }, [apiFetch, authenticated, demo, reloads, user]);
 
   const handleRequestDeletion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,11 +130,12 @@ export default function PortalScreen() {
   if (demo) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Self-service portal" subtitle="Member and trainer read-only portals" />
+        <PageHeader title="Self-service portal" subtitle="Member and trainer portals" />
         <Card>
           <CardTitle>Self-service portal (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Member and trainer read-only portals run in server mode.
+            Member and trainer portals run in server mode. There, members can also pay their own invoices online once
+            Razorpay is connected.
           </p>
         </Card>
         <VideoLibrary kind="class" title="On-demand classes" />
@@ -222,7 +213,7 @@ export default function PortalScreen() {
             </div>
           </Card>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 @3xl:grid-cols-2">
             <Card>
               <CardTitle className="mb-2">Memberships</CardTitle>
               {memberData.memberships.length === 0 ? (
@@ -244,30 +235,16 @@ export default function PortalScreen() {
               )}
             </Card>
 
-            <Card>
-              <CardTitle className="mb-2">Invoices</CardTitle>
-              {memberData.invoices.length === 0 ? (
-                <p className="text-sm text-[var(--color-text-secondary)]">No invoices on file.</p>
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {memberData.invoices.map((inv) => (
-                    <li
-                      key={inv.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
-                    >
-                      <span className="font-mono text-xs">{inv.number}</span>
-                      <span className="tabular-nums shrink-0">
-                        {formatMoneyMinor(inv.totalMinor, inv.currency)} (Due:{" "}
-                        {formatMoneyMinor(inv.outstandingMinor, inv.currency)})
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
+            <MyInvoices
+              invoices={memberData.invoices}
+              onPaid={(message) => {
+                setFeedback(message);
+                setReloads((n) => n + 1);
+              }}
+            />
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 @3xl:grid-cols-2">
             <Card>
               <CardTitle className="mb-2">Upcoming classes</CardTitle>
               {memberData.upcomingBookings.length === 0 ? (
@@ -287,7 +264,7 @@ export default function PortalScreen() {
                           {b.className}
                         </Link>
                         <p className="text-xs text-[var(--color-text-secondary)]">
-                          {formatDateTime(b.startsAt, memberData.timeZone)} · {b.status}
+                          {formatDateTime(b.startsAt, memberData.timeZone)} · {formatStatus(b.status)}
                           {b.location ? ` · ${b.location}` : ""}
                         </p>
                       </div>
@@ -350,7 +327,7 @@ export default function PortalScreen() {
                       {memberData.recentAttendance.slice(0, 5).map((att) => (
                         <li key={att.id} className="flex items-center justify-between py-1.5">
                           <span className="tabular-nums font-mono">{formatDate(att.gymDay)}</span>
-                          <span className="text-[var(--color-text-secondary)]">{att.source}</span>
+                          <span className="text-[var(--color-text-secondary)]">{formatStatus(att.source)}</span>
                         </li>
                       ))}
                     </ul>
@@ -359,7 +336,7 @@ export default function PortalScreen() {
               )}
             </Card>
 
-            <Card className="lg:col-span-2">
+            <Card className="@3xl:col-span-2">
               <CardTitle className="mb-2">Request account deletion</CardTitle>
               <form onSubmit={handleRequestDeletion} className="flex flex-wrap gap-2">
                 <label htmlFor="del-reason" className="sr-only">
@@ -371,7 +348,7 @@ export default function PortalScreen() {
                   value={delReason}
                   onChange={(e) => setDelReason(e.target.value)}
                   placeholder="Reason for deletion request"
-                  className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field flex-1"
                 />
                 <Button type="submit" variant="danger" loading={submittingDel}>
                   Submit request
@@ -384,7 +361,7 @@ export default function PortalScreen() {
 
       {trainerData ? (
         <div className="space-y-6">
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid gap-6 @3xl:grid-cols-2">
             <Card>
               <CardTitle className="mb-2">Assigned members</CardTitle>
               {trainerData.assignedMembers.length === 0 ? (

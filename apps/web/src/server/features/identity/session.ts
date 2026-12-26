@@ -7,6 +7,7 @@ import { forbidden, missing, Problem } from "../../api/problem";
 import { roles, type Role, type Session } from "../../domain/access";
 import { hash, safeEqual, signature, token } from "../../platform/crypto";
 import { insert } from "../../platform/postgres";
+import { absoluteSeconds, idleSeconds } from "../../platform/session-lifetime";
 import { authClient, verifiedAuthClaims } from "../../platform/supabase-auth";
 import { audit } from "../../services/audit";
 
@@ -114,20 +115,6 @@ export function csrf(context: Context): void {
   if (supplied) context.csrfToken = supplied;
 }
 
-function seconds(name: string, number: number, multiplier: number): number {
-  const value = Number(process.env[name] ?? number);
-  if (!Number.isSafeInteger(value) || value < 1 || !Number.isSafeInteger(value * multiplier))
-    throw new Error(`Invalid ${name}`);
-  return value * multiplier;
-}
-
-function idleSeconds() {
-  return seconds("FORGE_SESSION_IDLE_MINUTES", 30, 60);
-}
-function absoluteSeconds() {
-  return seconds("FORGE_SESSION_ABSOLUTE_HOURS", 12, 3600);
-}
-
 export async function authenticate(context: Context): Promise<void> {
   const raw = context.request.cookies.get(sessionCookie)?.value;
   if (!raw || !/^[\w-]{43}$/.test(raw)) return;
@@ -140,14 +127,18 @@ export async function authenticate(context: Context): Promise<void> {
     `
     WITH valid AS (
       SELECT s.id, u.id AS "userId", u.role, b.id AS "branchId", b.name AS "branchName",
+        b.currency AS "branchCurrency", b.time_zone AS "branchTimeZone", b.closed AS "branchClosed",
         u.display_name AS "displayName", u.email, u.must_change_password AS "mustChangePassword",
         u.member_id AS "memberId", u.trainer_id AS "trainerId", u.auth_user_id AS "authUserId",
         s.auth_session_id AS "authSessionId", s.absolute_expires_at AS "expiresAt"
       FROM forge.sessions s
       JOIN forge.users u ON u.id=s.user_id
       JOIN LATERAL (
-        SELECT b.id, b.name FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
-        WHERE ub.user_id=u.id ORDER BY (b.id=s.active_branch_id) DESC NULLS LAST, b.is_default DESC, b.created_at, b.id LIMIT 1
+        SELECT b.id, b.name, b.currency, b.time_zone,
+          EXISTS(SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure') AS closed
+        FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
+        WHERE ub.user_id=u.id
+        ORDER BY (b.id=s.active_branch_id) DESC NULLS LAST, closed, b.is_default DESC, b.created_at, b.id LIMIT 1
       ) b ON true
       WHERE s.id=$1 AND u.auth_user_id=$2 AND s.auth_session_id=$3 AND s.revoked_at IS NULL
         AND s.idle_expires_at > now() AND s.absolute_expires_at > now()
@@ -187,6 +178,8 @@ export type User = {
   auth_password_version: string | null;
   auth_self_change: string | null;
   locked_until: Date | null;
+  /** Only in `SELECT *`, and only once the database has the column. */
+  temporary_password_expires_at?: Date | null;
 };
 
 export async function issue(context: Context, user: User, authSessionId: string, preferredBranch?: string) {
@@ -224,10 +217,13 @@ export async function issue(context: Context, user: User, authSessionId: string,
 
 export async function logout(context: Context) {
   const user = identify(context);
-  await context.db.rows(
-    "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='logout' WHERE id=$1 AND revoked_at IS NULL",
-    [user.id],
-  );
+  await context.db.transaction(async () => {
+    await context.db.rows(
+      "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='logout' WHERE id=$1 AND revoked_at IS NULL",
+      [user.id],
+    );
+    await audit(context, "auth.logout", "user", user.userId);
+  });
   await authClient(context).signOut({ scope: "local" });
   context.cookie(sessionCookie, "", 0);
   refreshCsrf(context, true);

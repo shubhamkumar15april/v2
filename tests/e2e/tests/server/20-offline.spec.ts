@@ -17,6 +17,7 @@ test.describe("Offline behaviour", { tag: ["@server", "@pwa"] }, () => {
     await test.step("load the profile online and wait for the service worker", async () => {
       await profile.open();
       await profile.expectMember(fullName);
+      await profile.startEditing();
       await expect.poll(() => hasServiceWorkerController(app.page)).toBe(true);
     });
 
@@ -35,9 +36,7 @@ test.describe("Offline behaviour", { tag: ["@server", "@pwa"] }, () => {
       await context.setOffline(true);
       await app.page.evaluate(() => window.dispatchEvent(new Event("offline")));
       await expect(app.shell.offlineNotice).toBeVisible();
-      if (await profile.cancelMembershipButton.isVisible()) {
-        await expect(profile.cancelMembershipButton).toBeDisabled();
-      }
+      await expect(profile.cancelMembershipButton).toBeDisabled();
     });
 
     await test.step("an offline navigation gets the static fallback, not member data", async () => {

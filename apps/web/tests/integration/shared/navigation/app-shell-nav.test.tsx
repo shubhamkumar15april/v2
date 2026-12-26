@@ -128,11 +128,16 @@ describe("primary navigation in the app shell (demo, owner)", () => {
     expect(within(nav).getByRole("button", { name: "Team & floor" })).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("opens the one Add member flow from the header", async () => {
+  it("opens Enroll & pay from the header", async () => {
     await renderShell("/overview");
-    const add = screen.getAllByRole("link", { name: "Add member" })[0]!;
+    const add = screen.getAllByRole("link", { name: "Enroll and pay" })[0]!;
     expect(add).toHaveAttribute("href", "/members/new");
-    expect(screen.queryByRole("link", { name: "Enroll member" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add member" })).not.toBeInTheDocument();
+  });
+
+  it("shows the tagline under the name, the default one too", async () => {
+    await renderShell("/overview");
+    expect(screen.getAllByText("BUSINESS, IN MOTION").length).toBeGreaterThan(0);
   });
 
   it("builds the mobile bar from the config", async () => {

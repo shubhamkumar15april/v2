@@ -189,7 +189,7 @@ function JoinInvoiceContent() {
           description="Invoices are created when a plan is saved."
           action={
             <Button asChild size="sm">
-              <Link href="/members/new">Add member</Link>
+              <Link href="/members/new">Enroll and pay</Link>
             </Button>
           }
         />
@@ -238,7 +238,7 @@ function JoinInvoiceContent() {
         <JoinLoading label="Loading invoice..." />
       ) : invoice ? (
         <>
-          <div className="no-print grid gap-3 sm:grid-cols-3">
+          <div className="no-print grid gap-3 @xl:grid-cols-3">
             <SummaryCard label="Invoice total" value={formatMoneyMinor(invoice.totalMinor, invoice.currency)} />
             <SummaryCard
               label="Paid"
@@ -256,7 +256,7 @@ function JoinInvoiceContent() {
           {doc ? (
             <PaidInvoiceReceiptCard doc={doc} />
           ) : (
-            <Card className="space-y-3">
+            <Card className="space-y-4">
               <CardTitle>Invoice lines</CardTitle>
               <ul className="space-y-2 text-sm">
                 {invoice.lines.map((line) => (

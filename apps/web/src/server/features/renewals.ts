@@ -1,12 +1,14 @@
 // Retention and collections workflows (docs/audit/WORKFLOWS.md, round 8): WF-18 auto-renew run, WF-19 overdue
-// invoice reminders, WF-47 inactive member detection. Forge has no scheduler outside pg_cron and adds no
-// database functions (ADR 0004), so the runs are manual management actions; each is safe to repeat.
-import { branch } from "./branches";
+// invoice reminders, WF-47 inactive member detection. The five-minute job (scheduled-jobs.ts) renews once an hour;
+// management can also start a run. Every run is safe to repeat.
+import { branch, type Branch } from "./branches";
 import { desk, management } from "../domain/access";
-import { choice, integer, json, queryKeys } from "../api/input";
+import { choice, integer, json, limit, queryKeys } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { identify, type Context, type Route } from "../api/context";
 import { Problem } from "../api/problem";
+import { throttle } from "./identity/credentials";
 import { addDays, gymDay } from "../domain/dates";
 import { createMembership, reconcileMember } from "./memberships";
 import { syncMemberBiometricsBestEffort } from "./biometrics";
@@ -19,9 +21,7 @@ const renewalWindow = `coalesce((SELECT (value->>'renewalWindowDays')::int FROM 
  * the same plan, starting the day after it ends. Creates the renewal and its open invoice only: Forge stores no
  * cards, so nothing is charged. A membership already renewed (previous_membership_id) is never renewed twice.
  */
-async function autoRenewRun(context: Context) {
-  queryKeys(context, []);
-  const b = await branch(context);
+export async function renewDueMemberships(context: Context, b: Branch) {
   const today = gymDay(b.timeZone);
   const candidates = await context.db.rows<{
     id: string;
@@ -89,6 +89,13 @@ async function autoRenewRun(context: Context) {
   return { gymDay: today, renewed, skipped };
 }
 
+async function autoRenewRun(context: Context) {
+  queryKeys(context, []);
+  const b = await branch(context);
+  await throttle(context, "renewals-auto-run", b.id, 10, "global");
+  return renewDueMemberships(context, b);
+}
+
 /**
  * Queues an `invoice_overdue` reminder for every unpaid invoice past its due date whose member opted in to the
  * channel. At most one reminder per invoice, channel and day (reminder_jobs idempotency key).
@@ -100,6 +107,7 @@ async function overdueReminders(context: Context) {
   const channel = choice(input.channel, "channel", ["sms", "whatsapp", "email"]);
   const a = identify(context);
   const b = await branch(context);
+  await throttle(context, "overdue-reminders", b.id, 10, "global");
   const today = gymDay(b.timeZone);
   const optIn = `${channel}_opt_in`;
   const recipient = channel === "email" ? "m.email" : "m.phone";
@@ -129,25 +137,40 @@ async function overdueReminders(context: Context) {
 
 /** WF-47: members with a current membership and no check-in for `days` days (default 14). */
 async function inactiveMembers(context: Context) {
-  queryKeys(context, ["days"]);
+  queryKeys(context, ["days", "cursor", "limit"]);
   const b = await branch(context);
   const today = gymDay(b.timeZone);
   const raw = context.query.get("days");
   const days = raw == null ? 14 : integer(Number(raw), "days", 1, 365);
-  const items = await context.db.rows(
-    `SELECT m.id AS "memberId",m.member_code AS "memberCode",trim(m.first_name||' '||m.last_name) AS "memberName",
-       m.phone,s.end_date AS "membershipEndDate",last.at AS "lastCheckInAt"
-     FROM forge.members m
-     JOIN LATERAL (SELECT end_date FROM forge.memberships WHERE branch_id=m.branch_id AND member_id=m.id
-       AND status IN ('active','frozen') ORDER BY end_date DESC LIMIT 1) s ON true
+  const pageSize = limit(context, 100, 200);
+  const filter = JSON.stringify(["inactive-members", days]);
+  const after = decodeKeysetCursor<{ lastCheckInAt: string | null; id: string }>(context, filter);
+  const rows = await context.db.rows<{ memberId: string; lastCheckInAt: Date | null }>(
+    // Who came in lately is one read of recent check-ins; only the others have their last visit looked up.
+    `WITH quiet AS MATERIALIZED (
+       SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,s.end_date
+       FROM (SELECT member_id,max(end_date) AS end_date FROM forge.memberships
+         WHERE branch_id=$1 AND status IN ('active','frozen') GROUP BY member_id) s
+       JOIN forge.members m ON m.branch_id=$1 AND m.id=s.member_id AND m.status<>'anonymized'
+       WHERE NOT EXISTS (SELECT 1 FROM forge.attendance r WHERE r.branch_id=$1 AND r.member_id=m.id
+         AND r.checked_in_at >= (($2::date-$3::int)::timestamp AT TIME ZONE $4)))
+     SELECT m.id AS "memberId",m.member_code AS "memberCode",trim(m.first_name||' '||m.last_name) AS "memberName",
+       m.phone,m.end_date AS "membershipEndDate",last.at AS "lastCheckInAt"
+     FROM quiet m
      LEFT JOIN LATERAL (SELECT max(checked_in_at) AS at FROM forge.attendance
-       WHERE branch_id=m.branch_id AND member_id=m.id) last ON true
-     WHERE m.branch_id=$1 AND m.status<>'anonymized'
-       AND (last.at IS NULL OR last.at < (($2::date-$3::int)::timestamp AT TIME ZONE $4))
-     ORDER BY last.at NULLS FIRST,m.id LIMIT 500`,
-    [b.id, today, days, b.timeZone],
+       WHERE branch_id=$1 AND member_id=m.id) last ON true
+     CROSS JOIN LATERAL (SELECT date_trunc('milliseconds',last.at) AS at) seen
+     WHERE ($6::text IS NULL
+         OR ($5::timestamptz IS NULL AND (seen.at IS NOT NULL OR m.id > $6::text))
+         OR (seen.at,m.id) > ($5::timestamptz,$6::text))
+     ORDER BY seen.at NULLS FIRST,m.id LIMIT $7`,
+    [b.id, today, days, b.timeZone, after?.lastCheckInAt ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { gymDay: today, days, items };
+  const page = finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+    lastCheckInAt: row.lastCheckInAt?.toISOString() ?? null,
+    id: row.memberId,
+  }));
+  return { gymDay: today, days, ...page };
 }
 
 export const renewalRoutes: Route[] = [

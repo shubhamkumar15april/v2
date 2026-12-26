@@ -30,6 +30,8 @@ vi.mock("@/server/features/branches", async () => {
       version: 1,
     })),
     branchProjection: "b.id,b.name",
+    branchProfileProjection: "b.address",
+    branchProfile: vi.fn(async () => ({ address: null, upiVpa: null, upiPayeeName: null })),
     defaultPolicies: {},
   };
 });
@@ -114,6 +116,9 @@ function authedContext(
     role: role ?? "owner",
     branchId: "br_flagship",
     branchName: "Forge Flagship",
+    branchCurrency: "INR",
+    branchTimeZone: "Asia/Kolkata",
+    branchClosed: false,
     displayName: "Owner",
     email: "owner@example.com",
     expiresAt: new Date(Date.now() + 3600_000),

@@ -1,10 +1,12 @@
 // Classes, bookings and attendance API. Types come from the generated contract. Booking creation and check-ins are
 // still served by the BFF; their responses have no contract schema yet, so their types are declared here.
 import type { components } from "@/generated/api-schema";
+import type { PageRead } from "@/shared/api/use-screen-read";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import { withWriteAttempt } from "@/shared/api/write-attempt";
 
 export type GymClass = components["schemas"]["ClassDto"];
+export type ClassDetail = components["schemas"]["ClassDetailDto"];
 export type ClassSummary = components["schemas"]["ClassSummaryDto"];
 export type ClassPage = components["schemas"]["ClassPageDto"];
 export type Booking = components["schemas"]["BookingDto"];
@@ -46,29 +48,30 @@ export interface AttendanceQuery {
   cursor?: string | null;
 }
 
-export async function listClasses(apiFetch: ApiFetch, query: ClassQuery = {}): Promise<ClassPage> {
+function classListQuery(query: ClassQuery, include?: string): string {
   const qs = new URLSearchParams();
   if (query.limit) qs.set("limit", String(query.limit));
   if (query.from) qs.set("from", query.from);
   if (query.to) qs.set("to", query.to);
   if (query.trainerId) qs.set("trainerId", query.trainerId);
   if (query.cursor) qs.set("cursor", query.cursor);
-  const suffix = qs.size ? `?${qs.toString()}` : "";
-  const { data } = await apiFetch<ClassPage>(`/api/v1/classes${suffix}`);
+  if (include) qs.set("include", include);
+  return qs.size ? `?${qs.toString()}` : "";
+}
+
+export async function listClasses(apiFetch: ApiFetch, query: ClassQuery = {}): Promise<ClassPage> {
+  const { data } = await apiFetch<ClassPage>(`/api/v1/classes${classListQuery(query)}`);
   return data;
 }
 
-/** The class and its ETag (needed for edits). */
-export async function getClass(apiFetch: ApiFetch, id: string): Promise<{ item: GymClass; etag: string | null }> {
-  const { data, etag } = await apiFetch<GymClass>(`/api/v1/classes/${encodeURIComponent(id)}`);
-  return { item: data, etag };
-}
+/** What the Classes page opens with: the schedule and the trainers' names. */
+export type ClassesWorkspace = PageRead<"classes", components["schemas"]["ClassPageDto"]>;
+export const classesWorkspaceUrl = (query: ClassQuery) => `/api/v1/classes${classListQuery(query, "trainers")}`;
 
-export async function listClassBookings(apiFetch: ApiFetch, id: string): Promise<Booking[]> {
-  const { data } = await apiFetch<components["schemas"]["BookingListDto"]>(
-    `/api/v1/classes/${encodeURIComponent(id)}/bookings`,
-  );
-  return data.items;
+/** The class with its bookings and waitlist, and its ETag (needed for edits). */
+export async function getClass(apiFetch: ApiFetch, id: string): Promise<{ item: ClassDetail; etag: string | null }> {
+  const { data, etag } = await apiFetch<ClassDetail>(`/api/v1/classes/${encodeURIComponent(id)}`);
+  return { item: data, etag };
 }
 
 export async function createClass(apiFetch: ApiFetch, fields: ClassFields): Promise<GymClass> {
@@ -90,8 +93,24 @@ export async function updateClass(
   return data;
 }
 
-export async function cancelClass(apiFetch: ApiFetch, id: string): Promise<void> {
-  await apiFetch(`/api/v1/classes/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+export async function cancelClass(apiFetch: ApiFetch, id: string, ifMatch: string | number): Promise<void> {
+  await apiFetch(`/api/v1/classes/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    ifMatch,
+    body: { status: "cancelled" },
+  });
+}
+
+export type AttendanceMark = NonNullable<components["schemas"]["PatchClassRequest"]["attendance"]>[number];
+
+/** WF-35: who came to a class that has started. Only the bookings sent change; `booked` takes a mark back. */
+export async function markAttendance(
+  apiFetch: ApiFetch,
+  classId: string,
+  ifMatch: string | number,
+  attendance: AttendanceMark[],
+): Promise<void> {
+  await apiFetch(`/api/v1/classes/${encodeURIComponent(classId)}`, { method: "PATCH", ifMatch, body: { attendance } });
 }
 
 export async function bookClass(apiFetch: ApiFetch, classId: string, memberId: string): Promise<BookingCreated> {
@@ -109,7 +128,7 @@ export async function cancelBooking(apiFetch: ApiFetch, id: string): Promise<Boo
   return data;
 }
 
-export async function listAttendance(apiFetch: ApiFetch, query: AttendanceQuery): Promise<AttendancePage> {
+function attendanceQuery(query: AttendanceQuery): string {
   const qs = new URLSearchParams({ limit: String(query.limit) });
   if (query.from) qs.set("from", query.from);
   if (query.to) qs.set("to", query.to);
@@ -117,6 +136,15 @@ export async function listAttendance(apiFetch: ApiFetch, query: AttendanceQuery)
   if (query.memberId) qs.set("memberId", query.memberId);
   if (query.q) qs.set("q", query.q);
   if (query.cursor) qs.set("cursor", query.cursor);
-  const { data } = await apiFetch<AttendancePage>(`/api/v1/attendance?${qs.toString()}`);
+  return qs.toString();
+}
+
+export async function listAttendance(apiFetch: ApiFetch, query: AttendanceQuery): Promise<AttendancePage> {
+  const { data } = await apiFetch<AttendancePage>(`/api/v1/attendance?${attendanceQuery(query)}`);
   return data;
 }
+
+/** What the check-in desk opens with: the log, the door devices and the first members to pick from. */
+export type AttendanceWorkspace = PageRead<"attendance", components["schemas"]["AttendancePageDto"]>;
+export const attendanceWorkspaceUrl = (query: AttendanceQuery) =>
+  `/api/v1/attendance?${attendanceQuery(query)}&include=biometrics,members`;

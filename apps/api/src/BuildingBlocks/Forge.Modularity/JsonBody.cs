@@ -19,10 +19,11 @@ public static class JsonBody
     public static async Task<JsonElement> ReadAsync(HttpRequest request, int maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var contentType = request.ContentType?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (contentType.Length > 0 && !contentType.Contains("application/json", StringComparison.Ordinal))
+        var mediaType = (request.ContentType ?? string.Empty).Split(';')[0].Trim();
+        var json = mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase);
+        if (mediaType.Length > 0 && !json)
         {
-            throw new ForgeProblemException(415, "unsupported-media-type", "Request Content-Type must be application/json.");
+            throw UnsupportedMediaType();
         }
 
         var tooLarge = new ForgeProblemException(413, "payload-too-large", $"Request exceeds {maxBytes / 1024} KB limit.");
@@ -58,7 +59,13 @@ public static class JsonBody
 
         if (Input.JsTrim(raw).Length == 0)
         {
-            throw Problem.Invalid("A JSON body is required.");
+            throw Problem.Invalid(Problem.BodyRequired);
+        }
+
+        // An empty body keeps its own message above; a body that does not say what it is, is refused.
+        if (!json)
+        {
+            throw UnsupportedMediaType();
         }
 
         JsonElement parsed;
@@ -117,6 +124,9 @@ public static class JsonBody
             throw Malformed();
         }
     }
+
+    private static ForgeProblemException UnsupportedMediaType() =>
+        new(415, "unsupported-media-type", "Request Content-Type must be application/json.");
 
     private static ForgeProblemException Malformed() => new(400, ProblemCodes.ValidationError, "Malformed JSON body.");
 }

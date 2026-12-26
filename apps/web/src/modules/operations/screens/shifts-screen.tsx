@@ -1,56 +1,56 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 import { Button, Card, CardTitle, Notice, fieldClass } from "@/shared/ui";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { formatDateTime } from "@/shared/lib/format";
-import { createShift, deleteShift, listShifts, listStaff, type Shift, type StaffUser } from "../api/desk";
+import { formatDateTime, formatStatus } from "@/shared/lib/format";
+import {
+  activeStaff,
+  createShift,
+  deleteShift,
+  listShifts,
+  listStaff,
+  shiftsWorkspaceUrl,
+  type ShiftsWorkspace,
+} from "../api/desk";
 
 const DAY = 86_400_000;
 
 /** WF-43: the staff roster for the next two weeks. Management schedules; overlapping shifts are refused. */
 export default function ShiftsScreen() {
   const demo = isDemoMode();
-  const { authenticated, apiFetch, user } = useSession();
+  const { apiFetch, user } = useSession();
   const management = user?.role === "owner" || user?.role === "manager";
-  const [items, setItems] = useState<Shift[]>([]);
-  const [staff, setStaff] = useState<StaffUser[]>([]);
+  // Fixed while the page is open: the next page of the roster must ask for the same period.
+  const [{ now, from, to }] = useState(() => {
+    const opened = Date.now();
+    return { now: opened, from: new Date(opened - DAY).toISOString(), to: new Date(opened + 14 * DAY).toISOString() };
+  });
+  const screen = useScreenRead<ShiftsWorkspace>(shiftsWorkspaceUrl({ from, to }), "shifts");
+  const shifts = useApiPages(
+    "shifts",
+    screen.pages("shifts", (api, cursor) => listShifts(api, { from, to, cursor }), { main: true }),
+    "Failed to load shifts.",
+  );
+  const users = useApiRead(
+    management ? "shifts/staff" : null,
+    screen.feed("staff", listStaff),
+    "Could not load staff names.",
+  );
+  const staff = users.data ? activeStaff(users.data) : [];
   const [userId, setUserId] = useState("");
   const [startsAt, setStartsAt] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [note, setNote] = useState("");
+  const editMode = useEditMode();
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [now, setNow] = useState(0);
-
-  // Bumped after every write so the effect below reads again.
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void listShifts(apiFetch, new Date(Date.now() - DAY).toISOString(), new Date(Date.now() + 14 * DAY).toISOString())
-      .then((page) => {
-        if (!active) return;
-        setItems(page.items);
-        setNow(Date.now());
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load shifts.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, reload]);
-
-  useEffect(() => {
-    if (demo || !authenticated || !management) return;
-    void listStaff(apiFetch)
-      .then(setStaff)
-      .catch(() => setStaff([]));
-  }, [apiFetch, authenticated, demo, management]);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setError(null);
@@ -58,7 +58,7 @@ export default function ShiftsScreen() {
     try {
       await action();
       setFeedback(done);
-      setReload((n) => n + 1);
+      await shifts.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "The change was not saved.");
     }
@@ -91,10 +91,14 @@ export default function ShiftsScreen() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Shifts" subtitle="Staff roster for the next two weeks" />
+      <PageHeader
+        title="Shifts"
+        subtitle="Staff roster for the next two weeks"
+        actions={management ? <EditModeSwitch mode={editMode} /> : null}
+      />
       <Notice tone="error">{error}</Notice>
       <Notice tone="success">{feedback}</Notice>
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 @3xl:grid-cols-3">
         {management ? (
           <Card>
             <CardTitle className="mb-3">Add a shift</CardTitle>
@@ -105,7 +109,7 @@ export default function ShiftsScreen() {
                   <option value="">Select…</option>
                   {staff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.displayName} ({s.role})
+                      {s.displayName} ({formatStatus(s.role)})
                     </option>
                   ))}
                 </select>
@@ -138,34 +142,39 @@ export default function ShiftsScreen() {
             </form>
           </Card>
         ) : null}
-        <Card className={management ? "lg:col-span-2" : "lg:col-span-3"}>
+        <Card className={management ? "@3xl:col-span-2" : "@3xl:col-span-3"}>
           <CardTitle className="mb-3">Roster</CardTitle>
-          {items.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">No shifts scheduled.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--color-border)]">
-              {items.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
-                  <span>
-                    <span className="font-medium">{s.userName}</span>{" "}
-                    <span className="text-[var(--color-text-secondary)]">
-                      {s.role} · {formatDateTime(s.startsAt)} – {formatDateTime(s.endsAt)}
-                      {s.note ? ` · ${s.note}` : ""}
-                    </span>
-                  </span>
-                  {management && Date.parse(s.endsAt) > now ? (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void run(() => deleteShift(apiFetch, s.id), "Shift removed.")}
-                    >
-                      Remove
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+          <ReadSection read={shifts} label="shifts">
+            {({ items }) =>
+              items.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">No shifts scheduled.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--color-border)]">
+                  {items.map((s) => (
+                    <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                      <span>
+                        <span className="font-medium">{s.userName}</span>{" "}
+                        <span className="text-[var(--color-text-secondary)]">
+                          {formatStatus(s.role)} · {formatDateTime(s.startsAt)} – {formatDateTime(s.endsAt)}
+                          {s.note ? ` · ${s.note}` : ""}
+                        </span>
+                      </span>
+                      {management && editMode.on && Date.parse(s.endsAt) > now ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => void run(() => deleteShift(apiFetch, s.id), "Shift removed.")}
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </ReadSection>
+          <LoadMore read={shifts} label="Load more shifts" className="mt-3" />
         </Card>
       </div>
     </div>

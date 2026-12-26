@@ -4,12 +4,15 @@ import { describe, expect, it } from "vitest";
 import { ROUTE_ROLES, canAccessRoute, type AppRole } from "@/shared/auth/route-access";
 import {
   ATTENDANCE_MENU,
+  CLASSES_MENU,
   MEMBERS_MENU,
   NAV_GROUPS,
   PRIMARY_NAV,
   RELATED_SETS,
+  RELATED_VIEWS,
   SETTINGS_MENU,
   SETTINGS_NAV,
+  headerAction,
   type SecondaryMenu,
 } from "@/shared/navigation/nav-config";
 import {
@@ -21,10 +24,12 @@ import {
   isPrimaryVisible,
   mobileShortcuts,
   ownerOf,
+  pageTrail,
   parseHref,
   relatedPages,
   visiblePrimaryGroups,
   visibleSections,
+  type NavAudience,
 } from "@/shared/navigation/nav-model";
 
 const ROLES: AppRole[] = ["owner", "manager", "reception", "trainer", "member"];
@@ -61,6 +66,7 @@ const ROUTES = appRoutes();
 const MENUS: [SecondaryMenu, string][] = [
   [MEMBERS_MENU, "/members"],
   [ATTENDANCE_MENU, "/attendance"],
+  [CLASSES_MENU, "/classes"],
   [SETTINGS_MENU, "/settings"],
 ];
 
@@ -92,11 +98,65 @@ describe("route ownership", () => {
     expect(ownerOf("/leads")?.id).toBe("members");
     expect(ownerOf("/leads/view")?.id).toBe("members");
     expect(ownerOf("/billing/invoices/view")?.id).toBe("billing");
+    expect(ownerOf("/billing/pay-now")?.id).toBe("billing");
+    expect(ownerOf("/attendance/devices")?.id).toBe("attendance");
     expect(ownerOf("/classes/new")?.id).toBe("classes");
     expect(ownerOf("/trainers/view")?.id).toBe("trainers");
     expect(ownerOf("/settings/branch")?.id).toBe("settings");
     expect(ownerOf("/my-account")?.id).toBe("settings");
     expect(ownerOf("/admin/reconciliation")?.id).toBe("reconciliation");
+  });
+});
+
+describe("a way back from every page", () => {
+  const labels = (pathname: string, audience: NavAudience, more: object = {}) =>
+    pageTrail({ title: "This page", pathname, ...more }, audience).map((item) => item.label);
+
+  it("gives every page a trail that starts at the viewer's home page and ends with the page itself", () => {
+    for (const role of ROLES) {
+      const home = role === "owner" || role === "manager" || role === "reception" ? "/overview" : "/portal";
+      for (const route of ROUTES) {
+        if (route === "/" || route === home || !canAccessRoute(route, role)) continue;
+        const trail = pageTrail({ title: "This page", pathname: route }, { role, demo: false });
+        expect(trail.length, `${role} ${route}`).toBeGreaterThan(1);
+        expect(trail[0]!.href, `${role} ${route}`).toBe(home);
+        expect(trail.at(-1), `${role} ${route}`).toEqual({ label: "This page" });
+        for (const item of trail.slice(0, -1)) expect(canAccessRoute(parseHref(item.href!).path, role)).toBe(true);
+      }
+      expect(pageTrail({ title: "Home", pathname: home }, { role, demo: false })).toEqual([]);
+    }
+  });
+
+  it("names the module, then the parent the screen gives, without repeating either", () => {
+    const owner: NavAudience = { role: "owner", demo: false };
+    expect(labels("/billing", owner)).toEqual(["Gym desk", "This page"]);
+    expect(labels("/billing/pay-now", owner)).toEqual(["Gym desk", "Payments & invoices", "This page"]);
+    expect(labels("/billing/pay-now", owner, { backHref: "/billing" })).toEqual([
+      "Gym desk",
+      "Payments & invoices",
+      "This page",
+    ]);
+    // A Members tab is not the directory, so it leads back to it.
+    expect(labels("/members", owner, { backHref: "/members" })).toEqual(["Gym desk", "Members", "This page"]);
+    expect(labels("/members/history", owner, { backHref: "/members/view?id=m1", backLabel: "Member profile" })).toEqual(
+      ["Gym desk", "Members", "Member profile", "This page"],
+    );
+    expect(
+      labels("/leads/view", owner, {
+        breadcrumbs: [
+          { label: "Members", href: "/members" },
+          { label: "Leads", href: "/leads" },
+          { label: "Asha Rao" },
+        ],
+      }),
+    ).toEqual(["Gym desk", "Members", "Leads", "Asha Rao"]);
+  });
+
+  it("shows only the given parent to someone who is not signed in", () => {
+    expect(labels("/404", { role: null, demo: false }, { backHref: "/login", backLabel: "Sign in" })).toEqual([
+      "Sign in",
+      "This page",
+    ]);
   });
 });
 
@@ -112,6 +172,14 @@ describe("no broken or duplicate entries", () => {
     for (const href of hrefs) expect(ROUTES, href).toContain(parseHref(href).path);
   });
 
+  it("has no Integrations entry: each connection is set up where it is used", () => {
+    const labels = [...PRIMARY_NAV, ...MENUS.flatMap(([menu]) => menu.sections.flatMap((s) => s.items))].map(
+      (i) => i.label,
+    );
+    expect(labels).not.toContain("Integrations");
+    expect(labels).toContain("Biometric devices");
+  });
+
   it("lists each primary destination once", () => {
     const hrefs = PRIMARY_NAV.map((item) => item.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
@@ -121,11 +189,11 @@ describe("no broken or duplicate entries", () => {
   it("lists each secondary entry once and never links into another module", () => {
     for (const [menu, base] of MENUS) {
       const items = menu.sections.flatMap((section) => section.items);
-      expect(new Set(items.map((item) => item.href)).size, menu.key).toBe(items.length);
-      expect(new Set(items.map((item) => item.id)).size, menu.key).toBe(items.length);
+      expect(new Set(items.map((item) => item.href)).size, menu.label).toBe(items.length);
+      expect(new Set(items.map((item) => item.id)).size, menu.label).toBe(items.length);
       const owner = ownerOf(base);
       for (const item of items) {
-        expect(ownerOf(parseHref(item.href, base).path)?.id, `${menu.key}:${item.id}`).toBe(owner?.id);
+        expect(ownerOf(parseHref(item.href, base).path)?.id, `${menu.label}:${item.id}`).toBe(owner?.id);
       }
     }
   });
@@ -185,7 +253,7 @@ describe("permissions", () => {
     const demoAttendance = visibleSections(ATTENDANCE_MENU, "/attendance", { role: "owner", demo: true }).flatMap((s) =>
       s.items.map((i) => i.id),
     );
-    expect(demoAttendance).toEqual(["check-in", "activity-log"]);
+    expect(demoAttendance).toEqual(["check-in", "activity-log", "renewals"]);
   });
 
   it("drops groups a role has nothing in", () => {
@@ -202,7 +270,9 @@ describe("active entry", () => {
     expect(at("/members", "account")).toBe("account");
     expect(at("/members/new")).toBe("add");
     expect(at("/members", "payments")).toBe("directory");
-    expect(at("/members/inactive")).toBe("inactive");
+    // Inactive members are a view of the Directory, not an entry of their own.
+    expect(at("/members", "inactive")).toBe("directory");
+    expect(at("/leads/new")).toBe("enquiry");
     expect(at("/members/import")).toBe("import");
     expect(at("/leads")).toBe("leads");
     expect(at("/members/view")).toBeNull();
@@ -267,11 +337,11 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
 
   it("groups the owner's sidebar by job, most used first", () => {
     expect(ids("owner")).toEqual([
-      ["Front desk", ["overview", "attendance", "members", "renewals", "classes", "complaints"]],
-      ["Finance", ["billing", "counter", "inventory", "plans", "expenses"]],
+      ["Front desk", ["overview", "attendance", "members", "classes", "complaints"]],
+      ["Finance", ["billing", "counter", "inventory", "expenses"]],
       ["Team & floor", ["trainers", "shifts", "announcements", "assets"]],
       ["Insights", ["insights", "reports"]],
-      ["Administration", ["accounts", "audit", "retention", "reconciliation"]],
+      ["Administration", ["accounts", "branches", "audit", "retention", "reconciliation"]],
     ]);
   });
 
@@ -294,12 +364,12 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
     const label = (id: string) => PRIMARY_NAV.find((item) => item.id === id)?.label;
     expect(label("retention")).toBe("Health data & privacy");
     expect(label("counter")).toBe("Counter sales");
-    expect(label("plans")).toBe("Membership plans");
     expect(label("accounts")).toBe("Staff accounts");
     expect(label("reports")).toBe("Reports & exports");
     const members = MEMBERS_MENU.sections.flatMap((section) => section.items);
-    expect(members.find((item) => item.id === "account")?.label).toBe("Member balance");
-    expect(members.find((item) => item.id === "issues")?.label).toBe("Needs attention");
+    expect(members.find((item) => item.id === "account")?.label).toBe("Member accounts");
+    expect(members.find((item) => item.href === "/plans")?.label).toBe("Membership plans");
+    expect(members.find((item) => item.id === "issues")?.label).toBe("Issues");
     const settings = SETTINGS_MENU.sections.flatMap((section) => section.items);
     expect(settings.find((item) => item.id === "locations")?.label).toBe("Branches");
     expect(settings.find((item) => item.id === "hub")?.label).toBe("All settings");
@@ -337,16 +407,28 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
     expect(ROUTE_ROLES["/settings/team"]).toEqual(["owner", "manager"]);
   });
 
-  it("has one Add member flow: one menu entry, no competing join-flow entry", () => {
+  it("puts New enquiry in the header, and Enroll and pay as the only button on the Members bar", () => {
+    expect(headerAction(false)).toEqual({ label: "New enquiry", href: "/leads/new" });
+    // Demo Mode has no enquiries.
+    expect(headerAction(true)).toEqual({ label: "Enroll and pay", href: "/members/new" });
+    const items = [MEMBERS_MENU, CLASSES_MENU].flatMap((menu) => menu.sections.flatMap((section) => section.items));
+    expect(items.filter((item) => item.ownButton).map((item) => item.href)).toEqual(["/leads/new", "/classes/new"]);
+    expect(items.filter((item) => item.barButton).map((item) => [item.label, item.href, item.barButton])).toEqual([
+      ["Enroll and pay", "/members/new", "primary"],
+    ]);
+  });
+
+  it("has one Enroll and pay flow, and no menu entry for inactive members", () => {
     const items = MEMBERS_MENU.sections.flatMap((section) => section.items);
-    expect(items.find((item) => item.id === "add")?.href).toBe("/members/new");
+    expect(items.find((item) => item.id === "add")).toMatchObject({ label: "Enroll and pay", href: "/members/new" });
+    expect(items.some((item) => item.label === "Inactive members")).toBe(false);
     expect(items.some((item) => item.href === "/enroll" || item.id === "enroll")).toBe(false);
   });
 
   it("files palette entries under the group labels", () => {
     const entries = commandEntries({ role: "owner", demo: false });
     expect(entries.find((e) => e.href === "/billing")?.category).toBe("Finance");
-    expect(entries.find((e) => e.href === "/renewals")?.category).toBe("Front desk");
+    expect(entries.find((e) => e.href === "/renewals")?.category).toBe("Attendance");
     const trainer = commandEntries({ role: "trainer", demo: false });
     expect(trainer.find((e) => e.href === "/portal")?.category).toBe("Training");
   });
@@ -355,10 +437,11 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
 describe("related pages (navigation-review.md §4.6)", () => {
   const labels = (page: string, role: AppRole, demo = false) => relatedPages(page, { role, demo }).map((p) => p.label);
 
-  it("names only pages the menus already list, and every set links at least two of them", () => {
+  it("names only pages or views the menus lead to, and every set links at least two of them", () => {
     const owners = [...PRIMARY_NAV, SETTINGS_NAV];
     const known = new Set([
       ...PRIMARY_NAV.map((item) => item.href),
+      ...RELATED_VIEWS.map((item) => item.href),
       ...owners.flatMap((item) =>
         (item.secondary?.sections ?? []).flatMap((section) => section.items.map((i) => i.href)),
       ),
@@ -385,12 +468,20 @@ describe("related pages (navigation-review.md §4.6)", () => {
 
   it("links renewals, door access, privacy requests and people across modules", () => {
     expect(labels("/renewals", "reception")).toEqual(["Inactive members"]);
-    expect(labels("/members/inactive", "reception")).toEqual(["Renewals"]);
-    expect(labels("/attendance", "manager")).toEqual(["Integrations", "Needs attention"]);
-    expect(labels("/attendance", "reception")).toEqual(["Needs attention"]);
-    expect(labels("/members?tab=issues", "owner")).toEqual(["Attendance", "Integrations", "Health data & privacy"]);
-    expect(labels("/retention", "owner")).toEqual(["Needs attention"]);
-    expect(labels("/trainers", "manager")).toEqual(["Shifts", "Staff accounts"]);
+    // Messages sits beside Renewals in the Attendance menu, so it is not linked a second time.
+    expect(labels("/renewals", "manager")).toEqual(["Inactive members"]);
+    expect(labels("/members?status=not_active", "reception")).toEqual(["Renewals"]);
+    expect(labels("/members?status=not_active", "manager")).toEqual(["Renewals", "Messages"]);
+    expect(labels("/attendance", "manager")).toEqual(["Issues"]);
+    expect(labels("/attendance/punches", "reception")).toEqual(["Issues"]);
+    expect(labels("/members?tab=issues", "owner")).toEqual([
+      "Attendance",
+      "Door punches",
+      "Biometric devices",
+      "Health data & privacy",
+    ]);
+    expect(labels("/retention", "owner")).toEqual(["Issues"]);
+    expect(labels("/trainers", "manager")).toEqual(["Shifts", "Staff accounts", "Classes"]);
     expect(labels("/shifts", "trainer")).toEqual([]);
     expect(labels("/overview", "owner")).toEqual([]);
   });

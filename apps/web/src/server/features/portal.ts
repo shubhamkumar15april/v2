@@ -1,4 +1,5 @@
 import { branch } from "./branches";
+import { portalRoles } from "../domain/access";
 import { jsonObjectString, day, json, optional, string } from "../api/input";
 import { audit } from "../services/audit";
 import { conflict, forbidden, missing } from "../api/problem";
@@ -8,6 +9,7 @@ import { id } from "../platform/crypto";
 import { openHealth, sealHealth } from "../platform/health-crypto";
 import { insert } from "../platform/postgres";
 import { csvDownload } from "../api/csv";
+import { throttle } from "./identity/credentials";
 import { member, memberAccess, membershipRows } from "./members";
 
 const healthDisclaimer =
@@ -268,7 +270,6 @@ async function trainerPortal(context: Context) {
   return { ...portal, timeZone: (await branch(context)).timeZone };
 }
 
-const portalRoles = ["trainer", "member"] as const;
 export const portalRoutes: Route[] = [
   {
     method: "GET",
@@ -308,22 +309,6 @@ export const portalRoutes: Route[] = [
     access: "session",
     handler: publishWorkout,
   },
-  {
-    method: "GET",
-    path: "/members/{id}/consents",
-    access: "session",
-    async handler(context) {
-      const m = await healthMember(context, context.params.id ?? "");
-      const items = await context.db.rows(
-        `
-      SELECT id,purpose,evidence_note AS "evidenceNote",granted_at AS "grantedAt",withdrawn_at AS "withdrawnAt"
-      FROM forge.consents WHERE branch_id=$1 AND member_id=$2 ORDER BY granted_at DESC,id
-    `,
-        [m.branchId, m.id],
-      );
-      return { items };
-    },
-  },
   { method: "POST", path: "/members/{id}/consents", access: "session", handler: grantConsent },
   { method: "POST", path: "/consents/{id}/withdraw", access: "session", handler: withdrawConsent },
   {
@@ -354,16 +339,37 @@ export const portalRoutes: Route[] = [
         ...row,
         ...openHealth(row.measuresJson, row.notes, { branchId: m.branchId, memberId: m.id, assessmentId: row.id }),
       }));
-      return { hasActiveConsent: !!active, disclaimer: healthDisclaimer, items };
+      // The member's consents sit on the same screen and follow the same access rule.
+      const consents = await context.db.rows(
+        `
+      SELECT id,purpose,evidence_note AS "evidenceNote",granted_at AS "grantedAt",withdrawn_at AS "withdrawnAt"
+      FROM forge.consents WHERE branch_id=$1 AND member_id=$2 ORDER BY granted_at DESC,id
+    `,
+        [m.branchId, m.id],
+      );
+      // Who looked, whose and when: never what it says. Without the row, nothing is shown.
+      if (items.length > 0 && identify(context).role !== "member")
+        await audit(context, "assessment.viewed", "health_record", m.id);
+      return { hasActiveConsent: !!active, disclaimer: healthDisclaimer, items, consents };
     },
   },
   { method: "POST", path: "/members/{id}/assessments", access: "session", handler: createAssessment },
-  { method: "GET", path: "/portal/member", access: portalRoles, handler: memberPortal },
+  {
+    method: "GET",
+    path: "/portal",
+    access: portalRoles,
+    // One start page for both portal roles: the caller's own half is filled, the other is null.
+    handler: async (context) =>
+      identify(context).role === "trainer"
+        ? { member: null, trainer: await trainerPortal(context) }
+        : { member: await memberPortal(context), trainer: null },
+  },
   {
     method: "GET",
     path: "/portal/member/export",
     access: portalRoles,
     async handler(context) {
+      await throttle(context, "portal-export", identify(context).userId, 10, "global");
       const m = await ownMember(context);
       await audit(context, "portal.member_exported", "member", m.id);
       return csvDownload(context, `forge-my-data-${m.memberCode}.csv`, [
@@ -398,9 +404,8 @@ export const portalRoutes: Route[] = [
           created_at: new Date(),
         });
         await audit(context, "member.deletion_requested", "member", m.id);
-        return created(context, "/portal/member", { id: requestId, status: "pending" });
+        return created(context, "/portal", { id: requestId, status: "pending" });
       });
     },
   },
-  { method: "GET", path: "/portal/trainer", access: portalRoles, handler: trainerPortal },
 ];

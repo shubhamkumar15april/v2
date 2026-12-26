@@ -212,6 +212,20 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
 
         var frozen = await SendAsync(HttpMethod.Get, "/api/v1/members?status=FROZEN", owner);
         frozen.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().Equal(ids[1]);
+        foreach (var status in new[] { "active", "frozen", "scheduled", "expired", "none" })
+        {
+            var filtered = await SendAsync(HttpMethod.Get, $"/api/v1/members?status={status}", owner);
+            filtered.Body.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("id").GetString()!, i => i.GetProperty("accessStatus").GetString())
+                .Should().BeEquivalentTo(listed.Where(m => m.Value == status).ToDictionary(), "the filter's own condition agrees with the listed status");
+        }
+
+        var notActive = await SendAsync(HttpMethod.Get, "/api/v1/members?status=not_active", owner);
+        notActive.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString())
+            .Should().BeEquivalentTo([ids[1], ids[3], ids[4], ids[5]], "frozen, expired and no plan");
+        await database.ExecuteAsync("UPDATE forge.members SET status='inactive' WHERE id=@m", ("m", ids[5]));
+        notActive = await SendAsync(HttpMethod.Get, "/api/v1/members?status=not_active", owner);
+        notActive.Body.GetProperty("items").GetArrayLength().Should().Be(4, "a member who left is inactive too");
+        await database.ExecuteAsync("UPDATE forge.members SET status='active' WHERE id=@m", ("m", ids[5]));
         (await SendAsync(HttpMethod.Get, "/api/v1/members?status=gone", owner)).Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         var search = await SendAsync(HttpMethod.Get, "/api/v1/members?q=member3", owner);
         search.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()).Should().Equal(ids[3]);
@@ -222,6 +236,92 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         mismatched.Status.Should().Be(HttpStatusCode.BadRequest);
         Detail(mismatched.Body).Should().Be("Malformed or filter-mismatched pagination cursor.");
         (await SendAsync(HttpMethod.Get, "/api/v1/members?bogus=1", owner)).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Trainers_see_a_members_plan_but_no_money()
+    {
+        var owner = await database.SeedSessionAsync();
+        var id = (await SendAsync(HttpMethod.Post, "/api/v1/members", owner.RawToken, $$"""{"firstName":"Ravi","lastName":"K","phone":"{{Phone()}}","email":"t@example.com"}""")).Body.GetProperty("id").GetString()!;
+        await SeedMembershipAsync(owner.BranchId, owner.UserId, id, "active", "2000-01-01", "2999-12-31");
+        var trainerId = "trn_" + Guid.NewGuid().ToString("N");
+        await database.ExecuteAsync(
+            "INSERT INTO forge.trainers (id,branch_id,name,specialty,status,version,created_at) VALUES (@t,@b,'Coach','Strength','active',1,now())",
+            ("t", trainerId), ("b", owner.BranchId));
+        await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner.RawToken, $$"""{"trainerId":"{{trainerId}}"}""", "\"1\"");
+        var coach = await database.SeedSessionAsync(new SessionSeed { Role = "trainer", ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
+        await database.ExecuteAsync("UPDATE forge.users SET trainer_id=@t WHERE id=@u", ("t", trainerId), ("u", coach.UserId));
+
+        var seen = await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", coach.RawToken);
+        seen.Status.Should().Be(HttpStatusCode.OK);
+        seen.Body.TryGetProperty("outstandingMinor", out _).Should().BeFalse();
+        seen.Body.GetProperty("memberships")[0].GetProperty("planName").GetString().Should().Be("Gold");
+        seen.Body.GetProperty("memberships")[0].TryGetProperty("priceMinor", out _).Should().BeFalse();
+        (await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", owner.RawToken)).Body.GetProperty("memberships")[0].TryGetProperty("priceMinor", out _).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("owner", true)]
+    [InlineData("manager", true)]
+    [InlineData("reception", true)]
+    [InlineData("trainer", false)]
+    public async Task Only_trainers_get_no_phone_email_or_notes_and_cannot_search_by_them(string role, bool visible)
+    {
+        var owner = await database.SeedSessionAsync();
+        var phone = Phone();
+        var created = await SendAsync(
+            HttpMethod.Post, "/api/v1/members", owner.RawToken, $$"""{"firstName":"Ravi","lastName":"Kumar","phone":"{{phone}}","email":"ravi.private@example.com","notes":"Pays late","details":{"emergencyName":"Sunita Kumar"} }""");
+        created.Status.Should().Be(HttpStatusCode.Created);
+        var id = created.Body.GetProperty("id").GetString()!;
+        var code = (await database.ScalarAsync<string>("SELECT member_code FROM forge.members WHERE id=@m", null, ("m", id)))!;
+        var trainerId = "trn_" + Guid.NewGuid().ToString("N");
+        await database.ExecuteAsync(
+            "INSERT INTO forge.trainers (id,branch_id,name,specialty,status,version,created_at) VALUES (@t,@b,'Coach','Strength','active',1,now())",
+            ("t", trainerId), ("b", owner.BranchId));
+        await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner.RawToken, $$"""{"trainerId":"{{trainerId}}"}""", "\"1\"");
+        var actor = await database.SeedSessionAsync(new SessionSeed { Role = role, ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
+        if (role == "trainer")
+        {
+            await database.ExecuteAsync("UPDATE forge.users SET trainer_id=@t WHERE id=@u", ("t", trainerId), ("u", actor.UserId));
+        }
+
+        void Contact(JsonElement member, string field, string value)
+        {
+            var seen = member.GetProperty(field);
+            (seen.ValueKind == JsonValueKind.Null ? null : seen.GetString()).Should().Be(visible ? value : null, $"{role} reading {field}");
+        }
+
+        async Task<JsonElement[]> SearchAsync(string text)
+        {
+            var found = await SendAsync(HttpMethod.Get, $"/api/v1/members?q={Uri.EscapeDataString(text)}", actor.RawToken);
+            found.Status.Should().Be(HttpStatusCode.OK);
+            return [.. found.Body.GetProperty("items").EnumerateArray()];
+        }
+
+        var detail = await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", actor.RawToken);
+        var workspace = await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}?include=trainers,plans", actor.RawToken);
+        foreach (var member in new[] { detail.Body, workspace.Body })
+        {
+            Contact(member, "phone", phone);
+            Contact(member, "email", "ravi.private@example.com");
+            Contact(member, "notes", "Pays late");
+            member.GetProperty("details").ValueKind.Should().Be(visible ? JsonValueKind.Object : JsonValueKind.Null);
+        }
+
+        if (!visible)
+        {
+            workspace.Text.Should().NotContain(phone).And.NotContain("ravi.private").And.NotContain("Pays late").And.NotContain("Sunita");
+        }
+
+        foreach (var text in new[] { "Ravi", "Ravi Kumar", code })
+        {
+            Contact((await SearchAsync(text)).Should().ContainSingle(text).Subject, "phone", phone);
+        }
+
+        foreach (var text in new[] { phone, phone[^6..], "ravi.private", "example.com" })
+        {
+            (await SearchAsync(text)).Should().HaveCount(visible ? 1 : 0, $"{role} searching {text}");
+        }
     }
 
     [Fact]
@@ -253,10 +353,10 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         await database.ExecuteAsync(
             "INSERT INTO forge.trainers (id,branch_id,name,specialty,status,version,created_at) VALUES (@t,@b,'Coach','Strength','active',1,now())",
             ("t", trainerId), ("b", branchId));
-        Detail((await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/trainer", owner, """{"trainerId":"trn_missing"}""")).Body).Should().Be("Trainer not found.");
-        var assigned = await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/trainer", owner, $$"""{"trainerId":"{{trainerId}}"}""");
-        assigned.Status.Should().Be(HttpStatusCode.Created);
-        assigned.Body.GetProperty("trainerId").GetString().Should().Be(trainerId);
+        Detail((await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, """{"trainerId":"trn_missing"}""", "\"2\"")).Body).Should().Be("Trainer not found.");
+        var assigned = await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, $$"""{"trainerId":"{{trainerId}}"}""", "\"2\"");
+        assigned.Status.Should().Be(HttpStatusCode.OK, assigned.Text);
+        assigned.Body.GetProperty("version").GetInt32().Should().Be(3);
         var history = (await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", owner)).Body.GetProperty("trainerHistory");
         history[0].GetProperty("trainerName").GetString().Should().Be("Coach");
         history[0].GetProperty("assignedTo").ValueKind.Should().Be(JsonValueKind.Null);
@@ -317,12 +417,57 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Optional_details_are_checked_stored_replaced_and_exported()
+    {
+        var authUserId = Guid.NewGuid();
+        var (owner, _, _) = await database.CreateSessionAsync(authUserId: authUserId);
+        async Task<(HttpStatusCode Status, string? Detail, JsonElement Body)> CreateAsync(string details)
+        {
+            var sent = await SendAsync(
+                HttpMethod.Post, "/api/v1/members", owner, $$"""{"firstName":"Dev","lastName":"Rao","phone":"{{Phone()}}","email":"d@example.com","details":{{details}}}""");
+            return (sent.Status, sent.Status == HttpStatusCode.Created ? null : Detail(sent.Body), sent.Body);
+        }
+
+        (await CreateAsync("""{"dateOfBirth":"2999-01-01"}""")).Detail.Should().Be("Date of birth must be in the past.");
+        (await CreateAsync("""{"dateOfBirth":"1899-12-31"}""")).Detail.Should().Be("Date of birth must be in the past.");
+        (await CreateAsync("""{"dateOfBirth":"12/05/1990"}""")).Detail.Should().Be("Invalid dateOfBirth. Use YYYY-MM-DD.");
+        (await CreateAsync("""{"gender":"robot"}""")).Detail.Should().Be("Invalid gender.");
+        (await CreateAsync("""{"emergencyPhone":"12"}""")).Detail.Should().Be("The emergency contact's mobile number is not valid.");
+        (await CreateAsync($$"""{"address":"{{new string('a', 301)}}"}""")).Detail.Should().Be("address is required and must be at most 300 characters.");
+        (await CreateAsync("[]")).Detail.Should().Be("Expected a JSON object.");
+
+        var created = await CreateAsync(
+            """{"dateOfBirth":"1990-05-12","gender":"female","relativeName":" Asha Rao ","relativeRelation":"Mother","emergencyName":"Ravi","emergencyPhone":"9822200061","unknown":"x"}""");
+        created.Status.Should().Be(HttpStatusCode.Created);
+        var id = created.Body.GetProperty("id").GetString()!;
+        var details = (await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", owner)).Body.GetProperty("details");
+        details.EnumerateObject().Select(p => p.Name).Should().Equal(
+            "dateOfBirth", "gender", "address", "relativeName", "relativeRelation", "emergencyName", "emergencyRelation", "emergencyPhone", "goal");
+        details.GetProperty("relativeName").GetString().Should().Be("Asha Rao");
+        details.GetProperty("emergencyPhone").GetString().Should().Be("+919822200061");
+        details.GetProperty("address").ValueKind.Should().Be(JsonValueKind.Null);
+        (await database.ScalarAsync<string>("SELECT string_agg(k,',' ORDER BY k) FROM forge.members m, jsonb_object_keys(m.details) k WHERE m.id=@m", null, ("m", id)))
+            .Should().Be("dateOfBirth,emergencyName,emergencyPhone,gender,relativeName,relativeRelation", "only given fields are stored");
+
+        // Left out: unchanged. Given: replaces all of them.
+        await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, """{"notes":"x"}""", "\"1\"");
+        (await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", owner)).Body.GetProperty("details").GetProperty("gender").GetString().Should().Be("female");
+        await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, """{"details":{"goal":"Strength"}}""", "\"2\"");
+        details = (await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}", owner)).Body.GetProperty("details");
+        details.GetProperty("goal").GetString().Should().Be("Strength");
+        details.GetProperty("gender").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var export = await SendAsync(HttpMethod.Get, $"/api/v1/members/{id}/export", owner);
+        export.Body.GetProperty("member").GetProperty("details").GetProperty("goal").GetString().Should().Be("Strength");
+    }
+
+    [Fact]
     public async Task Anonymize_scrubs_the_member_and_respects_legal_holds()
     {
         var authUserId = Guid.NewGuid();
         var (owner, userId, branchId) = await database.CreateSessionAsync(authUserId: authUserId);
         _passwords.Accept("correct horse", authUserId);
-        var id = (await SendAsync(HttpMethod.Post, "/api/v1/members", owner, $$"""{"firstName":"Anon","lastName":"Me","phone":"{{Phone()}}","email":"t@example.com"}""")).Body.GetProperty("id").GetString()!;
+        var id = (await SendAsync(HttpMethod.Post, "/api/v1/members", owner, $$"""{"firstName":"Anon","lastName":"Me","phone":"{{Phone()}}","email":"t@example.com","details":{"address":"12 MG Road"} }""")).Body.GetProperty("id").GetString()!;
 
         (await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/anonymize", owner, """{"reason":"request"}""")).Status.Should().Be(HttpStatusCode.Forbidden);
 
@@ -341,6 +486,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         done.Body.GetProperty("status").GetString().Should().Be("anonymized");
         (await database.ScalarAsync<string>("SELECT first_name||' '||last_name||coalesce(phone,'-') FROM forge.members WHERE id=@m", null, ("m", id)))
             .Should().Be("Anonymized Member-");
+        (await database.ScalarAsync<string>("SELECT details::text FROM forge.members WHERE id=@m", null, ("m", id))).Should().Be("{}");
         var again = await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/anonymize", owner, """{"reason":"request","currentPassword":"correct horse"}""");
         Detail(again.Body).Should().Be("Member is already anonymized.");
         (await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, """{"notes":"x"}""", "\"2\"")).Status.Should().Be(HttpStatusCode.NotFound);

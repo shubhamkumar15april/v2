@@ -1,6 +1,6 @@
 import { branch } from "./branches";
 import { desk } from "../domain/access";
-import { limit, queryKeys, choice, day, instant, json, optional, string } from "../api/input";
+import { limit, queryKeys, choice, day, instant, json, optional, string, type Data } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
 import { conflict, invalid, missing } from "../api/problem";
@@ -9,6 +9,7 @@ import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pag
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
+import { personDetails, readPersonDetails, savePersonDetails, type PersonDetails } from "../services/person-details";
 import { createMemberRecord, member, normalizePhone } from "./members";
 
 async function renewals(context: Context) {
@@ -29,7 +30,7 @@ async function renewals(context: Context) {
         END AS "openFollowUp"
     FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
     LEFT JOIN forge.renewal_follow_ups f ON f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status='open'
-    WHERE s.branch_id=$1 AND m.status<>'anonymized' AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
+    WHERE s.branch_id=$1 AND m.status NOT IN ('anonymized','inactive') AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
       AND s.end_date BETWEEN $2 AND $3 AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=s.id)
       AND ($4::text IS NULL OR m.search_text ILIKE $4)
       AND ($5::date IS NULL OR (s.end_date, s.id) > ($5::date, $6::text))
@@ -99,6 +100,8 @@ type Lead = {
   convertedMemberId: string | null;
   lostReason: string | null;
   trialAt: Date | null;
+  /** Null while the database is still waiting for the column. */
+  details: PersonDetails | null;
   version: number;
 };
 const fields = `id,first_name AS "firstName",last_name AS "lastName",phone,email,source,stage,
@@ -106,8 +109,8 @@ const fields = `id,first_name AS "firstName",last_name AS "lastName",phone,email
 async function lead(context: Context, lock = false) {
   const value = await context.db.one<Lead>(
     `
-    SELECT ${fields},lost_reason AS "lostReason",trial_at AS "trialAt" FROM forge.leads
-    WHERE id=$1 AND branch_id=$2${lock ? " FOR UPDATE" : ""}
+    SELECT ${fields},lost_reason AS "lostReason",trial_at AS "trialAt",to_jsonb(leads)->'details' AS details
+    FROM forge.leads WHERE id=$1 AND branch_id=$2${lock ? " FOR UPDATE" : ""}
   `,
     [context.params.id, identify(context).branchId],
   );
@@ -137,6 +140,7 @@ async function writeLead(context: Context, edit: boolean) {
   return context.db.transaction(async () => {
     const current = edit ? await lead(context, true) : undefined;
     if (current) matchVersion(context, current.version);
+    if (current && input.stage != null) return moveLead(context, current, input);
     const firstName =
       input.firstName == null && current ? current.firstName : string(input.firstName, "firstName", 100);
     const lastName = input.lastName == null && current ? current.lastName : string(input.lastName, "lastName", 100);
@@ -151,6 +155,9 @@ async function writeLead(context: Context, edit: boolean) {
         : input.followUpOn
           ? day(input.followUpOn, "followUpOn")
           : null;
+    const details = readPersonDetails(input.details, gymDay(b.timeZone), (value) =>
+      normalizePhone(value, b.defaultCountryCode),
+    );
     const result = {
       id: current?.id ?? id("ld"),
       firstName,
@@ -185,31 +192,39 @@ async function writeLead(context: Context, edit: boolean) {
       });
       await activity(context, result.id, "created", `Stage: new (${source})`);
     }
+    await savePersonDetails(context, "leads", result.id, details);
     await audit(context, edit ? "lead.updated" : "lead.created", "lead", result.id);
     etag(context, result.version);
     return edit ? result : created(context, `/leads/${result.id}`, result);
   });
 }
 
-async function moveLead(context: Context) {
-  const input = await json(context);
+/** PATCH /leads/{id} with a `stage`: only the stage (with its reason or trial time) changes. */
+async function moveLead(context: Context, item: Lead, input: Data) {
   const stage = choice(input.stage, "stage", Object.keys(transitions));
-  return context.db.transaction(async () => {
-    const item = await lead(context, true);
-    if (item.stage !== stage && !transitions[item.stage]?.includes(stage)) {
-      conflict(`Lead stage transition '${item.stage}' to '${stage}' is not permitted.`, "invalid-stage-transition");
-    }
-    const reason = stage === "lost" ? string(input.lostReason, "lostReason", 500) : null;
-    await context.db.rows("UPDATE forge.leads SET stage=$2,lost_reason=$3,trial_at=$4,version=version+1 WHERE id=$1", [
-      item.id,
-      stage,
-      reason,
-      input.trialAt ? instant(input.trialAt, "trialAt") : item.trialAt,
-    ]);
-    await activity(context, item.id, "stage_changed", `${item.stage} -> ${stage}`);
-    await audit(context, "lead.stage_changed", "lead", item.id, { from: item.stage, to: stage });
-    return { id: item.id, stage, version: item.version + 1 };
-  });
+  if (item.stage !== stage && !transitions[item.stage]?.includes(stage)) {
+    conflict(`Lead stage transition '${item.stage}' to '${stage}' is not permitted.`, "invalid-stage-transition");
+  }
+  const reason = stage === "lost" ? string(input.lostReason, "lostReason", 500) : null;
+  await context.db.rows("UPDATE forge.leads SET stage=$2,lost_reason=$3,trial_at=$4,version=version+1 WHERE id=$1", [
+    item.id,
+    stage,
+    reason,
+    input.trialAt ? instant(input.trialAt, "trialAt") : item.trialAt,
+  ]);
+  await activity(context, item.id, "stage_changed", `${item.stage} -> ${stage}`);
+  await audit(context, "lead.stage_changed", "lead", item.id, { from: item.stage, to: stage });
+  etag(context, item.version + 1);
+  return {
+    id: item.id,
+    firstName: item.firstName,
+    lastName: item.lastName,
+    phone: item.phone,
+    email: item.email,
+    source: item.source,
+    stage,
+    version: item.version + 1,
+  };
 }
 
 async function convert(context: Context) {
@@ -240,6 +255,7 @@ async function convert(context: Context) {
           lastName: item.lastName,
           phone: item.phone,
           email: item.email,
+          details: item.details,
         });
     if (linked.phone !== item.phone) conflict("The linked member phone has changed.", "existing-member-phone-match");
     await context.db.rows("UPDATE forge.leads SET converted_member_id=$2,stage='won',version=version+1 WHERE id=$1", [
@@ -360,12 +376,11 @@ export const leadRoutes: Route[] = [
         [branchId, item.phone],
       );
       etag(context, item.version);
-      return { ...item, activities, matchingExistingMembers };
+      return { ...item, details: personDetails(item.details), activities, matchingExistingMembers };
     },
   },
   { method: "POST", path: "/leads", access: desk, handler: (context) => writeLead(context, false) },
   { method: "PATCH", path: "/leads/{id}", access: desk, handler: (context) => writeLead(context, true) },
-  { method: "POST", path: "/leads/{id}/stage", access: desk, handler: moveLead },
   {
     method: "POST",
     path: "/leads/{id}/activities",

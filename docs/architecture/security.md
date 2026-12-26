@@ -35,8 +35,8 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 | Device tracking             | `client_summary` = User-Agent (180 chars) only                                                                             | —                                                                                                                            | 🟡 Add IP prefix, first/last seen, device label; show "your sessions" to every user, not only owners                                                                                      |
 | Secure logout               | Revokes the Forge session, signs out the Supabase session, clears the cookie, rotates CSRF                                 | — (Identity wave)                                                                                                            | ✅ BFF. Global "sign out everywhere" exists for password changes                                                                                                                          |
 | Password hashing: Argon2    | Supabase GoTrue (bcrypt); Forge pre-hashes > 72-byte passwords with SHA-384                                                | **Argon2id hasher with transparent bcrypt-Supabase fallback and rehash-on-login** (see §4)                                   | 🟡 implemented and tested in .NET; used once Identity is ported                                                                                                                           |
-| MFA / 2FA                   | TOTP for Owners (step-up for sensitive operations), hashed recovery codes, Owner-to-Owner reset API                        | MFA envelope crypto ported byte-exact and tested                                                                             | 🟡 Owners only. Extend to managers (recommended) and add the missing MFA-reset UI (API exists, no screen)                                                                                 |
-| Credential stuffing defence | DB-backed login throttle (`auth_throttles`), in-memory burst limit                                                         | Same burst limiter                                                                                                           | 🟡 The in-memory limiter is **per Worker isolate** on Cloudflare, so it is weak there; the DB throttle is the real control. Use Cloudflare rate-limiting rules (or Redis when scaled out) |
+| MFA / 2FA | TOTP for Owners and Managers (enrolling needs the password), hashed recovery codes, Owner-to-Owner reset with a screen | MFA envelope crypto ported byte-exact and tested | ✅ Optional by the owner's decision (2026-12-23) |
+| Credential stuffing defence | DB-backed login throttle (`auth_throttles`), account lock after 5 wrong passwords or codes **including password re-checks inside a session**, in-memory burst limit, Cloudflare rate limit per client address (`apps/web/worker/rate-limit.ts`) | Same burst limiter | ✅ The Cloudflare counters are approximate and per location; the DB throttle and the lock are the exact controls |
 
 #### Authorization
 
@@ -45,14 +45,14 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 | RBAC                | Roles `owner`, `manager`, `reception`, `trainer`, `member`; role groups per operation (`owners`, `management`, `desk`, `staff`)                       | ✅                                                                                                                                       |
 | Permission-based    | UI permission keys per role returned in the session (`overview`, `refunds`, `accounts_limited` …)                                                     | 🟡 Server enforces role groups; permissions are a UI concept. Promote the permission keys to server policies when roles need customising |
 | Policy-based        | .NET: named authorization policies per role group, 401/403 rendered as BFF problems                                                                   | ✅ (.NET)                                                                                                                                |
-| Resource-level      | Every query is scoped to the session's branch; trainers see only assigned members' assessments/plans (404, not 403); portal users only their own data | ✅ BFF. Must be re-verified per module during porting (authorization matrix tests, Api)                                                  |
-| Object-level (BOLA) | Branch-scoped `WHERE branch_id = $session.branch` on every lookup by id                                                                               | ✅ by convention. ❌ no automated test that sweeps every `{id}` route with a foreign-branch id. Add it as a parity-suite category        |
+| Resource-level | Every query is scoped to the session's branch; trainers see only assigned members (404, not 403), without phone, email, notes or money; portal users only their own data | ✅ BFF. Must be re-verified per module during porting (authorization matrix tests, Api) |
+| Object-level (BOLA) | Branch-scoped `WHERE branch_id = $session.branch` on every lookup by id | ✅ Swept in CI: every operation with an id, in both backends, from `packages/api-contract/branch-isolation.json` (.NET on PostgreSQL). An unlisted operation fails |
 
 #### API security
 
 | Requirement                | Implementation                                                                                                                                                                                                                                                                                                                                          | Status                                                                                                                           |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Rate limiting / throttling | Burst tiers 30/60/180 per minute, DB login throttle, `Retry-After`                                                                                                                                                                                                                                                                                      | 🟡 see "credential stuffing" above                                                                                               |
+| Rate limiting / throttling | One policy per backend, compared with the contract: per-minute limits by class (sign-in, read, search, write, payment, export, webhook), a share per branch and limits per API key ([api-platform.md](api-platform.md), "Request limits"), Cloudflare limits 30 sign-ins and 1,200 calls per minute per address, DB throttles on sign-in and costly operations, `Retry-After` | ✅ |
 | Security headers           | CSP (`default-src 'self'`), HSTS, XFO DENY, nosniff, Referrer-Policy, Permissions-Policy (Next.js); API responses `private, no-store`, nosniff; nginx adds XFO/Referrer-Policy on `/api/v1`                                                                                                                                                             | ✅ (CSP still allows `'unsafe-inline'` scripts/styles: tighten with nonces later)                                                |
 | HTTPS only / TLS 1.3       | Cloudflare edge (TLS 1.3 by default); self-hosted via Caddy/Cloudflare Tunnel. Cookies `Secure` in production                                                                                                                                                                                                                                           | 🟡 Compose stack is HTTP behind a TLS terminator by design. Set the minimum TLS version to 1.2+ (1.3 preferred) at the edge      |
 | Input validation           | Field-by-field readers with exact messages, JSON size/depth/node limits, prototype-pollution and NUL rejection, path-parameter guard                                                                                                                                                                                                                    | ✅ (ported and tested in .NET)                                                                                                   |
@@ -67,6 +67,21 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 | Excessive data exposure    | Response schemas may not gain secret-like fields (password, secret, hash, key, token, signature …) outside a reviewed allowlist                                                                                                                                                                                                                         | ✅ `ApiSecurityContractTests`                                                                                                    |
 | HTTP method allowlist      | Only GET, HEAD, POST, PUT, PATCH, DELETE reach routing; TRACE/TRACK/OPTIONS/WebDAV → 405 `method-not-allowed` with `Allow` (never proxied to the BFF); method-override headers → 400                                                                                                                                                                    | ✅                                                                                                                               |
 | Security event monitoring  | Every refusal (401, 403, CSRF, 429, 405, invalid path, invalid credentials, step-up) → `forge.security.events{code,method}` + one `Forge.Security` warning (event 7101: code, method, route template, trace id; no path, query, body, cookie or IP). BFF logs the same line. Grafana alerts: CSRF spike, 403 spike, request probing, sign-in throttling | ✅                                                                                                                               |
+
+#### Cookies, browser storage and permissions
+
+Forge sets only strictly necessary cookies: no analytics, advertising or third-party cookies on its own pages, so nothing here depends on a cookie-consent choice. All are `HttpOnly`, `SameSite=Lax`, `Path=/`, host-only, and `Secure` in production.
+
+| Cookie | Holds | Kept for |
+|---|---|---|
+| `forge_session` | Random token; the database stores only its hash | 12 h at most (`FORGE_SESSION_ABSOLUTE_HOURS`); the server ends it after 30 min without use |
+| `forge_auth`, `forge_auth.N` | Supabase session, with its refresh token | At most the same 12 h after its last refresh (library default: 400 days) |
+| `forge_csrf` | Random token behind `X-CSRF-TOKEN` | Until the browser closes; made again by `GET /session` |
+| `forge_access` | .NET only, off by default: short-lived signed token | Minutes |
+
+**Browser storage** never holds a token, a password or a member's details in Server mode: `localStorage` has the theme, workspace preferences, the last plan chosen per branch and the time of the last sign-out; `sessionStorage` has the signed-out marker (and the sample data in Demo mode). Reads are cached in memory only.
+
+**Browser permissions** (`Permissions-Policy`, `apps/web/security-headers.ts`): only what a screen uses is allowed. That is copying to the clipboard, and autoplay, protected playback, full screen and picture-in-picture for the Bunny player. Camera, microphone, location, payment, devices, sensors, screen capture and reading the clipboard are refused. A feature that needs one (for example QR check-in with the camera) opens it there as `(self)`, never `*`.
 
 #### Data protection
 
@@ -91,15 +106,15 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 
 | Risk                                                 | Control                                                                                                                         | Status                                         |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| API1 Broken object-level authorization               | Branch scoping on every query; trainer/portal ownership checks                                                                  | ✅ convention, ❌ automated cross-branch sweep |
-| API2 Broken authentication                           | Server sessions, MFA for owners, throttles, Supabase verification                                                               | 🟡 MFA owners only                             |
+| API1 Broken object-level authorization | Branch scoping on every query; trainer/portal ownership checks | ✅ automated cross-branch sweep in both backends |
+| API2 Broken authentication | Server sessions, MFA for Owners and Managers, throttles, account lock that also covers password re-checks, Supabase verification | 🟡 MFA is optional |
 | API3 Broken object-property-level authorization      | Explicit readers (no mass assignment); DTOs return selected columns; secret-like response fields need review                    | ✅                                             |
-| API4 Unrestricted resource consumption               | Body limits (256 KB JSON, 5 MiB CSV), pagination caps (`limit` ≤ 100), statement timeout 30 s, burst limits                     | 🟡 per-isolate limiter on Workers              |
-| API5 Broken function-level authorization             | Role group on every route, enforced centrally; deny by default; BFF and .NET role lists compared to the contract in CI          | ✅                                             |
-| API6 Unrestricted access to sensitive business flows | Idempotency keys on money/enrollment, Owner step-up for refunds/retention/imports                                               | ✅                                             |
+| API4 Unrestricted resource consumption | Body limits (256 KB JSON, 5 MiB CSV), pagination caps (`limit` ≤ 100), statement timeout 30 s, burst limits | ✅ plus Cloudflare limits per address |
+| API5 Broken function-level authorization | Role group on every route, enforced centrally; deny by default; BFF and .NET role lists compared to the contract in CI | ✅ every operation tried with every role outside its group |
+| API6 Unrestricted access to sensitive business flows | Idempotency keys on money/enrollment; password re-check for refunds, retention, imports, accounts, roles, branches, password and MFA resets, authenticator setup and connector changes | ✅ |
 | API7 SSRF                                            | DNS-resolved outbound guard                                                                                                     | ✅ BFF and .NET (`OutboundGuard`)              |
 | API8 Security misconfiguration                       | Startup validation, secure headers, no CORS, generic errors, HTTP method allowlist                                              | ✅                                             |
-| API9 Improper inventory management                   | [api.md](../migration/api.md); one contract (168 operations, one tag per module) with documented security; contract tests in CI | ✅                                             |
+| API9 Improper inventory management | [api.md](../migration/api.md); one contract (166 operations, one tag per module; reviewed one by one in [api-review.md](api-review.md) and [api-platform.md](api-platform.md)), each marked internal (165) or public (1), with documented security; contract tests in CI | ✅ |
 | API10 Unsafe consumption of APIs                     | Bounded JSON reads from providers, HMAC-verified webhooks, redacted upstream errors                                             | ✅                                             |
 
 ### 4. Password hashing decision (supersedes T-08)
@@ -113,15 +128,15 @@ Status: ✅ in place and verified · 🟡 partial · ❌ missing.
 
 | #   | Item                                                              | Why                                                      | Wave                                                                                                                                                |
 | --- | ----------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Cross-branch BOLA sweep                                           | The most likely class of bug when porting 160 operations | ✅ BFF: `apps/web/e2e/m4-branch-isolation.spec.ts` (13 reads + 4 writes); reuse the same list for each .NET wave                                    |
+| 1 | Cross-branch BOLA sweep | The most likely class of bug when porting 160 operations | ✅ Done 2026-12-23 in both backends for every operation with an id (plus the browser test `70-branch-isolation`) |
 | 2   | Field encryption for health data (`assessments`)                  | Special-category personal data                           | ✅ BFF (`platform/health-crypto.ts`, §6); backfill pending (operator); .NET must match §6 in wave C                                                 |
-| 3   | Edge rate limiting (Cloudflare rules or Redis)                    | In-memory limiter is per isolate/process                 | Now (config), Redis at scale-out                                                                                                                    |
-| 4   | MFA for managers + MFA-reset UI                                   | Managers can refund/void and manage accounts             | ✅ Managers can enroll; Owners reset from Accounts. Making it mandatory for managers is an Owner policy decision                                    |
+| 3 | Edge rate limiting (Cloudflare rules or Redis) | In-memory limiter is per isolate/process | ✅ Cloudflare rate limit binding in the Worker (2026-12-23), active from the next deploy; Redis at scale-out |
+| 4 | MFA for managers + MFA-reset UI | Managers can refund/void and manage accounts | ✅ Managers can enroll; Owners reset from Accounts. Optional by the owner's decision (2026-12-23) |
 | 5   | Forge-native refresh-token families with reuse detection          | Replace Supabase refresh at the Identity cutover         | Wave G                                                                                                                                              |
 | 6   | Device tracking (IP prefix, last seen, self-service session list) | Account takeover visibility                              | Wave G                                                                                                                                              |
 | 7   | CSP nonces (remove `'unsafe-inline'`)                             | XSS defence in depth                                     | Deferred: nonces force dynamic rendering of every page (more Worker CPU per request); revisit when Next.js SRI (hash-based CSP) leaves experimental |
 | 8   | Image digests, SBOM, Trivy in CI                                  | Supply chain                                             | 🟡 Trivy + SHA-pinned Actions + Dependabot done; digests and SBOM open                                                                              |
-| 9   | External penetration test                                         | Independent verification                                 | Phase 7                                                                                                                                             |
+| 9 | External penetration test | Independent verification | Scope written 2026-12-24 ([EXTERNAL_TEST_SCOPE.md](../audit/EXTERNAL_TEST_SCOPE.md)); not done. The owner chooses the tester |
 
 ### 6. Health-data envelope (`frg_hd1`)
 
@@ -138,9 +153,9 @@ Implemented in `apps/web/src/server/platform/health-crypto.ts` (BFF) and `apps/w
 
 ## Security audit
 
-> **Status (2026-12-13):** S-01 root cause fixed (confirm on GitHub), S-02 done (backfill pending), S-04 done (optional enforcement), S-06 done (BFF), S-07 done, S-10 done. Operator: S-03, S-05. Deferred: S-09. Accepted: S-08.
+> **Status (2026-12-13):** S-01 root cause fixed (confirm on GitHub), S-02 done (backfill pending), S-04 done (optional enforcement), S-06 done (both backends, 2026-12-23), S-07 done, S-10 done. S-03 done in code (Cloudflare limits, active from the next deploy). S-23 to S-26 fixed 2026-12-23. Operator: S-05. Deferred: S-09. Accepted: S-08.
 
-_Date: 2026-12-13. Findings only; the control design and full matrix live in [security.md](security.md)._
+_Date: 2026-12-13; scores for authentication, authorization and rate limiting updated 2026-12-23. Findings only; the control design and full matrix live in [security.md](security.md)._
 
 Scope: the production BFF (`apps/web/src/server`), the .NET foundation (`apps/api/`), containers (`infra/proxy/`), CI (`.github/workflows`), and the repository itself.
 
@@ -148,8 +163,8 @@ Scope: the production BFF (`apps/web/src/server`), the .NET foundation (`apps/ap
 
 | Area                  | Score | Basis                                                                                                                                                                         |
 | --------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authentication        | 7/10  | Server-side sessions with idle + absolute expiry and revocation; Owner TOTP; DB login throttle; Supabase verification. No MFA for managers; Argon2id built but not yet in use |
-| Authorization         | 8/10  | Central role-group checks; branch scoping on every query; 404 for non-assigned trainers. No automated cross-branch (BOLA) sweep                                               |
+| Authentication | 9/10 | Server-side sessions with idle + absolute expiry and revocation; TOTP for Owners and Managers; DB login throttle and account lock, also for password re-checks; Supabase verification. MFA is optional; Argon2id built but not yet in use |
+| Authorization | 9/10 | Central role-group checks; branch scoping on every query; 404 for non-assigned trainers. Roles, sign-in and branches swept for every operation in CI |
 | Input/output handling | 9/10  | Strict field readers, size/depth limits, prototype-pollution and NUL rejection, CSV formula neutralisation, parameterized SQL                                                 |
 | Session / CSRF / CORS | 9/10  | HMAC double-submit CSRF + Origin check; no CORS headers at all; HttpOnly SameSite=Lax cookies                                                                                 |
 | Data protection       | 6/10  | Connector keys, MFA secrets, backups and the key ring are encrypted. **Health assessments and member PII are not field-encrypted**                                            |
@@ -157,21 +172,21 @@ Scope: the production BFF (`apps/web/src/server`), the .NET foundation (`apps/ap
 | Logging and audit     | 9/10  | Append-only audit trail in the same transaction; correlation ids; no bodies, credentials or SQL in logs                                                                       |
 | Container security    | 8/10  | Chiseled, non-root, read-only rootfs, internal network, trusted proxy subnet. Images by tag, not digest; no image scanning                                                    |
 | Supply chain / CI     | 5/10  | Vulnerable-package gate (.NET). GitHub Actions pinned by tag, not SHA; Node 20 actions deprecated; **e2e gate permanently red**, so regressions can merge                     |
-| Rate limiting / abuse | 5/10  | Burst limits exist but are **per Worker isolate / per process**; the DB login throttle is the only shared control                                                             |
+| Rate limiting / abuse | 8/10 | Burst limits per process, Cloudflare limits per address, shared DB throttles on sign-in and costly operations |
 
-**Overall: 72/100.**
+**Overall: 72/100** on 2026-12-13; not rescored as a whole since.
 
 ### 2. OWASP Top 10 (2021), application view
 
 | Risk                                           | Status                                                                                  |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------- |
-| A01 Broken access control                      | ✅ central role checks and branch scoping; ❌ no automated BOLA sweep                   |
+| A01 Broken access control | ✅ central role checks and branch scoping, both swept for every operation |
 | A02 Cryptographic failures                     | ✅ AES-256-GCM, HMAC, TLS at the edge; 🟡 PII and health data not field-encrypted       |
 | A03 Injection                                  | ✅ parameterized SQL only, server-side identifier quoting, no dynamic SQL from input    |
 | A04 Insecure design                            | ✅ idempotency on money flows, append-only ledgers, step-up for sensitive Owner actions |
 | A05 Security misconfiguration                  | ✅ startup validation, secure headers; 🟡 CSP still allows `'unsafe-inline'`            |
 | A06 Vulnerable components                      | ✅ .NET scan in CI (0 findings); 🟡 no `npm audit` gate; base images not digest-pinned  |
-| A07 Identification and authentication failures | 🟡 MFA for Owners only; rate limiting per isolate                                       |
+| A07 Identification and authentication failures | ✅ account lock covers sign-in and re-checks; Cloudflare limits; 🟡 MFA optional |
 | A08 Software and data integrity failures       | ✅ HMAC-verified webhooks; 🟡 Actions not SHA-pinned                                    |
 | A09 Logging and monitoring failures            | 🟡 good logs and audit, but **no log shipping, alerting or dashboards**                 |
 | A10 SSRF                                       | ✅ BFF outbound guard; ✅ .NET `OutboundGuard` (Integrations, Biometrics)               |
@@ -204,6 +219,23 @@ The OWASP API Top 10 mapping is in security.md §3. New findings since that revi
 | S-20 | High (fixed 2026-12-16)   | Refunds and payment-connector changes (where money goes, which secret is trusted) needed only an Owner session                                              | Owner step-up (current password, plus TOTP when enrolled) on `POST /payments/{id}/refunds` and on saving the payment connector; step-up secrets are stripped before the idempotency fingerprint is stored                                                                    |
 | S-21 | Medium (fixed 2026-12-16) | Member data exports were unthrottled, so a stolen Owner session could bulk-export members                                                                   | 10 exports per minute per account (`member-export`)                                                                                                                                                                                                                          |
 | S-22 | Medium (fixed 2026-12-16) | Branch currency could change after money was recorded, and settings audits did not say what changed; manual payments accepted any currency or a future date | Currency is locked (409 `currency-locked`) once an invoice or payment exists; the `settings.updated` audit lists `changedFields`; payments must use the branch currency and cannot be dated more than 5 minutes ahead                                                        |
+| S-23 | High (fixed 2026-12-23) | Wrong passwords at a re-check inside a session were not counted, so a stolen session could guess the password without the account lock | They count toward the same lock; the fifth ends the session (`step_up_locked`, audit `auth.step_up_failed`); 429 while locked. `verifyStepUp` + `recordFailedRecheck` (BFF), `IOwnerStepUp` + `IRecheckGuard` (.NET) |
+| S-24 | High (fixed 2026-12-23) | Creating accounts, changing roles or branches, resetting passwords and enrolling an authenticator needed only an open session | Own password, plus the code when MFA is on. The list of operations is in [api-review.md](api-review.md) section 6, third pass |
+| S-25 | Medium (fixed 2026-12-23) | The biometric connector (address and key) could be changed without the password | Owner re-check, like the payment connector |
+| S-26 | Low (fixed 2026-12-23) | No `If-Match` on the sale price, no audit of sign-out, no limit on CSV previews and applies | All three added in both backends |
+| S-27 | High (fixed 2026-12-24) | The branch's UPI ID and payee name, which decide who receives the desk's QR payments, could be changed from an open Owner session without the password | Owner re-check (scope `branch.payment_payee`) on `PATCH /settings` when either one changes, before the transaction and compared again under the row lock |
+| S-28 | Medium (fixed 2026-12-24) | After an account's branch changed, an open screen could fill with the new branch's records under the old branch's name | `X-Forge-Branch` on reads as well as writes; `409 branch-changed` reloads the page |
+| S-29 | Medium (fixed 2026-12-24) | A temporary password set by an admin worked for ever if nobody used it | It works for 72 hours (`users.temporary_password_expires_at`). After that sign-in and the password change answer 403 `temporary-password-expired`, and an admin resets it again. The answer comes only after the right password, so it tells a guesser nothing. `temporaryPasswordExpiresAt` was added to the reviewed list of secret-like response fields: it is a date, shown only to those who manage accounts. The owner confirmed this on 2026-12-24 |
+| S-30 | Medium (fixed 2026-12-24) | Nobody could see who had opened a member's health data | Each time staff read a member's assessments, the audit log gets `assessment.viewed`: who, when and which member, never the values. A member reading their own is not recorded. If the record cannot be written the data is not shown. The Owner finds them on the Audit log page under "health data views" |
+| S-31 | Medium (fixed 2026-12-25) | The `forge_auth` cookie, which holds the Supabase refresh token, stayed in the browser for 400 days, long after the 12-hour Forge session it belongs to | Both backends cap it at the session's absolute lifetime (`authCookieMaxAge`, `ForgeCookies.AuthCookieMaxAge`). Cookies set earlier are shortened at the next refresh or sign-in |
+
+**Branch management (2026-12-24).** Two rules to keep when changing it:
+
+- `GET /branches/overview` is the only read that crosses branches. It is for owners, takes the branch list from the
+  database and returns counts and sums only. `GET /branches/{id}/history` returns a branch's own set-up changes to owners.
+- A closed branch refuses new business before the handler runs (`409 branch-closed`, `x-forge-closed-branch` in the
+  contract, tested against both backends' lists). Closing and reopening re-check the owner's password (scopes
+  `branch.close`, `branch.reopen`). Details: `all-branches-view.md`.
 
 ### 4. Zero-trust check
 

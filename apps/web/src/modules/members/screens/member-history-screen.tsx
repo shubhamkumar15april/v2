@@ -44,7 +44,10 @@ function ServerMemberHistoryView({ id }: { id: string }) {
         backLabel="Member profile"
       />
       {error ? (
-        <p role="alert" className="rounded bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
@@ -76,7 +79,7 @@ function ServerMemberHistoryView({ id }: { id: string }) {
             {history.events.map((ev) => (
               <li key={ev.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
                 <span>
-                  <strong className="capitalize">{formatStatus(ev.type)}</strong>{" "}
+                  <strong className="">{formatStatus(ev.type)}</strong>{" "}
                   <span className="text-xs text-[var(--color-text-secondary)]">
                     {(() => {
                       try {

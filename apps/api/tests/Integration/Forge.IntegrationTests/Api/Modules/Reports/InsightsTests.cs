@@ -1,19 +1,24 @@
 using System.Net;
 using System.Text.Json;
 using Forge.Modules.Reports.Application.Insights;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.IntegrationTests.Api.Modules.Reports;
 
-/// <summary>Insights reads served by Forge.Modules.Reports (reports.ts insights and attention list).</summary>
+/// <summary>The insights summary served by Forge.Modules.Reports (reports.ts), including its attention list.</summary>
 [Collection(ApiCollection.Name)]
 public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
 {
+    private readonly FakeAnalytics _analytics = new();
     private ForgeApiFactory _factory = null!;
     private HttpClient _client = null!;
 
     public ValueTask InitializeAsync()
     {
-        _factory = new ForgeApiFactory(database.RuntimeConnection);
+        _factory = new ForgeApiFactory(
+            database.RuntimeConnection,
+            services: services => services.AddHttpClient("forge-analytics").ConfigurePrimaryHttpMessageHandler(() => _analytics));
         _client = _factory.CreateApiClient();
         return ValueTask.CompletedTask;
     }
@@ -57,7 +62,7 @@ public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
         status.Should().Be(HttpStatusCode.OK);
         summary.EnumerateObject().Select(p => p.Name).Should().Equal(
             "period", "fromDay", "toDay", "currency", "grossPaymentsMinor", "refundsMinor", "netCashCollectedMinor", "netExpensesMinor",
-            "checkInsCount", "attendanceSeries", "source", "limitations");
+            "checkInsCount", "attendanceSeries", "source", "limitations", "attention");
         summary.GetProperty("netExpensesMinor").GetInt64().Should().Be(1500);
         summary.GetProperty("currency").GetString().Should().Be("INR");
         summary.GetProperty("attendanceSeries").GetArrayLength().Should().Be(0);
@@ -67,6 +72,31 @@ public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
         invalid.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         invalid.Body.GetProperty("detail").GetString().Should().Be("Invalid period.");
         (await GetAsync("/api/v1/insights/summary?range=7d", token)).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Summary_reads_the_rollups_when_switched_on_and_the_ledgers_when_they_fail()
+    {
+        var (token, _, branchId) = await database.CreateSessionAsync();
+        var settings = _factory.Services.GetRequiredService<IConfiguration>();
+        (settings["Forge:Analytics:Url"], settings["Forge:Analytics:Token"]) = ("http://analytics.test:8090", "service-token");
+        const string ledgers = "As recorded in Forge; excludes external bank reconciliation.";
+        async Task<JsonElement> SummaryAsync() => (await GetAsync("/api/v1/insights/summary?period=7d", token)).Body;
+
+        (await SummaryAsync()).GetProperty("limitations").GetString().Should().Be(ledgers);
+        _analytics.Requests.Should().BeEmpty("the switch is off");
+
+        settings["Forge:Analytics:Insights"] = "on";
+        var summary = await SummaryAsync();
+        string[] figures = ["grossPaymentsMinor", "refundsMinor", "netCashCollectedMinor", "netExpensesMinor", "checkInsCount"];
+        figures.Select(name => summary.GetProperty(name).GetInt64()).Should().Equal(9000, 1000, 8000, 300, 4);
+        summary.GetProperty("limitations").GetString().Should().Be($"{ledgers} From analytics rollups refreshed at {FakeAnalytics.RolledUpAt}.");
+        summary.GetProperty("attendanceSeries")[0].GetProperty("count").GetInt32().Should().Be(4);
+        summary.GetProperty("attention").GetProperty("overdueMaintenanceCount").GetInt32().Should().Be(0);
+        _analytics.Requests.Should().ContainSingle().Which.Should().EndWith($" Bearer service-token owner {branchId}");
+
+        _analytics.Status = HttpStatusCode.ServiceUnavailable;
+        (await SummaryAsync()).GetProperty("limitations").GetString().Should().Be(ledgers);
     }
 
     [Fact]
@@ -83,8 +113,9 @@ public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
             """,
             ("b", branchId));
 
-        var (status, body) = await GetAsync("/api/v1/insights/attention-list", token);
+        var (status, summary) = await GetAsync("/api/v1/insights/summary", token);
         status.Should().Be(HttpStatusCode.OK);
+        var body = summary.GetProperty("attention");
         body.GetProperty("ruleLabel").GetString().Should().Be("Rule-based operational attention checklist (no AI/ML predictions)");
         body.GetProperty("overdueMaintenanceCount").GetInt32().Should().Be(1);
         body.GetProperty("openReconciliationIncidentsCount").GetInt32().Should().Be(0);

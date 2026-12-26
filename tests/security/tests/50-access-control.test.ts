@@ -63,7 +63,7 @@ describe("Access control: anonymous callers", () => {
   });
 
   it("setup cannot be replayed once the gym is set up, or without the setup token", async () => {
-    const status = await client.get("/api/v1/setup/status");
+    const status = await client.get("/api/v1/session");
     assert.equal(status.status, 200);
     const result = await client.post("/api/v1/setup", {
       setupToken: "x".repeat(43),

@@ -30,6 +30,7 @@ export function ViewCustomizer({
   title: string;
   columns?: CustomColumnOption[];
   filterOptions?: CustomFilterOption[];
+  /** Empty for a view that loads a period, not a number of rows. */
   pageSizes?: (20 | 30 | 50)[];
   onApplyFilter?: (nextFilter: string) => void;
 }) {
@@ -57,7 +58,7 @@ export function ViewCustomizer({
 
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[min(92vw,28rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-5 shadow-2xl">
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[min(92vw,28rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-5">
           <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] pb-3">
             <div>
               <Dialog.Title className="font-display text-base font-bold text-[var(--color-text-primary)]">
@@ -132,26 +133,30 @@ export function ViewCustomizer({
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor={`cust-size-${sectionKey}`}
-                  className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]"
-                >
-                  Items per load
-                </label>
-                <select
-                  id={`cust-size-${sectionKey}`}
-                  value={view.pageSize}
-                  onChange={(e) => updateSectionView(sectionKey, { pageSize: Number(e.target.value) as 20 | 30 | 50 })}
-                  className="min-h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 text-xs font-medium text-[var(--color-text-primary)]"
-                >
-                  {pageSizes.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz} rows
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {pageSizes.length > 0 ? (
+                <div>
+                  <label
+                    htmlFor={`cust-size-${sectionKey}`}
+                    className="mb-1.5 block text-xs font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Items per load
+                  </label>
+                  <select
+                    id={`cust-size-${sectionKey}`}
+                    value={view.pageSize}
+                    onChange={(e) =>
+                      updateSectionView(sectionKey, { pageSize: Number(e.target.value) as 20 | 30 | 50 })
+                    }
+                    className="field field-sm w-full font-medium"
+                  >
+                    {pageSizes.map((sz) => (
+                      <option key={sz} value={sz}>
+                        {sz} rows
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
             </div>
 
             {filterOptions.length > 0 ? (
@@ -170,7 +175,7 @@ export function ViewCustomizer({
                     updateSectionView(sectionKey, { defaultFilter: nextVal });
                     onApplyFilter?.(nextVal);
                   }}
-                  className="min-h-9 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 text-xs font-medium text-[var(--color-text-primary)]"
+                  className="field field-sm w-full font-medium"
                 >
                   {filterOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>

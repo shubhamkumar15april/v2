@@ -12,7 +12,7 @@ internal static class ClassEndpoints
     {
         api.MapGet("/attendance", async (HttpRequest request, ListAttendance useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
-            .Describe("ListAttendance", "List check-ins, newest first.", ForgeAccess.Desk);
+            .Describe("ListAttendance", "List check-ins, newest first, with who is inside now.", ForgeAccess.Desk);
 
         api.MapGet("/classes", async (HttpRequest request, ListClasses useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
@@ -33,7 +33,7 @@ internal static class ClassEndpoints
                 response.SetVersion(item.Version);
                 return TypedResults.Ok(item);
             })
-            .Describe("GetClass", "Get a class.", ForgeAccess.Session);
+            .Describe("GetClass", "Get a class with its bookings and waitlist.", ForgeAccess.Session);
 
         api.MapPatch("/classes/{id}", async (string id, HttpContext http, SaveClass useCase, CancellationToken ct) =>
             {
@@ -42,15 +42,7 @@ internal static class ClassEndpoints
                 http.Response.SetVersion(saved.Version);
                 return TypedResults.Ok(saved);
             })
-            .Describe("UpdateClass", "Edit a class (requires If-Match).", ForgeAccess.Desk);
-
-        api.MapPost("/classes/{id}/cancel", async (string id, CancelClass useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
-            .Describe("CancelClass", "Cancel a class and its open bookings.", ForgeAccess.Desk);
-
-        api.MapGet("/classes/{id}/bookings", async (string id, ListClassBookings useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ListClassBookings", "Bookings and waitlist for a class.", ForgeAccess.Session);
+            .Describe("UpdateClass", "Edit a class, or cancel it with its open bookings (requires If-Match).", ForgeAccess.Desk);
 
         api.MapPost("/bookings/{id}/cancel", async (string id, CancelBooking useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
@@ -73,21 +65,18 @@ internal static class ClassEndpoints
             .Describe("CreateBooking", "Book a member on a class, or waitlist them when it is full (Idempotency-Key required).", ForgeAccess.Desk);
 
         api.MapPost("/check-ins", async (HttpRequest request, CheckIn useCase, CancellationToken ct) =>
-                await CheckInAsync(request, useCase, overrideAccess: false, ct).ConfigureAwait(false))
+            {
+                var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
+                var result = await useCase.ExecuteAsync(input, ct).ConfigureAwait(false);
+                return TypedResults.Created($"{ApiPaths.Prefix}/attendance/{result.Id}", result);
+            })
             .Produces<CheckInRecorded>(StatusCodes.Status201Created)
-            .Describe("CheckIn", "Check a member in at the desk.", ForgeAccess.Desk);
+            .Describe("CheckIn", "Check a member in at the desk; Management may let one in without active access, with a reason.", ForgeAccess.Desk);
 
-        api.MapPost("/check-ins/overrides", async (HttpRequest request, CheckIn useCase, CancellationToken ct) =>
-                await CheckInAsync(request, useCase, overrideAccess: true, ct).ConfigureAwait(false))
-            .Produces<CheckInRecorded>(StatusCodes.Status201Created)
-            .Describe("OverrideCheckIn", "Check a member in without active access, with a reason.", ForgeAccess.Management);
-    }
+        api.MapPost("/check-ins/{id}/check-out", async (string id, CheckOut useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
+            .Describe("CheckOut", "Record that a checked-in member has left.", ForgeAccess.Desk);
 
-    private static async Task<IResult> CheckInAsync(HttpRequest request, CheckIn useCase, bool overrideAccess, CancellationToken ct)
-    {
-        var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
-        var result = await useCase.ExecuteAsync(input, overrideAccess, ct).ConfigureAwait(false);
-        return TypedResults.Created($"{ApiPaths.Prefix}/attendance/{result.Id}", result);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

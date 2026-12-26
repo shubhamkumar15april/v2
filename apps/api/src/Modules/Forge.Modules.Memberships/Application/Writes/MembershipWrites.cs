@@ -17,22 +17,23 @@ public sealed record Enrollment(EnrolledMember Member, MembershipSummary Members
 
 public sealed record Renewal(MembershipSummary Membership, RecordedInvoice Invoice);
 
-public sealed record FreezeCreated(string Id, string Status, string StartDate, string PlannedResumeDate, int RemainingDays);
+/// <summary>The freeze a <c>PATCH /memberships/{id}</c> started or ended.</summary>
+public sealed record MembershipFreeze(
+    string Id, string Status, string StartDate, string PlannedResumeDate, int RemainingDays, string? ResumedOn, string? NewEndDate);
 
-public sealed record ResumedMembership(string Id, string Status, string EndDate);
-
-public sealed record ResumedFreeze(string Id, string Status, string ResumedOn, string NewEndDate);
-
-public sealed record Resumed(ResumedMembership Membership, ResumedFreeze Freeze);
-
-public sealed record FreezeCancelled(string Id, string Status);
+/// <summary><c>PATCH /memberships/{id}</c>: the membership as it stands after the change.</summary>
+public sealed record MembershipChanged(string Id, string Status, string EndDate, bool AutoRenew, MembershipFreeze? Freeze);
 
 public sealed record MembershipCancelled(string Id, string Status, string EndDate, string? CancelEffectiveDate);
 
-/// <summary>A write result with the member page as its location (members.ts <c>created()</c>).</summary>
-public sealed record MembershipWriteResult<T>(string MemberId, T Body);
+public sealed record PreviousMembership(string Id, string Status, string EndDate);
 
-/// <summary>Port of memberships.ts: enroll, renew, freeze, resume, cancel a scheduled freeze, cancel.</summary>
+/// <summary><c>POST /memberships/{id}/change-plan</c> (201).</summary>
+public sealed record PlanChanged(PreviousMembership PreviousMembership, MembershipSummary Membership, RecordedInvoice Invoice);
+
+/// <summary>A write result with the member page as its location (members.ts <c>created()</c>).</summary>
+
+/// <summary>Port of memberships.ts: enroll, renew, freeze, resume, cancel and change plan.</summary>
 public sealed class MembershipWrites(
     ICurrentSession currentSession,
     IBranchDirectory branches,
@@ -156,7 +157,7 @@ public sealed class MembershipWrites(
         return response;
     }
 
-    public async Task<MembershipWriteResult<FreezeCreated>> FreezeAsync(string membershipId, JsonElement input, CancellationToken cancellationToken)
+    public async Task<MembershipChanged> FreezeAsync(string membershipId, JsonElement input, CancellationToken cancellationToken)
     {
         Input.RequireObject(input);
         var startDate = GymCalendar.ParseDate(Input.Day(Input.Get(input, "startDate"), "startDate"));
@@ -165,7 +166,7 @@ public sealed class MembershipWrites(
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var actor = currentSession.Require();
         var today = Today(branch);
-        var (result, immediate) = await unitOfWork.InTransactionAsync(
+        var (memberId, immediate, body) = await unitOfWork.InTransactionAsync(
             async ct =>
             {
                 var m = await LockedMembershipAsync(branch, membershipId, today, ct).ConfigureAwait(false);
@@ -209,12 +210,14 @@ public sealed class MembershipWrites(
                 }
 
                 var immediate = startDate == today;
-                var data = new FreezeCreated(
+                var data = new MembershipFreeze(
                     ForgeId.New("frz"),
                     immediate ? "active" : "scheduled",
                     Text(startDate),
                     Text(plannedResumeDate),
-                    immediate ? DaysBetween(startDate, m.EndDate) + 1 : 0);
+                    immediate ? DaysBetween(startDate, m.EndDate) + 1 : 0,
+                    null,
+                    null);
                 var now = clock.GetCurrentInstant();
                 await store.InsertFreezeAsync(
                     new NewFreeze(data.Id, branch.Id, m.Id, startDate, plannedResumeDate, data.RemainingDays, data.Status, reason, actor.UserId, now),
@@ -226,18 +229,18 @@ public sealed class MembershipWrites(
 
                 await lifecycle.AppendEventAsync(branch.Id, m.Id, immediate ? "frozen" : "freeze_scheduled", startDate, actor.UserId, now, ct).ConfigureAwait(false);
                 await audit.WriteAsync("membership.freeze", "membership", m.Id, cancellationToken: ct).ConfigureAwait(false);
-                return (new MembershipWriteResult<FreezeCreated>(m.MemberId, data), immediate);
+                return (m.MemberId, immediate, await ChangedAsync(m.Id, data, ct).ConfigureAwait(false));
             },
             cancellationToken).ConfigureAwait(false);
         if (immediate)
         {
-            await SyncAsync(result.MemberId, cancellationToken).ConfigureAwait(false);
+            await SyncAsync(memberId, cancellationToken).ConfigureAwait(false);
         }
 
-        return result;
+        return body;
     }
 
-    public async Task<Resumed> ResumeAsync(string membershipId, CancellationToken cancellationToken)
+    public async Task<MembershipChanged> ResumeAsync(string membershipId, CancellationToken cancellationToken)
     {
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var actor = currentSession.Require();
@@ -246,8 +249,20 @@ public sealed class MembershipWrites(
             async ct =>
             {
                 var m = await LockedMembershipAsync(branch, membershipId, today, ct).ConfigureAwait(false);
-                var freeze = await store.ActiveFreezeAsync(branch.Id, m.Id, ct).ConfigureAwait(false);
-                if (m.Status != "frozen" || freeze is null)
+                var freeze = await store.OpenFreezeAsync(branch.Id, m.Id, ct).ConfigureAwait(false);
+
+                // A freeze planned for a later day has changed nothing yet, so calling it off leaves the end date as it is.
+                if (m.Status == "active" && freeze is { Status: "scheduled" })
+                {
+                    await store.CancelFreezeAsync(freeze.Id, ct).ConfigureAwait(false);
+                    await lifecycle.AppendEventAsync(branch.Id, m.Id, "freeze_cancelled", today, actor.UserId, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
+                    await audit.WriteAsync("membership.freeze_cancelled", "membership", m.Id, cancellationToken: ct).ConfigureAwait(false);
+                    var calledOff = new MembershipFreeze(
+                        freeze.Id, "cancelled", Text(freeze.StartDate), Text(freeze.PlannedResumeDate), freeze.RemainingDays, null, null);
+                    return (m.MemberId, await ChangedAsync(m.Id, calledOff, ct).ConfigureAwait(false));
+                }
+
+                if (m.Status != "frozen" || freeze is not { Status: "active" })
                 {
                     throw Problem.Conflict("Membership does not have an active freeze to resume.");
                 }
@@ -257,36 +272,20 @@ public sealed class MembershipWrites(
                 var payload = JsonSerializer.Serialize(new Dictionary<string, string> { ["oldEndDate"] = Text(m.EndDate), ["newEndDate"] = Text(endDate) });
                 await lifecycle.AppendEventAsync(branch.Id, m.Id, "resumed", today, actor.UserId, payload, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                 await audit.WriteAsync("membership.resumed", "membership", m.Id, cancellationToken: ct).ConfigureAwait(false);
-                return (m.MemberId, new Resumed(
-                    new ResumedMembership(m.Id, "active", Text(endDate)),
-                    new ResumedFreeze(freeze.Id, "resumed", Text(today), Text(endDate))));
+                var ended = new MembershipFreeze(
+                    freeze.Id, "resumed", Text(freeze.StartDate), Text(freeze.PlannedResumeDate), freeze.RemainingDays, Text(today), Text(endDate));
+                return (m.MemberId, await ChangedAsync(m.Id, ended, ct).ConfigureAwait(false));
             },
             cancellationToken).ConfigureAwait(false);
         await SyncAsync(memberId, cancellationToken).ConfigureAwait(false);
         return body;
     }
 
-    public async Task<FreezeCancelled> CancelFreezeAsync(string membershipId, string freezeId, CancellationToken cancellationToken)
+    /// <summary>Reads the membership back after a change, inside the same transaction.</summary>
+    internal async Task<MembershipChanged> ChangedAsync(string membershipId, MembershipFreeze? freeze, CancellationToken ct)
     {
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var actor = currentSession.Require();
-        return await unitOfWork.InTransactionAsync(
-            async ct =>
-            {
-                var m = await LockedMembershipAsync(branch, membershipId, Today(branch), ct).ConfigureAwait(false);
-                var freeze = await store.FreezeAsync(branch.Id, m.Id, freezeId, ct).ConfigureAwait(false) ?? throw Problem.Missing("Freeze not found.");
-                if (freeze.Status != "scheduled")
-                {
-                    throw Problem.Conflict("Only scheduled freezes can be cancelled.");
-                }
-
-                await store.CancelFreezeAsync(freeze.Id, ct).ConfigureAwait(false);
-                await lifecycle.AppendEventAsync(branch.Id, m.Id, "freeze_cancelled", freeze.StartDate, actor.UserId, clock.GetCurrentInstant(), ct)
-                    .ConfigureAwait(false);
-                await audit.WriteAsync("freeze.cancelled", "freeze", freeze.Id, cancellationToken: ct).ConfigureAwait(false);
-                return new FreezeCancelled(freeze.Id, "cancelled");
-            },
-            cancellationToken).ConfigureAwait(false);
+        var (status, endDate, autoRenew) = await store.StandingAsync(membershipId, ct).ConfigureAwait(false);
+        return new MembershipChanged(membershipId, status, endDate, autoRenew, freeze);
     }
 
     public async Task<MembershipCancelled> CancelAsync(string membershipId, JsonElement input, CancellationToken cancellationToken)
@@ -298,6 +297,8 @@ public sealed class MembershipWrites(
         var effective = Input.IsTruthy(Input.Get(input, "effectiveDate"))
             ? GymCalendar.ParseDate(Input.Day(Input.Get(input, "effectiveDate"), "effectiveDate"))
             : today;
+        // Owner decision: cancelling needs a typed reason, kept on the audit row (both immediate and scheduled).
+        var reason = Input.RequiredString(Input.Get(input, "reason"), "reason", 300);
         var (memberId, immediate, body) = await unitOfWork.InTransactionAsync(
             async ct =>
             {
@@ -326,7 +327,8 @@ public sealed class MembershipWrites(
                         .ConfigureAwait(false);
                 }
 
-                await audit.WriteAsync("membership.cancel", "membership", m.Id, cancellationToken: ct).ConfigureAwait(false);
+                await audit.WriteAsync("membership.cancel", "membership", m.Id, new Dictionary<string, object?> { ["reason"] = reason }, cancellationToken: ct)
+                    .ConfigureAwait(false);
                 var cancelEffective = immediate ? m.CancelEffectiveDate : effective;
                 return (m.MemberId, immediate, new MembershipCancelled(
                     m.Id, immediate ? "cancelled" : m.Status, Text(endDate), cancelEffective is { } day ? Text(day) : null));
@@ -339,6 +341,90 @@ public sealed class MembershipWrites(
 
         return body;
     }
+
+    /// <summary>
+    /// Upgrade or downgrade, effective today (WF-11/12): cancels the current membership today and starts one on the chosen
+    /// plan with its own invoice. There is no automatic proration; management can credit the unused part as a discount.
+    /// </summary>
+    public async Task<IdempotentResponse> ChangePlanAsync(string membershipId, JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
+    {
+        Input.RequireObject(input);
+        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var actor = currentSession.Require();
+        var today = Today(branch);
+        var versionId = Input.RequiredString(Input.Get(input, "planVersionId"), "planVersionId", 64);
+        var discount = DiscountInput(input);
+        string? changed = null;
+        var response = await idempotency.ExecuteAsync(
+            idempotencyKey,
+            "POST",
+            path,
+            input,
+            async ct =>
+            {
+                var current = await LockedMembershipAsync(branch, membershipId, today, ct).ConfigureAwait(false);
+                var m = await members.FindAsync(current.MemberId, forUpdate: false, active: true, ct).ConfigureAwait(false);
+                if (current.Status != "active" || current.CancelEffectiveDate is not null)
+                {
+                    throw Problem.Conflict("Only an active membership without a scheduled cancellation can change plan.", "plan-change-not-allowed");
+                }
+
+                if (current.PlanVersionId == versionId)
+                {
+                    throw Problem.Invalid("Choose a different plan version.");
+                }
+
+                if (await store.HasLaterAsync(branch.Id, m.Id, current.StartDate, ct).ConfigureAwait(false))
+                {
+                    throw Problem.Conflict("Cannot change plan while a later membership exists.", "plan-change-not-allowed");
+                }
+
+                // An endless cutoff keeps future bookings for now; the ones the new membership does not cover are cancelled below.
+                await cancelMembership.ExecuteAsync(branch.Id, current.Id, today, Instant.MaxValue, actor.UserId, ct).ConfigureAwait(false);
+                var (membership, invoice) = await CreateMembershipAsync(branch, m.Id, versionId, today, today, null, discount, ct).ConfigureAwait(false);
+                await store.CancelUncoveredBookingsAsync(branch.Id, m.Id, ct).ConfigureAwait(false);
+                var payload = JsonSerializer.Serialize(new Dictionary<string, string>
+                {
+                    ["toMembershipId"] = membership.Id,
+                    ["fromPlanVersionId"] = current.PlanVersionId,
+                    ["toPlanVersionId"] = versionId,
+                });
+                await lifecycle.AppendEventAsync(branch.Id, current.Id, "plan_changed", today, actor.UserId, payload, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
+                await audit.WriteAsync(
+                    "membership.plan_changed",
+                    "membership",
+                    current.Id,
+                    new Dictionary<string, object?> { ["memberId"] = m.Id, ["toMembershipId"] = membership.Id, ["invoiceNumber"] = invoice.Number },
+                    cancellationToken: ct).ConfigureAwait(false);
+                changed = m.Id;
+                return new IdempotentResponse(
+                    201, new PlanChanged(new PreviousMembership(current.Id, "cancelled", Text(today)), membership, invoice), $"/members/{m.Id}");
+            },
+            cancellationToken).ConfigureAwait(false);
+        await SyncAsync(changed, cancellationToken).ConfigureAwait(false);
+        return response;
+    }
+
+    /// <summary>One membership of the auto-renew run, in its own transaction, starting the day after the current one ends.</summary>
+    internal Task<AutoRenewed> RenewAutomaticallyAsync(BranchInfo branch, AutoRenewCandidate candidate, LocalDate today, CancellationToken cancellationToken) =>
+        unitOfWork.InTransactionAsync(
+            async ct =>
+            {
+                await reconcile.ExecuteAsync(branch.Id, candidate.MemberId, today, branch.TimeZone, ct).ConfigureAwait(false);
+                var current = await store.FindAsync(branch.Id, candidate.Id, forUpdate: true, ct).ConfigureAwait(false);
+                if (current is not { Status: "active", CancelEffectiveDate: null })
+                {
+                    throw Problem.Conflict("Membership is no longer active.", "renewal-not-allowed");
+                }
+
+                var (membership, invoice) = await CreateMembershipAsync(
+                    branch, candidate.MemberId, candidate.PlanVersionId!, candidate.EndDate.PlusDays(1), today, candidate.Id, null, ct).ConfigureAwait(false);
+                await audit.WriteAsync(
+                    "membership.auto_renewed", "membership", candidate.Id, new Dictionary<string, object?> { ["newMembershipId"] = membership.Id }, cancellationToken: ct)
+                    .ConfigureAwait(false);
+                return new AutoRenewed(candidate.Id, membership.Id, invoice.Number);
+            },
+            cancellationToken);
 
     /// <summary><c>createMembership()</c>: overlap check, membership row, invoice, event and audit.</summary>
     private async Task<(MembershipSummary Membership, RecordedInvoice Invoice)> CreateMembershipAsync(
@@ -367,6 +453,7 @@ public sealed class MembershipWrites(
 
         var membership = new MembershipSummary(ForgeId.New("ms"), Text(startDate), Text(endDate), startDate > today ? "scheduled" : "active");
         var now = clock.GetCurrentInstant();
+        await store.ReactivateMemberAsync(branch.Id, memberId, ct).ConfigureAwait(false);
         await store.InsertAsync(
             new NewMembership(
                 membership.Id, branch.Id, memberId, plan.Id, startDate, endDate, membership.Status, chargedMinor, plan.Currency, previousMembershipId,

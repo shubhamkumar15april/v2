@@ -156,7 +156,7 @@ public sealed class BiometricSupport(
         {
             return await readBody(cancellationToken).ConfigureAwait(false);
         }
-        catch (ForgeProblemException)
+        catch (ForgeProblemException ex) when (ex.Message == Problem.BodyRequired)
         {
             return JsonSerializer.SerializeToElement(new Dictionary<string, object>());
         }

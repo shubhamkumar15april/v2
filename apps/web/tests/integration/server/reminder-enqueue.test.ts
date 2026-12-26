@@ -21,6 +21,8 @@ vi.mock("@/server/features/branches", async () => ({
 import { makeContext } from "@/server/api/context";
 import { integrationRoutes } from "@/server/features/integrations";
 
+const transaction = vi.fn(async (run: () => Promise<unknown>) => run());
+
 function context(db: unknown, body: unknown) {
   const req = new NextRequest("http://localhost/api/v1/integrations/reminders", {
     method: "POST",
@@ -34,6 +36,9 @@ function context(db: unknown, body: unknown) {
     role: "reception",
     branchId: "br_flagship",
     branchName: "Forge Flagship",
+    branchCurrency: "INR",
+    branchTimeZone: "Asia/Kolkata",
+    branchClosed: false,
     displayName: "Desk",
     email: "desk@example.com",
     expiresAt: new Date(Date.now() + 3600_000),
@@ -63,7 +68,7 @@ describe("POST /integrations/reminders", () => {
       if (sql.includes("INSERT INTO forge.reminder_jobs")) return { id: "rem_1", status: "queued" };
       return null;
     });
-    const ctx = context({ one, rows: vi.fn(async () => []) }, input);
+    const ctx = context({ one, rows: vi.fn(async () => []), transaction }, input);
     const result = await route.handler(ctx);
     const response = result instanceof Response ? result : ctx.respond(result);
     expect(response.status).toBe(201);
@@ -71,6 +76,7 @@ describe("POST /integrations/reminders", () => {
     const body = (await response.json()) as Record<string, unknown>;
     expect(body).toMatchObject({ status: "queued", optedIn: true, recipient: "+919812345014" });
     expect(body).not.toHaveProperty("body");
+    expect(transaction).toHaveBeenCalled(); // the job and its audit row are saved together
   });
 
   it("answers 200 with deduplicated for a repeated idempotency key", async () => {
@@ -78,7 +84,7 @@ describe("POST /integrations/reminders", () => {
       if (sql.includes("messaging_consents")) return null;
       return null; // ON CONFLICT DO NOTHING inserted nothing
     });
-    const ctx = context({ one, rows: vi.fn(async () => []) }, input);
+    const ctx = context({ one, rows: vi.fn(async () => []), transaction }, input);
     const result = await route.handler(ctx);
     const response = result instanceof Response ? result : ctx.respond(result);
     expect(response.status).toBe(200);

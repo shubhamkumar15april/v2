@@ -80,6 +80,18 @@ describe("edge gate", () => {
     expect(apiGate(req("/api/v1/webhooks/payments/br_1", { method: "POST", body: "{}" }), {})).toBeNull();
   });
 
+  it("leaves requests with an API key to the API, and nothing that only looks like one", async () => {
+    const key = { Authorization: `Bearer frg_key_${"k".repeat(43)}` };
+    expect(apiGate(req("/api/v1/members", { headers: key }), {})).toBeNull();
+    expect(apiGate(req("/api/v1/leads", { method: "POST", headers: key, body: "{}" }), {})).toBeNull();
+    for (const value of ["Bearer frg_key_short", `Basic frg_key_${"k".repeat(43)}`, "Bearer eyJhbGciOi"])
+      await expectProblem(
+        apiGate(req("/api/v1/members", { headers: { Authorization: value } }), {}),
+        401,
+        "unauthenticated",
+      );
+  });
+
   it("rejects method override headers", async () => {
     await expectProblem(
       apiGate(req("/api/v1/members", { headers: { "X-HTTP-Method-Override": "DELETE" } }), {}),

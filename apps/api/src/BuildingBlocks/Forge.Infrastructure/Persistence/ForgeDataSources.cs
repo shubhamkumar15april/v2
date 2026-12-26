@@ -6,7 +6,8 @@ namespace Forge.Infrastructure.Persistence;
 
 /// <summary>
 /// Pooled data sources per database role. Pool sizing and timeouts mirror platform/postgres.ts
-/// (max 6 behind a session pooler on :5432 otherwise 15; idle 10 s; connect 8 s; query timeout 15 s).
+/// (max 6 behind a session pooler on :5432 otherwise 15; idle 10 s; connect 8 s; query timeout 15 s). The API's
+/// connections may use the transaction pooler; the jobs hold session advisory locks, so theirs may not.
 /// </summary>
 public sealed class ForgeDataSources : IAsyncDisposable
 {
@@ -20,7 +21,12 @@ public sealed class ForgeDataSources : IAsyncDisposable
         var db = options.Value.Database;
         _runtime = new Lazy<NpgsqlDataSource>(() => Build(db.Runtime, db, "forge-api"));
         _importer = new Lazy<NpgsqlDataSource?>(() => string.IsNullOrWhiteSpace(db.Importer) ? null : Build(db.Importer, db, "forge-importer"));
-        _jobs = new Lazy<NpgsqlDataSource>(() => Build(string.IsNullOrWhiteSpace(db.Jobs) ? db.Runtime : db.Jobs, db, "forge-worker"));
+        _jobs = new Lazy<NpgsqlDataSource>(() =>
+        {
+            var jobs = string.IsNullOrWhiteSpace(db.Jobs) ? db.Runtime : db.Jobs;
+            _ = PostgresConnectionString.ParseSession(jobs, "Forge:Database:Jobs");
+            return Build(jobs, db, "forge-worker");
+        });
     }
 
     /// <summary><c>forge_runtime</c> (API requests).</summary>
@@ -40,6 +46,13 @@ public sealed class ForgeDataSources : IAsyncDisposable
         // Supabase session pooler (:5432) has tight upstream client slots (platform/postgres.ts defaultPoolMax).
         builder.MaxPoolSize = db.PoolMax ?? (builder.Port == 5432 ? 6 : 15);
         builder.ConnectionIdleLifetime = 10;
+        if (builder.Port == PostgresConnectionString.TransactionPoolerPort)
+        {
+            // Npgsql's DISCARD ALL would reset whichever server connection the pooler picks next. The API leaves no
+            // session state behind: every SET is SET LOCAL.
+            builder.NoResetOnClose = true;
+        }
+
         if (builder.Timeout == new NpgsqlConnectionStringBuilder().Timeout)
         {
             builder.Timeout = 8;

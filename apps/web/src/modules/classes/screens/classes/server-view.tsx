@@ -1,72 +1,54 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import Link from "next/link";
-import { Plus } from "lucide-react";
-import { PageHeader } from "@/shared/layout/page-header";
-import { Card } from "@/shared/ui/card";
-import { Button } from "@/shared/ui/button";
-import { useSession } from "@/shared/auth/session-context";
-import { getBranchOverview } from "@/shared/api/branch-overview";
-import { ViewCustomizer } from "@/shared/layout/section-customizer";
-import { useCustomization } from "@/shared/customization/preferences";
-import { listTrainers, type Trainer } from "@/modules/catalog";
-import { listClasses, type ClassSummary } from "../../api/classes";
-import { ClassDisplayItem, ClassesScheduleBoard } from "./shared";
+import React from "react";
+import { ROLE_GROUPS } from "@/shared/auth/route-access";
+import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { listTrainerPage, listTrainers } from "@/modules/catalog";
+import { bookClass, classesWorkspaceUrl, listClasses, updateClass, type ClassesWorkspace } from "../../api/classes";
+import { bookingAnswer } from "../../lib/booking-answer";
+import { useClassDates } from "../../lib/use-class-dates";
+import { ClassesFrame, type ClassesView } from "./classes-frame";
+import { DatedClasses, type ClassDisplayItem } from "./shared";
 
-type ServerClassRow = ClassSummary;
+/** The most the API answers at once; a busier week or month has "Load more classes". */
+const PAGE_LIMIT = 100;
 
-export function ServerClassesView() {
-  const { user, authenticated, apiFetch } = useSession();
-  const { prefs } = useCustomization();
-  const clsView = prefs.views.classes;
-  const isDesk = user?.role === "owner" || user?.role === "manager" || user?.role === "reception";
-  const [classes, setClasses] = useState<ServerClassRow[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [trainers, setTrainers] = useState<Trainer[]>([]);
-  const [todayIso, setTodayIso] = useState(() => new Date().toISOString().slice(0, 10));
-  const [manualViewMode, setManualViewMode] = useState<"week" | "agenda" | null>(null);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    Promise.all([
-      listClasses(apiFetch, { limit: clsView.pageSize }),
-      listTrainers(apiFetch).catch(() => [] as Trainer[]),
-      getBranchOverview(apiFetch).catch(() => ({ gymDay: "" })),
-    ])
-      .then(([cls, tr, ov]) => {
-        if (!active) return;
-        setClasses(cls.items);
-        setNextCursor(cls.nextCursor ?? null);
-        setTrainers(tr);
-        if (ov.gymDay) setTodayIso(ov.gymDay);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, clsView.pageSize]);
-
-  const loadMore = async () => {
-    if (!nextCursor || loadingMore || !authenticated) return;
-    setLoadingMore(true);
-    try {
-      const data = await listClasses(apiFetch, { limit: clsView.pageSize, cursor: nextCursor });
-      setClasses((prev) => [...prev, ...data.items]);
-      setNextCursor(data.nextCursor ?? null);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingMore(false);
-    }
+/** Dated classes, as the schedule, assignments, or bookings and waitlists: the views share the dates and the read. */
+export function ServerClassesView({ view = "schedule" }: { view?: ClassesView }) {
+  const { user, apiFetch } = useSession();
+  const isDesk = (ROLE_GROUPS.desk as readonly string[]).includes(user?.role ?? "");
+  const todayIso = useBranchToday();
+  const dates = useClassDates(todayIso, view);
+  const range = { from: dates.days[0], to: dates.days.at(-1)!, limit: PAGE_LIMIT };
+  const screen = useScreenRead<ClassesWorkspace>(classesWorkspaceUrl(range), "classes");
+  const classes = useApiPages(
+    `classes/${range.from}/${range.to}`,
+    screen.pages("classes", (api, cursor) => listClasses(api, { ...range, cursor }), { main: true }),
+    "Could not load the class schedule.",
+  );
+  // Names only, and a desk-only read: the schedule does not wait for it, and trainers do not send it.
+  const trainers = useApiRead(
+    isDesk ? "classes/trainers" : null,
+    (api) => listTrainers(api, screen.pages("trainers", listTrainerPage)),
+    "Could not load trainer names.",
+  );
+  const trainerName = (trainerId: string | null) => {
+    if (!trainerId) return "Unassigned";
+    const known = trainers.data?.find((t) => t.id === trainerId)?.name;
+    // Trainers cannot read the trainer list: say that someone is assigned instead of "Unassigned".
+    return known ?? "Trainer assigned";
   };
 
-  const displayItems: ClassDisplayItem[] = classes.map((cls) => ({
+  const displayItems: ClassDisplayItem[] = classes.items.map((cls) => ({
     id: cls.id,
     name: cls.name,
-    trainerName: trainers.find((t) => t.id === cls.trainerId)?.name ?? "Unassigned",
+    trainerId: cls.trainerId,
+    trainerName: trainerName(cls.trainerId),
+    version: cls.version,
     startsAt: cls.startsAt,
     endsAt: cls.endsAt,
     capacity: cls.capacity,
@@ -79,60 +61,47 @@ export function ServerClassesView() {
   }));
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Classes"
-        subtitle="Plan your week and manage session bookings."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ViewCustomizer
-              sectionKey="classes"
-              title="Classes"
-              columns={[
-                { id: "trainer", label: "Trainer" },
-                { id: "delivery", label: "Delivery mode" },
-                { id: "location", label: "Studio location" },
-                { id: "capacity", label: "Booked / capacity" },
-              ]}
-              filterOptions={[
-                { value: "week", label: "Week calendar view" },
-                { value: "agenda", label: "Agenda cards view" },
-              ]}
-              onApplyFilter={(f) => setManualViewMode(f === "agenda" ? "agenda" : "week")}
-            />
-            {isDesk ? (
-              <Button asChild>
-                <Link href="/classes/new">
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Schedule class</span>
-                </Link>
-              </Button>
-            ) : null}
-          </div>
-        }
-      />
-
-      {displayItems.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No classes scheduled yet.</p>
-        </Card>
-      ) : (
-        <>
-          <ClassesScheduleBoard
-            classes={displayItems}
-            todayIso={todayIso}
-            manualViewMode={manualViewMode}
-            onViewModeChange={setManualViewMode}
-          />
-          {nextCursor ? (
-            <div className="flex justify-center pt-2">
-              <Button type="button" variant="secondary" size="sm" loading={loadingMore} onClick={() => void loadMore()}>
-                Load more classes
-              </Button>
-            </div>
-          ) : null}
-        </>
-      )}
-    </div>
+    <ClassesFrame tab={view} onModeChange={dates.setMode}>
+      <DatedClasses
+        view={view}
+        dates={dates}
+        assignments={{
+          trainers: trainers.data,
+          trainersError: trainers.error,
+          onAssignTrainer: async (cls, trainerId) => {
+            try {
+              // An empty id takes the trainer off; null would leave the class as it is.
+              await updateClass(apiFetch, cls.id, cls.version, { trainerId: trainerId ?? "" });
+            } catch (err) {
+              return err instanceof ApiProblemError ? err.message : "The trainer was not saved.";
+            }
+            await classes.reload();
+            return null;
+          },
+          onBookMember: async (cls, memberId) => {
+            try {
+              const booking = await bookClass(apiFetch, cls.id, memberId);
+              await classes.reload();
+              return { message: bookingAnswer(cls.name, booking.status, booking.waitlistPosition) };
+            } catch (err) {
+              return { error: err instanceof ApiProblemError ? err.message : "Booking failed." };
+            }
+          },
+        }}
+        loaded={classes.data ? displayItems : null}
+        partial={classes.hasMore}
+      >
+        {(show) => (
+          <ReadSection read={classes} label="classes" placeholderClassName="min-h-64">
+            {() => (
+              <>
+                {show(displayItems)}
+                <LoadMore read={classes} label="Load more classes" className="mt-3" />
+              </>
+            )}
+          </ReadSection>
+        )}
+      </DatedClasses>
+    </ClassesFrame>
   );
 }

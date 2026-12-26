@@ -1,6 +1,7 @@
 // Branch settings and audit log API for the organization module. Types come from the generated contract.
 import type { components } from "@/generated/api-schema";
 import type { ApiFetch } from "@/shared/auth/session-context";
+import type { OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
 
 export type BranchSettings = components["schemas"]["BranchSettingsDto"];
 export type AuditEvent = components["schemas"]["AuditEventDto"];
@@ -13,6 +14,12 @@ export interface BranchSettingsChange {
   defaultCountryCode: string;
   financialYearStartMonth: number;
   policiesJson: string;
+  /** Printed on invoices; blank clears it. */
+  address?: string;
+  /** The UPI ID the payment QR pays; blank turns the QR off. */
+  upiVpa?: string;
+  /** Shown in the payer's UPI app; blank falls back to the branch name. */
+  upiPayeeName?: string;
 }
 
 /** The branch, its policies and preferences JSON, and connector status. */
@@ -21,18 +28,32 @@ export async function getSettings(apiFetch: ApiFetch): Promise<BranchSettings> {
   return data;
 }
 
-/** Saves branch fields and policies against the version the screen loaded. */
+/**
+ * Saves branch fields and policies against the version the screen loaded. A new UPI ID or payee name needs `stepUp`,
+ * because it decides who receives the desk's QR payments.
+ */
 export async function updateSettings(
   apiFetch: ApiFetch,
   version: number,
   change: BranchSettingsChange,
+  stepUp?: OwnerStepUpInput,
 ): Promise<BranchSettings> {
   const { data } = await apiFetch<BranchSettings>("/api/v1/settings", {
     method: "PATCH",
     ifMatch: version,
-    body: change,
+    body: { ...change, ...stepUp },
   });
   return data;
+}
+
+/** Sets the UPI ID the desk's payment QR pays, and nothing else. */
+export async function saveBranchUpi(apiFetch: ApiFetch, upiVpa: string, stepUp: OwnerStepUpInput): Promise<void> {
+  const { data } = await apiFetch<BranchSettings>("/api/v1/settings", { fresh: true });
+  await apiFetch<BranchSettings>("/api/v1/settings", {
+    method: "PATCH",
+    ifMatch: data.branch.version,
+    body: { upiVpa, ...stepUp },
+  });
 }
 
 export interface AuditQuery {

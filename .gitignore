@@ -20,10 +20,12 @@ apps/web/.wrangler-deploy.json
 .wrangler/
 coverage/
 *.tsbuildinfo
+.eslintcache
 
 # --- Test output -----------------------------------------------------------------------------------------------------
 tests/*/reports/
 test-results/
+playwright-report/
 
 # --- .NET (apps/api) -------------------------------------------------------------------------------------------------
 apps/api/**/bin/
@@ -39,9 +41,14 @@ infra/supabase/.branches/
 # --- Python (apps/analytics) ---------------------------------------------------------------------------------------
 .venv/
 __pycache__/
+*.egg-info/
 .pytest_cache/
 .ruff_cache/
 apps/analytics/reports/
+
+# --- Claude Code: per-machine settings and agent worktrees (launch.json stays visible) -------------------------------
+.claude/settings.local.json
+.claude/worktrees/
 
 # --- Editors, logs, OS -----------------------------------------------------------------------------------------------
 .idea/

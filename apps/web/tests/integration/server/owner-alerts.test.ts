@@ -28,7 +28,7 @@ function fakeDb() {
     queries.push({ sql, values });
     if (sql.includes("WITH due AS")) return { count: 3, window_days: 10, items: [{ membershipId: "ms_1" }] };
     if (sql.includes("WITH overdue AS")) return { count: 2, outstanding: 4500, items: [] };
-    if (sql.includes("member_access_status")) return { expired: 4, frozen: 1, none: 2 };
+    if (sql.includes("expired")) return { expired: 4, frozen: 1, none: 2 };
     if (sql.includes("WITH failed AS")) return { count: 1, items: [{ id: "evt_1" }] };
     return null;
   });
@@ -43,6 +43,9 @@ function context(url: string, db: unknown) {
     role: "owner",
     branchId: "br_flagship",
     branchName: "Forge Flagship",
+    branchCurrency: "INR",
+    branchTimeZone: "Asia/Kolkata",
+    branchClosed: false,
     displayName: "Owner",
     email: "owner@example.com",
     expiresAt: new Date(Date.now() + 3600_000),
@@ -73,6 +76,10 @@ describe("GET /alerts", () => {
       failedPayments: { count: 1, days: 7, items: [{ id: "evt_1" }] },
     });
     expect(queries).toHaveLength(4);
+    // An attempt whose payment was recorded after all is left out (OwnerAlertsTests proves it on PostgreSQL).
+    expect(queries.find((q) => q.sql.includes("WITH failed AS"))!.sql).toMatch(
+      /NOT EXISTS \(SELECT 1 FROM forge\.payments/,
+    );
     for (const q of queries) expect(q.values?.[0]).toBe("br_flagship");
   });
 

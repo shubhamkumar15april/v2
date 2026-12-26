@@ -2,10 +2,11 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Modularity;
 using Forge.Modules.Members.Application.Members;
+using Forge.Modules.Members.Application.Suspensions;
 
 namespace Forge.Modules.Members.Endpoints;
 
-/// <summary>HTTP surface of members.ts (11 operations).</summary>
+/// <summary>HTTP surface of members.ts, the suspension routes of frontdesk.ts and the inactive-member list of renewals.ts.</summary>
 internal static class MemberEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -36,13 +37,19 @@ internal static class MemberEndpoints
                 TypedResults.Ok(await queries.DeletionRequestsAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("ListDeletionRequests", "Member deletion requests, newest first.", ForgeAccess.Owners);
 
+        api.MapGet("/members/inactive", async (HttpRequest request, ListInactiveMembers useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListInactiveMembers", "Members with a current membership who have not checked in lately.", ForgeAccess.Desk);
+
+        MapSuspensions(api);
+
         api.MapGet("/members/{id}", async (string id, HttpContext http, MemberQueries queries, CancellationToken ct) =>
             {
                 var member = await queries.GetAsync(id, http.Request.QueryValues(), ct).ConfigureAwait(false);
                 http.Response.SetVersion(member.Version);
                 return TypedResults.Ok(member);
             })
-            .Describe("GetMember", "A member with balances, access status, attendance, trainers, bookings and memberships.", ForgeAccess.Staff);
+            .Describe("GetMember", "A member with balances, access status, attendance, trainers, bookings, memberships, suspensions and messaging consent.", ForgeAccess.Staff);
 
         api.MapPatch("/members/{id}", async (string id, HttpContext http, MemberEditing useCase, CancellationToken ct) =>
             {
@@ -51,7 +58,7 @@ internal static class MemberEndpoints
                 http.Response.SetVersion(updated.Version);
                 return TypedResults.Ok(updated);
             })
-            .Describe("UpdateMember", "Update a member's details (requires If-Match).", ForgeAccess.Desk);
+            .Describe("UpdateMember", "Update a member's details or trainer (requires If-Match).", ForgeAccess.Desk);
 
         api.MapGet("/members/{id}/delete-check", async (string id, HttpContext http, MemberPrivacy privacy, CancellationToken ct) =>
             {
@@ -87,13 +94,16 @@ internal static class MemberEndpoints
             })
             .Describe("AnonymizeMember", "Scrub a member's personal data (owner step-up).", ForgeAccess.Owners);
 
-        api.MapPost("/members/{id}/trainer", async (string id, HttpRequest request, MemberEditing useCase, CancellationToken ct) =>
+    }
+
+    private static void MapSuspensions(RouteGroupBuilder api)
+    {
+        api.MapPut("/members/{id}/suspension", async (string id, HttpRequest request, MemberSuspensions suspensions, CancellationToken ct) =>
             {
                 var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
-                var (memberId, assignment) = await useCase.AssignTrainerAsync(id, input, ct).ConfigureAwait(false);
-                return TypedResults.Created($"{ApiPaths.Prefix}/members/{memberId}", assignment);
+                return TypedResults.Ok(await suspensions.SetAsync(id, input, ct).ConfigureAwait(false));
             })
-            .Describe("AssignTrainer", "Assign a trainer to a member, closing the current assignment.", ForgeAccess.Desk);
+            .Describe("SetMemberSuspension", "Suspend a member (check-in, booking and device access are refused), or lift the suspension.", ForgeAccess.Management);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

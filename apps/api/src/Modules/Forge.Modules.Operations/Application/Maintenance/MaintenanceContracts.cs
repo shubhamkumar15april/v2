@@ -6,6 +6,9 @@ public sealed record MaintenanceTaskItem(
 
 public sealed record MaintenanceTaskPage(IReadOnlyList<MaintenanceTaskItem> Items, string? NextCursor);
 
+/// <summary>Keyset of the task list: unfinished tasks first, then due date and id.</summary>
+public sealed record MaintenanceCursor(bool Done, string DueOn, string Id);
+
 /// <summary><c>POST /maintenance</c> response (201).</summary>
 public sealed record MaintenanceTaskCreated(string Id, string AssetId, string Description, string DueOn, string Status, int Version);
 

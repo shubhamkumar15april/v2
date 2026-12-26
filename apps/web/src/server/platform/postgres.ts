@@ -1,9 +1,8 @@
 import "server-only";
-import { Readable } from "node:stream";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { Client, Pool, types, type PoolClient, type QueryResultRow } from "pg";
-import { to as copyTo } from "pg-copy-streams";
 import { Problem } from "../api/problem";
+import { copyStream } from "./copy-stream";
 
 export interface Database {
   rows<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]>;
@@ -203,23 +202,13 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
     },
     copy(sql) {
       if (streaming) throw new Error("Only one export stream can use a database connection.");
+      // The export runs on its own connection, so this one goes back to the pool at once.
       if (cloudflare) {
-        const stream = activeClient.query(copyTo(sql));
+        // No count here: an isolate serves few requests and may drop one without telling the stream.
+        releaseConnection();
         streaming = true;
-        let closed = false;
-        const close = (broken = false) => {
-          if (closed) return;
-          closed = true;
-          if (broken) destroyConnection = true;
-          releaseConnection();
-        };
-        stream.once("end", () => close(false));
-        stream.once("close", () => close(false));
-        stream.once("error", () => close(true));
-        return Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+        return copyStream(connectionString, sql);
       }
-
-      // On Node.js, release the operational pool slot immediately and run long CSV COPY exports on a dedicated Client.
       const maxConcurrentCopy = boundedIntEnv("FORGE_MAX_CONCURRENT_COPY", 3, 1, 20);
       if (getActiveCopyCount() >= maxConcurrentCopy) {
         throw new Problem(
@@ -231,45 +220,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       releaseConnection();
       streaming = true;
       adjustActiveCopyCount(1);
-      const copyClient = new Client({
-        connectionString,
-        connectionTimeoutMillis: 10000,
-        types: pgTypes,
-      });
-      let copyStream: ReturnType<typeof copyTo> | null = null;
-      let closed = false;
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        adjustActiveCopyCount(-1);
-        void copyClient.end().catch(() => undefined);
-      };
-      return new ReadableStream<Uint8Array>({
-        async start(controller) {
-          try {
-            await copyClient.connect();
-            await copyClient.query("SET statement_timeout = 60000");
-            const stream = copyClient.query(copyTo(sql));
-            copyStream = stream;
-            stream.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-            stream.once("end", () => {
-              cleanup();
-              controller.close();
-            });
-            stream.once("error", (err) => {
-              cleanup();
-              controller.error(err);
-            });
-          } catch (err) {
-            cleanup();
-            controller.error(err);
-          }
-        },
-        cancel() {
-          copyStream?.destroy();
-          cleanup();
-        },
-      });
+      return copyStream(connectionString, sql, () => adjustActiveCopyCount(-1));
     },
   };
 

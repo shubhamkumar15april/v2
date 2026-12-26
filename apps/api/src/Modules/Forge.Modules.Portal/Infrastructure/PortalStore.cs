@@ -139,16 +139,20 @@ internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
     public Task<IReadOnlyList<PortalMembership>> MembershipsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
-            SELECT s.id,s.status,s.start_date::text,s.end_date::text,p.name,v.version_no,s.price_minor::float8,s.currency,s.cancel_effective_date::text
+            SELECT s.id,s.status,s.start_date::text,s.end_date::text,p.name,v.version_no,s.price_minor::float8,s.currency,s.cancel_effective_date::text,s.auto_renew,
+              f.status,f.start_date::text,f.planned_resume_date::text
             FROM forge.memberships s
             JOIN forge.plan_versions v ON v.id=s.plan_version_id
             JOIN forge.plans p ON p.id=v.plan_id
+            LEFT JOIN LATERAL (SELECT status,start_date,planned_resume_date FROM forge.freezes WHERE membership_id=s.id AND branch_id=s.branch_id
+              AND status IN ('active','scheduled') ORDER BY status LIMIT 1) f ON true
             WHERE s.branch_id=$1 AND s.member_id=$2 ORDER BY s.start_date DESC,s.id
             """,
             [branchId, memberId],
             row => new PortalMembership(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), (long)row.GetDouble(6),
-                row.GetString(7), Text(row, 8)),
+                row.GetString(7), Text(row, 8), row.GetBoolean(9),
+                row.IsDBNull(10) ? null : new PortalFreeze(row.GetString(10), row.GetString(11), row.GetString(12))),
             cancellationToken);
 
     public Task<IReadOnlyList<PortalInvoice>> InvoicesAsync(string branchId, string memberId, CancellationToken cancellationToken) =>

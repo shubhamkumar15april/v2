@@ -11,6 +11,7 @@ namespace Forge.Modules.Biometrics.Application;
 public sealed partial class BiometricDevices(
     ICurrentSession currentSession,
     IBranchDirectory branches,
+    IRequestThrottle throttle,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IBiometricGateway gateway,
@@ -21,6 +22,7 @@ public sealed partial class BiometricDevices(
     {
         ArgumentNullException.ThrowIfNull(query);
         var actor = currentSession.Require();
+        await throttle.HitAsync("bio-devices-sync", actor.BranchId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);
         var connection = await support.ActiveConnectionAsync(actor.BranchId, cancellationToken).ConfigureAwait(false);
         var serialFilter = BiometricSupport.OptionalQuery(query.Get("serial"), "serial", 128);
         try

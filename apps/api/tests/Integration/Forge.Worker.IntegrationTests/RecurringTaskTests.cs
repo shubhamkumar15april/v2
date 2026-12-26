@@ -19,6 +19,8 @@ public sealed class RecurringTaskTests : IAsyncLifetime
     private readonly ForgeTestDatabase _db = new();
     private readonly FakeRelay _relay = new();
     private readonly FakeEraser _eraser = new();
+    private readonly FakeDoor _door = new();
+    private readonly FakeRefunds _refunds = new();
 
     private WebApplicationFactory<Program> _worker = null!;
 
@@ -39,6 +41,8 @@ public sealed class RecurringTaskTests : IAsyncLifetime
             {
                 services.AddSingleton<IProviderConnectivity>(_relay);
                 services.AddScoped<IAuthIdentityEraser>(_ => _eraser);
+                services.AddSingleton<IBiometricGateway>(_door);
+                services.AddSingleton<IPaymentGateway>(_refunds);
             });
         });
     }
@@ -75,6 +79,14 @@ public sealed class RecurringTaskTests : IAsyncLifetime
             """,
             ("b", branchId), ("e", enabled), ("u", userId));
 
+    private Task SeedDoorAsync(SeededSession owner, string url, bool enabled) =>
+        _db.ExecuteAsync(
+            """
+            INSERT INTO forge.biometric_connectors (branch_id,base_url,api_key_ciphertext,api_key_mask,enabled,updated_by,updated_at,created_at)
+            VALUES (@b,@url,'cipher','****',@e,@u,now(),now())
+            """,
+            ("b", owner.BranchId), ("url", url), ("e", enabled), ("u", owner.UserId));
+
     private Task SeedReminderAsync(string id, string branchId, string memberId, string recipient, string userId, int attempts = 0, int maxAttempts = 4) =>
         _db.ExecuteAsync(
             """
@@ -106,14 +118,23 @@ public sealed class RecurringTaskTests : IAsyncLifetime
         await SeedMessagingAsync(disabled.BranchId, enabled: false, disabled.UserId);
         var member = await SeedMemberAsync(configured.BranchId);
         var other = await SeedMemberAsync(disabled.BranchId);
+        var optedOut = await SeedMemberAsync(configured.BranchId);
+        await _db.ExecuteAsync(
+            "INSERT INTO forge.messaging_consents (branch_id,member_id,sms_opt_in,updated_by,updated_at) VALUES (@b,@m,true,@u,now()), (@b,@o,false,@u,now())",
+            ("b", configured.BranchId), ("m", member), ("o", optedOut), ("u", configured.UserId));
         var ok = "rem_" + Guid.NewGuid().ToString("N");
         var retry = "rem_" + Guid.NewGuid().ToString("N");
         var exhausted = "rem_" + Guid.NewGuid().ToString("N");
         var untouched = "rem_" + Guid.NewGuid().ToString("N");
+        var withdrawn = "rem_" + Guid.NewGuid().ToString("N");
         await SeedReminderAsync(ok, configured.BranchId, member, "+911111111111", configured.UserId);
         await SeedReminderAsync(retry, configured.BranchId, member, "fail", configured.UserId);
         await SeedReminderAsync(exhausted, configured.BranchId, member, "fail", configured.UserId, attempts: 3, maxAttempts: 4);
         await SeedReminderAsync(untouched, disabled.BranchId, other, "+912222222222", disabled.UserId);
+        await SeedReminderAsync(withdrawn, configured.BranchId, optedOut, "+913333333333", configured.UserId);
+        var old = "rem_" + Guid.NewGuid().ToString("N");
+        await SeedReminderAsync(old, configured.BranchId, member, "+914444444444", configured.UserId);
+        await _db.ExecuteAsync("UPDATE forge.reminder_jobs SET created_at=now() - interval '25 hours' WHERE id=@i", ("i", old));
 
         await RunAsync("forge-reminder-dispatch");
 
@@ -121,10 +142,184 @@ public sealed class RecurringTaskTests : IAsyncLifetime
         (await _db.ScalarAsync<string>($"SELECT status || ':' || attempt_count FROM forge.reminder_jobs WHERE id='{retry}'")).Should().Be("retry_scheduled:1");
         (await _db.ScalarAsync<string>($"SELECT status || ':' || attempt_count FROM forge.reminder_jobs WHERE id='{exhausted}'")).Should().Be("failed:4");
         (await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{untouched}'")).Should().Be("queued", "the branch's gateway is disabled");
+        (await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{withdrawn}'")).Should().Be("skipped_opt_out", "the member opted out after it was queued");
+        _relay.Bodies.Should().NotContain(b => b.Contains(withdrawn, StringComparison.Ordinal));
+        (await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{old}'")).Should().Be("queued", "messages older than a day wait for a person");
         _relay.Bodies.Should().Contain(b => b.Contains($"\"jobId\":\"{ok}\"", StringComparison.Ordinal) && b.EndsWith("\"payload\":{\"a\":2,\"z\":1}}", StringComparison.Ordinal));
         (await _db.ScalarAsync<string>(
             $"SELECT actor_role || ':' || entity_id FROM forge.audit_events WHERE action='reminder.batch_dispatched' AND branch_id='{configured.BranchId}'"))
             .Should().Be($"anonymous:{configured.BranchId}");
+    }
+
+    [Theory]
+    [InlineData("UTC", -1, 1, "sent")]
+    [InlineData("UTC", 1, 2, "queued")]
+    [InlineData("Asia/Kolkata", -1, 1, "sent")]
+    [InlineData("Asia/Kolkata", 1, -1, "queued")]
+    [InlineData("Asia/Kolkata", -1, -2, "sent")]
+    public async Task Reminder_dispatch_keeps_to_the_branch_sending_hours(string zone, int fromHours, int toHours, string expected)
+    {
+        var owner = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = zone });
+        await SeedMessagingAsync(owner.BranchId, enabled: true, owner.UserId);
+        var member = await SeedMemberAsync(owner.BranchId);
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.messaging_consents (branch_id,member_id,sms_opt_in,updated_by,updated_at) VALUES (@b,@m,true,@u,now());
+            UPDATE forge.provider_connectors SET config_json=jsonb_build_object(
+              'sendFrom',to_char((now() AT TIME ZONE @z) + make_interval(hours => @from),'HH24:MI'),
+              'sendTo',to_char((now() AT TIME ZONE @z) + make_interval(hours => @to),'HH24:MI')) WHERE branch_id=@b;
+            """,
+            ("b", owner.BranchId), ("m", member), ("u", owner.UserId), ("z", zone), ("from", fromHours), ("to", toHours));
+        var id = "rem_" + Guid.NewGuid().ToString("N");
+        await SeedReminderAsync(id, owner.BranchId, member, "+911111111111", owner.UserId);
+
+        await RunAsync("forge-reminder-dispatch");
+
+        (await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{id}'")).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Punch_fetch_checks_members_in_once_and_shows_a_failing_gateway_without_stopping_the_others()
+    {
+        var first = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        var broken = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        var off = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await SeedDoorAsync(first, "https://door.example.test", enabled: true);
+        await SeedDoorAsync(broken, "https://broken.example.test", enabled: true);
+        await SeedDoorAsync(off, "https://off.example.test", enabled: false);
+        var closed = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await SeedDoorAsync(closed, "https://closed.example.test", enabled: true);
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
+            VALUES (@b,'closure','{"closedAt":"2026-01-01T00:00:00.000Z","reason":"Moved"}'::jsonb,1,@u,now())
+            """,
+            ("b", closed.BranchId), ("u", closed.UserId));
+        var member = await SeedMemberAsync(first.BranchId);
+        var plan = "pln_" + Guid.NewGuid().ToString("N");
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.plans (id,branch_id,name,description,active,version,created_at) VALUES (@p,@b,'Monthly','',true,1,now());
+            INSERT INTO forge.plan_versions (id,plan_id,version_no,duration_days,price_minor,currency,freeze_allowed,max_freeze_days,effective_from,created_at)
+              VALUES (@p,@p,1,30,1000,'INR',true,20,'2020-01-01',now());
+            INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,created_by,created_at,auto_renew)
+              VALUES (@p,@b,@m,@p,current_date - 5,current_date + 20,'active',1000,'INR','seed',now(),false);
+            INSERT INTO forge.biometric_member_mappings (id,branch_id,member_id,device_serial,external_user_id,sync_status,created_at,updated_at)
+              VALUES (@p,@b,@m,'SN1','77','synced',now(),now());
+            """,
+            ("p", plan), ("b", first.BranchId), ("m", member));
+        var time = DateTime.UtcNow.AddMinutes(-2).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+        _door.Punches = $$"""[{"DeviceID":"SN1","UserID":"77","PunchTime":"{{time}}"},{"DeviceID":"SN1","UserID":"99","PunchTime":"{{time}}"}]""";
+
+        await RunAsync("forge-punch-fetch");
+        await RunAsync("forge-punch-fetch");
+
+        (await _db.ScalarAsync<string>(
+            $"SELECT string_agg(member_id || ':' || source || ':' || recorded_by, ',') FROM forge.attendance WHERE branch_id='{first.BranchId}'"))
+            .Should().Be($"{member}:biometric:system:door-punches", "the second run finds nothing new");
+        (await _db.ScalarAsync<string>(
+            $"SELECT string_agg(external_user_id || ':' || ingest_status, ',' ORDER BY external_user_id) FROM forge.biometric_punch_events WHERE branch_id='{first.BranchId}'"))
+            .Should().Be("77:admitted,99:unmapped");
+        (await _db.ScalarAsync<long>(
+            $"SELECT count(*) FROM forge.audit_events WHERE action='biometric.punches_ingested' AND actor_role='anonymous' AND branch_id='{first.BranchId}'"))
+            .Should().Be(1, "a run that finds nothing new writes no audit row");
+        (await _db.ScalarAsync<bool>($"SELECT last_error IS NULL AND last_tested_at IS NOT NULL FROM forge.biometric_connectors WHERE branch_id='{first.BranchId}'"))
+            .Should().BeTrue();
+        (await _db.ScalarAsync<string>($"SELECT last_error FROM forge.biometric_connectors WHERE branch_id='{broken.BranchId}'")).Should().Be("Door is offline.");
+        _door.Asked.Should().NotContain("https://off.example.test").And.NotContain("https://closed.example.test", "a closed branch takes no check-ins");
+    }
+
+    [Fact]
+    public async Task Auto_renew_raises_the_next_invoice_once_as_the_system_and_leaves_closed_branches_alone()
+    {
+        var open = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        var closed = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
+            VALUES (@b,'closure','{"closedAt":"2026-01-01T00:00:00.000Z","reason":"Moved"}'::jsonb,1,@u,now())
+            """,
+            ("b", closed.BranchId), ("u", closed.UserId));
+        var due = await SeedRenewableAsync(open.BranchId, endsIn: 3, autoRenew: true);
+        var later = await SeedRenewableAsync(open.BranchId, endsIn: 60, autoRenew: true);
+        var byHand = await SeedRenewableAsync(open.BranchId, endsIn: 3, autoRenew: false);
+        var elsewhere = await SeedRenewableAsync(closed.BranchId, endsIn: 3, autoRenew: true);
+
+        await RunAsync("forge-auto-renew");
+        await RunAsync("forge-auto-renew");
+
+        (await _db.ScalarAsync<string>(
+            $"SELECT string_agg(r.previous_membership_id || ':' || r.status || ':' || i.status || ':' || i.total_minor, ',') FROM forge.memberships r "
+            + $"JOIN forge.invoices i ON i.membership_id=r.id WHERE r.previous_membership_id IN ('{due}','{later}','{byHand}','{elsewhere}')"))
+            .Should().Be($"{due}:scheduled:open:1000", "only the due one renews, and only once");
+        (await _db.ScalarAsync<long>($"SELECT count(*) FROM forge.payments WHERE branch_id='{open.BranchId}'")).Should().Be(0, "nothing is charged");
+        (await _db.ScalarAsync<string>($"SELECT string_agg(DISTINCT actor_role || ':' || coalesce(actor_user_id,'-'), ',') FROM forge.audit_events WHERE branch_id='{open.BranchId}'"))
+            .Should().Be("anonymous:-", "the job is audited as the system");
+    }
+
+    [Fact]
+    public async Task Refund_check_settles_waiting_refunds_in_every_branch_whose_provider_answers()
+    {
+        var open = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        var closed = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        var broken = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
+            VALUES (@b,'closure','{"closedAt":"2026-01-01T00:00:00.000Z","reason":"Moved"}'::jsonb,1,@u,now())
+            """,
+            ("b", closed.BranchId), ("u", closed.UserId));
+        var first = await SeedWaitingRefundAsync(open);
+        var second = await SeedWaitingRefundAsync(closed);
+        var stuck = await SeedWaitingRefundAsync(broken);
+        _refunds.Unreachable = stuck;
+
+        await RunAsync("forge-refund-check");
+        await RunAsync("forge-refund-check");
+
+        (await _db.ScalarAsync<string>(
+            $"SELECT string_agg(status, ',' ORDER BY status) FROM forge.payment_refund_requests WHERE id IN ('{first}','{second}')"))
+            .Should().Be("processed,processed", "a closed branch still gives money back");
+        (await _db.ScalarAsync<string>($"SELECT status FROM forge.payment_refund_requests WHERE id='{stuck}'")).Should().Be("pending");
+        (await _db.ScalarAsync<long>(
+            $"SELECT count(*) FROM forge.refunds WHERE branch_id IN ('{open.BranchId}','{closed.BranchId}','{broken.BranchId}')"))
+            .Should().Be(2, "each is recorded once");
+        _refunds.Asked.Should().Contain(stuck).And.OnlyHaveUniqueItems("a refund just asked about is left alone for a few minutes");
+    }
+
+    private async Task<string> SeedWaitingRefundAsync(SeededSession owner)
+    {
+        var member = await SeedMemberAsync(owner.BranchId);
+        var id = "rfr_" + Guid.NewGuid().ToString("N");
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.provider_connectors
+              (branch_id,category,provider,api_key_id,api_key_ciphertext,enabled,updated_by,updated_at,created_at)
+              VALUES (@b,'payment','razorpay','rzp_test_notarealkey','cipher',true,@u,now(),now());
+            INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,external_reference,recorded_by,created_at)
+              VALUES (@r,@b,@m,5000,'INR','razorpay',now(),'pay_' || @r,'webhook:razorpay',now());
+            INSERT INTO forge.payment_refund_requests
+              (id,branch_id,payment_id,provider,amount_minor,currency,reason,deallocations,status,last_checked_at,created_by,created_at,updated_at)
+              VALUES (@r,@b,@r,'razorpay',5000,'INR','Moved away','[]'::jsonb,'pending',now()-interval '10 minutes',@u,now()-interval '20 minutes',now());
+            """,
+            ("r", id), ("b", owner.BranchId), ("m", member), ("u", owner.UserId));
+        return id;
+    }
+
+    private async Task<string> SeedRenewableAsync(string branchId, int endsIn, bool autoRenew)
+    {
+        var member = await SeedMemberAsync(branchId);
+        var id = "ren_" + Guid.NewGuid().ToString("N");
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.plans (id,branch_id,name,description,active,version,created_at) VALUES (@p,@b,'Monthly','',true,1,now());
+            INSERT INTO forge.plan_versions (id,plan_id,version_no,duration_days,price_minor,currency,freeze_allowed,max_freeze_days,effective_from,created_at)
+              VALUES (@p,@p,1,30,1000,'INR',true,20,'2020-01-01',now());
+            INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,created_by,created_at,auto_renew)
+              VALUES (@p,@b,@m,@p,current_date - 5,current_date + @ends,'active',1000,'INR','seed',now(),@auto);
+            """,
+            ("p", id), ("b", branchId), ("m", member), ("ends", endsIn), ("auto", autoRenew));
+        return id;
     }
 
     [Fact]
@@ -163,6 +358,65 @@ public sealed class RecurringTaskTests : IAsyncLifetime
         _eraser.Calls.Should().BeEmpty();
     }
 
+    /// <summary>A door gateway that answers <see cref="Punches"/>; the "broken" address refuses.</summary>
+    private sealed class FakeDoor : IBiometricGateway
+    {
+        public string Punches { get; set; } = "[]";
+
+        public List<string> Asked { get; } = [];
+
+        public Task<BiometricReply> GetPunchDataAsync(
+            BiometricConnection connection, string fromDate, string toDate, string? deviceId, string? userId, CancellationToken cancellationToken)
+        {
+            Asked.Add(connection.BaseUrl);
+            if (connection.BaseUrl.Contains("broken", StringComparison.Ordinal))
+            {
+                throw new Forge.SharedKernel.Problems.ForgeProblemException(502, "biometric-gateway-unreachable", "Door is offline.");
+            }
+
+            using var document = System.Text.Json.JsonDocument.Parse(Punches);
+            return Task.FromResult(new BiometricReply("OK", document.RootElement.EnumerateArray().Select(e => e.Clone()).ToList()));
+        }
+
+        public string NormalizeBaseUrl(string rawUrl, bool allowLanHttp) => rawUrl;
+
+        public Task<BiometricReply> GetDeviceListAsync(BiometricConnection connection, string? serialNumber, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<BiometricReply> SyncTimeAsync(BiometricConnection connection, IReadOnlyList<string> deviceList, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<BiometricReply> PullLogsAsync(
+            BiometricConnection connection, IReadOnlyList<string> deviceList, string? fromDate, string? toDate, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<BiometricReply> GetCommandsAsync(BiometricConnection connection, bool executed, string? transferToDevice, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<BiometricReply> GetUserDetailsAsync(BiometricConnection connection, string? userId, string? deviceId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task AddUserAsync(
+            BiometricConnection connection, string userId, string name, string deviceId, string? accessFrom, string? accessTo, string? card, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task DeleteUserAsync(BiometricConnection connection, string userId, string deviceId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task Tasks_wait_while_writes_are_paused()
+    {
+        var owner = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await SeedDoorAsync(owner, "https://door.example.test", enabled: true);
+        await using var paused = _worker.WithWebHostBuilder(builder => builder.UseSetting("Forge:Capacity:WriteLock", "true"));
+        await using var scope = paused.Services.CreateAsyncScope();
+
+        await scope.ServiceProvider.GetRequiredService<RecurringTaskJob>().RunAsync("forge-punch-fetch", CancellationToken.None);
+
+        _door.Asked.Should().BeEmpty();
+    }
+
     private sealed class FakeEraser : IAuthIdentityEraser
     {
         public bool Available { get; set; } = true;
@@ -174,6 +428,34 @@ public sealed class RecurringTaskTests : IAsyncLifetime
             Calls.Add(authUserId);
             return Task.FromResult(Available);
         }
+    }
+
+    private sealed class FakeRefunds : IPaymentGateway
+    {
+        public string? Unreachable { get; set; }
+
+        public List<string> Asked { get; } = [];
+
+        public Task<ProviderRefund?> FindRefundAsync(PaymentGatewayKeys keys, string paymentId, string requestId, CancellationToken cancellationToken)
+        {
+            Asked.Add(requestId);
+            return requestId == Unreachable
+                ? throw new InvalidOperationException("The provider is down.")
+                : Task.FromResult<ProviderRefund?>(new ProviderRefund("rfnd_" + requestId[^20..], 5000, "processed", requestId));
+        }
+
+        public Task<ProviderRefund> CreateRefundAsync(PaymentGatewayKeys keys, NewProviderRefund refund, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("It was already made.");
+
+        public Task VerifyKeysAsync(PaymentGatewayKeys keys, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PaymentLink> CreateLinkAsync(PaymentGatewayKeys keys, NewPaymentLink link, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PaymentLink?> FindLinkAsync(PaymentGatewayKeys keys, string reference, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PaymentLink> GetLinkAsync(PaymentGatewayKeys keys, string linkId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<PaymentLink> CancelLinkAsync(PaymentGatewayKeys keys, string linkId, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeRelay : IProviderConnectivity

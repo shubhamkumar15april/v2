@@ -15,6 +15,12 @@
     // /api/* always reaches the edge proxy (worker/edge-proxy.ts), never the asset 404 page.
     "run_worker_first": ["/api/*"],
   },
+  // Limits Cloudflare keeps per client address and location (worker/rate-limit.ts). `namespace_id` is any positive
+  // integer not used by another Worker in the account. At most 30 sign-in attempts and 1200 API calls a minute.
+  "ratelimits": [
+    { "name": "FORGE_AUTH_LIMITER", "namespace_id": "48101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "FORGE_API_LIMITER", "namespace_id": "48102", "simple": { "limit": 1200, "period": 60 } },
+  ],
   "observability": {
     "enabled": true,
   },

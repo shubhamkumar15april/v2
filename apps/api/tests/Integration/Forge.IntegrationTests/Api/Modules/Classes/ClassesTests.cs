@@ -30,6 +30,8 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         await _factory.DisposeAsync();
     }
 
+    private const string CancelBody = """{"status":"cancelled"}""";
+
     private async Task<(HttpStatusCode Status, JsonElement Body, HttpResponseMessage Response)> SendAsync(
         HttpMethod method, string path, string token, string? json = null, string? ifMatch = null)
     {
@@ -84,14 +86,13 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         if (cover)
         {
             var plan = await SendAsync(HttpMethod.Post, "/api/v1/plans", owner.RawToken, """{"name":"Cover","durationDays":60,"priceMinor":100000}""");
-            var detail = await SendAsync(HttpMethod.Get, $"/api/v1/plans/{plan.Body.GetProperty("id").GetString()}", owner.RawToken);
             await database.ExecuteAsync(
                 """
                 INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,created_by,created_at)
                 VALUES (@s,@b,@m,@v,(@today::date - 30),(@today::date + 30),'active',100000,'INR',@u,now())
                 """,
                 ("s", "ms_" + Guid.NewGuid().ToString("N")), ("b", owner.BranchId), ("m", memberId),
-                ("v", detail.Body.GetProperty("versions")[0].GetProperty("id").GetString()), ("today", Today()), ("u", owner.UserId));
+                ("v", plan.Body.GetProperty("currentVersion").GetProperty("id").GetString()), ("today", Today()), ("u", owner.UserId));
         }
 
         return memberId;
@@ -206,8 +207,7 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         (await SendAsync(HttpMethod.Get, "/api/v1/classes", coach.RawToken)).Body.GetProperty("items").EnumerateArray()
             .Select(x => x.GetProperty("id").GetString()).Should().Equal(a);
         Detail((await SendAsync(HttpMethod.Get, $"/api/v1/classes/{b}", coach.RawToken)).Body).Should().Be("Class not found.");
-        (await SendAsync(HttpMethod.Get, $"/api/v1/classes/{b}/bookings", coach.RawToken)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await SendAsync(HttpMethod.Post, $"/api/v1/classes/{a}/cancel", coach.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{a}", coach.RawToken, CancelBody, "\"1\"")).Status.Should().Be(HttpStatusCode.Forbidden);
 
         var portal = await database.SeedSessionAsync(new SessionSeed { Role = "member", ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
         await database.ExecuteAsync("UPDATE forge.users SET member_id=@m WHERE id=@u", ("m", member), ("u", portal.UserId));
@@ -216,14 +216,15 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         (await SendAsync(HttpMethod.Get, $"/api/v1/classes/{a}", portal.RawToken)).Body.GetProperty("meetingUrl").GetString().Should().Be("https://meet.google.com/a");
         var listed = (await SendAsync(HttpMethod.Get, $"/api/v1/classes?to={to}", portal.RawToken)).Body.GetProperty("items");
         listed[0].GetProperty("meetingUrl").GetString().Should().Be("https://meet.google.com/a");
-        var own = await SendAsync(HttpMethod.Get, $"/api/v1/classes/{c}/bookings", portal.RawToken);
-        own.Body.GetProperty("items").EnumerateArray().Single().GetProperty("memberId").GetString().Should().Be(member);
-        var all = await SendAsync(HttpMethod.Get, $"/api/v1/classes/{c}/bookings", owner.RawToken);
-        all.Body.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("status").GetString()).Should().Equal("booked", "waitlisted");
-        all.Body.GetProperty("items")[0].EnumerateObject().Select(p => p.Name).Should().Equal(
+        // A member sees only their own booking in the class, staff see the roster.
+        var own = await SendAsync(HttpMethod.Get, $"/api/v1/classes/{c}", portal.RawToken);
+        own.Body.GetProperty("bookings").EnumerateArray().Single().GetProperty("memberId").GetString().Should().Be(member);
+        var all = await SendAsync(HttpMethod.Get, $"/api/v1/classes/{c}", owner.RawToken);
+        all.Body.GetProperty("bookings").EnumerateArray().Select(x => x.GetProperty("status").GetString()).Should().Equal("booked", "waitlisted");
+        all.Body.GetProperty("bookings")[0].EnumerateObject().Select(p => p.Name).Should().Equal(
             "id", "branchId", "classId", "memberId", "status", "waitlistSeq", "skipReason", "lateCancel", "createdBy", "createdAt", "cancelledAt",
             "memberCode", "memberName");
-        var roster = all.Body.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("memberId").GetString() == member);
+        var roster = all.Body.GetProperty("bookings").EnumerateArray().Single(x => x.GetProperty("memberId").GetString() == member);
         roster.GetProperty("memberCode").GetString().Should().StartWith("C");
         roster.GetProperty("memberName").GetString().Should().Be("Class Member");
     }
@@ -239,20 +240,24 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         var waiting = await SeedMemberAsync(owner, cover: false);
         await SeedBookingAsync(owner, id, waiting, "waitlisted", seq: 1);
 
-        var cancelled = await SendAsync(HttpMethod.Post, $"/api/v1/classes/{id}/cancel", owner.RawToken);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", owner.RawToken, CancelBody)).Status.Should().Be((HttpStatusCode)428);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", owner.RawToken, CancelBody, "\"9\"")).Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        Detail((await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", owner.RawToken, """{"status":"scheduled"}""", "\"1\"")).Body).Should().Be("Invalid status.");
+        var cancelled = await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", owner.RawToken, """{"status":"cancelled","name":"Ignored"}""", "\"1\"");
         cancelled.Status.Should().Be(HttpStatusCode.OK);
+        cancelled.Response.Headers.ETag!.Tag.Should().Be("\"2\"");
         cancelled.Body.GetProperty("status").GetString().Should().Be("cancelled");
-        cancelled.Body.GetProperty("affectedMemberIds").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo([member, waiting]);
+        cancelled.Body.GetProperty("name").GetString().Should().Be("Spin", "cancelling changes nothing else");
         (await database.ScalarAsync<long>("SELECT count(*) FROM forge.bookings WHERE class_id=@c AND status='cancelled'", null, ("c", id))).Should().Be(3);
         (await database.ScalarAsync<string>(
             "SELECT metadata->>'affectedCount' FROM forge.audit_events WHERE action='class.cancelled' AND entity_id=@e", null, ("e", id))).Should().Be("2");
 
-        var again = await SendAsync(HttpMethod.Post, $"/api/v1/classes/{id}/cancel", owner.RawToken);
-        again.Body.GetProperty("affectedMemberIds").GetArrayLength().Should().Be(0);
+        var again = await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", owner.RawToken, CancelBody, "\"2\"");
+        again.Body.GetProperty("version").GetInt32().Should().Be(2);
         (await SendAsync(HttpMethod.Get, $"/api/v1/classes/{id}", owner.RawToken)).Body.GetProperty("version").GetInt32().Should().Be(2, "a second cancel changes nothing");
 
         var (other, _, _) = await database.CreateSessionAsync();
-        (await SendAsync(HttpMethod.Post, $"/api/v1/classes/{id}/cancel", other)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{id}", other, CancelBody, "\"2\"")).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -392,9 +397,9 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         var denied = await SendAsync(HttpMethod.Post, "/api/v1/check-ins", owner.RawToken, $$"""{"memberId":"{{lapsed}}"}""");
         denied.Status.Should().Be(HttpStatusCode.Forbidden);
         denied.Body.GetProperty("type").GetString().Should().EndWith("no-active-membership");
-        var noReason = await SendAsync(HttpMethod.Post, "/api/v1/check-ins/overrides", owner.RawToken, $$"""{"memberId":"{{lapsed}}"}""");
+        var noReason = await SendAsync(HttpMethod.Post, "/api/v1/check-ins", owner.RawToken, $$"""{"memberId":"{{lapsed}}","overrideReason":""}""");
         Detail(noReason.Body).Should().Be("reason is required and must be at most 300 characters.");
-        var overridden = await SendAsync(HttpMethod.Post, "/api/v1/check-ins/overrides", owner.RawToken, $$"""{"memberId":"{{lapsed}}","reason":"Paying today"}""");
+        var overridden = await SendAsync(HttpMethod.Post, "/api/v1/check-ins", owner.RawToken, $$"""{"memberId":"{{lapsed}}","overrideReason":"Paying today"}""");
         overridden.Status.Should().Be(HttpStatusCode.Created);
         overridden.Body.GetProperty("source").GetString().Should().Be("manual_override");
         overridden.Body.GetProperty("accessStatus").GetString().Should().Be("override");
@@ -405,7 +410,7 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
             ("a", overridden.Body.GetProperty("id").GetString()))).Should().Be(1);
 
         var (desk, _, _) = await database.CreateSessionAsync("reception");
-        (await SendAsync(HttpMethod.Post, "/api/v1/check-ins/overrides", desk, """{"memberId":"x","reason":"r"}""")).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await SendAsync(HttpMethod.Post, "/api/v1/check-ins", desk, """{"memberId":"x","overrideReason":"r"}""")).Status.Should().Be(HttpStatusCode.Forbidden);
         var anonymized = await SeedMemberAsync(owner, status: "anonymized", cover: false);
         Detail((await SendAsync(HttpMethod.Post, "/api/v1/check-ins", owner.RawToken, $$"""{"memberId":"{{anonymized}}"}""")).Body)
             .Should().Be("Anonymized members cannot check in.");
@@ -415,9 +420,9 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         await database.ExecuteAsync(
             "INSERT INTO forge.member_suspensions (id,branch_id,member_id,reason,suspended_at,suspended_by) VALUES (@i,@b,@m,'Unpaid',now(),@u)",
             ("i", "msp_" + Guid.NewGuid().ToString("N")), ("b", owner.BranchId), ("m", suspended), ("u", owner.UserId));
-        foreach (var path in new[] { "/api/v1/check-ins", "/api/v1/check-ins/overrides" })
+        foreach (var reason in new[] { "null", "\"Paying today\"" })
         {
-            var blocked = await SendAsync(HttpMethod.Post, path, owner.RawToken, $$"""{"memberId":"{{suspended}}","reason":"Paying today"}""");
+            var blocked = await SendAsync(HttpMethod.Post, "/api/v1/check-ins", owner.RawToken, $$"""{"memberId":"{{suspended}}","overrideReason":{{reason}}}""");
             blocked.Status.Should().Be(HttpStatusCode.Forbidden);
             blocked.Body.GetProperty("type").GetString().Should().EndWith("member-suspended");
             Detail(blocked.Body).Should().Be("Member is suspended.");
@@ -439,7 +444,7 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
         Detail(noKey.Body).Should().Be("A valid Idempotency-Key header is required.");
         var booked = await BookAsync(owner.RawToken, classId, first);
         booked.Status.Should().Be(HttpStatusCode.Created);
-        booked.Response.Headers.Location!.ToString().Should().Be($"/api/v1/classes/{classId}/bookings");
+        booked.Response.Headers.Location!.ToString().Should().Be($"/api/v1/classes/{classId}");
         booked.Body.EnumerateObject().Select(p => p.Name).Should().Equal("id", "classId", "memberId", "status", "waitlistPosition");
         booked.Body.GetProperty("status").GetString().Should().Be("booked");
         booked.Body.GetProperty("waitlistPosition").ValueKind.Should().Be(JsonValueKind.Null);
@@ -463,7 +468,7 @@ public sealed class ClassesTests(ApiDatabase database) : IAsyncLifetime
             ("b", owner.BranchId), ("u", owner.UserId));
         (await BookAsync(owner.RawToken, far, first)).Status.Should().Be(HttpStatusCode.Created);
 
-        await SendAsync(HttpMethod.Post, $"/api/v1/classes/{far}/cancel", owner.RawToken);
+        await SendAsync(HttpMethod.Patch, $"/api/v1/classes/{far}", owner.RawToken, CancelBody, "\"1\"");
         Detail((await BookAsync(owner.RawToken, far, second)).Body).Should().Be("Class is cancelled.");
         var (other, _, _) = await database.CreateSessionAsync();
         Detail((await BookAsync(other, classId, first)).Body).Should().Be("Member not found.");

@@ -15,7 +15,9 @@ namespace Forge.Modules.Classes.Application.Classes;
 /// scheduled class are first offered to the waitlist, so new bookings cannot jump the queue.
 /// </summary>
 public sealed class SaveClass(
-    ICurrentSession currentSession, IBranchDirectory branches, IUnitOfWork unitOfWork, IClassStore store, IAuditWriter audit, IClock clock)
+    ICurrentSession currentSession, IBranchDirectory branches, IUnitOfWork unitOfWork, IClassStore store, CancelClass cancelClass, MarkAttendance markAttendance,
+    IAuditWriter audit,
+    IClock clock)
 {
     public Task<ClassItem> CreateAsync(JsonElement input, CancellationToken cancellationToken) => SaveAsync(null, null, input, cancellationToken);
 
@@ -33,6 +35,16 @@ public sealed class SaveClass(
                     {
                         existing = await ClassAccess.RequireAsync(store, id, session.BranchId, forUpdate: true, ct).ConfigureAwait(false);
                         EntityVersion.Match(ifMatch, existing.Version);
+                        if (!Input.IsNullish(Input.Get(input, "status")))
+                        {
+                            Input.Choice(Input.Get(input, "status"), "status", ["cancelled"]);
+                            return await cancelClass.ExecuteAsync(existing, session.BranchId, ct).ConfigureAwait(false);
+                        }
+
+                        if (Input.Get(input, "attendance") is { ValueKind: not JsonValueKind.Null } attendance)
+                        {
+                            return await markAttendance.ExecuteAsync(existing, attendance, session.BranchId, ct).ConfigureAwait(false);
+                        }
                     }
 
                     var name = Input.IsNullish(Input.Get(input, "name")) && existing is not null

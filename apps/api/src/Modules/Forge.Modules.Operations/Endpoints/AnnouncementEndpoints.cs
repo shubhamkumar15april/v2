@@ -12,7 +12,7 @@ internal static class AnnouncementEndpoints
         api.MapGet(
                 "/announcements",
                 async (HttpRequest request, ListAnnouncements useCase, CancellationToken ct) =>
-                    TypedResults.Ok(await useCase.ExecuteAsync(request.Query["limit"].FirstOrDefault(), ct).ConfigureAwait(false)))
+                    TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .WithForgeAccess(ForgeAccess.Session)
             .WithName("ListAnnouncements")
             .WithTags("Operations")
@@ -30,19 +30,5 @@ internal static class AnnouncementEndpoints
             .WithName("CreateAnnouncement")
             .WithTags("Operations")
             .WithSummary("Publish an announcement to staff, trainers or members.");
-
-        api.MapPatch(
-                "/announcements/{id}",
-                async (string id, HttpContext http, UpdateAnnouncement useCase, CancellationToken ct) =>
-                {
-                    var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
-                    var updated = await useCase.ExecuteAsync(id, http.Request.Headers.IfMatch.FirstOrDefault(), input, ct).ConfigureAwait(false);
-                    http.Response.Headers.ETag = EntityVersion.Tag(updated.Version);
-                    return TypedResults.Ok(updated);
-                })
-            .WithForgeAccess(ForgeAccess.Management)
-            .WithName("UpdateAnnouncement")
-            .WithTags("Operations")
-            .WithSummary("Edit an announcement's title, body or expiry (requires If-Match).");
     }
 }

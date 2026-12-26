@@ -16,7 +16,7 @@ public static class HangfireStorage
     public static IGlobalConfiguration UseForgeStorage(this IGlobalConfiguration configuration, DatabaseOptions database, bool prepareSchema)
     {
         ArgumentNullException.ThrowIfNull(database);
-        var connection = PostgresConnectionString.Parse(string.IsNullOrWhiteSpace(database.Jobs) ? database.Runtime : database.Jobs);
+        var connection = PostgresConnectionString.ParseSession(string.IsNullOrWhiteSpace(database.Jobs) ? database.Runtime : database.Jobs, "Forge:Database:Jobs");
         return configuration
             .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
             .UseSimpleAssemblyNameTypeSerializer()

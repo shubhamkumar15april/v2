@@ -1,10 +1,11 @@
 using Forge.Application.Abstractions;
 using Forge.Modularity;
+using Forge.Modules.Memberships.Application.Transfers;
 using Forge.Modules.Memberships.Application.Writes;
 
 namespace Forge.Modules.Memberships.Endpoints;
 
-/// <summary>HTTP surface of memberships.ts (6 operations).</summary>
+/// <summary>HTTP surface of memberships.ts, member-transfer.ts and the auto-renew run of renewals.ts (7 operations).</summary>
 internal static class MembershipEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -26,21 +27,12 @@ internal static class MembershipEndpoints
             .Produces<Renewal>(StatusCodes.Status201Created)
             .Describe("RenewMembership", "Renew the member's latest membership and invoice it (Idempotency-Key required).", ForgeAccess.Desk);
 
-        api.MapPost("/memberships/{id}/freeze", async (string id, HttpRequest request, MembershipWrites writes, CancellationToken ct) =>
+        api.MapPatch("/memberships/{id}", async (string id, HttpRequest request, PatchMembership useCase, CancellationToken ct) =>
             {
                 var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
-                var result = await writes.FreezeAsync(id, input, ct).ConfigureAwait(false);
-                return TypedResults.Created($"{ApiPaths.Prefix}/members/{result.MemberId}", result.Body);
+                return TypedResults.Ok(await useCase.ExecuteAsync(id, input, ct).ConfigureAwait(false));
             })
-            .Describe("FreezeMembership", "Freeze a membership now or schedule a freeze.", ForgeAccess.Desk);
-
-        api.MapPost("/memberships/{id}/resume", async (string id, MembershipWrites writes, CancellationToken ct) =>
-                TypedResults.Ok(await writes.ResumeAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ResumeMembership", "End an active freeze today and extend the membership.", ForgeAccess.Desk);
-
-        api.MapPost("/memberships/{id}/freezes/{freezeId}/cancel", async (string id, string freezeId, MembershipWrites writes, CancellationToken ct) =>
-                TypedResults.Ok(await writes.CancelFreezeAsync(id, freezeId, ct).ConfigureAwait(false)))
-            .Describe("CancelScheduledFreeze", "Cancel a scheduled freeze.", ForgeAccess.Desk);
+            .Describe("UpdateMembership", "Freeze a membership, end its freeze, or set auto-renew (one change per request).", ForgeAccess.Desk);
 
         api.MapPost("/memberships/{id}/cancel", async (string id, HttpRequest request, MembershipWrites writes, CancellationToken ct) =>
             {
@@ -48,6 +40,28 @@ internal static class MembershipEndpoints
                 return TypedResults.Ok(await writes.CancelAsync(id, input, ct).ConfigureAwait(false));
             })
             .Describe("CancelMembership", "Cancel a membership now or on a later date.", ForgeAccess.Management);
+
+        api.MapPost("/memberships/{id}/change-plan", async (string id, HttpContext http, MembershipWrites writes, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(
+                    http, await writes.ChangePlanAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<PlanChanged>(StatusCodes.Status201Created)
+            .Describe("ChangeMembershipPlan", "Move a member to another plan from today and invoice it (Idempotency-Key required).", ForgeAccess.Management);
+
+        api.MapPost("/members/{id}/transfer", async (string id, HttpContext http, TransferMember useCase, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return Respond(
+                    http, await useCase.ExecuteAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Produces<MemberTransferred>(StatusCodes.Status201Created)
+            .Describe("TransferMember", "Move a member and the rest of their plan to another branch (Idempotency-Key required).", ForgeAccess.Owners);
+
+        api.MapPost("/renewals/auto-run", async (HttpRequest request, AutoRenewals autoRenewals, CancellationToken ct) =>
+                TypedResults.Ok(await autoRenewals.RunAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("RunAutoRenewals", "Renew and invoice the auto-renew memberships that are due; nothing is charged.", ForgeAccess.Management);
     }
 
     private static string? IdempotencyKey(HttpRequest request) =>

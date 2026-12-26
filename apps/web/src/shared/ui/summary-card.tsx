@@ -33,10 +33,17 @@ export function SummaryCard({
   const body = (
     <>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</p>
+        <p className="text-sm text-[var(--color-text-secondary)]">{label}</p>
         {Icon ? <Icon className="h-4 w-4 text-[var(--color-text-secondary)]" aria-hidden="true" /> : null}
       </div>
-      <p className={cn("font-display mt-1 text-xl font-bold tracking-tight tabular-nums", TONE[tone])}>{value}</p>
+      <p
+        className={cn(
+          "font-display mt-1.5 text-[22px] leading-7 font-semibold tracking-tight tabular-nums",
+          TONE[tone],
+        )}
+      >
+        {value}
+      </p>
       {hint ? <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">{hint}</p> : null}
     </>
   );

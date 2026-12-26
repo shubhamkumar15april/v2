@@ -15,11 +15,10 @@ export type QueuedMessage =
   { deduplicated: false; id: string; status: string; optedIn: boolean; recipient: string } | { deduplicated: true };
 
 export async function getMessagingConsent(apiFetch: ApiFetch, memberId: string): Promise<MessagingConsent> {
-  const { data } = await apiFetch<MessagingConsent>(
-    `/api/v1/members/${encodeURIComponent(memberId)}/messaging-consent`,
-    { fresh: true },
-  );
-  return data;
+  const { data } = await apiFetch<Schemas["MemberDetailDto"]>(`/api/v1/members/${encodeURIComponent(memberId)}`, {
+    fresh: true,
+  });
+  return data.messagingConsent;
 }
 
 export interface MemberMessageInput {

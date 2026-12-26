@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Forge.IntegrationTests.Api.Pipeline;
 
 namespace Forge.IntegrationTests.Api.Modules.Billing;
 
@@ -95,10 +96,13 @@ public sealed class ReconciliationIncidentsTests(ApiDatabase database) : IAsyncL
     [Fact]
     public async Task Run_reconciles_now_and_is_owner_only()
     {
-        var (token, _, _) = await database.CreateSessionAsync();
+        var (token, _, branchId) = await database.CreateSessionAsync();
         var run = await SendAsync(HttpMethod.Post, "/api/v1/admin/reconciliation-incidents/run", token);
         run.Status.Should().Be(HttpStatusCode.OK);
         run.Body.GetRawText().Should().Be("""{"detectedCount":0}""");
+        (await database.ScalarAsync<string>(
+            "SELECT metadata->>'detectedCount' FROM forge.audit_events WHERE branch_id=@b AND action='reconciliation.run'", null, ("b", branchId))).Should().Be("0");
+        await ThrottleTests.ShouldLimitAsync(async () => (await SendAsync(HttpMethod.Post, "/api/v1/admin/reconciliation-incidents/run", token)).Status);
 
         var (manager, _, _) = await database.CreateSessionAsync("manager");
         (await SendAsync(HttpMethod.Post, "/api/v1/admin/reconciliation-incidents/run", manager)).Status.Should().Be(HttpStatusCode.Forbidden);

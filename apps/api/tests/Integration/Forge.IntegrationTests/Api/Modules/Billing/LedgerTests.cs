@@ -65,47 +65,70 @@ public sealed class LedgerTests(ApiDatabase database) : IAsyncLifetime
     private async Task<string> MemberAsync(string token, string name = "Pay") =>
         (await SendAsync(HttpMethod.Post, "/api/v1/members", token, $$"""{"firstName":"{{name}}","lastName":"Er","phone":"{{Phone()}}","email":"t@example.com"}""")).Body.GetProperty("id").GetString()!;
 
-    private async Task<JsonElement> InvoiceAsync(string token, string memberId, long amount, string dueDate) =>
-        (await SendAsync(
-            HttpMethod.Post, "/api/v1/invoices", token,
-            $$"""{"memberId":"{{memberId}}","dueDate":"{{dueDate}}","lines":[{"description":"Item","quantity":1,"unitPriceMinor":{{amount}}}]}""")).Body;
+    /// <summary>An open invoice with one line per amount. Sales and enrolments raise them; there is no operation for a loose one.</summary>
+    private async Task<string> InvoiceAsync(string memberId, string dueDate, params long[] amounts)
+    {
+        var id = "inv_" + Guid.NewGuid().ToString("N");
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.invoices (id,branch_id,member_id,number,issue_date,due_date,status,total_minor,currency,version,created_by,created_at)
+            SELECT @i,m.branch_id,m.id,@i,current_date,@d::date,'open',@t,'INR',1,'seed',now() FROM forge.members m WHERE m.id=@m
+            """,
+            ("i", id), ("m", memberId), ("d", dueDate), ("t", amounts.Sum()));
+        foreach (var amount in amounts)
+        {
+            await database.ExecuteAsync(
+                "INSERT INTO forge.invoice_lines (id,invoice_id,description,quantity,unit_price_minor,amount_minor) VALUES (@l,@i,'Item',1,@a,@a)",
+                ("l", "invl_" + Guid.NewGuid().ToString("N")), ("i", id), ("a", amount));
+        }
+
+        return id;
+    }
 
     private async Task<string> StatusAsync(string invoiceId) =>
         (await database.ScalarAsync<string>("SELECT status FROM forge.invoices WHERE id=@i", null, ("i", invoiceId)))!;
 
     [Fact]
-    public async Task Invoices_are_created_listed_read_and_voided_like_the_bff()
+    public async Task Invoice_detail_lists_the_payments_applied_to_it_oldest_first()
+    {
+        var (owner, _, _) = await database.CreateSessionAsync();
+        var memberId = await MemberAsync(owner);
+        var invoiceId = await InvoiceAsync(memberId, "2030-01-10", 6000);
+        var empty = await SendAsync(HttpMethod.Get, $"/api/v1/invoices/{invoiceId}", owner);
+        empty.Body.GetProperty("payments").GetArrayLength().Should().Be(0);
+        empty.Body.GetProperty("discount").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var upi = await SendAsync(
+            HttpMethod.Post,
+            "/api/v1/payments",
+            owner,
+            $$"""{"memberId":"{{memberId}}","amountMinor":2500,"currency":"INR","method":"upi_manual","externalReference":"UTR123","allocations":[{"invoiceId":"{{invoiceId}}","amountMinor":2500}]}""",
+            Key());
+        upi.Status.Should().Be(HttpStatusCode.Created);
+        var cash = await SendAsync(
+            HttpMethod.Post, "/api/v1/payments", owner, $$"""{"memberId":"{{memberId}}","amountMinor":1000,"currency":"INR","method":"cash"}""", Key());
+        cash.Status.Should().Be(HttpStatusCode.Created);
+
+        var detail = await SendAsync(HttpMethod.Get, $"/api/v1/invoices/{invoiceId}", owner);
+        var payments = detail.Body.GetProperty("payments").EnumerateArray().ToList();
+        payments.Select(p => p.GetProperty("paymentId").GetString())
+            .Should().Equal(upi.Body.GetProperty("payment").GetProperty("id").GetString(), cash.Body.GetProperty("payment").GetProperty("id").GetString());
+        payments.Select(p => p.GetProperty("method").GetString()).Should().Equal("upi_manual", "cash");
+        payments.Select(p => p.GetProperty("allocatedMinor").GetInt64()).Should().Equal(2500L, 1000L);
+        payments[0].GetProperty("externalReference").GetString().Should().Be("UTR123");
+        payments[1].GetProperty("externalReference").ValueKind.Should().Be(JsonValueKind.Null);
+        payments[0].GetProperty("receivedAt").GetString().Should().MatchRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$");
+        detail.Body.GetProperty("outstandingMinor").GetInt64().Should().Be(2500);
+    }
+
+    [Fact]
+    public async Task Invoices_are_listed_read_and_voided_like_the_bff()
     {
         var (owner, _, _) = await database.CreateSessionAsync();
         var memberId = await MemberAsync(owner);
 
-        Detail((await SendAsync(HttpMethod.Post, "/api/v1/invoices", owner, $$"""{"memberId":"{{memberId}}","lines":[]}""")).Body)
-            .Should().Be("Invoice requires at least one valid line item.");
-        Detail((await SendAsync(
-                HttpMethod.Post, "/api/v1/invoices", owner,
-                $$"""{"memberId":"{{memberId}}","lines":[{"description":"X","quantity":0,"unitPriceMinor":5}]}""")).Body)
-            .Should().Be("quantity must be a whole number between 1 and 2147483647.");
-        Detail((await SendAsync(
-                HttpMethod.Post, "/api/v1/invoices", owner,
-                $$"""{"memberId":"{{memberId}}","lines":[{"description":"X","quantity":1,"unitPriceMinor":5,"planVersionId":"plv_elsewhere"}]}""")).Body)
-            .Should().Be("Invoice line plan version is outside this branch.");
-
-        var created = await SendAsync(
-            HttpMethod.Post, "/api/v1/invoices", owner,
-            $$"""{"memberId":"{{memberId}}","dueDate":"2030-01-10","lines":[{"description":"Towel","quantity":3,"unitPriceMinor":2500},{"description":"Locker","quantity":1,"unitPriceMinor":1000}]}""");
-        created.Status.Should().Be(HttpStatusCode.Created);
-        var id = created.Body.GetProperty("id").GetString()!;
-        created.Response.Headers.Location!.ToString().Should().Be($"/api/v1/invoices/{id}");
-        created.Body.GetProperty("totalMinor").GetInt64().Should().Be(8500);
-        created.Body.GetProperty("status").GetString().Should().Be("open");
-        created.Body.GetProperty("number").GetString().Should().MatchRegex("^INV-\\d{4}-000001$");
-
-        var key = Key();
-        var body = $$"""{"memberId":"{{memberId}}","lines":[{"description":"Shake","quantity":1,"unitPriceMinor":300}]}""";
-        var first = await SendAsync(HttpMethod.Post, "/api/v1/invoices", owner, body, key);
-        var replay = await SendAsync(HttpMethod.Post, "/api/v1/invoices", owner, body, key);
-        replay.Status.Should().Be(HttpStatusCode.Created);
-        replay.Body.GetProperty("id").GetString().Should().Be(first.Body.GetProperty("id").GetString());
+        var id = await InvoiceAsync(memberId, "2030-01-10", 7500, 1000);
+        await InvoiceAsync(memberId, "2030-01-11", 300);
 
         var detail = await SendAsync(HttpMethod.Get, $"/api/v1/invoices/{id}", owner);
         detail.Response.Headers.ETag!.Tag.Should().Be("\"1\"");
@@ -149,8 +172,8 @@ public sealed class LedgerTests(ApiDatabase database) : IAsyncLifetime
         var (owner, _, _) = await database.CreateSessionAsync(authUserId: authUserId);
         _passwords.Accept(FakePasswordVerifier.Password, authUserId);
         var memberId = await MemberAsync(owner);
-        var later = (await InvoiceAsync(owner, memberId, 4000, "2030-02-01")).GetProperty("id").GetString()!;
-        var sooner = (await InvoiceAsync(owner, memberId, 3000, "2030-01-01")).GetProperty("id").GetString()!;
+        var later = await InvoiceAsync(memberId, "2030-02-01", 4000);
+        var sooner = await InvoiceAsync(memberId, "2030-01-01", 3000);
 
         var noKey = await SendAsync(HttpMethod.Post, "/api/v1/payments", owner, $$"""{"memberId":"{{memberId}}","amountMinor":5000,"currency":"INR","method":"cash"}""");
         noKey.Status.Should().Be(HttpStatusCode.BadRequest);
@@ -176,19 +199,6 @@ public sealed class LedgerTests(ApiDatabase database) : IAsyncLifetime
         Code((await SendAsync(HttpMethod.Post, $"/api/v1/invoices/{later}/void", owner, """{"reason":"x"}""", ifMatch: "\"1\"")).Body)
             .Should().Be("invoice-has-allocations");
 
-        var extra = (await InvoiceAsync(owner, memberId, 5000, "2030-03-01")).GetProperty("id").GetString()!;
-        var tooMuch = await SendAsync(
-            HttpMethod.Post, $"/api/v1/payments/{paymentId}/allocate", owner, $$"""{"allocations":[{"invoiceId":"{{extra}}","amountMinor":2500}]}""", Key());
-        Code(tooMuch.Body).Should().Be("insufficient-unallocated");
-        var allocated = await SendAsync(
-            HttpMethod.Post, $"/api/v1/payments/{paymentId}/allocate", owner, $$"""{"allocations":[{"invoiceId":"{{extra}}","amountMinor":2000}]}""", Key());
-        allocated.Status.Should().Be(HttpStatusCode.OK);
-        allocated.Response.Headers.Location.Should().BeNull();
-        allocated.Body.GetProperty("unallocatedMinor").GetInt64().Should().Be(0);
-        (await StatusAsync(extra)).Should().Be("partially_paid");
-        Detail((await SendAsync(HttpMethod.Post, $"/api/v1/payments/{paymentId}/allocate", owner, """{"allocations":[]}""", Key())).Body)
-            .Should().Be("At least one positive allocation is required.");
-
         var (desk, _, _) = await database.CreateSessionAsync("reception");
         (await SendAsync(HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", desk, """{"amountMinor":1,"reason":"x"}""", Key())).Status
             .Should().Be(HttpStatusCode.Forbidden);
@@ -196,27 +206,27 @@ public sealed class LedgerTests(ApiDatabase database) : IAsyncLifetime
         Code(noStepUp.Body).Should().Be("step-up-required");
         Code((await SendAsync(HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", owner, """{"amountMinor":9001,"reason":"x","currentPassword":"correct horse"}""", Key())).Body)
             .Should().Be("refund-exceeds-payment");
-        Detail((await SendAsync(HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", owner, """{"amountMinor":1000,"reason":"x","currentPassword":"correct horse"}""", Key())).Body)
+        Detail((await SendAsync(HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", owner, """{"amountMinor":3000,"reason":"x","currentPassword":"correct horse"}""", Key())).Body)
             .Should().Be("Deallocation sum must equal the portion of the refund exceeding unallocated credit.");
         Detail((await SendAsync(
                 HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", owner,
-                $$"""{"amountMinor":2500,"reason":"x","currentPassword":"correct horse","deallocations":[{"invoiceId":"{{extra}}","amountMinor":2500}]}""", Key())).Body)
+                $$"""{"amountMinor":5500,"reason":"x","currentPassword":"correct horse","deallocations":[{"invoiceId":"{{sooner}}","amountMinor":3500}]}""", Key())).Body)
             .Should().Be("Deallocation exceeds the net amount allocated to an invoice from this payment.");
 
         var refund = await SendAsync(
             HttpMethod.Post, $"/api/v1/payments/{paymentId}/refunds", owner,
-            $$"""{"amountMinor":1500,"reason":"Changed plan","currentPassword":"correct horse","deallocations":[{"invoiceId":"{{later}}","amountMinor":1500}]}""", Key());
+            $$"""{"amountMinor":3500,"reason":"Changed plan","currentPassword":"correct horse","deallocations":[{"invoiceId":"{{later}}","amountMinor":1500}]}""", Key());
         refund.Status.Should().Be(HttpStatusCode.Created);
-        refund.Body.GetProperty("refund").GetProperty("amountMinor").GetInt64().Should().Be(1500);
+        refund.Body.GetProperty("refund").GetProperty("amountMinor").GetInt64().Should().Be(3500, "2000 of it was unallocated credit");
         refund.Body.GetProperty("negativeAllocations")[0].GetProperty("amountMinor").GetInt64().Should().Be(-1500);
-        refund.Body.GetProperty("remainingRefundableMinor").GetInt64().Should().Be(7500);
+        refund.Body.GetProperty("remainingRefundableMinor").GetInt64().Should().Be(5500);
         refund.Body.GetProperty("unallocatedMinor").GetInt64().Should().Be(0);
         (await StatusAsync(later)).Should().Be("partially_paid");
 
         var detail = await SendAsync(HttpMethod.Get, $"/api/v1/payments/{paymentId}", owner);
-        detail.Body.GetProperty("refundedMinor").GetInt64().Should().Be(1500);
-        detail.Body.GetProperty("netAllocatedMinor").GetInt64().Should().Be(7500);
-        detail.Body.GetProperty("allocations").GetArrayLength().Should().Be(4);
+        detail.Body.GetProperty("refundedMinor").GetInt64().Should().Be(3500);
+        detail.Body.GetProperty("netAllocatedMinor").GetInt64().Should().Be(5500);
+        detail.Body.GetProperty("allocations").GetArrayLength().Should().Be(3);
         detail.Body.GetProperty("refunds")[0].GetProperty("reason").GetString().Should().Be("Changed plan");
         detail.Body.GetProperty("disclaimer").GetString().Should().Be("Recorded manually. Not verified by a bank or payment provider.");
 
@@ -248,7 +258,7 @@ public sealed class LedgerTests(ApiDatabase database) : IAsyncLifetime
     {
         var (owner, _, _) = await database.CreateSessionAsync();
         var memberId = await MemberAsync(owner);
-        var invoice = (await InvoiceAsync(owner, memberId, 1000, "2030-01-01")).GetProperty("id").GetString()!;
+        var invoice = await InvoiceAsync(memberId, "2030-01-01", 1000);
         var otherMember = await MemberAsync(owner, "Other");
 
         Detail((await SendAsync(

@@ -2,18 +2,23 @@
 // (packages/api-contract/openapi.json), never hand-written.
 import type { components } from "@/generated/api-schema";
 import type { ApiFetch } from "@/shared/auth/session-context";
+import { BRANCH_HEADER } from "@/shared/auth/session-identity";
 
 export type ImportPreview = components["schemas"]["ImportPreviewDto"];
 export type ImportApplied = components["schemas"]["ImportAppliedDto"];
 
 /**
  * Validates raw CSV text and stores a two-hour preview. The body is text/csv, which `apiFetch` (JSON only) cannot
- * send, so this posts directly with the session cookie and CSRF token. Previews change no records, so the read cache
- * stays valid.
+ * send, so this posts directly with the session cookie, the CSRF token and the branch the screen was loaded for.
+ * Previews change no records, so the read cache stays valid.
  */
-export async function previewMemberImport(csv: string, csrfToken: string | null): Promise<ImportPreview> {
+export async function previewMemberImport(
+  csv: string,
+  { csrfToken, branchId }: { csrfToken: string | null; branchId: string | null },
+): Promise<ImportPreview> {
   const headers = new Headers({ "Content-Type": "text/csv", Accept: "application/json" });
   if (csrfToken) headers.set("X-CSRF-TOKEN", csrfToken);
+  if (branchId) headers.set(BRANCH_HEADER, branchId);
   const res = await fetch("/api/v1/imports/members/preview", {
     method: "POST",
     credentials: "include",

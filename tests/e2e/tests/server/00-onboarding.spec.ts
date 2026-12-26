@@ -19,9 +19,11 @@ test.describe("Server onboarding", { tag: ["@server", "@smoke"] }, () => {
     await app.login.signIn(owner);
     await app.overview.expectLoaded();
 
-    await test.step("AC-055: integrations start disconnected", async () => {
-      await app.settings.open();
-      await app.settings.expectIntegrationsNotConnected();
+    await test.step("AC-055: payments and devices start disconnected", async () => {
+      await app.billing.openPayNowSetup();
+      await app.billing.expectNotConnected();
+      await app.attendance.openDevices();
+      await app.attendance.expectNotConnected();
     });
 
     await app.plans.open();

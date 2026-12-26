@@ -4,14 +4,14 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   CommandCenterView,
   type ActivityFeedItem,
-  type AttentionItem,
   type CheckInPoint,
   type ScheduleItem,
 } from "../../components/command-center";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { formatMoneyMinor, formatDate, formatTime, formatDateTime } from "@/shared/lib/format";
+import { formatDate, formatTime, formatDateTime } from "@/shared/lib/format";
 import { checkInMember } from "@/modules/classes";
 import { listMembers } from "@/modules/members";
+import type { AttentionLine } from "@/shared/api/attention";
 import { getOverviewWorkspace } from "../../api/overview-workspace";
 import { formatRelativeMinutes, useHydratedNowMs, buildWeeklyAttendance } from "./shared";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
@@ -50,13 +50,6 @@ interface RenewalMemberItem {
   displayName: string;
 }
 
-interface OpenInvoiceItem {
-  id: string;
-  number: string;
-  dueDate: string;
-  outstandingMinor: number;
-}
-
 interface ClassApiItem {
   id: string;
   name: string;
@@ -79,14 +72,12 @@ interface OverviewWorkspaceResponse {
   overview: OverviewApiResponse;
   insights: InsightsSummaryApiResponse | null;
   renewals: { items: RenewalMemberItem[] } | null;
-  openInvoices: { items: OpenInvoiceItem[] } | null;
   classes: { items: ClassApiItem[] } | null;
-  plans: { items: { id: string }[] } | null;
   audit: { items: AuditApiItem[] } | null;
   unavailable: string[];
 }
 
-const overviewFeedLabels: Record<string, string> = { insights: "revenue", openInvoices: "invoices" };
+const overviewFeedLabels: Record<string, string> = { insights: "revenue" };
 
 export function ServerOverviewView() {
   const { authenticated, user, branchId, branches, apiFetch } = useSession();
@@ -95,9 +86,7 @@ export function ServerOverviewView() {
   const [overview, setOverview] = useState<OverviewApiResponse | null>(null);
   const [insights, setInsights] = useState<InsightsSummaryApiResponse | null>(null);
   const [renewals, setRenewals] = useState<RenewalMemberItem[]>([]);
-  const [openInvoices, setOpenInvoices] = useState<OpenInvoiceItem[]>([]);
   const [classes, setClasses] = useState<ClassApiItem[]>([]);
-  const [plansCount, setPlansCount] = useState<number>(0);
   const [auditItems, setAuditItems] = useState<AuditApiItem[]>([]);
   const [quickQuery, setQuickQuery] = useState("");
   const [quickMatches, setQuickMatches] = useState<
@@ -120,8 +109,8 @@ export function ServerOverviewView() {
     if (!authenticated) return;
     let active = true;
 
-    // One request for the whole screen (GET /overview/workspace): one auth check and one DB connection
-    // instead of seven. Feeds the role may not read come back null; failed optional feeds are listed.
+    // One request for the whole screen, and none when the app has just opened here: the app start brought it.
+    // Feeds the role may not read come back null; failed optional feeds are listed.
     getOverviewWorkspace(apiFetch)
       .then((workspace) => {
         const data = workspace as OverviewWorkspaceResponse;
@@ -130,9 +119,7 @@ export function ServerOverviewView() {
         setOverview(data.overview);
         setInsights(data.insights);
         setRenewals(data.renewals?.items ?? []);
-        setOpenInvoices((data.openInvoices?.items ?? []).filter((i) => i.outstandingMinor > 0));
         setClasses((data.classes?.items ?? []).filter((c) => c.status !== "cancelled"));
-        setPlansCount(data.plans?.items.length ?? 0);
         setAuditItems(data.audit?.items ?? []);
         setError(null);
         setPartialWarning(
@@ -178,7 +165,7 @@ export function ServerOverviewView() {
           if (!active) return;
           setQuickQueryError(err instanceof ApiProblemError ? err.message : "Unable to search members right now.");
         });
-    }, 180);
+    }, 300);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -206,8 +193,6 @@ export function ServerOverviewView() {
   const checkInsToday = overview?.checkInsToday ?? 0;
   const outstandingMinor = overview?.outstandingMinor ?? 0;
   const monthlyRevenueMinor = insights?.netCashCollectedMinor ?? 0;
-  const followUpsDue = overview?.followUpsDueTodayCount ?? 0;
-  const overdueMaintenance = overview?.overdueMaintenanceCount ?? 0;
 
   const checkInSeries: CheckInPoint[] = useMemo(
     () => (insights?.attendanceSeries ?? []).map((point) => ({ day: point.day, count: point.count })),
@@ -217,73 +202,22 @@ export function ServerOverviewView() {
   const weeklyAttendance = useMemo(() => buildWeeklyAttendance(insights?.attendanceSeries ?? []), [insights]);
 
   const unassignedClasses = classes.filter((c) => !c.trainerId && !c.trainerName);
-  const openInvoicesTotal = overview?.openInvoicesCount ?? openInvoices.length;
+  const openInvoicesTotal = overview?.openInvoicesCount ?? 0;
   const renewalsTotal = overview?.renewalsDueCount ?? renewals.length;
-  const effectivePlansCount = overview?.plansCount ?? plansCount;
-  const attentionItems: AttentionItem[] = [
-    ...(openInvoicesTotal > 0 || outstandingMinor > 0
+  const effectivePlansCount = overview?.plansCount ?? 0;
+  const deskAttention: AttentionLine[] =
+    unassignedClasses.length > 0
       ? [
           {
-            id: "att-invoices",
-            severity: "critical" as const,
-            title: `${openInvoicesTotal} unpaid invoice${openInvoicesTotal === 1 ? "" : "s"}`,
-            detail: `${formatMoneyMinor(outstandingMinor, currency)} outstanding`,
-            actionLabel: "Review",
-            href: "/billing",
-          },
-        ]
-      : []),
-    ...(renewalsTotal > 0
-      ? [
-          {
-            id: "att-renewals",
-            severity: "warning" as const,
-            title: `${renewalsTotal} membership${renewalsTotal === 1 ? "" : "s"} expiring`,
-            detail:
-              renewals.length > 0
-                ? renewals
-                    .map((r) => r.displayName)
-                    .slice(0, 2)
-                    .join(", ")
-                : "Follow up with due members",
-            actionLabel: "Renew",
-            href: "/renewals",
-          },
-        ]
-      : []),
-    ...(unassignedClasses.length > 0
-      ? [
-          {
-            id: "att-trainer",
-            severity: "info" as const,
+            id: "trainer",
+            tone: "info",
             title: `Trainer missing for ${unassignedClasses[0]!.name}`,
             detail: `${unassignedClasses.length} class${unassignedClasses.length === 1 ? "" : "es"} need assignment`,
             actionLabel: "Assign",
             href: `/classes/view?id=${unassignedClasses[0]!.id}`,
           },
         ]
-      : []),
-    {
-      id: "att-leads",
-      severity: followUpsDue > 0 ? ("warning" as const) : ("info" as const),
-      title: "Lead follow-ups due today",
-      detail: `${followUpsDue} trial prospect${followUpsDue === 1 ? "" : "s"} to contact`,
-      actionLabel: "Open",
-      href: "/leads",
-    },
-    ...(isOwnerOrManager
-      ? [
-          {
-            id: "att-maint",
-            severity: overdueMaintenance > 0 ? ("critical" as const) : ("success" as const),
-            title: "Overdue equipment maintenance",
-            detail: `${overdueMaintenance} overdue asset task${overdueMaintenance === 1 ? "" : "s"}`,
-            actionLabel: "Inspect",
-            href: "/assets",
-          },
-        ]
-      : []),
-  ];
+      : [];
 
   const todaySchedule: ScheduleItem[] = classes.slice(0, 4).map((c) => ({
     id: c.id,
@@ -296,18 +230,15 @@ export function ServerOverviewView() {
 
   const formatAuditLabel = (raw: string) => raw.replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 
-  const activityFeed: ActivityFeedItem[] = auditItems.map((a) => ({
+  // Who looked at health data belongs in the audit log; here it would push out what happened in the gym.
+  const activity = auditItems.filter((a) => a.entityType !== "health_record").slice(0, 6);
+  const activityFeed: ActivityFeedItem[] = activity.map((a) => ({
     id: a.id,
     timeAgo: formatRelativeMinutes(a.occurredAt, nowMs),
     title: `${formatAuditLabel(a.action)} · ${formatAuditLabel(a.entityType)}`,
     detail: formatDateTime(a.occurredAt, timeZone),
     href: "/audit",
   }));
-
-  const bestClass = classes.reduce<ClassApiItem | null>(
-    (best, c) => (!best || c.bookedCount > best.bookedCount ? c : best),
-    null,
-  );
 
   const isFreshWorkspace =
     !loading &&
@@ -325,53 +256,29 @@ export function ServerOverviewView() {
       dateLabel={overview?.gymDay ?? "Today"}
       currency={currency}
       activeMembers={activeMembers}
-      activeMembersTrendLabel={activeMembers > 0 ? "Active" : "0%"}
-      activeMembersTrendPositive={activeMembers > 0 ? true : null}
       activeMembersContext="Active & grace memberships"
       checkInsToday={checkInsToday}
-      attendanceTrendLabel={checkInsToday > 0 ? "Live" : "0"}
-      attendanceTrendPositive={checkInsToday > 0 ? true : null}
       attendanceContext={overview ? `Today, ${formatDate(overview.gymDay)}` : "Today's check-ins"}
       monthlyRevenueMinor={monthlyRevenueMinor}
-      revenueTrendLabel="30d"
-      revenueTrendPositive={monthlyRevenueMinor > 0 ? true : null}
-      revenueContext="Net cash collected (30d)"
+      revenueLabel="Net collections (30d)"
       outstandingMinor={outstandingMinor}
-      outstandingTrendLabel={`${openInvoicesTotal} open`}
-      outstandingTrendPositive={outstandingMinor === 0 ? true : false}
-      outstandingContext="Pending member invoices"
       renewalsDueCount={renewalsTotal}
       paymentIssuesCount={openInvoicesTotal}
       checkInSeries={checkInSeries}
-      attentionItems={attentionItems}
+      desk={
+        overview && {
+          currency,
+          openInvoices: openInvoicesTotal,
+          outstandingMinor,
+          renewalsDue: renewalsTotal,
+          followUpsDue: overview.followUpsDueTodayCount ?? 0,
+          overdueMaintenance: overview.overdueMaintenanceCount ?? 0,
+        }
+      }
+      deskAttention={deskAttention}
       todaySchedule={todaySchedule}
       weeklyAttendance={weeklyAttendance}
       activityFeed={activityFeed}
-      forecastRenewalsCount={renewalsTotal}
-      forecastProjectedMinor={outstandingMinor}
-      forecastProjectionTitle="Open balance"
-      forecastProjectionSubtitle="Pending invoices"
-      forecastChurnLabel={`${openInvoicesTotal + renewalsTotal} at risk`}
-      insightsObservations={[
-        {
-          title: bestClass ? `Top booked class: ${bestClass.name}` : "Class utilization tracking ready",
-          detail: bestClass
-            ? `${bestClass.bookedCount} of ${bestClass.capacity} spots booked.`
-            : "Schedule your first group session to track fill rates.",
-          tone: "positive",
-        },
-        {
-          title:
-            openInvoicesTotal > 0
-              ? `${openInvoicesTotal} unpaid invoice${openInvoicesTotal === 1 ? "" : "s"} need follow-up`
-              : "All issued invoices settled",
-          detail:
-            openInvoicesTotal > 0
-              ? `${formatMoneyMinor(outstandingMinor, currency)} waiting collection.`
-              : "Zero overdue balances recorded.",
-          tone: openInvoicesTotal > 0 ? "warning" : "positive",
-        },
-      ]}
       isFreshWorkspace={isFreshWorkspace}
       onboarding={{
         hasMember: activeMembers > 0,

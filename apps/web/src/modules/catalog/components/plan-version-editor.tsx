@@ -3,56 +3,29 @@
 import React, { useId, useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { formatMoneyMinor } from "@/shared/lib/format";
+import { minorToMajorInput } from "@/shared/lib/money";
+import { WholeNumberInput } from "@/shared/ui/whole-number-input";
+import { readPlanTerms, type PlanTerms, type PlanTermsText } from "../lib/plan-draft";
 
 /** The fields a new plan version carries (`POST /plans/{id}/versions`). Currency stays the plan's. */
-export interface PlanVersionDraft {
-  priceMinor: number;
-  durationDays: number;
-  freezeAllowed: boolean;
-  maxFreezeDays: number;
+export interface PlanVersionDraft extends PlanTerms {
   effectiveFrom: string;
 }
 
-export interface PlanVersionBase {
+export interface PlanVersionBase extends PlanTerms {
   versionNo: number;
-  priceMinor: number;
   currency: string;
-  durationDays: number;
-  freezeAllowed: boolean;
-  maxFreezeDays: number;
 }
 
-/** The server's limits for duration and freeze days (`server/features/catalog.ts` `newPlanVersion`). */
-const MAX_DAYS = 36600;
-
-/**
- * Checks the editor's text fields and returns the draft, or the first problem in plain words. Prices are typed in
- * major units with at most two decimals; nothing is sent when nothing changed.
- */
+/** The typed version, or the first problem in plain words; nothing is sent when nothing changed. */
 export function readPlanVersionDraft(
-  fields: { price: string; durationDays: string; maxFreezeDays: string; effectiveFrom: string },
+  fields: PlanTermsText & { effectiveFrom: string },
   base: PlanVersionBase,
 ): { draft: PlanVersionDraft } | { error: string } {
-  const price = fields.price.trim();
-  if (!/^\d+(\.\d{1,2})?$/.test(price)) return { error: "Enter the price as a number with at most two decimals." };
-  const priceMinor = Math.round(Number(price) * 100);
-  if (!Number.isSafeInteger(priceMinor)) return { error: "Enter the price as a number with at most two decimals." };
-  const durationDays = Number(fields.durationDays);
-  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > MAX_DAYS) {
-    return { error: `Duration must be a whole number of days between 1 and ${MAX_DAYS}.` };
-  }
-  const maxFreezeDays = Number(fields.maxFreezeDays);
-  if (!Number.isInteger(maxFreezeDays) || maxFreezeDays < 0 || maxFreezeDays > MAX_DAYS) {
-    return { error: `Max freeze days must be a whole number between 0 and ${MAX_DAYS}.` };
-  }
+  const read = readPlanTerms(fields, base.currency);
+  if ("error" in read) return read;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.effectiveFrom)) return { error: "Choose the date the new version starts." };
-  const draft: PlanVersionDraft = {
-    priceMinor,
-    durationDays,
-    freezeAllowed: maxFreezeDays > 0,
-    maxFreezeDays,
-    effectiveFrom: fields.effectiveFrom,
-  };
+  const draft: PlanVersionDraft = { ...read.terms, effectiveFrom: fields.effectiveFrom };
   if (
     draft.priceMinor === base.priceMinor &&
     draft.durationDays === base.durationDays &&
@@ -91,7 +64,7 @@ export function PlanVersionEditor({
   const [saving, setSaving] = useState(false);
 
   const start = () => {
-    setPrice((current.priceMinor / 100).toFixed(2).replace(/\.00$/, ""));
+    setPrice(minorToMajorInput(current.priceMinor, current.currency));
     setDurationDays(String(current.durationDays));
     setMaxFreezeDays(String(current.freezeAllowed ? current.maxFreezeDays : 0));
     setEffectiveFrom(defaultEffectiveFrom);
@@ -130,7 +103,7 @@ export function PlanVersionEditor({
     );
   }
 
-  const field = "min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm";
+  const field = "field w-full";
   const label = "mb-1 block text-xs font-medium text-[var(--color-text-secondary)]";
   return (
     <form onSubmit={submit} aria-label={`New version of ${planName}`} className="w-full space-y-3" noValidate>
@@ -154,13 +127,11 @@ export function PlanVersionEditor({
           <label htmlFor={`${formId}-days`} className={label}>
             Duration days
           </label>
-          <input
+          <WholeNumberInput
             id={`${formId}-days`}
-            type="number"
-            min={1}
-            max={MAX_DAYS}
+            unit="days"
             value={durationDays}
-            onChange={(e) => setDurationDays(e.target.value)}
+            onValueChange={setDurationDays}
             className={field}
           />
         </div>
@@ -168,13 +139,11 @@ export function PlanVersionEditor({
           <label htmlFor={`${formId}-freeze`} className={label}>
             Max freeze days
           </label>
-          <input
+          <WholeNumberInput
             id={`${formId}-freeze`}
-            type="number"
-            min={0}
-            max={MAX_DAYS}
+            unit="days"
             value={maxFreezeDays}
-            onChange={(e) => setMaxFreezeDays(e.target.value)}
+            onValueChange={setMaxFreezeDays}
             className={field}
           />
         </div>

@@ -1,15 +1,16 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
-import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { getMember } from "../../api/members";
+import type { ApiFetch } from "@/shared/auth/session-context";
+import { useApiRead } from "@/shared/api/use-api-read";
+import { getMember, type MemberDetail } from "../../api/members";
 
 /*
- * Pages around Add member (/members/new, add-member-flow.tsx). Add member saves the member, plan and payment; these
+ * Pages around Enroll and pay (/members/new, enroll-pay-flow.tsx). That flow saves the member, plan and payment; these
  * pages are its next actions and the desk's dues collection: Collect payment, Invoice, Message, Account history.
  * Each takes the ids it needs in the query string (`?memberId=…&membershipId=…&invoiceId=…`), so it is a real,
  * reloadable URL and the static export keeps working (no server-only Next APIs).
@@ -81,46 +82,27 @@ export interface JoinMember {
 /** The member the flow is for (demo store or GET /members/{id}). */
 export function useJoinMember(
   memberId: string,
-  reloadKey = 0,
+  /** Enroll and pay takes the member it opened with from its opening request. */
+  read: (apiFetch: ApiFetch) => Promise<MemberDetail> = (api) => getMember(api, memberId),
 ): { member: JoinMember | null; loading: boolean; error: string | null } {
   const demo = isDemoMode();
-  const { authenticated, apiFetch, branchId } = useSession();
   const { state, getMemberOutstandingMinor } = useDemoStore();
-  const [server, setServer] = useState<{ id: string; member: JoinMember | null; error: string | null } | null>(null);
-
-  useEffect(() => {
-    if (demo || !authenticated || !memberId) return;
-    let active = true;
-    getMember(apiFetch, memberId)
-      .then((m) => {
-        if (!active) return;
-        setServer({
-          id: memberId,
-          error: null,
-          member: {
-            id: m.id,
-            firstName: m.firstName,
-            displayName: `${m.firstName} ${m.lastName}`.trim(),
-            memberCode: m.memberCode,
-            phone: m.phone,
-            email: m.email,
-            currency: m.currency || "INR",
-            outstandingMinor: m.outstandingMinor ?? 0,
-          },
-        });
-      })
-      .catch((err: unknown) => {
-        if (active)
-          setServer({
-            id: memberId,
-            member: null,
-            error: err instanceof ApiProblemError ? err.message : "Could not load the member.",
-          });
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, branchId, demo, memberId, reloadKey]);
+  const server = useApiRead(memberId ? `join/member/${memberId}` : null, read, "Could not load the member.");
+  const serverMember = useMemo<JoinMember | null>(() => {
+    const m = server.data;
+    return m
+      ? {
+          id: m.id,
+          firstName: m.firstName,
+          displayName: `${m.firstName} ${m.lastName}`.trim(),
+          memberCode: m.memberCode,
+          phone: m.phone,
+          email: m.email,
+          currency: m.currency || "INR",
+          outstandingMinor: m.outstandingMinor ?? 0,
+        }
+      : null;
+  }, [server.data]);
 
   const demoMember = useMemo<JoinMember | null>(() => {
     if (!demo || !memberId) return null;
@@ -141,11 +123,10 @@ export function useJoinMember(
 
   if (!memberId) return { member: null, loading: false, error: null };
   if (demo) return { member: demoMember, loading: false, error: demoMember ? null : "Member not found." };
-  const current = server?.id === memberId ? server : null;
-  return { member: current?.member ?? null, loading: !current, error: current?.error ?? null };
+  return { member: serverMember, loading: server.data === null && server.error === null, error: server.error };
 }
 
-/** Header, breadcrumbs and member line shared by the pages after Add member. */
+/** Header, breadcrumbs and member line shared by the pages after Enroll and pay. */
 export function JoinFrame({
   params,
   title,
@@ -166,7 +147,7 @@ export function JoinFrame({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title={title}
         subtitle={subtitle}
@@ -204,7 +185,7 @@ export function JoinAlert({ children }: { children: React.ReactNode }) {
   return (
     <p
       role="alert"
-      className="no-print rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm font-medium text-[var(--color-danger-text)]"
+      className="no-print rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
     >
       {children}
     </p>
@@ -224,10 +205,5 @@ export function JoinSuspense({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<JoinLoading label="Loading enrollment..." />}>{children}</Suspense>;
 }
 
-export const joinInputClass =
-  "min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm";
+export const joinInputClass = "field w-full";
 export const joinLabelClass = "mb-1 block text-xs font-medium";
-
-export function toMajor(minor: number): string {
-  return (minor / 100).toFixed(2).replace(/\.00$/, "");
-}

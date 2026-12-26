@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { AppShell } from "@components/app-shell.component";
-import { MyAccountPage, NotFoundPage, ReconciliationPage, RetentionPage } from "./admin.page";
+import { BranchesPage, MyAccountPage, NotFoundPage, ReconciliationPage, RetentionPage } from "./admin.page";
 import { AnnouncementsPage } from "./announcements.page";
 import { AssetsPage } from "./assets.page";
 import { AttendancePage } from "./attendance.page";
@@ -102,6 +102,9 @@ export class ForgeApp {
   }
   get memberImport() {
     return this.lazy("memberImport", () => new MemberImportPage(this.page));
+  }
+  get branches() {
+    return this.lazy("branches", () => new BranchesPage(this.page));
   }
   get retention() {
     return this.lazy("retention", () => new RetentionPage(this.page));

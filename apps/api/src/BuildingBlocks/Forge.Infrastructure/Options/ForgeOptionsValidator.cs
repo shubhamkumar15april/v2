@@ -53,6 +53,8 @@ public sealed partial class ForgeOptionsValidator : AbstractValidator<ForgeOptio
             .WithMessage("Forge:Capacity:CheckIntervalSeconds must be 5-3600.");
         RuleFor(o => o.Capacity).Must(c => c.MaxConcurrentRequests >= 0 && c.QueueLimit >= 0)
             .WithMessage("Forge:Capacity:MaxConcurrentRequests and QueueLimit must not be negative.");
+        RuleFor(o => o.RateLimits).Must(l => l.All.All(limit => limit is >= 1 and <= 1_000_000))
+            .WithMessage("Forge:RateLimits values must be 1-1000000 requests a minute.");
         RuleFor(o => o.Mfa.KeyId).Matches(KeyIdPattern())
             .WithMessage("Forge:Mfa:KeyId must be 1-32 characters of letters, digits, '_' or '-'.");
         RuleForEach(o => o.Mfa.Keys)

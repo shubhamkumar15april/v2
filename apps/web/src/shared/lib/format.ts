@@ -1,14 +1,18 @@
+import { currencyDigits } from "@/shared/lib/money";
+
+/** Formats integer minor units in the currency's own exponent (INR/USD 2, JPY 0, KWD 3). */
 export function formatMoneyMinor(amountMinor: number, currency = "INR"): string {
-  const major = amountMinor / 100;
+  const digits = currencyDigits(currency);
+  const major = amountMinor / 10 ** digits;
   try {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
       currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     }).format(major);
   } catch {
-    return `${currency} ${major.toFixed(2)}`;
+    return `${currency} ${major.toFixed(digits)}`;
   }
 }
 

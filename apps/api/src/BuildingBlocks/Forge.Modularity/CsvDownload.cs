@@ -8,7 +8,8 @@ namespace Forge.Modularity;
 /// <summary>
 /// <c>csvDownload()</c> (api/csv.ts): RFC 4180 rows with every field quoted, CRLF line ends, and spreadsheet-formula
 /// neutralization: a string that starts (after BOMs and whitespace) with <c>= + @ -</c>, or with a tab or carriage
-/// return, gets a leading apostrophe. Streamed in chunks of 128 rows.
+/// return, gets a leading apostrophe. Streamed in chunks of 128 rows, after a byte order mark: Excel reads a CSV as UTF-8
+/// only when it starts with one.
 /// </summary>
 public static partial class CsvDownload
 {
@@ -77,7 +78,7 @@ public static partial class CsvDownload
             var response = httpContext.Response;
             response.ContentType = "text/csv; charset=utf-8";
             response.Headers.ContentDisposition = $"attachment; filename=\"{filename}\"";
-            var chunk = new StringBuilder();
+            var chunk = new StringBuilder("\uFEFF");
             var count = 0;
             await foreach (var row in rows.WithCancellation(httpContext.RequestAborted).ConfigureAwait(false))
             {

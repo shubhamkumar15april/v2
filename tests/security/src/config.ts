@@ -28,7 +28,10 @@ export const needsCredentials = hasCredentials ? false : "set FORGE_SECURITY_EMA
 const contractPath = fileURLToPath(new URL("../../../packages/api-contract/openapi.json", import.meta.url));
 
 export interface Contract {
-  paths: Record<string, Record<string, { operationId?: string; "x-forge-backend"?: string }>>;
+  paths: Record<
+    string,
+    Record<string, { operationId?: string; "x-forge-backend"?: string; "x-forge-exposure"?: string }>
+  >;
 }
 
 export const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract;

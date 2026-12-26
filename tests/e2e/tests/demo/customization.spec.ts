@@ -30,24 +30,22 @@ test.describe("Demo customisation", { tag: ["@demo", "@customization"] }, () => 
       await app.members.view.done();
     });
 
-    await test.step("account menu links into the settings hub", async () => {
+    await test.step("the header gear is the one way into the settings hub", async () => {
       await app.shell.openAccountMenu();
       await expect(page.getByRole("group", { name: "Color theme" })).toBeVisible();
-      for (const link of [/Branch & policies/, /Branches/, /Gym desk layout/]) {
-        await expect(app.shell.accountMenuLink(link)).toBeVisible();
-      }
-      await app.shell.accountMenuLink(/Appearance & menu/).click();
-      await expect(page).toHaveURL(/\/settings\/appearance$/);
+      await expect(app.shell.settingsLink).toHaveCount(1);
+      await page.keyboard.press("Escape");
+      await app.shell.settingsLink.click();
       await app.settings.expectHub();
+      await app.settings.openFromMenu("Appearance & menu");
+      await expect(page).toHaveURL(/\/settings\/appearance$/);
     });
 
-    await test.step("sidebar and settings rail collapse, pin a module, reset", async () => {
+    await test.step("sidebar collapse, pin a module, reset", async () => {
       await app.shell.collapseSidebar();
       await page.reload();
       await expect(app.shell.expandSidebarButton).toBeVisible();
       await app.shell.expandSidebar();
-      await app.settings.collapseRail();
-      await app.settings.expandRail();
       await app.settings.pinFirstModule();
       await app.settings.resetUiDefaults();
     });

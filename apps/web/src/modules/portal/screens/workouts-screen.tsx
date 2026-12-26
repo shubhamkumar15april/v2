@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -12,22 +12,21 @@ import { VideoLibrary } from "@/modules/media";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import { useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { portalMembers } from "../lib/portal-members";
+import { HEALTH_NOTICE, HealthNotice } from "../components/health-notice";
 import {
   createWorkoutPlan,
   createWorkoutPlanVersion,
-  getMemberPortal,
-  getTrainerPortal,
+  getPortal,
   listWorkoutPlans,
+  portalWorkspaceUrl,
   publishWorkoutPlanVersion,
+  type PortalWorkspace,
 } from "../api/portal";
 import { formatStatus } from "@/shared/lib/format";
 import { RequiredMark } from "@/shared/ui/required-mark";
-
-interface MemberChoice {
-  id: string;
-  memberCode: string;
-  displayName: string;
-}
 
 interface WorkoutPlanItem {
   id: string;
@@ -50,13 +49,13 @@ function renderWorkoutSummary(raw: string) {
       const entries = Object.entries(parsed as Record<string, unknown>);
       if (entries.length > 0) {
         return (
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="mt-2 grid gap-2 @xl:grid-cols-2">
             {entries.map(([k, v]) => (
               <div
                 key={k}
                 className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-2 text-xs"
               >
-                <p className="font-semibold text-[var(--color-text-primary)] capitalize">{formatStatus(k)}</p>
+                <p className="font-semibold text-[var(--color-text-primary)]">{formatStatus(k)}</p>
                 <p className="mt-0.5 text-[var(--color-text-secondary)]">
                   {typeof v === "object" ? JSON.stringify(v) : String(v ?? "—")}
                 </p>
@@ -76,17 +75,12 @@ function WorkoutsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
+  const { user, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const wrkView = prefs.views.workouts;
   const [planFilterOverride, setPlanFilterOverride] = useState<string | null>(null);
   const planFilter = planFilterOverride ?? wrkView.defaultFilter;
-  const [members, setMembers] = useState<MemberChoice[]>([]);
-  const [selectedMemberId, setSelectedMemberId] = useState("");
-  const [plans, setPlans] = useState<WorkoutPlanItem[]>([]);
-  const [disclaimer, setDisclaimer] = useState(
-    "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.",
-  );
+  const [chosenMemberId, setSelectedMemberId] = useState("");
   const [newTitle, setNewTitle] = useState("");
   const [newContent, setNewContent] = useState('{"day1":"Squat 5x5"}');
   const [editPlanId, setEditPlanId] = useState<string | null>(null);
@@ -95,70 +89,25 @@ function WorkoutsContent() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (demo || !authenticated || !user) return;
-    let active = true;
-    if (user.role === "member") {
-      void getMemberPortal(apiFetch)
-        .then((data) => {
-          if (!active) return;
-          const choice = {
-            id: data.member.id,
-            memberCode: data.member.memberCode,
-            displayName: `${data.member.firstName} ${data.member.lastName}`,
-          };
-          setMembers([choice]);
-          setSelectedMemberId(choice.id);
-        })
-        .catch(() => {});
-    } else if (user.role === "trainer") {
-      void getTrainerPortal(apiFetch)
-        .then((data) => {
-          if (!active) return;
-          setMembers(data.assignedMembers);
-          const match = requestedMemberId ? data.assignedMembers.find((m) => m.id === requestedMemberId) : null;
-          if (match) setSelectedMemberId(match.id);
-          else if (data.assignedMembers[0]) setSelectedMemberId(data.assignedMembers[0].id);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, requestedMemberId, user]);
-
-  const loadPlans = useCallback(async () => {
-    if (demo || !authenticated || !selectedMemberId) return;
-    try {
-      const data = await listWorkoutPlans(apiFetch, selectedMemberId);
-      setPlans(data.items);
-      if (data.disclaimer) setDisclaimer(data.disclaimer);
-      setError(null);
-    } catch (err) {
-      setPlans([]);
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load workout plans.");
-    }
-  }, [apiFetch, authenticated, demo, selectedMemberId]);
-
-  useEffect(() => {
-    if (demo || !authenticated || !selectedMemberId) return;
-    let active = true;
-    void listWorkoutPlans(apiFetch, selectedMemberId)
-      .then((data) => {
-        if (!active) return;
-        setPlans(data.items);
-        if (data.disclaimer) setDisclaimer(data.disclaimer);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setPlans([]);
-        setError(err instanceof ApiProblemError ? err.message : "Workout plans unavailable.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, selectedMemberId]);
+  const screen = useScreenRead<PortalWorkspace>(portalWorkspaceUrl("workouts", requestedMemberId), "portal");
+  const portal = useApiRead(
+    user?.role === "member" || user?.role === "trainer" ? "workouts/portal" : null,
+    screen.feed("portal", getPortal, { main: true }),
+    "Could not load your members.",
+  );
+  const { members, firstMemberId } = useMemo(
+    () => portalMembers(portal.data, requestedMemberId),
+    [portal.data, requestedMemberId],
+  );
+  const selectedMemberId = chosenMemberId || firstMemberId;
+  const read = useApiRead(
+    selectedMemberId ? `workouts/${selectedMemberId}` : null,
+    screen.feed("workouts", (api) => listWorkoutPlans(api, selectedMemberId)),
+    "Workout plans unavailable.",
+  );
+  const plans: WorkoutPlanItem[] = useMemo(() => read.data?.items ?? [], [read.data]);
+  const disclaimer = read.data?.disclaimer || HEALTH_NOTICE;
+  const shownError = error ?? portal.error ?? read.error;
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,7 +119,7 @@ function WorkoutsContent() {
       await createWorkoutPlan(apiFetch, selectedMemberId, { title: newTitle.trim(), contentJson: newContent.trim() });
       setNewTitle("");
       setFeedback("Draft workout plan created.");
-      await loadPlans();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to create workout plan.");
     } finally {
@@ -189,7 +138,7 @@ function WorkoutsContent() {
       setEditPlanId(null);
       setEditContent("");
       setFeedback("New draft version created without altering published history.");
-      await loadPlans();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to create version.");
     } finally {
@@ -205,7 +154,7 @@ function WorkoutsContent() {
     try {
       await publishWorkoutPlanVersion(apiFetch, planId, versionId);
       setFeedback("Workout plan version published.");
-      await loadPlans();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to publish version.");
     } finally {
@@ -226,6 +175,7 @@ function WorkoutsContent() {
     return (
       <div className="space-y-6">
         <PageHeader title="Workout plans" subtitle="Build workout plans; each published version is kept as-is" />
+        <HealthNotice />
         <Card>
           <CardTitle>Workout plans (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
@@ -256,21 +206,16 @@ function WorkoutsContent() {
         }
       />
 
-      <div
-        role="note"
-        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
-      >
-        {disclaimer}
-      </div>
+      <HealthNotice text={disclaimer} />
 
       <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
 
-      {error ? (
+      {shownError ? (
         <p
           role="alert"
           className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
         >
-          {error}
+          {shownError}
         </p>
       ) : null}
       {feedback ? (
@@ -319,7 +264,7 @@ function WorkoutsContent() {
                     required
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   />
                 </div>
                 <div>
@@ -331,7 +276,7 @@ function WorkoutsContent() {
                     rows={3}
                     value={newContent}
                     onChange={(e) => setNewContent(e.target.value)}
-                    className="w-full rounded-md border border-[var(--color-border)] px-3 py-2 font-mono text-xs"
+                    className="field w-full"
                   />
                 </div>
                 <Button type="submit">Create draft plan</Button>
@@ -346,7 +291,7 @@ function WorkoutsContent() {
               </Card>
             ) : null}
             {filteredPlans.map((p) => (
-              <Card key={p.id} className={wrkView.density === "compact" ? "space-y-2 p-3.5" : "space-y-3"}>
+              <Card key={p.id} className={wrkView.density === "compact" ? "space-y-2 p-4" : "space-y-3"}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>{p.title}</CardTitle>
                   {user.role === "trainer" ? (
@@ -376,7 +321,7 @@ function WorkoutsContent() {
                       rows={3}
                       value={editContent}
                       onChange={(e) => setEditContent(e.target.value)}
-                      className="w-full rounded-md border border-[var(--color-border)] px-3 py-2 font-mono text-xs"
+                      className="field w-full"
                     />
                     <div className="flex flex-wrap gap-2">
                       <Button type="submit" disabled={submitting}>

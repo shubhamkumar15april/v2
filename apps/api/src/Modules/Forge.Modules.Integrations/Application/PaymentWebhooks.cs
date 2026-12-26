@@ -5,31 +5,21 @@ using Forge.Application.Common;
 using Forge.Modules.Integrations.Domain;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
-using NodaTime;
 
 namespace Forge.Modules.Integrations.Application;
 
-/// <summary>POST /webhooks/payments/{branchId} (public, signature-authenticated) and GET /integrations/payments/webhooks.</summary>
+/// <summary>POST /webhooks/payments/{branchId} (public, signature-authenticated).</summary>
 public sealed class PaymentWebhooks(
-    IBranchDirectory branches,
     IRequestThrottle throttle,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IProviderConnectivity connectivity,
     IIntegrationStore store,
-    IClock clock)
+    IOnlinePaymentStore online,
+    CaptureSettlement settlement,
+    IProviderRefundSettlement refunds)
 {
     private static readonly JsonSerializerOptions SummaryOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
-
-    public async Task<WebhookList> ListAsync(QueryValues query, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        query.Allow("status", "limit");
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var status = IntegrationInput.OptionalQuery(query.Get("status"), "status", 32);
-        var limit = Input.Limit(query.Get("limit"), 100, 100);
-        return new WebhookList(await store.WebhooksAsync(branch.Id, status, limit, cancellationToken).ConfigureAwait(false));
-    }
 
     /// <summary>Returns <see cref="WebhookDuplicate"/> or <see cref="WebhookProcessed"/>.</summary>
     public async Task<object> ReceiveAsync(
@@ -82,7 +72,7 @@ public sealed class PaymentWebhooks(
         var invoiceId = hook.InvoiceId;
         var amountMinor = hook.AmountMinor;
         var currency = hook.Currency;
-        var externalRef = hook.PaymentReference;
+        var externalRef = hook.Refund?.Id ?? hook.PaymentReference;
 
         return await unitOfWork.InTransactionAsync<object>(
             async ct =>
@@ -105,53 +95,28 @@ public sealed class PaymentWebhooks(
                     return new WebhookDuplicate(true, true, externalEventId);
                 }
 
-                string? matchedInvoiceId = null;
-                string? paymentId = null;
-                var status = "unmatched";
-                if (hook.IsCapture && externalRef is not null && amountMinor is { } paid && currency is not null
-                    && (invoiceId is not null || invoiceNumber is not null))
+                var result = Settlement.Unmatched;
+                if (hook.IsCapture && externalRef is not null && amountMinor is { } paid && currency is not null)
                 {
-                    var invoice = await store.LockInvoiceAsync(branchId, invoiceId ?? string.Empty, invoiceNumber ?? string.Empty, ct).ConfigureAwait(false);
-
-                    // payment.captured and order.paid both carry the same payment: the invoice lock serializes them, so
-                    // the second sees the first's row and records a duplicate instead of a second payment.
-                    var recorded = invoice is null
+                    // A link Forge made carries its request id; that finds the invoice even when an event leaves the notes out.
+                    var requestInvoiceId = hook.RequestId is null
                         ? null
-                        : await store.RecordedPaymentAsync(branchId, RazorpayWebhook.Provider, externalRef, ct).ConfigureAwait(false);
-                    if (recorded is not null)
+                        : await online.RequestInvoiceAsync(branchId, hook.RequestId, ct).ConfigureAwait(false);
+                    result = await settlement.SettleAsync(
+                        branchId,
+                        new Capture(requestInvoiceId ?? invoiceId, invoiceNumber, externalRef, paid, currency, $"webhook:{connector.Provider}"),
+                        ct).ConfigureAwait(false);
+                    if (requestInvoiceId is not null)
                     {
-                        paymentId = recorded;
-                        matchedInvoiceId = invoice!.Id;
-                        status = "duplicate";
-                    }
-                    else if (invoice is { Status: "open" or "partially_paid" } && currency == invoice.Currency)
-                    {
-                        var remaining = invoice.TotalMinor - invoice.AllocatedMinor;
-                        var allocated = Math.Min(paid, remaining);
-                        if (remaining > 0 && allocated > 0)
-                        {
-                            matchedInvoiceId = invoice.Id;
-                            paymentId = ForgeId.New("pay");
-                            var recordedBy = $"webhook:{connector.Provider}";
-                            await store.InsertWebhookPaymentAsync(
-                                paymentId,
-                                ForgeId.New("al"),
-                                branchId,
-                                invoice,
-                                paid,
-                                allocated,
-                                RazorpayWebhook.Provider,
-                                externalRef,
-                                recordedBy,
-                                clock.GetCurrentInstant(),
-                                ct).ConfigureAwait(false);
-                            var nextStatus = invoice.AllocatedMinor + allocated >= invoice.TotalMinor ? "paid" : "partially_paid";
-                            await store.SetInvoiceStatusAsync(invoice.Id, nextStatus, ct).ConfigureAwait(false);
-                            status = "matched";
-                        }
+                        await online.FinishRequestAsync(branchId, hook.RequestId!, result.RequestStatus, externalRef, result.PaymentId, ct).ConfigureAwait(false);
                     }
                 }
+                else if (hook.Refund is { } refund)
+                {
+                    result = await SettleRefundAsync(branchId, refund, hook.PaymentReference, ct).ConfigureAwait(false);
+                }
 
+                var (status, paymentId, matchedInvoiceId) = result;
                 await store.FinishWebhookEventAsync(webhookId, matchedInvoiceId, paymentId, status, ct).ConfigureAwait(false);
                 await store.TouchProviderAsync(branchId, "payment", clearError: true, ct).ConfigureAwait(false);
                 await audit.WriteAsync(
@@ -170,6 +135,24 @@ public sealed class PaymentWebhooks(
                 return new WebhookProcessed(true, false, webhookId, status, paymentId, matchedInvoiceId);
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>A refund Forge asked for is recorded. One made at Razorpay itself cannot say which invoice it is for: an owner looks.</summary>
+    private async Task<Settlement> SettleRefundAsync(string branchId, ProviderRefund refund, string? paymentReference, CancellationToken cancellationToken)
+    {
+        if (refund.RequestId is { } requestId)
+        {
+            var settled = await refunds.SettleAsync(branchId, requestId, refund, "webhook", cancellationToken).ConfigureAwait(false);
+            if (settled.PaymentId is not null)
+            {
+                return new Settlement(settled.Status, settled.PaymentId, null);
+            }
+        }
+
+        var paymentId = paymentReference is null
+            ? null
+            : await store.RecordedPaymentAsync(branchId, RazorpayWebhook.Provider, paymentReference, cancellationToken).ConfigureAwait(false);
+        return new Settlement("unmatched", paymentId, null);
     }
 
     /// <summary>Counts the failure per address and globally (either may answer 429), then 401.</summary>

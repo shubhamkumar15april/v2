@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Forge.IntegrationTests.Api.Pipeline;
 
 namespace Forge.IntegrationTests.Api.Modules.Portal;
 
@@ -143,13 +144,19 @@ public sealed class PortalTests(ApiDatabase database) : IAsyncLifetime
         list.GetProperty("items")[0].GetProperty("measuresJson").GetString().Should().Be("""{"weightKg": 72.5}""");
         list.GetProperty("items")[0].GetProperty("notes").GetString().Should().Be("Knee");
         list.GetProperty("items")[0].GetProperty("consentId").GetString().Should().Be(consentId);
+        const string views = "SELECT count(*) FROM forge.audit_events WHERE entity_type='health_record' AND entity_id=@m";
+        (await database.ScalarAsync<long>(views, null, ("m", w.MemberId))).Should().Be(0, "a member reading their own is not logged");
+        (await SendAsync(HttpMethod.Get, assessments, w.Coach.RawToken)).Status.Should().Be(HttpStatusCode.OK);
+        (await database.ScalarAsync<long>(views + " AND action='assessment.viewed' AND actor_role='trainer' AND metadata='{}'::jsonb", null, ("m", w.MemberId)))
+            .Should().Be(1, "who looked, whose and when, never what it says");
 
         var withdrawn = await SendAsync(HttpMethod.Post, $"/api/v1/consents/{consentId}/withdraw", w.Portal.RawToken);
         withdrawn.Status.Should().Be(HttpStatusCode.OK, withdrawn.Text);
         withdrawn.Body.GetProperty("withdrawnAt").GetString().Should().EndWith("Z");
-        (await SendAsync(HttpMethod.Get, consents, w.Coach.RawToken)).Body.GetProperty("items")[0].GetProperty("withdrawnAt").ValueKind
-            .Should().Be(JsonValueKind.String);
-        (await SendAsync(HttpMethod.Get, assessments, w.Coach.RawToken)).Body.GetProperty("hasActiveConsent").GetBoolean().Should().BeFalse();
+        var after = (await SendAsync(HttpMethod.Get, assessments, w.Coach.RawToken)).Body;
+        after.GetProperty("hasActiveConsent").GetBoolean().Should().BeFalse();
+        after.GetProperty("consents")[0].GetProperty("id").GetString().Should().Be(consentId);
+        after.GetProperty("consents")[0].GetProperty("withdrawnAt").ValueKind.Should().Be(JsonValueKind.String);
         Detail((await SendAsync(HttpMethod.Post, "/api/v1/consents/cns_missing/withdraw", w.Portal.RawToken)).Body).Should().Be("Consent not found.");
     }
 
@@ -157,28 +164,34 @@ public sealed class PortalTests(ApiDatabase database) : IAsyncLifetime
     public async Task Member_portal_export_deletion_request_and_trainer_portal()
     {
         var w = await SeedAsync();
-        Detail((await SendAsync(HttpMethod.Get, "/api/v1/portal/trainer", w.Portal.RawToken)).Body).Should().Be("Trainer portal requires a linked Trainer account.");
-        Detail((await SendAsync(HttpMethod.Get, "/api/v1/portal/member", w.Coach.RawToken)).Body).Should().Be("Member portal requires a linked Member account.");
-        (await SendAsync(HttpMethod.Get, "/api/v1/portal/member", w.Owner.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
+        var unlinkedTrainer = await database.SeedSessionAsync(new SessionSeed { Role = "trainer" });
+        Detail((await SendAsync(HttpMethod.Get, "/api/v1/portal", unlinkedTrainer.RawToken)).Body).Should().Be("Trainer portal requires a linked Trainer account.");
+        var unlinkedMember = await database.SeedSessionAsync(new SessionSeed { Role = "member" });
+        Detail((await SendAsync(HttpMethod.Get, "/api/v1/portal", unlinkedMember.RawToken)).Body).Should().Be("Member portal requires a linked Member account.");
+        (await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Owner.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
 
-        var portal = await SendAsync(HttpMethod.Get, "/api/v1/portal/member", w.Portal.RawToken);
-        portal.Status.Should().Be(HttpStatusCode.OK, portal.Text);
-        portal.Body.GetProperty("member").GetProperty("id").GetString().Should().Be(w.MemberId);
-        portal.Body.GetProperty("member").GetProperty("accessStatus").GetString().Should().Be("none");
-        portal.Body.GetProperty("member").GetProperty("currency").GetString().Should().Be("INR");
-        portal.Body.GetProperty("memberships").GetArrayLength().Should().Be(0);
+        var home = await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Portal.RawToken);
+        home.Status.Should().Be(HttpStatusCode.OK, home.Text);
+        home.Body.GetProperty("trainer").ValueKind.Should().Be(JsonValueKind.Null);
+        var portal = home.Body.GetProperty("member");
+        portal.GetProperty("member").GetProperty("id").GetString().Should().Be(w.MemberId);
+        portal.GetProperty("member").GetProperty("accessStatus").GetString().Should().Be("none");
+        portal.GetProperty("member").GetProperty("currency").GetString().Should().Be("INR");
+        portal.GetProperty("memberships").GetArrayLength().Should().Be(0);
         var branchZone = await database.ScalarAsync<string>("SELECT time_zone FROM forge.branches WHERE id=@b", null, ("b", w.Owner.BranchId));
-        portal.Body.GetProperty("timeZone").GetString().Should().Be(branchZone);
+        portal.GetProperty("timeZone").GetString().Should().Be(branchZone);
 
         var csv = await SendAsync(HttpMethod.Get, "/api/v1/portal/member/export", w.Portal.RawToken);
         csv.Response.Content.Headers.ContentType!.MediaType.Should().Be("text/csv");
         csv.Text.Should().StartWith("\"member_code\",\"first_name\",\"last_name\",\"phone\",\"email\",\"status\"\r\n");
         csv.Text.Should().Contain("\"Pia\",\"Rao\",\"'+919800000001\",\"pia@example.com\",\"active\"");
 
+        await ThrottleTests.ShouldLimitAsync(async () => (await SendAsync(HttpMethod.Get, "/api/v1/portal/member/export", w.Portal.RawToken)).Status);
+
         Detail((await SendAsync(HttpMethod.Post, "/api/v1/portal/member/deletion-request", w.Portal.RawToken, "{}")).Body).Should().Be("reason is required and must be at most 500 characters.");
         var requested = await SendAsync(HttpMethod.Post, "/api/v1/portal/member/deletion-request", w.Portal.RawToken, """{"reason":"Moving away"}""");
         requested.Status.Should().Be(HttpStatusCode.Created, requested.Text);
-        requested.Response.Headers.Location!.ToString().Should().Be("/api/v1/portal/member");
+        requested.Response.Headers.Location!.ToString().Should().Be("/api/v1/portal");
         requested.Body.GetProperty("status").GetString().Should().Be("pending");
         (await database.ScalarAsync<long>("SELECT count(*) FROM forge.deletion_requests WHERE member_id=@m", null, ("m", w.MemberId))).Should().Be(1);
 
@@ -189,11 +202,13 @@ public sealed class PortalTests(ApiDatabase database) : IAsyncLifetime
         repeated.Body.GetProperty("status").GetString().Should().Be("pending");
         (await database.ScalarAsync<long>("SELECT count(*) FROM forge.deletion_requests WHERE member_id=@m", null, ("m", w.MemberId))).Should().Be(1);
 
-        var trainer = await SendAsync(HttpMethod.Get, "/api/v1/portal/trainer", w.Coach.RawToken);
-        trainer.Status.Should().Be(HttpStatusCode.OK, trainer.Text);
-        trainer.Body.GetProperty("trainerId").GetString().Should().Be(w.TrainerId);
-        trainer.Body.GetProperty("assignedMembers")[0].GetProperty("displayName").GetString().Should().Be("Pia Rao");
-        trainer.Body.GetProperty("upcomingClasses").GetArrayLength().Should().Be(0);
-        trainer.Body.GetProperty("timeZone").GetString().Should().Be(branchZone);
+        var coachHome = await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Coach.RawToken);
+        coachHome.Status.Should().Be(HttpStatusCode.OK, coachHome.Text);
+        coachHome.Body.GetProperty("member").ValueKind.Should().Be(JsonValueKind.Null);
+        var trainer = coachHome.Body.GetProperty("trainer");
+        trainer.GetProperty("trainerId").GetString().Should().Be(w.TrainerId);
+        trainer.GetProperty("assignedMembers")[0].GetProperty("displayName").GetString().Should().Be("Pia Rao");
+        trainer.GetProperty("upcomingClasses").GetArrayLength().Should().Be(0);
+        trainer.GetProperty("timeZone").GetString().Should().Be(branchZone);
     }
 }

@@ -3,12 +3,12 @@ using Forge.Modules.Operations.Application.Inventory;
 
 namespace Forge.Modules.Operations.Infrastructure;
 
-/// <summary>SQL from operations.ts (inventory). Stock is never stored: it is the sum of movements.</summary>
+/// <summary>SQL from operations.ts (inventory) and backoffice.ts (sale price). Stock is never stored: it is the sum of movements.</summary>
 internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
 {
     private const string ListSql = """
         SELECT i.id,i.name,i.category,i.unit,i.reorder_threshold AS "reorderThreshold",i.supplier,
-          i.unit_cost_minor::float8 AS "unitCostMinor",i.currency,i.version,on_hand.qty::float8 AS "onHand",
+          i.unit_cost_minor::float8 AS "unitCostMinor",i.sale_price_minor::float8 AS "salePriceMinor",i.currency,i.version,on_hand.qty::float8 AS "onHand",
           CASE WHEN on_hand.qty<=0 THEN 'out' WHEN on_hand.qty<=i.reorder_threshold THEN 'low' ELSE 'ok' END AS status
         FROM forge.inventory_items i CROSS JOIN LATERAL (SELECT coalesce(sum(delta),0) AS qty
           FROM forge.inventory_movements WHERE item_id=i.id AND branch_id=i.branch_id) on_hand
@@ -35,7 +35,7 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
             [branchId, pattern, after?.Name, after?.Id, take],
             row => new InventoryItem(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetInt32(4), row.GetString(5),
-                (long)row.GetDouble(6), row.GetString(7), row.GetInt32(8), (long)row.GetDouble(9), row.GetString(10)),
+                (long)row.GetDouble(6), row.IsDBNull(7) ? null : (long)row.GetDouble(7), row.GetString(8), row.GetInt32(9), (long)row.GetDouble(10), row.GetString(11)),
             cancellationToken).ConfigureAwait(false);
         return [.. rows];
     }
@@ -49,11 +49,11 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
             cancellationToken);
     }
 
-    public Task<int?> LockItemAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
-        sql.QuerySingleAsync<int?>(
-            "SELECT id,reorder_threshold FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+    public Task<LockedInventoryItem?> LockItemAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            "SELECT reorder_threshold,supplier FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
             [itemId, branchId],
-            row => row.GetInt32(1),
+            row => (LockedInventoryItem?)new LockedInventoryItem(row.GetInt32(0), row.GetString(1)),
             cancellationToken);
 
     public async Task<long> StockAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
@@ -62,6 +62,16 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
             [itemId, branchId],
             row => Convert.ToInt64(row.GetValue(0), System.Globalization.CultureInfo.InvariantCulture),
             cancellationToken).ConfigureAwait(false);
+
+    public Task<SalePriceRow?> LockSalePriceAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            "SELECT id,sale_price_minor,version FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+            [itemId, branchId],
+            row => (SalePriceRow?)new SalePriceRow(row.GetString(0), row.IsDBNull(1) ? null : row.GetInt64(1), row.GetInt32(2)),
+            cancellationToken);
+
+    public Task UpdateSalePriceAsync(string itemId, long? salePriceMinor, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("UPDATE forge.inventory_items SET sale_price_minor=$2,version=version+1 WHERE id=$1", [itemId, salePriceMinor], cancellationToken);
 
     public Task InsertMovementAsync(NewInventoryMovement movement, CancellationToken cancellationToken)
     {

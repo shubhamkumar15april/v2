@@ -1,6 +1,7 @@
 // Renewals API (renewal window and follow-ups). The backend serves these from the leads module; the screens live
 // in memberships and members, which import this through @/modules/leads.
 import type { components } from "@/generated/api-schema";
+import type { PageRead } from "@/shared/api/use-screen-read";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
 export type Renewal = components["schemas"]["RenewalDto"];
@@ -21,13 +22,21 @@ export interface NewFollowUp {
 }
 
 /** Memberships ending within `window` days either side of today that have not been renewed. */
-export async function listRenewals(apiFetch: ApiFetch, query: RenewalQuery): Promise<RenewalPage> {
+function renewalQuery(query: RenewalQuery): string {
   const qs = new URLSearchParams({ window: String(query.window), limit: String(query.limit) });
   if (query.q) qs.set("q", query.q);
   if (query.cursor) qs.set("cursor", query.cursor);
-  const { data } = await apiFetch<RenewalPage>(`/api/v1/renewals?${qs.toString()}`);
+  return qs.toString();
+}
+
+export async function listRenewals(apiFetch: ApiFetch, query: RenewalQuery): Promise<RenewalPage> {
+  const { data } = await apiFetch<RenewalPage>(`/api/v1/renewals?${renewalQuery(query)}`);
   return data;
 }
+
+/** What the Renewals page opens with: the list and the members who have not visited for 14 days. */
+export type RenewalsWorkspace = PageRead<"renewals", components["schemas"]["RenewalPageDto"]>;
+export const renewalsWorkspaceUrl = (query: RenewalQuery) => `/api/v1/renewals?${renewalQuery(query)}&include=inactive`;
 
 export async function createFollowUp(apiFetch: ApiFetch, membershipId: string, input: NewFollowUp): Promise<void> {
   await apiFetch(`/api/v1/memberships/${encodeURIComponent(membershipId)}/follow-ups`, { method: "POST", body: input });

@@ -1,7 +1,7 @@
 import { expect, type Locator } from "@playwright/test";
 import { BasePage } from "./base.page";
 
-/** Settings hub: section rail, filter, integrations, UI reset; plus the Appearance section controls. */
+/** Settings hub: section bar, filter, UI reset; plus the Appearance section controls. */
 export class SettingsPage extends BasePage {
   protected readonly path = "/settings";
 
@@ -14,23 +14,15 @@ export class SettingsPage extends BasePage {
     await this.open("?section=appearance");
   }
 
+  async openFromMenu(section: string): Promise<void> {
+    const menu = this.page.getByRole("navigation", { name: "Settings menu" });
+    await menu.getByRole("link", { name: section }).click();
+  }
+
   /** The hub or one of its sections: the Settings menu and the filter are on every Settings page. */
   async expectHub(): Promise<void> {
     await expect(this.page.getByRole("navigation", { name: "Settings menu" })).toBeVisible();
     await expect(this.filter).toBeVisible();
-  }
-
-  async expectIntegrationsNotConnected(): Promise<void> {
-    await expect(this.text("Not connected")).toBeVisible();
-  }
-
-  async collapseRail(): Promise<void> {
-    await this.page.getByRole("button", { name: "Collapse settings menu" }).click();
-    await expect(this.page.getByRole("button", { name: "Expand settings menu" })).toBeVisible();
-  }
-
-  async expandRail(): Promise<void> {
-    await this.page.getByRole("button", { name: "Expand settings menu" }).click();
   }
 
   async pinFirstModule(): Promise<void> {
@@ -43,8 +35,9 @@ export class SettingsPage extends BasePage {
   }
 
   // --- Appearance --------------------------------------------------------------------------------------------
-  get colorMode(): Locator {
-    return this.page.getByLabel("Color mode", { exact: true });
+  colorMode(mode: "light" | "dark"): Locator {
+    const name = mode === "light" ? "Studio Light" : "Obsidian Dark";
+    return this.page.getByRole("group", { name: "Color mode" }).getByRole("radio", { name });
   }
 
   get transparency(): Locator {
@@ -64,7 +57,8 @@ export class SettingsPage extends BasePage {
   }
 
   async setColorMode(mode: "light" | "dark"): Promise<void> {
-    await this.colorMode.selectOption(mode);
+    // The radio itself is visually hidden: its card is what people click.
+    await this.colorMode(mode).check({ force: true });
     await expect(this.page.locator("html")).toHaveClass(mode);
   }
 

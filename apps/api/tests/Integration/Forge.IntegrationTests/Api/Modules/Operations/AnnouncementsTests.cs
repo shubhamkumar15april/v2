@@ -5,7 +5,7 @@ namespace Forge.IntegrationTests.Api.Modules.Operations;
 
 /// <summary>
 /// Announcements served by Forge.Modules.Operations: behavior restated from operations.ts (visibility by role,
-/// validation order and messages, If-Match, branch isolation, audit row in the same transaction).
+/// validation order and messages, branch isolation, audit row in the same transaction).
 /// </summary>
 [Collection(ApiCollection.Name)]
 public sealed class AnnouncementsTests(ApiDatabase database) : IAsyncLifetime
@@ -133,73 +133,14 @@ public sealed class AnnouncementsTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Update_requires_matching_if_match_and_bumps_the_version()
-    {
-        var (token, _, _) = await database.CreateSessionAsync();
-        using var created = await CreateAsync(token, new { title = "Old", body = "Body", audience = "members", publishAt = "2026-01-01T00:00:00Z", expiresAt = "2099-01-01T00:00:00Z" });
-        var id = (await ReadAsync(created)).GetProperty("id").GetString();
-
-        async Task<HttpResponseMessage> PatchAsync(string? ifMatch, string body)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/announcements/{id}").WithSessionAndCsrf(token).Json(body);
-            if (ifMatch is not null)
-            {
-                request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
-            }
-
-            return await _client.SendAsync(request);
-        }
-
-        using (var missing = await PatchAsync(null, """{"title":"New"}"""))
-        {
-            missing.StatusCode.Should().Be((HttpStatusCode)428);
-        }
-
-        using (var stale = await PatchAsync("\"7\"", """{"title":"New"}"""))
-        {
-            stale.StatusCode.Should().Be(HttpStatusCode.PreconditionFailed);
-        }
-
-        using (var updated = await PatchAsync("W/\"1\"", """{"title":"New","expiresAt":null}"""))
-        {
-            updated.StatusCode.Should().Be(HttpStatusCode.OK);
-            updated.Headers.ETag!.Tag.Should().Be("\"2\"");
-            var json = await ReadAsync(updated);
-            json.GetProperty("title").GetString().Should().Be("New");
-            json.GetProperty("version").GetInt32().Should().Be(2);
-        }
-
-        using (var early = await PatchAsync("2", """{"expiresAt":"2025-12-31T00:00:00Z"}"""))
-        {
-            early.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-            (await ReadAsync(early)).GetProperty("detail").GetString().Should().Be("expiresAt must be after publishAt.");
-        }
-
-        using (var cleared = await PatchAsync("2", """{"expiresAt":""}"""))
-        {
-            cleared.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
-
-        var item = (await ListAsync(token)).GetProperty("items").EnumerateArray().Single();
-        item.GetProperty("title").GetString().Should().Be("New");
-        item.GetProperty("body").GetString().Should().Be("Body");
-        item.GetProperty("expiresAt").ValueKind.Should().Be(JsonValueKind.Null);
-        item.GetProperty("version").GetInt32().Should().Be(3);
-    }
-
-    [Fact]
-    public async Task Announcement_from_another_branch_is_not_found()
+    public async Task Announcements_stay_in_their_branch()
     {
         var (ownerA, _, _) = await database.CreateSessionAsync();
         var (ownerB, _, _) = await database.CreateSessionAsync();
         using var created = await CreateAsync(ownerA, new { title = "A only", body = "b", audience = "members", publishAt = "2026-01-01T00:00:00Z" });
-        var id = (await ReadAsync(created)).GetProperty("id").GetString();
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
 
         (await ListAsync(ownerB)).GetProperty("items").GetArrayLength().Should().Be(0);
-        using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/announcements/{id}").WithSessionAndCsrf(ownerB).Json("""{"title":"x"}""");
-        request.Headers.TryAddWithoutValidation("If-Match", "1");
-        using var response = await _client.SendAsync(request);
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await ReadAsync(response)).GetProperty("detail").GetString().Should().Be("Announcement not found.");
+        (await ListAsync(ownerA)).GetProperty("items").GetArrayLength().Should().Be(1);
     }
 }

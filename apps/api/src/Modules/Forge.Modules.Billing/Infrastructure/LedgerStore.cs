@@ -100,11 +100,40 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             row => new InvoiceLineItem(row.GetString(0), row.GetString(1), row.GetString(2), row.GetInt32(3), row.GetInt64(4), row.GetInt64(5), Text(row, 6)),
             cancellationToken);
 
-    public Task<int> BranchPlanVersionCountAsync(string branchId, IReadOnlyList<string> planVersionIds, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<InvoicePaymentItem>> InvoicePaymentsAsync(string branchId, string invoiceId, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            SELECT p.id,p.received_at,p.method,p.external_reference,sum(pa.amount_minor)::bigint
+            FROM forge.payment_allocations pa JOIN forge.payments p ON p.id=pa.payment_id AND p.branch_id=pa.branch_id
+            WHERE pa.branch_id=$1 AND pa.invoice_id=$2
+            GROUP BY p.id,p.received_at,p.method,p.external_reference
+            ORDER BY p.received_at,p.id
+            """,
+            [branchId, invoiceId],
+            row => new InvoicePaymentItem(
+                row.GetString(0), JsTimestamp.Format(row.GetFieldValue<Instant>(1)), row.GetString(2), Text(row, 3), row.GetInt64(4)),
+            cancellationToken);
+
+    public Task<WaitingOnlinePayment?> WaitingOnlinePaymentAsync(string branchId, string invoiceId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
-            "SELECT count(*)::int FROM forge.plan_versions v JOIN forge.plans p ON p.id=v.plan_id WHERE p.branch_id=$1 AND v.id=ANY($2::text[])",
-            [branchId, planVersionIds.ToArray()],
-            row => row.GetInt32(0),
+            "SELECT id, amount_minor, expires_at FROM forge.payment_requests WHERE branch_id=$1 AND invoice_id=$2 AND status='open' AND expires_at > now()",
+            [branchId, invoiceId],
+            row => new WaitingOnlinePayment(row.GetString(0), row.GetInt64(1), JsTimestamp.Format(row.GetFieldValue<Instant>(2))),
+            cancellationToken);
+
+    public Task<InvoiceDiscount?> InvoiceDiscountAsync(string branchId, string invoiceId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync<InvoiceDiscount>(
+            """
+            SELECT (e.payload->>'listPriceMinor')::bigint,(e.payload->>'discountMinor')::bigint,e.payload->>'discountReason'
+            FROM forge.invoices i
+            JOIN forge.memberships s ON s.id=i.membership_id AND s.branch_id=i.branch_id
+            JOIN forge.membership_events e
+              ON e.event_key IN (s.id||':created:'||s.start_date::text, s.id||':renewed:'||s.start_date::text)
+            WHERE i.branch_id=$1 AND i.id=$2 AND coalesce((e.payload->>'discountMinor')::bigint,0) > 0
+            ORDER BY e.created_at LIMIT 1
+            """,
+            [branchId, invoiceId],
+            row => new InvoiceDiscount(row.IsDBNull(0) ? 0 : row.GetInt64(0), row.GetInt64(1), Text(row, 2)),
             cancellationToken);
 
     public async Task<IReadOnlyList<LockedInvoice>> LockInvoicesAsync(string branchId, IReadOnlyList<string> invoiceIds, CancellationToken cancellationToken)
@@ -178,9 +207,9 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
         await sql.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [$"payment:{branchId}:{paymentId}"], cancellationToken)
             .ConfigureAwait(false);
         var rows = await sql.QueryAsync(
-                "SELECT id,member_id,amount_minor,currency FROM forge.payments WHERE id=$1 AND branch_id=$2",
+                "SELECT id,member_id,amount_minor,currency,method,external_reference FROM forge.payments WHERE id=$1 AND branch_id=$2",
                 [paymentId, branchId],
-                row => new LockedPayment(row.GetString(0), row.GetString(1), row.GetInt64(2), row.GetString(3)),
+                row => new LockedPayment(row.GetString(0), row.GetString(1), row.GetInt64(2), row.GetString(3), row.GetString(4), Text(row, 5)),
                 cancellationToken)
             .ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
@@ -270,7 +299,7 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
     private static PaymentListItem ReadPayment(DbDataReader row) =>
         new(
             row.GetString(0), row.GetString(1), Text(row, 2), Text(row, 3), row.GetInt64(4), row.GetInt64(5), row.GetInt64(6), row.GetInt64(7),
-            row.GetString(8), row.GetString(9), JsTimestamp.Format(row.GetFieldValue<Instant>(10)), Text(row, 11), PaymentDisclaimer.Text);
+            row.GetString(8), row.GetString(9), JsTimestamp.Format(row.GetFieldValue<Instant>(10)), Text(row, 11), PaymentDisclaimer.For(row.GetString(9)));
 
     private static string? Text(DbDataReader row, int ordinal) => row.IsDBNull(ordinal) ? null : row.GetString(ordinal);
 }

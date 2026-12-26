@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Play, RefreshCw, Trash2, Upload, Video } from "lucide-react";
+import { Play, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, type ForgeStatusTone } from "@/shared/ui/status-badge";
@@ -19,7 +19,13 @@ import {
   type MediaVideo,
   type MediaVisibility,
 } from "../api/media";
-import { isMediaUnavailable, MEDIA_UNAVAILABLE_TEXT, problemText } from "../lib/media-unavailable";
+import {
+  isMediaKnownUnavailable,
+  isMediaUnavailable,
+  MEDIA_UNAVAILABLE_TEXT,
+  problemText,
+} from "../lib/media-unavailable";
+import { formatStatus } from "@/shared/lib/format";
 
 const AUTHORS = new Set(["owner", "manager", "trainer"]);
 const MANAGERS = new Set(["owner", "manager"]);
@@ -55,7 +61,18 @@ const duration = (seconds: number | null) =>
  * Exercise videos or on-demand classes: staff upload straight to Bunny Stream, everyone allowed plays a signed,
  * expiring embed. Demo mode shows placeholders and makes no network calls.
  */
-export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; title: string; emptyText?: string }) {
+export function VideoLibrary({
+  kind,
+  title,
+  emptyText,
+  settings,
+}: {
+  kind: MediaKind;
+  title: string;
+  emptyText?: string;
+  /** Shown below once the server has answered with videos: on a server without them there is nothing to set up. */
+  settings?: React.ReactNode;
+}) {
   const demo = isDemoMode();
   const { user, authenticated, apiFetch } = useSession();
   const role = user?.role ?? "";
@@ -65,7 +82,8 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
   const [loaded, setVideos] = useState<MediaVideo[]>([]);
   const demoVideos = useMemo(() => DEMO_VIDEOS.filter((video) => video.kind === kind), [kind]);
   const videos = demo ? demoVideos : loaded;
-  const [unavailable, setUnavailable] = useState(false);
+  const [unavailable, setUnavailable] = useState(!demo && isMediaKnownUnavailable());
+  const [supported, setSupported] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [player, setPlayer] = useState<{ id: string; url: string | null } | null>(null);
   const [uploadTitle, setUploadTitle] = useState("");
@@ -75,7 +93,11 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
 
   const showLoadError = useCallback((error: unknown) => {
     if (isMediaUnavailable(error)) setUnavailable(true);
-    else setMessage(problemText(error, "Could not load videos."));
+    else {
+      // Videos exist on this server but could not be listed: the settings may be what needs fixing.
+      setSupported(true);
+      setMessage(problemText(error, "Could not load videos."));
+    }
   }, []);
 
   const reload = useCallback(
@@ -84,11 +106,13 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
   );
 
   useEffect(() => {
-    if (demo || !authenticated) return;
+    if (demo || !authenticated || isMediaKnownUnavailable()) return;
     let active = true;
     listMediaVideos(apiFetch, kind).then(
       (items) => {
-        if (active) setVideos(items);
+        if (!active) return;
+        setVideos(items);
+        setSupported(true);
       },
       (error: unknown) => {
         if (active) showLoadError(error);
@@ -163,19 +187,15 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
   if (unavailable) {
     return (
       <Card className="space-y-2">
-        <CardTitle className="flex items-center gap-2">
-          <Video className="h-4 w-4" aria-hidden /> {title}
-        </CardTitle>
+        <CardTitle>{title}</CardTitle>
         <p className="text-xs text-[var(--color-text-secondary)]">{MEDIA_UNAVAILABLE_TEXT}</p>
       </Card>
     );
   }
 
-  return (
+  const library = (
     <Card className="space-y-4">
-      <CardTitle className="flex items-center gap-2">
-        <Video className="h-4 w-4" aria-hidden /> {title}
-      </CardTitle>
+      <CardTitle>{title}</CardTitle>
 
       {player ? (
         <div className="overflow-hidden rounded-xl border border-[var(--color-border)]">
@@ -212,7 +232,7 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <StatusBadge tone={STATUS_TONE[video.status] ?? "neutral"} label={video.status} />
+                <StatusBadge tone={STATUS_TONE[video.status] ?? "neutral"} label={formatStatus(video.status)} />
                 <Button
                   size="sm"
                   variant="secondary"
@@ -243,20 +263,20 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
       )}
 
       {canUpload ? (
-        <form className="grid gap-2 sm:grid-cols-[1fr_auto_auto_auto]" onSubmit={(event) => void upload(event)}>
+        <form className="grid gap-2 @xl:grid-cols-[1fr_auto_auto_auto]" onSubmit={(event) => void upload(event)}>
           <input
             aria-label="Video title"
             value={uploadTitle}
             maxLength={160}
             onChange={(e) => setUploadTitle(e.target.value)}
             placeholder={kind === "class" ? "Class title" : "Exercise title"}
-            className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 text-sm"
+            className="field field-sm"
           />
           <select
             aria-label="Who can watch"
             value={visibility}
             onChange={(e) => setVisibility(e.target.value as MediaVisibility)}
-            className="min-h-10 rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-2 text-sm"
+            className="field field-sm"
           >
             <option value="staff">Staff only</option>
             <option value="members">Members</option>
@@ -281,5 +301,11 @@ export function VideoLibrary({ kind, title, emptyText }: { kind: MediaKind; titl
         </p>
       ) : null}
     </Card>
+  );
+  return (
+    <>
+      {library}
+      {supported ? settings : null}
+    </>
   );
 }

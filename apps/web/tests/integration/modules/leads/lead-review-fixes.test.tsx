@@ -2,7 +2,7 @@
 // Round 14 hands-on review fixes in server mode: Save lead confirms on the pipeline, and owner alerts are no
 // longer re-read on every navigation.
 import React from "react";
-import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const pushMock = vi.fn();
@@ -20,6 +20,15 @@ type Init = { method?: string; body?: unknown; ifMatch?: string | number };
 const calls: (Call & { ifMatch?: string | number })[] = [];
 let leadEmail: string | null = null;
 let leadVersion = 3;
+let enrollFails = false;
+let foundLeads: object[] = [];
+let foundMembers: object[] = [];
+const plan = {
+  id: "pl_1",
+  name: "Monthly",
+  active: true,
+  versions: [{ id: "pv_1", durationDays: 30, priceMinor: 150000, currency: "INR" }],
+};
 const apiFetch = vi.fn(async (path: string, init?: Init) => {
   calls.push({ path, method: init?.method ?? "GET", body: init?.body, ifMatch: init?.ifMatch });
   if (path === "/api/v1/leads" && init?.method === "POST") return { data: { id: "lead_77" } };
@@ -28,6 +37,19 @@ const apiFetch = vi.fn(async (path: string, init?: Init) => {
     leadVersion += 1;
     return { data: {} };
   }
+  if (path.startsWith("/api/v1/plans")) return { data: { items: [plan] } };
+  if (path.startsWith("/api/v1/trainers")) return { data: { items: [] } };
+  if (path === "/api/v1/enrollments") {
+    if (enrollFails) throw new Error("offline");
+    return {
+      data: {
+        member: { id: "mem_5", memberCode: "M-000005" },
+        membership: { id: "ms_1", startDate: "2026-12-22", endDate: "2027-01-20" },
+        invoice: { id: "inv_1", number: "INV-1", totalMinor: 150000, currency: "INR" },
+      },
+    };
+  }
+  if (path === "/api/v1/payments") return { data: { payment: { id: "pay_1" } } };
   if (path === "/api/v1/leads/lead_9/convert") return { data: { memberId: "mem_5", linkedExisting: false } };
   if (path === "/api/v1/leads/lead_9") {
     return {
@@ -46,8 +68,8 @@ const apiFetch = vi.fn(async (path: string, init?: Init) => {
       },
     };
   }
-  if (path.startsWith("/api/v1/leads")) return { data: { items: [], nextCursor: null, funnel: {} } };
-  if (path.startsWith("/api/v1/members")) return { data: { items: [], nextCursor: null } };
+  if (path.startsWith("/api/v1/leads")) return { data: { items: foundLeads, nextCursor: null, funnel: {} } };
+  if (path.startsWith("/api/v1/members")) return { data: { items: foundMembers, nextCursor: null } };
   if (path === "/api/v1/alerts") {
     return {
       data: {
@@ -69,6 +91,10 @@ vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
     authenticated: true,
     user: { id: "u_1", role: "owner", displayName: "Owner" },
     branchId: "br_1",
+    branchCurrency: "INR",
+    branchTimeZone: "Asia/Kolkata",
+    branchClosed: false,
+    branchesStatus: "ready",
     branches: [{ id: "br_1", name: "Main", isCurrent: true, timeZone: "Asia/Kolkata" }],
     apiFetch,
   }),
@@ -92,7 +118,8 @@ vi.mock("@/shared/customization/preferences", async (importOriginal) => {
 
 import LeadsScreen from "@/modules/leads/screens/leads-screen";
 import LeadDetailScreen from "@/modules/leads/screens/lead-detail-screen";
-import { MemberAddWorkspace } from "@/modules/members/components/member-add-workspace";
+import LeadNewScreen from "@/modules/leads/screens/lead-new-screen";
+import EnrollPayScreen from "@/modules/members/screens/join/enroll-pay-flow";
 import { useOwnerAlerts } from "@/shared/layout/use-owner-alerts";
 import { DemoStoreProvider } from "@/demo/demo-store";
 
@@ -116,6 +143,9 @@ describe("review fixes (server mode)", () => {
     pathname = "/leads";
     leadEmail = null;
     leadVersion = 3;
+    enrollFails = false;
+    foundLeads = [];
+    foundMembers = [];
   });
 
   afterEach(() => {
@@ -123,62 +153,143 @@ describe("review fixes (server mode)", () => {
     process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
   });
 
-  it("Save lead goes to the pipeline with the new lead's id, not its name", async () => {
-    render(<MemberAddWorkspace initialKind="lead" />, { wrapper });
+  const fillEnquiry = () => {
     fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: "Kiran" } });
     fireEvent.change(screen.getByLabelText(/^Last name/), { target: { value: "Rao" } });
     fireEvent.change(screen.getByLabelText(/^Mobile number/), { target: { value: "+919812300099" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save lead" }));
+  };
+
+  it("Save enquiry goes to the pipeline with the new lead's id, not its name", async () => {
+    render(<LeadNewScreen />, { wrapper });
+    // Only the quick note is asked for; the rest waits behind Add.
+    expect(screen.getByLabelText("Fitness goal")).toBeVisible();
+    expect(screen.getByLabelText("Email")).not.toBeVisible();
+    expect(screen.getByLabelText("Email")).not.toBeRequired();
+    fireEvent.click(screen.getByRole("button", { name: "Add Email and personal details" }));
+    expect(screen.getByLabelText("Email")).toBeVisible();
+    fillEnquiry();
+    fireEvent.click(screen.getByRole("button", { name: "Save enquiry" }));
     await flush();
 
-    expect(calls.some((c) => c.path === "/api/v1/leads" && c.method === "POST")).toBe(true);
+    expect(calls.find((c) => c.path === "/api/v1/leads" && c.method === "POST")?.body).toEqual({
+      firstName: "Kiran",
+      lastName: "Rao",
+      phone: "+919812300099",
+      email: null,
+      source: "walk_in",
+      followUpOn: null,
+    });
     expect(pushMock).toHaveBeenCalledWith("/leads?created=lead_77");
   });
 
-  it("the pipeline confirms a saved lead and links to it, under Members › Leads", async () => {
+  it("Save and enroll saves the enquiry and carries on to Enroll and pay with that lead", async () => {
+    render(<LeadNewScreen />, { wrapper });
+    fillEnquiry();
+    fireEvent.click(screen.getByRole("button", { name: "Save and enroll" }));
+    await flush();
+    expect(pushMock).toHaveBeenCalledWith("/members/new?leadId=lead_77");
+  });
+
+  it("the pipeline confirms a saved lead and links to it, one step below Members", async () => {
     searchParams = new URLSearchParams("created=lead_77");
     render(<LeadsScreen />, { wrapper });
     await flush();
 
-    expect(screen.getByRole("status")).toHaveTextContent("Lead saved.");
+    expect(screen.getByRole("status")).toHaveTextContent("Enquiry saved.");
     expect(screen.getByRole("link", { name: "Open lead" })).toHaveAttribute("href", "/leads/view?id=lead_77");
-    const crumbs = screen.getByRole("navigation", { name: /breadcrumb/i });
-    expect(crumbs).toHaveTextContent("Members");
-    expect(crumbs).toHaveTextContent("Leads");
+    expect(screen.getByRole("heading", { level: 1, name: "Leads" })).toBeInTheDocument();
+    const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
+    expect(within(crumbs).getByRole("link", { name: "Back to Members" })).toHaveAttribute("href", "/members");
   });
 
   it("shows no saved notice on a plain visit", async () => {
     render(<LeadsScreen />, { wrapper });
     await flush();
-    expect(screen.queryByText("Lead saved.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Enquiry saved/)).not.toBeInTheDocument();
   });
 
-  it("asks for an email before converting a lead without one, saves it to the lead, then converts", async () => {
+  it("the lead page hands over to Enroll and pay without converting anything itself", async () => {
     searchParams = new URLSearchParams("id=lead_9");
     pathname = "/leads/view";
     render(<LeadDetailScreen />, { wrapper });
     await flush();
-
-    fireEvent.click(screen.getByRole("button", { name: "Convert & enroll" }));
-    await flush();
-    expect(screen.getByRole("alert")).toHaveTextContent("Add the member's email to convert this lead.");
-    expect(calls.some((c) => c.path.endsWith("/convert"))).toBe(false);
-
-    fireEvent.change(screen.getByLabelText(/^Member email/), { target: { value: "kabir@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Convert & enroll" }));
-    await flush();
-    await flush();
-
-    const patch = calls.find((c) => c.method === "PATCH");
-    expect(patch).toMatchObject({ path: "/api/v1/leads/lead_9", ifMatch: 3, body: { email: "kabir@example.com" } });
-    const order = calls.map((c) => `${c.method} ${c.path}`);
-    expect(order.indexOf("PATCH /api/v1/leads/lead_9")).toBeLessThan(
-      order.indexOf("POST /api/v1/leads/lead_9/convert"),
-    );
-    expect(pushMock).toHaveBeenCalledWith("/members/new?memberId=mem_5&leadId=lead_9");
+    expect(screen.getByRole("link", { name: "Enroll and pay" })).toHaveAttribute("href", "/members/new?leadId=lead_9");
+    expect(calls.every((c) => c.method === "GET")).toBe(true);
   });
 
-  it("reads owner alerts once, not again on navigation, and again on refresh or window focus", async () => {
+  /** Opens Enroll and pay on the lead, adds the email it lacks and goes to Payment. */
+  const enrollLeadToPayment = async () => {
+    searchParams = new URLSearchParams("leadId=lead_9");
+    pathname = "/members/new";
+    render(<EnrollPayScreen />, { wrapper });
+    await flush();
+    expect(screen.getByText("Enquiry").nextElementSibling).toHaveTextContent("Kabir Rao");
+    fireEvent.submit(screen.getByRole("button", { name: "Continue to Plan" }).closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent("Add the member's email.");
+    fireEvent.change(screen.getByLabelText(/^Member email/), { target: { value: "kabir@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
+    await flush();
+    fireEvent.change(screen.getByLabelText(/^Start date/), { target: { value: "2026-12-22" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Payment" }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Paid another way/ }));
+    fireEvent.change(screen.getByLabelText("How was it paid?"), { target: { value: "cash" } });
+  };
+  it("finds members and open enquiries with one search, leaving out enquiries that joined", async () => {
+    const lead = { id: "lead_9", firstName: "Kabir", lastName: "Rao", phone: "+919812300015", convertedMemberId: null };
+    foundLeads = [lead, { ...lead, id: "lead_8", firstName: "Joined", convertedMemberId: "mem_8" }];
+    foundMembers = [
+      { id: "mem_8", displayName: "Joined Rao", memberCode: "M-000008", phone: null, accessStatus: "active" },
+    ];
+    pathname = "/members/new";
+    render(<EnrollPayScreen />, { wrapper });
+    await flush();
+    const searches = () => calls.filter((c) => /[?&]q=/.test(c.path)).map((c) => c.path.split("?")[0]);
+    expect(searches()).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Search name or mobile number"), { target: { value: "rao" } });
+    const list = await screen.findByRole("list", { name: "People found" });
+    expect(searches()).toEqual(["/api/v1/members", "/api/v1/leads"]);
+    expect(
+      within(list)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([expect.stringContaining("Joined Rao"), expect.stringContaining("Kabir Rao")]);
+    fireEvent.click(within(list).getByRole("button", { name: /Kabir Rao.*Enquiry/ }));
+    expect(await screen.findByLabelText(/^Member email/)).toBeInTheDocument();
+  });
+  const writes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
+
+  it("enrolls a lead: nothing is written before Save, then email, conversion, plan and payment in order", async () => {
+    await enrollLeadToPayment();
+    expect(writes()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: /^Save and collect/ }));
+    expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
+    expect(writes()).toEqual([
+      "PATCH /api/v1/leads/lead_9",
+      "POST /api/v1/leads/lead_9/convert",
+      "POST /api/v1/enrollments",
+      "POST /api/v1/payments",
+    ]);
+    expect(calls.find((c) => c.method === "PATCH")).toMatchObject({ ifMatch: 3, body: { email: "kabir@example.com" } });
+    expect(calls.find((c) => c.path === "/api/v1/enrollments")?.body).toMatchObject({
+      memberId: "mem_5",
+      member: null,
+      planVersionId: "pv_1",
+    });
+  });
+
+  it("says the lead is a member when only the plan failed, and saves the plan on the next try", async () => {
+    await enrollLeadToPayment();
+    enrollFails = true;
+    fireEvent.click(screen.getByRole("button", { name: /^Save and collect/ }));
+    expect(await screen.findByText(/Kabir Rao is now a member, but the plan was not saved/)).toBeInTheDocument();
+    enrollFails = false;
+    fireEvent.click(screen.getByRole("button", { name: /^Save and collect/ }));
+    expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
+    // The email is not sent twice.
+    expect(writes().filter((w) => w.startsWith("PATCH"))).toHaveLength(1);
+  });
+
+  it("reads owner alerts once, not again on navigation, and again only on refresh", async () => {
     const alertReads = () => calls.filter((c) => c.path === "/api/v1/alerts").length;
     const { result, rerender } = renderHook(() => useOwnerAlerts(), { wrapper });
     await flush();
@@ -198,6 +309,7 @@ describe("review fixes (server mode)", () => {
       window.dispatchEvent(new Event("focus"));
     });
     await flush();
-    expect(alertReads()).toBe(3);
+    // Coming back to the window does not read what is under five minutes old (use-owner-alerts.test.tsx).
+    expect(alertReads()).toBe(2);
   });
 });

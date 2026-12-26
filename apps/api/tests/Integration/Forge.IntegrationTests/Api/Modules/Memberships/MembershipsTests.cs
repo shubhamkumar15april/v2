@@ -25,10 +25,13 @@ public sealed class MembershipsTests(ApiDatabase database) : IAsyncLifetime
         await _factory.DisposeAsync();
     }
 
+    private Task<(HttpStatusCode Status, JsonElement Body, HttpResponseMessage Response)> PatchAsync(string path, string token, string json) =>
+        PostAsync(path, token, json, method: HttpMethod.Patch);
+
     private async Task<(HttpStatusCode Status, JsonElement Body, HttpResponseMessage Response)> PostAsync(
-        string path, string token, string json, string? idempotencyKey = null)
+        string path, string token, string json, string? idempotencyKey = null, HttpMethod? method = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, path);
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Post, path);
         request.WithSessionAndCsrf(token).Json(json);
         if (idempotencyKey is not null)
         {
@@ -135,6 +138,18 @@ public sealed class MembershipsTests(ApiDatabase database) : IAsyncLifetime
         (await database.ScalarAsync<string>(
                 "SELECT payload->>'discountReason' FROM forge.membership_events WHERE membership_id=@m AND type='created'", null, ("m", membershipId)))
             .Should().Be("Corporate");
+
+        // The invoice shows the discount from the membership event (the line already carries the charged price).
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/invoices/{created.Body.GetProperty("invoice").GetProperty("id").GetString()}");
+        request.WithSession(owner);
+        using var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var invoice = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var discount = invoice.GetProperty("discount");
+        discount.GetProperty("listPriceMinor").GetInt64().Should().Be(150000);
+        discount.GetProperty("discountMinor").GetInt64().Should().Be(50000);
+        discount.GetProperty("reason").GetString().Should().Be("Corporate");
+        invoice.GetProperty("totalMinor").GetInt64().Should().Be(100000);
     }
 
     [Fact]
@@ -181,48 +196,64 @@ public sealed class MembershipsTests(ApiDatabase database) : IAsyncLifetime
                 Guid.NewGuid().ToString("N"))).Body
             .GetProperty("membership").GetProperty("id").GetString()!;
 
-        var tooLong = await PostAsync($"/api/v1/memberships/{id}/freeze", owner, $$"""{"startDate":"{{today}}","plannedResumeDate":"{{Day(25)}}","reason":"trip"}""");
+        foreach (var unclear in new[] { "{}", """{"freeze":null,"autoRenew":true}""" })
+        {
+            Detail((await PatchAsync($"/api/v1/memberships/{id}", owner, unclear)).Body).Should().Be("Send either freeze or autoRenew.");
+        }
+
+        var tooLong = await PatchAsync($"/api/v1/memberships/{id}", owner, $$"""{"freeze":{"startDate":"{{today}}","plannedResumeDate":"{{Day(25)}}","reason":"trip"} }""");
         Code(tooLong.Body).Should().Be("freeze-limit-exceeded");
         Detail(tooLong.Body).Should().Be("Maximum freeze length is 20 days.");
-        Detail((await PostAsync($"/api/v1/memberships/{id}/freeze", owner, $$"""{"startDate":"{{Day(-1)}}","plannedResumeDate":"{{Day(5)}}","reason":"trip"}""")).Body)
+        Detail((await PatchAsync($"/api/v1/memberships/{id}", owner, $$"""{"freeze":{"startDate":"{{Day(-1)}}","plannedResumeDate":"{{Day(5)}}","reason":"trip"} }""")).Body)
             .Should().Be("Invalid freeze date range.");
 
-        var scheduled = await PostAsync($"/api/v1/memberships/{id}/freeze", owner, $$"""{"startDate":"{{Day(3)}}","plannedResumeDate":"{{Day(10)}}","reason":"trip"}""");
-        scheduled.Status.Should().Be(HttpStatusCode.Created);
-        scheduled.Body.GetProperty("status").GetString().Should().Be("scheduled");
-        scheduled.Body.GetProperty("remainingDays").GetInt32().Should().Be(0);
-        var freezeId = scheduled.Body.GetProperty("id").GetString()!;
-        Code((await PostAsync($"/api/v1/memberships/{id}/freeze", owner, $$"""{"startDate":"{{Day(4)}}","plannedResumeDate":"{{Day(8)}}","reason":"x"}""")).Body)
+        var scheduled = await PatchAsync($"/api/v1/memberships/{id}", owner, $$"""{"freeze":{"startDate":"{{Day(3)}}","plannedResumeDate":"{{Day(10)}}","reason":"trip"} }""");
+        scheduled.Status.Should().Be(HttpStatusCode.OK);
+        scheduled.Body.GetProperty("status").GetString().Should().Be("active", "a future freeze leaves the membership running");
+        var planned = scheduled.Body.GetProperty("freeze");
+        planned.GetProperty("status").GetString().Should().Be("scheduled");
+        planned.GetProperty("remainingDays").GetInt32().Should().Be(0);
+        planned.GetProperty("resumedOn").ValueKind.Should().Be(JsonValueKind.Null);
+        var freezeId = planned.GetProperty("id").GetString()!;
+        Code((await PatchAsync($"/api/v1/memberships/{id}", owner, $$"""{"freeze":{"startDate":"{{Day(4)}}","plannedResumeDate":"{{Day(8)}}","reason":"x"} }""")).Body)
             .Should().Be("freeze-conflict");
-        var cancelled = await PostAsync($"/api/v1/memberships/{id}/freezes/{freezeId}/cancel", owner, "{}");
-        cancelled.Body.GetProperty("status").GetString().Should().Be("cancelled");
-        Detail((await PostAsync($"/api/v1/memberships/{id}/freezes/{freezeId}/cancel", owner, "{}")).Body).Should().Be("Only scheduled freezes can be cancelled.");
+        await database.ExecuteAsync("UPDATE forge.freezes SET status='cancelled' WHERE id=@f", ("f", freezeId));
 
-        var frozen = await PostAsync($"/api/v1/memberships/{id}/freeze", owner, $$"""{"startDate":"{{today}}","plannedResumeDate":"{{Day(5)}}","reason":"injury"}""");
-        frozen.Body.GetProperty("status").GetString().Should().Be("active");
-        frozen.Body.GetProperty("remainingDays").GetInt32().Should().Be(30);
+        var frozen = await PatchAsync($"/api/v1/memberships/{id}", owner, $$"""{"freeze":{"startDate":"{{today}}","plannedResumeDate":"{{Day(5)}}","reason":"injury"} }""");
+        frozen.Body.GetProperty("status").GetString().Should().Be("frozen");
+        frozen.Body.GetProperty("freeze").GetProperty("status").GetString().Should().Be("active");
+        frozen.Body.GetProperty("freeze").GetProperty("remainingDays").GetInt32().Should().Be(30);
         (await database.ScalarAsync<string>("SELECT status FROM forge.memberships WHERE id=@m", null, ("m", id))).Should().Be("frozen");
 
-        var resumed = await PostAsync($"/api/v1/memberships/{id}/resume", owner, "{}");
+        var resumed = await PatchAsync($"/api/v1/memberships/{id}", owner, """{"freeze":null}""");
         resumed.Status.Should().Be(HttpStatusCode.OK);
-        resumed.Body.GetProperty("membership").GetProperty("endDate").GetString().Should().Be(Day(29));
+        resumed.Body.GetProperty("status").GetString().Should().Be("active");
+        resumed.Body.GetProperty("endDate").GetString().Should().Be(Day(29));
+        resumed.Body.GetProperty("freeze").GetProperty("plannedResumeDate").GetString().Should().Be(Day(5));
+        resumed.Body.GetProperty("freeze").GetProperty("newEndDate").GetString().Should().Be(Day(29));
         resumed.Body.GetProperty("freeze").GetProperty("resumedOn").GetString().Should().Be(today);
         (await database.ScalarAsync<string>(
             "SELECT payload->>'newEndDate' FROM forge.membership_events WHERE membership_id=@m AND type='resumed'", null, ("m", id)))
             .Should().Be(Day(29));
-        Detail((await PostAsync($"/api/v1/memberships/{id}/resume", owner, "{}")).Body).Should().Be("Membership does not have an active freeze to resume.");
+        Detail((await PatchAsync($"/api/v1/memberships/{id}", owner, """{"freeze":null}""")).Body).Should().Be("Membership does not have an active freeze to resume.");
 
         var (desk, _, _) = await database.CreateSessionAsync("reception");
         (await PostAsync($"/api/v1/memberships/{id}/cancel", desk, "{}")).Status.Should().Be(HttpStatusCode.Forbidden);
-        Detail((await PostAsync($"/api/v1/memberships/{id}/cancel", owner, $$"""{"effectiveDate":"{{Day(-400)}}"}""")).Body)
+        Detail((await PostAsync($"/api/v1/memberships/{id}/cancel", owner, """{"reason":"  "}""")).Body)
+            .Should().Be("reason is required and must be at most 300 characters.");
+        Detail((await PostAsync($"/api/v1/memberships/{id}/cancel", owner, $$"""{"effectiveDate":"{{Day(-400)}}","reason":"Moving"}""")).Body)
             .Should().Be("effectiveDate cannot be backdated before the membership start date.");
-        var later = await PostAsync($"/api/v1/memberships/{id}/cancel", owner, $$"""{"effectiveDate":"{{Day(10)}}"}""");
+        var later = await PostAsync($"/api/v1/memberships/{id}/cancel", owner, $$"""{"effectiveDate":"{{Day(10)}}","reason":"Moving cities"}""");
         later.Body.GetProperty("status").GetString().Should().Be("active");
         later.Body.GetProperty("cancelEffectiveDate").GetString().Should().Be(Day(10));
-        var now = await PostAsync($"/api/v1/memberships/{id}/cancel", owner, "{}");
+        var now = await PostAsync($"/api/v1/memberships/{id}/cancel", owner, """{"reason":" Medical "}""");
         now.Body.GetProperty("status").GetString().Should().Be("cancelled");
         now.Body.GetProperty("endDate").GetString().Should().Be(today);
         now.Body.GetProperty("cancelEffectiveDate").GetString().Should().Be(Day(10));
-        Detail((await PostAsync($"/api/v1/memberships/{id}/cancel", owner, "{}")).Body).Should().Be("Membership is already terminal.");
+        Detail((await PostAsync($"/api/v1/memberships/{id}/cancel", owner, """{"reason":"Again"}""")).Body).Should().Be("Membership is already terminal.");
+        (await database.ScalarAsync<string>(
+            "SELECT string_agg(metadata->>'reason', ',' ORDER BY occurred_at) FROM forge.audit_events WHERE entity_id=@m AND action='membership.cancel'",
+            null,
+            ("m", id))).Should().Be("Moving cities,Medical");
     }
 }

@@ -1,11 +1,13 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Button, Card, CardTitle, Notice, StatusBadge, fieldClass, type ForgeStatusTone } from "@/shared/ui";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { formatDateTime } from "@/shared/lib/format";
+import { formatDateTime, formatStatus } from "@/shared/lib/format";
 import { MemberCombobox } from "@/modules/members";
 import { createComplaint, listComplaints, updateComplaint, type Complaint } from "../api/desk";
 
@@ -22,10 +24,14 @@ const label = (value: string) => value.replace("_", " ");
 /** WF-48: log, work and close member complaints. Closing is management only. */
 export default function ComplaintsScreen() {
   const demo = isDemoMode();
-  const { authenticated, apiFetch, user } = useSession();
+  const { apiFetch, user } = useSession();
   const management = user?.role === "owner" || user?.role === "manager";
   const [status, setStatus] = useState("");
-  const [items, setItems] = useState<Complaint[]>([]);
+  const complaints = useApiPages(
+    `complaints/${status}`,
+    (api, cursor) => listComplaints(api, { status, cursor }),
+    "Failed to load complaints.",
+  );
   const [memberId, setMemberId] = useState("");
   const [category, setCategory] = useState<string>("facility");
   const [priority, setPriority] = useState<string>("normal");
@@ -35,31 +41,13 @@ export default function ComplaintsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Bumped after every write so the effect below reads again.
-  const [reload, setReload] = useState(0);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void listComplaints(apiFetch, status || undefined)
-      .then((value) => {
-        if (active) setItems(value);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load complaints.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, status, reload]);
-
   const run = async (action: () => Promise<unknown>, done: string) => {
     setError(null);
     setFeedback(null);
     try {
       await action();
       setFeedback(done);
-      setReload((n) => n + 1);
+      await complaints.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "The change was not saved.");
     }
@@ -103,7 +91,7 @@ export default function ComplaintsScreen() {
       <PageHeader title="Complaints" subtitle="Member complaints and their resolution" />
       <Notice tone="error">{error}</Notice>
       <Notice tone="success">{feedback}</Notice>
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle className="mb-3">Log a complaint</CardTitle>
           <form onSubmit={submit} className="space-y-3">
@@ -114,7 +102,7 @@ export default function ComplaintsScreen() {
                 <select className={fieldClass} value={category} onChange={(e) => setCategory(e.target.value)}>
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {formatStatus(c)}
                     </option>
                   ))}
                 </select>
@@ -124,7 +112,7 @@ export default function ComplaintsScreen() {
                 <select className={fieldClass} value={priority} onChange={(e) => setPriority(e.target.value)}>
                   {PRIORITIES.map((p) => (
                     <option key={p} value={p}>
-                      {p}
+                      {formatStatus(p)}
                     </option>
                   ))}
                 </select>
@@ -154,12 +142,12 @@ export default function ComplaintsScreen() {
             <Button type="submit">Log complaint</Button>
           </form>
         </Card>
-        <Card className="lg:col-span-2">
+        <Card className="@3xl:col-span-2">
           <div className="mb-3 flex items-center justify-between gap-3">
             <CardTitle>Complaints</CardTitle>
             <select
               aria-label="Filter by status"
-              className="min-h-11 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-sm"
+              className="field bg-transparent"
               value={status}
               onChange={(e) => setStatus(e.target.value)}
             >
@@ -171,59 +159,64 @@ export default function ComplaintsScreen() {
               ))}
             </select>
           </div>
-          {items.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">No complaints.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--color-border)]">
-              {items.map((c) => (
-                <li key={c.id} className="space-y-2 py-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge tone={TONES[c.status] ?? "neutral"} label={label(c.status)} />
-                    <span className="font-medium">{c.subject}</span>
-                    <span className="text-xs text-[var(--color-text-secondary)]">
-                      {c.category} · {c.priority} ·{" "}
-                      {c.memberName ? `${c.memberName}${c.memberCode ? ` (${c.memberCode})` : ""}` : "No member"} ·{" "}
-                      {formatDateTime(c.createdAt)}
-                    </span>
-                  </div>
-                  <p className="text-sm whitespace-pre-wrap">{c.details}</p>
-                  {c.resolution ? <p className="text-sm">Resolution: {c.resolution}</p> : null}
-                  {c.status !== "closed" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      {c.status === "open" ? (
-                        <Button size="sm" variant="secondary" onClick={() => void move(c, "in_progress")}>
-                          Start
-                        </Button>
+          <ReadSection read={complaints} label="complaints">
+            {({ items }) =>
+              items.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">No complaints.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--color-border)]">
+                  {items.map((c) => (
+                    <li key={c.id} className="space-y-2 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusBadge tone={TONES[c.status] ?? "neutral"} label={label(c.status)} />
+                        <span className="font-medium">{c.subject}</span>
+                        <span className="text-xs text-[var(--color-text-secondary)]">
+                          {formatStatus(c.category)} · {formatStatus(c.priority)} priority ·{" "}
+                          {c.memberName ? `${c.memberName}${c.memberCode ? ` (${c.memberCode})` : ""}` : "No member"} ·{" "}
+                          {formatDateTime(c.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-sm whitespace-pre-wrap">{c.details}</p>
+                      {c.resolution ? <p className="text-sm">Resolution: {c.resolution}</p> : null}
+                      {c.status !== "closed" ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {c.status === "open" ? (
+                            <Button size="sm" variant="secondary" onClick={() => void move(c, "in_progress")}>
+                              Start
+                            </Button>
+                          ) : null}
+                          {c.status !== "resolved" ? (
+                            <>
+                              <input
+                                aria-label={`Resolution for ${c.subject}`}
+                                placeholder="Resolution"
+                                className="field flex-1 bg-transparent"
+                                value={resolution[c.id] ?? ""}
+                                onChange={(e) => setResolution((r) => ({ ...r, [c.id]: e.target.value }))}
+                              />
+                              <Button size="sm" variant="secondary" onClick={() => void move(c, "resolved")}>
+                                Resolve
+                              </Button>
+                            </>
+                          ) : (
+                            <Button size="sm" variant="secondary" onClick={() => void move(c, "in_progress")}>
+                              Reopen
+                            </Button>
+                          )}
+                          {management ? (
+                            <Button size="sm" variant="ghost" onClick={() => void move(c, "closed")}>
+                              Close
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : null}
-                      {c.status !== "resolved" ? (
-                        <>
-                          <input
-                            aria-label={`Resolution for ${c.subject}`}
-                            placeholder="Resolution"
-                            className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-sm"
-                            value={resolution[c.id] ?? ""}
-                            onChange={(e) => setResolution((r) => ({ ...r, [c.id]: e.target.value }))}
-                          />
-                          <Button size="sm" onClick={() => void move(c, "resolved")}>
-                            Resolve
-                          </Button>
-                        </>
-                      ) : (
-                        <Button size="sm" variant="secondary" onClick={() => void move(c, "in_progress")}>
-                          Reopen
-                        </Button>
-                      )}
-                      {management ? (
-                        <Button size="sm" variant="ghost" onClick={() => void move(c, "closed")}>
-                          Close
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </ReadSection>
+          <LoadMore read={complaints} label="Load more complaints" className="mt-3" />
         </Card>
       </div>
     </div>

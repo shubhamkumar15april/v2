@@ -11,8 +11,10 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
 import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
 import { createExpense, listExpenses, voidExpense, type Expense } from "../api/expenses";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
 
 export default function ExpensesScreen() {
   const demo = isDemoMode();
@@ -29,7 +31,8 @@ export default function ExpensesScreen() {
   const [netTotalMinor, setNetTotalMinor] = useState(0);
   const [category, setCategory] = useState("Utilities");
   const [amountMajor, setAmountMajor] = useState("500");
-  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const branchToday = useBranchToday();
+  const [expenseDate, setExpenseDate] = useState(branchToday);
   const [supplier, setSupplier] = useState("");
   const [reference, setReference] = useState("");
   const [voidTarget, setVoidTarget] = useState<Expense | null>(null);
@@ -95,7 +98,7 @@ export default function ExpensesScreen() {
     try {
       await createExpense(apiFetch, {
         category,
-        amountMinor: Math.round(Number(amountMajor) * 100),
+        amountMinor: majorToMinor(amountMajor),
         expenseDate: expenseDate || null,
         supplier: supplier.trim(),
         reference: reference.trim() || null,
@@ -156,7 +159,7 @@ export default function ExpensesScreen() {
   const showDate = !expView.hiddenColumns.includes("date");
   const showAmount = !expView.hiddenColumns.includes("amount");
   const showAction = !expView.hiddenColumns.includes("action");
-  const cellPad = expView.density === "compact" ? "py-1.5" : "py-2.5";
+  const cellPad = expView.density === "compact" ? "py-1.5" : "";
 
   return (
     <div className="space-y-6">
@@ -199,7 +202,7 @@ export default function ExpensesScreen() {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle className="mb-3">Record expense</CardTitle>
           <form onSubmit={handleCreate} className="space-y-3">
@@ -211,7 +214,7 @@ export default function ExpensesScreen() {
                 id="exp-cat"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               >
                 <option value="Utilities">Utilities</option>
                 <option value="Rent">Rent</option>
@@ -227,12 +230,12 @@ export default function ExpensesScreen() {
               <input
                 id="exp-amt"
                 type="number"
-                min="0.01"
-                step="0.01"
+                min={minorUnitStep(currency)}
+                step={minorUnitStep(currency)}
                 required
                 value={amountMajor}
                 onChange={(e) => setAmountMajor(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -244,7 +247,7 @@ export default function ExpensesScreen() {
                 type="date"
                 value={expenseDate}
                 onChange={(e) => setExpenseDate(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -257,7 +260,7 @@ export default function ExpensesScreen() {
                 required
                 value={supplier}
                 onChange={(e) => setSupplier(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -268,16 +271,14 @@ export default function ExpensesScreen() {
                 id="exp-ref"
                 value={reference}
                 onChange={(e) => setReference(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
-            <Button type="submit" className="w-full">
-              Record expense
-            </Button>
+            <Button type="submit">Record expense</Button>
           </form>
         </Card>
 
-        <Card className="lg:col-span-2">
+        <Card className="@3xl:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <CardTitle>Expense entries</CardTitle>
             <input
@@ -286,7 +287,7 @@ export default function ExpensesScreen() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search supplier, category, ref…"
-              className="min-h-10 w-52 rounded-lg border border-[var(--color-border)] px-3 text-xs"
+              className="field field-sm w-52"
             />
           </div>
           {filteredItems.length === 0 ? (
@@ -295,13 +296,13 @@ export default function ExpensesScreen() {
             </p>
           ) : (
             <div tabIndex={0} role="region" aria-label="Expense entries table" className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="data-table">
                 <thead>
-                  <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                    {showDate ? <th className="py-2 pr-3">Date</th> : null}
-                    <th className="py-2 pr-3">Category / Supplier</th>
-                    {showAmount ? <th className="py-2 pr-3">Amount</th> : null}
-                    {showAction ? <th className="py-2">Action</th> : null}
+                  <tr>
+                    {showDate ? <th>Date</th> : null}
+                    <th>Category / Supplier</th>
+                    {showAmount ? <th className="text-right">Amount</th> : null}
+                    {showAction ? <th className="text-right">Action</th> : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -309,13 +310,11 @@ export default function ExpensesScreen() {
                     const isRev = e.reversesExpenseId !== null;
                     const alreadyReversed = reversedIds.has(e.id);
                     return (
-                      <tr key={e.id} className="border-b border-[var(--color-border)]">
+                      <tr key={e.id}>
                         {showDate ? (
-                          <td className={`${cellPad} pr-3 font-mono text-xs whitespace-nowrap`}>
-                            {formatDate(e.expenseDate)}
-                          </td>
+                          <td className={`${cellPad} tabular-nums whitespace-nowrap`}>{formatDate(e.expenseDate)}</td>
                         ) : null}
-                        <td className={`${cellPad} pr-3`}>
+                        <td className={cellPad}>
                           <p className="font-medium">
                             {e.category} · {e.supplier}
                           </p>
@@ -324,18 +323,18 @@ export default function ExpensesScreen() {
                           </p>
                         </td>
                         {showAmount ? (
-                          <td className={`tabular-nums ${cellPad} pr-3 font-semibold`}>
+                          <td className={`tabular-nums ${cellPad} text-right font-semibold`}>
                             {formatMoneyMinor(e.amountMinor, e.currency)}
                           </td>
                         ) : null}
                         {showAction ? (
-                          <td className={cellPad}>
+                          <td className={`${cellPad} text-right`}>
                             {isRev ? (
                               <StatusBadge tone="danger" label="Reversal" />
                             ) : alreadyReversed ? (
                               <StatusBadge tone="neutral" label="Reversed" />
                             ) : (
-                              <Button type="button" variant="danger" onClick={() => setVoidTarget(e)}>
+                              <Button type="button" size="sm" variant="dangerOutline" onClick={() => setVoidTarget(e)}>
                                 Void
                               </Button>
                             )}
@@ -391,7 +390,7 @@ export default function ExpensesScreen() {
             setVoidReason(e.target.value);
             if (voidError) setVoidError(null);
           }}
-          className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+          className="field w-full"
         />
         {voidError ? (
           <p role="alert" className="mt-2 text-xs font-medium text-[var(--color-danger-text)]">

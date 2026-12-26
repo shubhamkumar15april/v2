@@ -2,7 +2,7 @@ using NodaTime;
 
 namespace Forge.Modules.Classes.Application.FrontDesk;
 
-/// <summary>The 201 body of <c>POST /check-ins</c> and <c>POST /check-ins/overrides</c>.</summary>
+/// <summary>The 201 body of <c>POST /check-ins</c>.</summary>
 public sealed record CheckInRecorded(
     string Id, string MemberId, string CheckedInAt, string GymDay, string Source, string AccessStatus, long OutstandingMinor, string Currency);
 

@@ -6,7 +6,7 @@ using Forge.Modules.Portal.Infrastructure;
 namespace Forge.Modules.Portal;
 
 /// <summary>
-/// Port of apps/web/src/server/features/portal.ts (13 operations: workout plans, health consent, <c>frg_hd1</c>-encrypted
+/// Port of apps/web/src/server/features/portal.ts (11 operations: workout plans, health consent, <c>frg_hd1</c>-encrypted
 /// assessments, member and trainer portals). Enabled by <c>Forge:Migration:Modules:Portal</c>.
 /// </summary>
 public sealed class PortalModule : IForgeModule

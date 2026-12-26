@@ -1,5 +1,6 @@
 using Forge.Application.Abstractions;
 using Forge.Application.Jobs;
+using Forge.SharedKernel.Problems;
 using Microsoft.Extensions.Logging;
 
 namespace Forge.Modules.Integrations.Application;
@@ -14,6 +15,9 @@ public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispat
 {
     public const string JobId = "forge-reminder-dispatch";
 
+    /// <summary>Reminders queued longer ago wait for a person: switching a gateway on must not send weeks of old ones.</summary>
+    public const int MaxAgeHours = 24;
+
     public string Id => JobId;
 
     public string Cron => "*/5 * * * *";
@@ -23,16 +27,18 @@ public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispat
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         var processed = 0;
-        foreach (var branchId in await store.BranchesWithDueRemindersAsync(cancellationToken).ConfigureAwait(false))
+        foreach (var branchId in await store.BranchesWithDueRemindersAsync(MaxAgeHours, cancellationToken).ConfigureAwait(false))
         {
             try
             {
-                var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken).ConfigureAwait(false);
+                var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken, MaxAgeHours).ConfigureAwait(false);
                 processed += result?.Processed ?? 0;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 logger.LogError(ex, "Reminder dispatch failed for branch {BranchId}", branchId);
+                var reason = ex is ForgeProblemException ? ex.Message : "Sending messages failed.";
+                await store.ProviderFailedAsync(branchId, "messaging", reason.Length > 200 ? reason[..200] : reason, cancellationToken).ConfigureAwait(false);
             }
         }
 

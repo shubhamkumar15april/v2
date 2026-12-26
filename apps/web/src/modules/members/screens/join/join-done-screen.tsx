@@ -32,7 +32,7 @@ function JoinDoneContent() {
           title="No member selected"
           action={
             <Button asChild size="sm">
-              <Link href="/members/new">Add member</Link>
+              <Link href="/members/new">Enroll and pay</Link>
             </Button>
           }
         />
@@ -60,7 +60,7 @@ function JoinDoneContent() {
             <Link href={profileHref}>Open profile</Link>
           </Button>
           <Button asChild size="sm">
-            <Link href="/members/new">Add another member</Link>
+            <Link href="/members/new">Enroll another</Link>
           </Button>
         </div>
       }
@@ -70,7 +70,7 @@ function JoinDoneContent() {
       {params.membershipId ? (
         <p
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm font-medium text-[var(--color-success-text)]"
+          className="flex items-center gap-2 rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm font-medium text-[var(--color-success-text)]"
         >
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           Enrollment complete.
@@ -81,7 +81,7 @@ function JoinDoneContent() {
         <JoinLoading label="Loading account..." />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 @xl:grid-cols-2 @5xl:grid-cols-4">
             <SummaryCard
               label="Plan"
               value={membership ? formatStatus(membership.status) : "No plan"}
@@ -111,8 +111,8 @@ function JoinDoneContent() {
             <SummaryCard label="Member message" value={message?.label ?? "—"} tone={message?.tone ?? "neutral"} />
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-3">
-            <Card className="space-y-3">
+          <div className="grid gap-4 @5xl:grid-cols-3">
+            <Card className="space-y-4">
               <CardTitle className="text-sm">Memberships</CardTitle>
               {account.memberships.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No memberships yet.</p>
@@ -134,7 +134,7 @@ function JoinDoneContent() {
                 </ul>
               )}
             </Card>
-            <Card className="space-y-3">
+            <Card className="space-y-4">
               <CardTitle className="text-sm">Invoices</CardTitle>
               {account.invoices.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No invoices yet.</p>
@@ -164,7 +164,7 @@ function JoinDoneContent() {
                 </ul>
               )}
             </Card>
-            <Card className="space-y-3">
+            <Card className="space-y-4">
               <CardTitle className="text-sm">Payments</CardTitle>
               {account.payments.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No payments yet.</p>

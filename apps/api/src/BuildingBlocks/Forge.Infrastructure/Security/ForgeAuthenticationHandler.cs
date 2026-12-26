@@ -77,7 +77,14 @@ public sealed class ForgeAuthenticationHandler(
     private AuthenticateResult Success(AuthenticatedSession session)
     {
         Context.Items[SessionItemKey] = session;
-        var identity = new ClaimsIdentity(
+        return AuthenticateResult.Success(new AuthenticationTicket(PrincipalOf(session), SchemeName));
+    }
+
+    /// <summary>The claims the role policies read.</summary>
+    public static ClaimsPrincipal PrincipalOf(AuthenticatedSession session)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return new ClaimsPrincipal(new ClaimsIdentity(
             [
                 new Claim(ClaimTypes.NameIdentifier, session.UserId),
                 new Claim(ClaimTypes.Role, session.Role),
@@ -85,8 +92,7 @@ public sealed class ForgeAuthenticationHandler(
                 new Claim(AccessTokenService.BranchClaim, session.BranchId),
                 new Claim(AccessTokenService.MustChangePasswordClaim, session.MustChangePassword ? "true" : "false"),
             ],
-            SchemeName);
-        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
+            SchemeName));
     }
 
     internal static string CacheKey(string sessionId) => $"forge:session:{sessionId}";

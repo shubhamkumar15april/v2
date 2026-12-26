@@ -45,6 +45,13 @@ internal sealed class ProbeModule : IForgeModule
 
         api.MapGet("/auth/probe", () => Results.Ok(new { ok = true })).WithForgeAccess(ForgeAccess.Public);
 
+        // Open to API keys, as approved operations will be; the last one by mistake.
+        api.MapGet("/probe/public", (ICurrentSession current) =>
+            Results.Ok(new { current.Require().UserId, current.Require().Role, current.Require().BranchId }))
+            .WithForgeAccess(ForgeAccess.Desk).WithPublicApi("probe");
+        api.MapPost("/probe/public", () => Results.Ok(new { ok = true })).WithForgeAccess(ForgeAccess.Desk).WithPublicApi("probe");
+        api.MapGet("/probe/public-owners", () => Results.Ok(new { leaked = true })).WithForgeAccess(ForgeAccess.Owners).WithPublicApi("probe");
+
         // Deliberately mapped without .WithForgeAccess(...): the registry must deny it by default.
         api.MapGet("/probe/unguarded", () => Results.Ok(new { leaked = true }));
     }

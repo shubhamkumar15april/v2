@@ -38,6 +38,9 @@ export const SESSIONS_PER_USER = Number(env("FORGE_PERF_SESSIONS_PER_USER", "4")
 export const VUS = Number(env("FORGE_PERF_VUS", "20"));
 export const SOAK_DURATION = env("FORGE_PERF_SOAK_DURATION", "30m");
 
+/** Requests a second that the `mixed` scenario sends with one API key whose limit is 60 a minute; 0 leaves them out. */
+export const FLOOD_RATE = Number(env("FORGE_PERF_FLOOD_RATE", "40"));
+
 /** Member search terms: short fragments like a desk user types (names, phone digits, member codes). */
 export const SEARCH_TERMS = env("FORGE_PERF_SEARCH_TERMS", "a,an,ra,sh,ku,98,M0").split(",");
 

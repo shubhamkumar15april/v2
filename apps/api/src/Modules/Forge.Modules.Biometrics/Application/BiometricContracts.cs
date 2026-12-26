@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Forge.Application.Abstractions;
 using NodaTime;
 
 namespace Forge.Modules.Biometrics.Application;
@@ -60,7 +61,13 @@ public sealed record BiometricMappingItem(
     string? LastError,
     string UpdatedAt);
 
-public sealed record BiometricMappingList(IReadOnlyList<BiometricMappingItem> Items);
+/// <summary>One page of <c>GET /integrations/biometrics/mappings</c>.</summary>
+public sealed record BiometricMappingList(IReadOnlyList<BiometricMappingItem> Items, string? NextCursor);
+
+/// <summary>Keyset of the mapping list: last change (milliseconds, as in the response) and id.</summary>
+public sealed record BiometricMappingCursor(string UpdatedAt, string Id);
+
+public sealed record BiometricMappingFilter(string BranchId, string? Serial, string? MemberId, string? Status, string? Pattern);
 
 public sealed record BiometricMappingEnrolled(BiometricMappingItem Mapping, bool Synced, bool ActiveAccess);
 
@@ -103,7 +110,10 @@ public sealed record BiometricPunchItem(
     string? ReviewedAt,
     string CreatedAt);
 
-public sealed record BiometricPunchList(IReadOnlyList<BiometricPunchItem> Items);
+public sealed record BiometricPunchList(IReadOnlyList<BiometricPunchItem> Items, string? NextCursor);
+
+/// <summary>Keyset of the punch list: newest punch first, then when it was stored, then id.</summary>
+public sealed record BiometricPunchCursor(string PunchAt, string CreatedAt, string Id);
 
 public sealed record BiometricIngestSummary(
     string Message,
@@ -199,7 +209,7 @@ public interface IBiometricStore
 
     Task ReinstateMappingsAsync(string branchId, string serial, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<BiometricMappingItem>> MappingsAsync(string branchId, string? serial, string? memberId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<BiometricMappingItem>> MappingsAsync(BiometricMappingFilter filter, BiometricMappingCursor? after, int take, CancellationToken cancellationToken);
 
     Task<BiometricMappingItem?> MappingAsync(string branchId, string mappingId, CancellationToken cancellationToken);
 
@@ -215,6 +225,16 @@ public interface IBiometricStore
 
     /// <summary>The given members that have an open suspension (<c>suspendedMemberIds()</c> in services/suspensions.ts).</summary>
     Task<IReadOnlyList<string>> SuspendedMembersAsync(string branchId, IReadOnlyList<string> memberIds, CancellationToken cancellationToken);
+
+    /// <summary>The given (device, user, raw time) punches that are already stored.</summary>
+    Task<IReadOnlySet<(string Serial, string User, string Time)>> StoredPunchesAsync(
+        string branchId, IReadOnlyList<string> serials, IReadOnlyList<string> users, IReadOnlyList<string> times, CancellationToken cancellationToken);
+
+    /// <summary>Branches whose gateway is switched on, for the scheduled fetch (every branch, no session).</summary>
+    Task<IReadOnlyList<BranchInfo>> BranchesWithGatewayAsync(CancellationToken cancellationToken);
+
+    /// <summary>Records a working gateway, at most once an hour unless it was failing.</summary>
+    Task ConfirmConnectorAsync(string branchId, CancellationToken cancellationToken);
 
     /// <summary>Transaction-scoped advisory lock serializing punch ingest per branch.</summary>
     Task LockIngestAsync(string branchId, CancellationToken cancellationToken);
@@ -232,7 +252,8 @@ public interface IBiometricStore
 
     Task<IReadOnlyList<MappingTarget>> ReconcileTargetsAsync(string branchId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<BiometricPunchItem>> PunchesAsync(string branchId, string? status, string? serial, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<BiometricPunchItem>> PunchesAsync(
+        string branchId, string? status, string? serial, BiometricPunchCursor? after, int take, CancellationToken cancellationToken);
 
     Task<int?> CooldownMinutesAsync(string branchId, CancellationToken cancellationToken);
 

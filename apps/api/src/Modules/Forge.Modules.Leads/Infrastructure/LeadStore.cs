@@ -82,14 +82,15 @@ internal sealed class LeadStore(ISqlExecutor sql) : ILeadStore
     public Task<LeadRecord?> GetAsync(string id, string branchId, bool forUpdate, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
             $"""
-            SELECT {Fields},lost_reason AS "lostReason",trial_at AS "trialAt" FROM forge.leads
-            WHERE id=$1 AND branch_id=$2{(forUpdate ? " FOR UPDATE" : string.Empty)}
+            SELECT {Fields},lost_reason AS "lostReason",trial_at AS "trialAt",to_jsonb(leads)->>'details'
+            FROM forge.leads WHERE id=$1 AND branch_id=$2{(forUpdate ? " FOR UPDATE" : string.Empty)}
             """,
             [id, branchId],
             row => new LeadRecord(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), NullableString(row, 4), row.GetString(5), row.GetString(6),
                 NullableDate(row, 7), NullableString(row, 8), NullableString(row, 9), row.GetInt32(10), NullableString(row, 11),
-                row.IsDBNull(12) ? null : JsTimestamp.Format(row.GetFieldValue<Instant>(12))),
+                row.IsDBNull(12) ? null : JsTimestamp.Format(row.GetFieldValue<Instant>(12)),
+                PersonDetails.FromStored(NullableString(row, 13))),
             cancellationToken);
 
     public Task<IReadOnlyList<LeadActivityItem>> ActivitiesAsync(string branchId, string leadId, CancellationToken cancellationToken) =>

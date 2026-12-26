@@ -325,3 +325,191 @@ No contract change: the contract lists no 4xx responses for any operation. Not r
 - **Tests added or changed:** `catalog/plan-version-editor.test.tsx` (5), `operations/override-reason.test.ts` (1), `server/portal-time-zone.test.ts` (2), `media/media-library-panel.test.tsx` (2), `platform/postgres-serial-queries.test.ts` (3), .NET `PortalTests` (asserts `timeZone` for both portals).
 - **Results (run):** `FORGE_NEXT_DIST_DIR=.next-audit npm run verify` from the repo root passed (lint incl. data flow 0 legacy calls, Prettier, typecheck, 61 files / 348 Vitest tests, build). `dotnet build Forge.slnx` passed with 0 warnings; `PortalTests` (3) and `ContractDiffTests` (1) passed against PostgreSQL 17. `next-env.d.ts` restored to its committed content after the build.
 - **Not run:** the Playwright, security and performance suites; the full .NET test run; the new editor and the override check on production data (no plans or members there; both need writes). The portal screens were not opened live (an owner cannot open them).
+
+### Round 21 (2026-12-23): F-07 to F-17 closed, F-13 withdrawn
+
+- **Re-check:** F-07 to F-12 and F-14 to F-17 were already fixed in both stacks (rounds 5, 9 and 15); each fix was confirmed in the current code. No product code changed in this round.
+- **F-13 withdrawn:** the finding was wrong. The BFF resolves the gateway name before every call (`assertSafeOutboundTarget` in `callIdms`) and refuses internal addresses with 422 `ssrf-blocked`. Not covered: DNS rebinding between that lookup and `fetch`'s own, and a lookup slower than 1.5 s, on a self-hosted Node BFF only (.NET checks the address it connects to).
+- **Tests added:** `biometric-idms-client.test.ts` (+7: names resolving to loopback, LAN, metadata, mixed and IPv6 addresses are refused before the API key is sent; LAN allowed with the override); `SecurityHardeningTests.Connect_time_rule_judges_the_resolved_address` (7 cases).
+- **Docs:** the SYSTEM_AUDIT statuses of operations, portal, privacy, reports, imports and biometrics still listed fixed findings as gaps; updated.
+- **Results (run):**
+  - Web: lint, `format:check`, typecheck and build (`FORGE_NEXT_DIST_DIR=.next-audit`, 60/60 pages) passed; Vitest 61 files / 355 tests passed. Two earlier Vitest runs did not pass: one ran beside the build and the .NET tests and could not start 11 files (worker start timeouts); the next had one 5 s timeout in `lead-review-fixes.test.tsx` ("Save lead goes to the pipeline…"), which passed alone (2.5 s) and in the final full run.
+  - .NET: `Forge.UnitTests` 384/384; integration classes for operations, announcements, portal, reports, insights, privacy, biometrics, imports, operations parity, reconciliation incidents, contract diff and workspaces 65/65 (PostgreSQL 17); whitespace format clean.
+- **Not run:** the other .NET integration classes, and the Playwright, security and performance suites.
+
+
+### Round 22 (2026-12-22): architecture and data-flow review
+
+- **Scope:** the request path in both backends (screen → `modules/<m>/api` / `shared/api` → `apiFetch` → BFF dispatch or .NET pipeline → store → PostgreSQL) and the cross-cutting pieces: session and branch state, read cache, idempotency, audit, time zones, money, contract, lint ratchets. Write-up: [../archive/architecture-review.md](../archive/architecture-review.md). Checked and held (no finding): dispatch/pipeline parity and problem codes, idempotency parity, read-cache invalidation, transactions with audit inside, branch-scoped `{id}` lookups and ETags, the auto-renewal race, UI/server boundaries, analytics reading only rollups.
+- **Fixed (F-32 to F-37 = AR-01 to AR-06):**
+  - F-32 (P2): cross-tab branch/user changes. BroadcastChannel `forge.session`; other tabs re-read the session and reload instead of writing into the new branch.
+  - F-33 (P3): "today" defaults now use the branch day (`useBranchToday()`), not the UTC day.
+  - F-34 (P3): money conversion goes through `shared/lib/money.ts` with the currency's ISO 4217 exponent; `formatMoneyMinor` likewise (INR output unchanged).
+  - F-35 (P3): BFF device sync is one `unnest` upsert, as in .NET.
+  - F-36 (P3): retention tombstones and audit rows are batched (BFF `auditMany`, .NET `InsertTombstonesAsync`).
+  - F-37 (P4): the data-flow ratchet covers `src/shared` and `src/app`; preferences calls moved to `shared/api/preferences.ts`.
+- **No change to:** the contract, migrations, database functions, permissions or problem codes. Demo views changed with the server views (money helper).
+- **Proposals and open question:** at first left for the owner, then decided and built in the follow-up below.
+- **Tests added:** `session-identity.test.ts`, `session-cross-tab.test.tsx` (5), `branch-today.test.tsx` (2), `money.test.ts` (5), `biometrics-device-sync-batching.test.ts` (2), `retention-delete-batching.test.ts` (2), .NET `PrivacyTests.Confirm_delete_writes_one_tombstone_and_one_audit_row_per_wiped_member`.
+- **Results (run):**
+  - `FORGE_NEXT_DIST_DIR=.next-audit npm run verify` from the repo root, twice. Lint (incl. names, data flow "0 legacy direct calls", headers), Prettier and typecheck passed both times.
+  - Vitest stopped verify both times with timeouts only: 13, then 7, of 367 tests, all in heavy UI files (`lead-review-fixes`, `join-flow`, `members-workspace`, `app-shell-nav`, `secondary-nav`, `settings-navigation`). Other sessions were running `npm ci`, Docker integration tests and a Playwright server on the same machine at the time.
+  - Those five files re-run alone: 42/42 passed. `secondary-nav` alone: 9/9.
+  - The build step was then run alone (`FORGE_NEXT_DIST_DIR=.next-audit npm run build`): passed.
+  - `dotnet build Forge.slnx -c Release`: 0 warnings, 0 errors. `dotnet format Forge.slnx --verify-no-changes`: passed. Unit tests: 377/377. `PrivacyTests` against PostgreSQL 17 (Docker): 6/6.
+- **Not run:** a clean full Vitest pass in one run (load); the Playwright, security and performance suites; the other .NET integration test classes (only Privacy changed in .NET); the cross-tab reload in a real browser. Nothing touched production; the developer's dev server on port 3000 was not used.
+
+#### Round 22 follow-up (2026-12-22): proposals P-1 to P-3 and the open question, decided and built
+
+- **P-1:** `X-Forge-Branch` on every write except `/auth/*`; BFF `server/api/branch-guard.ts` and .NET `Pipeline/BranchGuard.cs` answer `409 branch-changed` when it is stale. The header is optional, and `openapi.json` lists no cross-cutting headers or problem responses, so the contract is unchanged.
+- **Open question:** a tab with typed input (`shared/auth/unsaved-input.ts`) shows `SessionMovedBanner` instead of reloading; its writes are refused by P-1 until it reloads.
+- **P-2 / F-38 (AR-07):** every ISO currency stays allowed (D-01 unchanged); money inputs and the plan editor take their decimals from the currency. INR is unchanged.
+- **P-3:** `route-access-parity.test.ts` checks that every screen's roles may call the operations it needs and that the role groups match the server. No mismatch was found.
+- **Tests added:** `branch-guard.test.ts` (4), `session-cross-tab.test.tsx` (now 9), `unsaved-input.test.ts` (3), `route-access-parity.test.ts` (3), `money.test.ts` (+2), `plan-version-editor.test.tsx` (+1), .NET `PipelineParityTests` (+2).
+- **Results (run):**
+  - `FORGE_NEXT_DIST_DIR=.next-audit npm run verify`: lint (data flow 0), Prettier and typecheck passed. Vitest: 383/384; the one failure was the 5 s timeout of the first, cold-start case in `app-shell-nav.test.tsx` (the same case timed out before these changes). That file alone passed 13/13.
+  - Build alone (`FORGE_NEXT_DIST_DIR=.next-audit npm run build`): passed.
+  - .NET: `dotnet format --verify-no-changes` passed; Release build 0 warnings; unit tests 377/377; `ContractDiffTests` + `PrivacyTests` + `PipelineParityTests` against PostgreSQL 17: 35/35.
+  - Not run: Playwright, security and performance suites; a real two-tab browser check. Nothing touched production; nothing committed or pushed.
+
+#### Round 22 remaining checks (2026-12-23)
+
+- **All .NET tests** (`dotnet test --solution Forge.slnx -c Release`): 577/586 in the first run, with the machine out of memory. Seven failures (`DroppedFunctions`, `DataProtection`, `Media`, `PipelinePerformance`, `Catalog`, `Classes`) were database timeouts or load and passed on rerun. Two in `ImportsTests` were stale on `main`: CSV rows need a mobile number and email since the member-lifecycle work, and the test CSV had neither. The test data was updated (test-only); `ImportsTests` passes.
+- **Playwright demo suite** against a demo build of these changes (port 3125): 9/9 passed.
+- **Not run:** the Playwright server suite, a real two-tab check, and the security and performance suites. They need a fresh local stack; the local database is shared with other sessions (resetting it or changing its app password would break their work), and the machine had about 0.2 GB of memory free.
+
+#### Round 22 combined with the UPI, invoice and workflow work (2026-12-24)
+
+- **Base:** `main` at `40b9b1a` (PR #22), with the Round 22 changes and the UPI/invoice/workflow changes merged, all uncommitted.
+- **Conflicts:** the invoice and member-detail screens take the new shared payment form, which now takes its decimals from the currency (AR-03/AR-07); the renewal discount does too. `enroll-receipt-panel.tsx` stays deleted. `ImportsTests` uses `main`'s test data.
+- **Found while combining:** in demo mode, Settings › Branch & policies compared the signed-in user's role (there is none) instead of the demo role, so the demo Owner could not set a UPI ID and the QR never appeared. Fixed, with `settings-demo-upi.test.tsx` (fails without the fix).
+- **Checks:** `npm run verify` passed (431/431, build included). .NET: format clean, Release build 0 warnings, 597/598; `CatalogTests.Plan_create_defaults_currency_and_effective_day_from_the_branch` counts "Monthly" plans across the whole shared test database, so it fails when other tests run first (5/5 alone; pre-existing). Playwright demo suite 9/9 (run before the demo-role fix). Browser check in the demo: invoice with QR, rebuilt member profile and its payment form.
+- **Not run:** Playwright server suite, two-tab check, security and performance suites. The migration `20261222100000_branch_invoice_profile.sql` has not been applied anywhere; apply it before deploying this code.
+
+### API review, second round (2026-12-23): 177 → 158 operations
+
+- **Scope:** 23 operations folded into the record or screen read they belong to, in the BFF, .NET, the screens and the contract. Table, reasons and what was kept: [../architecture/api-review.md](../architecture/api-review.md) section 3. No feature, migration or table changed.
+- **Fault found by a live check and fixed:** the BFF shortcut that answers a signed-out `GET /session` without the database did not send the new `initialized` field, so the login page would have asked for setup. `identity/setup-state.ts`; `session-signed-out.test.ts` (3) goes through the real request path.
+- **Results (run):**
+  - .NET: build 0 warnings, format clean; unit 394/394; worker 7/7; integration 261/263 in the full run. One failure was a database timeout, the other a test that counted plans of every branch and so depended on test order (now scoped to its branch). Both classes pass on rerun.
+  - Web: lint, Prettier and typecheck clean; server, demo and static builds pass; Vitest 534/534 in one run. Runs sharing the machine with other work had 1 to 6 timeouts in heavy screen tests; no assertion failed.
+  - Demo browser suite 9/9 (before the session fix, which demo mode does not use); `e2e:verify` passes; security suite 180 passed, 1 skipped, signed out, against a local server.
+  - Every merged BFF operation ran on a throwaway PostgreSQL 17 as `forge_runtime`.
+- **Not run:** the server browser suite, the signed-in half of the security suite, ZAP, load and analytics tests. Production was not touched; nothing was committed or pushed.
+
+### Security on every API, third pass (2026-12-23)
+
+- **Scope:** all 158 operations compared with one list of protections in both backends; gaps and fixes are S-15 to S-20 in [../architecture/api-review.md](../architecture/api-review.md) section 6. No operation, table or migration was added.
+- **Tests added:** contract-wide sweeps for roles, sign-in, request token and other-branch records in both backends (`OperationAccessTests`, `BranchIsolationTests`, `access-sweep.test.ts`, `branch-isolation.test.ts`, shared list `packages/api-contract/branch-isolation.json`); password re-check, lock and provider outage (`IdentityTests`, `step-up.test.ts`); Cloudflare limits (`worker/rate-limit.test.ts`); password panel (`step-up-panel.test.tsx`); sale price `If-Match`.
+- **Results (run):**
+  - .NET: build 0 warnings, format clean; unit 394/394; worker 7/7; integration 247/249 in the full run. The two failures were database timeouts in `DatabaseIntegrationTests`; that class passes alone (18/18).
+  - Web: lint, Prettier and typecheck clean; server, demo and static builds pass; Vitest 622 tests: 616 passed in the full run, and the 6 others were time limits in heavy screen tests (the computer had about 0.3 GB of memory free; a second run timed out in 8, partly different, tests). All eight affected files pass alone (67/67); demo browser suite 9/9; `e2e:verify` 3/3.
+  - Security suite against a production build, for the first time also **signed in**: 184 passed, 1 skipped (HSTS needs HTTPS).
+  - The new rules were driven through the running server on a throwaway PostgreSQL 17 as `forge_runtime`: setup, accounts, roles, branches, resets, authenticator, device connection, sale price, sign-out audit, and the lock after five wrong passwords. The sign-in service was a local stand-in.
+  - `wrangler types` accepts the new rate limit settings in both Worker configurations.
+- **Not run:** the Cloudflare limits on Cloudflare itself (they start with the next deploy), a real Supabase sign-in, the server browser suite, ZAP, load and analytics tests. Production was not touched; nothing was committed or pushed.
+
+### Integrations moved out of Settings (2026-12-23), Round 23
+
+- **Scope:** each outside connection was traced from its screen to the database in both backends, moved to the page where it is used ([../architecture/navigation.md](../architecture/navigation.md) §3.3b), and faults F-39 to F-43 fixed. The contract gained one field (`ReminderDispatchDto.skipped`); no migration.
+- **Results (run):**
+  - Web: lint, Prettier and typecheck clean; static build passes; Vitest 667/667.
+  - .NET: build 0 warnings, format clean; unit 394/394; integration 254/254; worker 7/7 after its test data was given messaging consent, which sending now requires.
+  - `e2e:verify` 3/3. The onboarding browser spec now opens Settings → Integrations; it was not run.
+  - The static build was opened in a browser with made-up API answers: the six pages and the status list as Owner, three pages as Manager and two as Reception, and five pages at 375 px without sideways scrolling.
+- **Not run:** a real Razorpay, messaging relay, TimeWatch or Bunny account; the browser suites (demo and server); the security and load tests. Production was not touched; nothing was committed or pushed.
+
+### Messages and door punches run by themselves (2026-12-24), Round 24
+
+- **Scope:** a five-minute Cloudflare Cron Trigger sends due messages and fetches door punches through the BFF (`worker/scheduled.ts`, `/api/internal/jobs`, `server/features/scheduled-jobs.ts`). `Forge.Worker` has the same jobs, off by default. No migration, database function, contract change or new secret.
+- **Rules:** messages queued more than 24 hours ago wait for a person; punches are fetched for yesterday and today; one branch's failure is shown on its connection and does not stop the others; nothing runs while writes are paused.
+- **Cost (PostgreSQL 17, local):** a run with no connection switched on is one query (0.3 ms). Checking 1,000 punches against 200,000 stored ones takes about 10 ms through `IX_biometric_punches_dedup`; a fetch with nothing new writes nothing.
+- **Results (run):**
+  - Web: Vitest 679/679; lint, Prettier and typecheck clean; server and static builds pass.
+  - .NET: build 0 warnings, format clean; unit 394/394; integration 254/254; worker 9/9.
+  - The BFF job was run twice against a throwaway PostgreSQL as `forge_runtime`, with made-up gateways: one message sent once, the older one left, one check-in, one unknown person for review, one failing branch isolated.
+  - The server build answers 404 to the job's address without a valid signature. `e2e:verify` 3/3.
+- **Not run:** the timer on Cloudflare itself (it needs a deployment); a real relay or TimeWatch gateway; the browser suites. Production was not touched; nothing was committed or pushed.
+
+### Enquiry, Directory and Enroll and pay (2026-12-23)
+
+- **Changed (web only; no API, contract or database change):** header button Enquiry (`/leads/new`), Inactive members as a Directory view, Member accounts, Issues, and Enroll and pay for a new member, an existing member or a lead. Design: `docs/architecture/member-onboarding.md`.
+- **Results (run):**
+  - Lint, Prettier and typecheck clean; server, demo and static builds pass; `e2e:verify` 3/3.
+  - Vitest 628 tests: 627 passed in the full run; the other was a wrong assumption in a new test, corrected, and its file passes (11/11).
+  - Demo browser suite 9/9 on the final version.
+  - Final server build walked in Chromium on a throwaway PostgreSQL 17 with a stand-in sign-in service: enquiry, inactive view and old link, new member with part payment, existing member paying later, lead without email, lead linked to an existing member, Cancel, phone width. Row counts matched and there were no page errors.
+- **Not run:** the server browser suite (`test:e2e:server`; its page objects were updated), a real Supabase sign-in, other browsers. Nothing was committed or pushed.
+
+### Pay now through Razorpay (2026-12-23)
+
+- **Changed (both backends, contract, one new migration):** `POST /invoices/{id}/online-payment`, Razorpay keys in Settings › Integrations or in the payment form, Pay now on every payment screen, plain wording for the message and accounting connections. Design and open decisions: `docs/architecture/payments-and-integrations.md`.
+- **Results (run):**
+  - Lint, Prettier and typecheck clean; server, demo and static builds pass; `e2e:verify` 3/3.
+  - Vitest 643 tests: 642 passed in the full run. The other timed out while the computer was out of memory; its file passes alone (6/6).
+  - Demo browser suite 10/10, with a new Pay now test.
+  - .NET: build 0 warnings, format clean; unit 394/394; worker 7/7; integration 254/255 in the full run. The failure was the review gate for secret-like response fields: `ProviderConnectorDto.keySecretMask` (last four characters, the same mask as `secretMask`) was reviewed and added to the list. That class and the payment tests then pass (14/14).
+  - Final server build walked in Chromium on a throwaway PostgreSQL 17 with a pretend Razorpay: connect in the payment form, wrong key refused, Pay now confirmed by itself, part payment switched to cash, leaving and resuming, member profile, phone width. Each online payment was recorded once. Webhook: forged signature refused, a real one recorded, a repeat ignored.
+- **Not run:** a real Razorpay account (test or live), the server browser suite (`test:e2e:server`; its page objects were updated), the security suite, Cloudflare. The migration has not been applied to the shared local database or to production. Nothing was committed or pushed.
+
+### Accounts reports and no Integrations page (2026-12-24)
+
+- **Accounts (both backends, contract, analytics):** `GET /integrations/accounting/export` and the `accounting` connector are removed (159 → 158 operations); the reports `monthly_accounts` and `day_book` replace them. Design: `docs/architecture/payments-and-integrations.md` section 4.
+- **No Integrations page (web only):** devices under Attendance, Razorpay under Payments & invoices, messages on Renewals, the video account on Classes. Map: `docs/architecture/navigation-review.md` section 12.
+- **Results (run):**
+  - Lint, Prettier and typecheck clean; server, demo and static builds pass; `e2e:verify` passes; demo browser suite 10/10.
+  - Vitest 658 tests: 654 passed in the full run. The other 4 were 5-second timeouts on a busy computer; their three files pass alone.
+  - .NET: build 0 warnings, format clean; unit 394/394; integration 257/257; worker 6/7 in the first run (the computer dropped a database connection), 7/7 on rerun.
+  - Analytics: 43 tests pass, with the database ones on a throwaway PostgreSQL 17; ruff clean.
+  - 21 months of made-up payments, refunds, expenses and reversals on that database: monthly accounts from SQL, monthly accounts from the analytics service, the day book and an independent sum of the raw rows all agree, and so does the day book CSV in rupees.
+  - Server build walked in Chromium: both reports, periods, download, the new places, the old address, phone width.
+- **Not run:** the server browser suite (`test:e2e:server`; its page objects were updated), the security suite, a real Razorpay account, a real biometric device, a real message relay, Cloudflare. Nothing was committed or pushed.
+
+### Custom sending hours, and one combined copy (2026-12-24), Round 25
+
+- **Sending hours:** Messages › "When messages go out" is any time (default) or custom hours per branch, in the branch's time, also past midnight. Stored in the connection's `config_json`; no migration.
+- **Combined:** the member, Pay now, accounts and API work above was merged with Rounds 23 and 24. Messages stays a page of its own, and Door punches stays beside Biometric devices.
+- **Then every other session's work was added:** the Branches page and lazy branch details, the app shell split into `shared/layout/shell/`, the demo UPI test and currency-aware discount message, and the `deps/dependabot-pins` and `fix/ci-health-notice` branches. Every line each session added was looked for in the result; the ones missing are lines rewritten in this merge, or belong to screens the owner asked to remove.
+- **Clashes no merge tool reports, fixed with tests:**
+  - A new UPI ID now takes the owner's password, but the payment screen saved it without one, so it would always have been refused. It asks for the password now.
+  - The automatic punch fetch would have gone on checking members in at a closed branch. It skips closed branches, in both backends.
+  - Branch details load after the page, so payment screens could ask a connected gym to connect Razorpay again. They say they are checking, or offer a retry.
+  - The Branches page saves work before the invoice profile migration is applied, like Settings; only the address and UPI fields wait for it.
+- **Fixed while merging:** the two versions of the connection save each set `last_verified_at`, which PostgreSQL refuses; now one rule, in both backends.
+- **Database still behind:** the branch list, settings, invoices, messages and connections were called through their BFF handlers on a throwaway PostgreSQL 17, without and with the two newest migrations. Both work; see `payments-and-integrations.md` section 3.
+- **Results (run), on the whole combination:**
+  - Web: lint, Prettier and typecheck clean; Vitest 761/761; `e2e:verify` passes; static and server builds pass.
+  - .NET: build 0 warnings, format clean; unit 394/394; integration 277/277; worker 14/14.
+  - The Branches operations and the due-branch query of the five-minute job ran on a throwaway PostgreSQL 17, without and with the two newest migrations.
+  - Browser, on the static build with made-up answers: Branches (both tabs), Member accounts, Pay now setup, an invoice with the UPI password box, and the menus at desktop width and 375 px, where the pages do not scroll sideways.
+- **Not run:** a real Razorpay, relay or TimeWatch account; the timer on Cloudflare; the server browser suite; the security and load tests. Production was not touched; nothing was committed or pushed.
+
+### Cancellation rule (owner decisions, 2026-12-24)
+
+- Only Owners and Managers cancel a membership (already enforced; a screen test was added).
+- A typed reason (1–300 characters) is now required: BFF and .NET refuse a missing one with the same message and store it in the `membership.cancel` audit metadata (no schema change); the profile confirmation asks for it; the demo records it. `CancelMembershipRequest.reason` is a string in the contract.
+- Checks: `npm run verify` passed (440/440, build included); `dotnet format` clean, build 0 warnings, unit 387/387, `MembershipsTests` + `ContractDiffTests` 5/5.
+
+### Workflow gaps closed (2026-12-24)
+
+- **Built in both backends, with screens and tests:** class attendance (WF-35), marking a member as left (WF-04), moving a member to another branch (WF-15), hourly automatic renewal (WF-18), a delivery's cost saved as an expense (WF-51), trainers following their login (WF-38/45), calling off a planned freeze, and the "Proposed" items of `../architecture/workflow-simplification.md`. Decisions: [WORKFLOWS.md](WORKFLOWS.md). One new operation, `POST /members/{id}/transfer`. No migration.
+- **Results (run):**
+  - Web: lint, typecheck and formatting clean; Vitest 803 of 805 in the full run. The other two expected the old invoice link after enrolling; updated, and they pass with the two new tests for the branch dialog. `e2e:verify` passes; the server-mode production build passes.
+  - .NET: build 0 warnings, format clean; unit 394/394; integration 283 of 284 in the full run, the last one passing on rerun after its test data was given a real branch to move to; worker 15/15.
+  - Analytics: 43 of 43, the five database ones on a throwaway PostgreSQL 17; ruff clean.
+  - Demo browser suite 11/11. Demo also walked by hand: member profile (edit, freeze presets, automatic renewal, mark as left), class attendance, counter, inactive members; the class and counter pages also at 375 px without sideways scrolling.
+- **Not run:** "Move to another branch" in a browser (the demo has one branch; it has screen, BFF and PostgreSQL tests); the server browser suite; the security and load tests; the hourly timer on Cloudflare. Production was not touched; nothing was committed or pushed.
+
+### Thirteen improvements (2026-12-24)
+
+- **Built:** the items of [agent-suggestions-plan.md](../archive/agent-suggestions-plan.md), in both backends where they touch the API. No new operation. Two migrations, neither applied online: `20261224160000_temporary_password_expiry.sql` and `20261224180000_payment_refund_requests.sql`. Until they are applied existing screens keep working, temporary passwords do not expire and sending a refund through Razorpay is refused (recording one made by hand works).
+- **Measured:**
+  - Members status filter: 5 ms instead of 335 ms for "No plan" with 20,000 members (`EXPLAIN ANALYZE`). No index was needed.
+  - Dashboard: one overview read when it opens instead of two.
+  - All-branches totals: 56 ms from the daily summaries, 64 ms live, for ten branches of 2,000 members, with the same figures.
+- **Results (run), on the whole combination:**
+  - Web: lint, Prettier and typecheck clean; Vitest 854 passed, with the 57 database tests run apart on PostgreSQL 17 (57/57); server-mode and demo builds pass.
+  - .NET: build 0 warnings, format clean; unit 394/394; worker 16/16; integration 297/297.
+  - Demo browser suite 11/11, after the three file splits.
+  - Security suite 189 of 190 on a production build with a throwaway database; the HSTS check needs HTTPS. A local program stood in for Supabase's password check and tokens. Dependency audit: no known vulnerable packages.
+- **Not run:** a real Razorpay account (a pretend gateway only); Supabase itself; the server browser suite; the ZAP scan and load tests; the new GitHub workflow jobs; the analytics service in production, whose configuration was checked but not started. Production was not touched; nothing was committed or pushed.

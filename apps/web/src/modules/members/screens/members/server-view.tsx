@@ -6,18 +6,32 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Search, X } from "lucide-react";
 import { Card } from "@/shared/ui/card";
-import { Button } from "@/shared/ui/button";
 import { MemberStatusBadge } from "../../components/member-status-badge";
-import { getMember, listMembers, type MemberQuery } from "../../api/members";
+import {
+  getMember,
+  listMembers,
+  membersWorkspaceUrl,
+  type MemberQuery,
+  type MembersWorkspace,
+} from "../../api/members";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import type { DerivedMemberStatus } from "@/demo/types";
 import { formatMoneyMinor } from "@/shared/lib/format";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { getBranchOverview } from "@/shared/api/branch-overview";
-import { listTrainers, type Trainer } from "@/modules/catalog";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { listTrainerPage, listTrainers } from "@/modules/catalog";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
-import { MembersHubFrame } from "./shared";
+import { LapsedMemberAction } from "../../components/lapsed-member-action";
+import { NotVisitingMembers } from "../../components/not-visiting-members";
+import { StatusFilterSelect } from "../../components/status-filter-select";
+import { DEFAULT_STATUS_OPTIONS, NOT_VISITING } from "../../lib/status-filter";
+import { MembersHubFrame, QuickViewActions } from "./shared";
+import { memberSearchPlaceholder, seesContactDetails } from "../../lib/contact-details";
+import { Button } from "@/shared/ui/button";
 
 /* -------------------------------------------------------------------------- */
 /* SERVER MODE DIRECTORY + HUB WRAPPER                                        */
@@ -67,7 +81,9 @@ export function ServerMembersContent() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { branchId, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch, user } = useSession();
+  const canCollect = user?.role !== "trainer";
+  const showContact = seesContactDetails(user?.role);
   const { getSectionView } = useCustomization();
   const memView = getSectionView("members");
 
@@ -83,16 +99,40 @@ export function ServerMembersContent() {
     setPrevUrlQuery(urlQuery);
     setSearchInput(urlQuery);
   }
-  const [items, setItems] = useState<ServerMemberSummary[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [trainers, setTrainers] = useState<Trainer[]>([]);
+  // The directory does not wait for the trainer names or the badge, and a failure in one leaves the others working.
+  const screen = useScreenRead<MembersWorkspace>(
+    membersWorkspaceUrl(directoryQuery(urlQuery, urlStatus, urlTrainer, urlRenewalDue, memView.pageSize, null)),
+    "members",
+  );
+  const directory = useApiPages(
+    urlStatus === NOT_VISITING
+      ? null
+      : `members/${JSON.stringify([urlQuery, urlStatus, urlTrainer, urlRenewalDue, memView.pageSize])}`,
+    screen.pages(
+      "members",
+      (api, cursor) =>
+        listMembers(api, directoryQuery(urlQuery, urlStatus, urlTrainer, urlRenewalDue, memView.pageSize, cursor)),
+      { main: true },
+    ),
+    "Failed to load members.",
+    { keepPrevious: true },
+  );
+  const items = directory.items as ServerMemberSummary[];
+  // Desk-only reads: trainers do not send them. "Not visiting" has its own list and no trainer filter.
+  const visiting = urlStatus !== NOT_VISITING;
+  const trainers =
+    useApiRead(
+      canCollect && visiting ? "members/trainers" : null,
+      (api) => listTrainers(api, screen.pages("trainers", listTrainerPage)),
+      "Could not load trainers.",
+    ).data ?? [];
+  const openInvoices = useApiRead(
+    canCollect ? "members/issues-badge" : null,
+    visiting ? screen.feed("overview", getBranchOverview) : getBranchOverview,
+    "Could not load the open invoice count.",
+  ).data?.openInvoicesCount;
   const [previewMember, setPreviewMember] = useState<ServerMemberDetail | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const [loadingList, setLoadingList] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [badges, setBadges] = useState<{ issues?: string }>({});
-
   useEffect(() => {
     const timer = setTimeout(() => {
       if (searchInput === urlQuery) return;
@@ -104,48 +144,6 @@ export function ServerMembersContent() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchInput, urlQuery, pathname, router, searchParams]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    void Promise.all([
-      listTrainers(apiFetch),
-      getBranchOverview(apiFetch).catch(() => ({ renewalsDueCount: undefined, openInvoicesCount: undefined })),
-    ])
-      .then(([tr, ov]) => {
-        if (!active) return;
-        setTrainers(tr);
-        setBadges({
-          issues: ov.openInvoicesCount && ov.openInvoicesCount > 0 ? String(ov.openInvoicesCount) : undefined,
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, branchId]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    void listMembers(apiFetch, directoryQuery(urlQuery, urlStatus, urlTrainer, urlRenewalDue, memView.pageSize, null))
-      .then((data) => {
-        if (!active) return;
-        setItems(data.items as ServerMemberSummary[]);
-        setNextCursor(data.nextCursor);
-        setError(null);
-        setLoadingList(false);
-      })
-      .catch((err) => {
-        if (active) {
-          setError(err instanceof ApiProblemError ? err.message : "Failed to load members.");
-          setLoadingList(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, branchId, memView.pageSize, urlQuery, urlStatus, urlTrainer, urlRenewalDue]);
 
   useEffect(() => {
     if (!authenticated || !previewId) {
@@ -169,24 +167,6 @@ export function ServerMembersContent() {
       active = false;
     };
   }, [apiFetch, authenticated, previewId]);
-
-  const loadMore = async () => {
-    if (!nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const data = await listMembers(
-        apiFetch,
-        directoryQuery(urlQuery, urlStatus, urlTrainer, urlRenewalDue, memView.pageSize, nextCursor),
-      );
-      setItems((prev) => [...prev, ...(data.items as ServerMemberSummary[])]);
-      setNextCursor(data.nextCursor);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load next page.");
-    } finally {
-      setLoadingMore(false);
-    }
-  };
 
   const updateFilter = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -215,36 +195,20 @@ export function ServerMembersContent() {
       sectionKey="members"
       title="Members"
       columns={[
-        { id: "phone", label: "Phone" },
+        ...(showContact ? [{ id: "phone", label: "Phone" }] : []),
         { id: "code", label: "Member code" },
         { id: "status", label: "Access status" },
       ]}
-      filterOptions={[
-        { value: "all", label: "All statuses" },
-        { value: "active", label: "Active only" },
-        { value: "frozen", label: "Frozen only" },
-        { value: "scheduled", label: "Scheduled only" },
-        { value: "expired", label: "Expired only" },
-        { value: "none", label: "No plan" },
-      ]}
+      filterOptions={DEFAULT_STATUS_OPTIONS}
       onApplyFilter={(f) => updateFilter("status", f === "all" ? null : f)}
     />
   );
 
   const directoryContent = (
     <div className="space-y-4">
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-
       <Card>
-        <div className="grid gap-3 md:grid-cols-4">
-          <div className="relative md:col-span-2">
+        <div className="grid gap-3 @2xl:grid-cols-4">
+          <div className="relative @2xl:col-span-2">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]"
               aria-hidden="true"
@@ -252,39 +216,31 @@ export function ServerMembersContent() {
             <input
               type="search"
               aria-label="Search members"
-              placeholder="Search name, phone, email, or code (e.g. M-000001)..."
+              placeholder={memberSearchPlaceholder(user?.role)}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="min-h-11 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] py-2 pr-3 pl-9 text-sm text-[var(--color-text-primary)]"
+              className="field w-full pr-3 pl-9"
             />
           </div>
 
-          <select
-            aria-label="Filter by status"
+          <StatusFilterSelect
             value={urlStatus}
-            onChange={(e) => {
-              const val = e.target.value;
+            isDesk={canCollect}
+            onChange={(val) => {
               const next = new URLSearchParams(searchParams.toString());
               if (val === "all" && memView.defaultFilter === "all") next.delete("status");
               else next.set("status", val);
               const qs = next.toString();
               router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
             }}
-            className="min-h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="frozen">Frozen</option>
-            <option value="scheduled">Scheduled</option>
-            <option value="expired">Expired</option>
-            <option value="none">No plan</option>
-          </select>
+          />
 
           <select
             aria-label="Filter by trainer"
+            disabled={urlStatus === NOT_VISITING}
             value={urlTrainer}
             onChange={(e) => updateFilter("trainerId", e.target.value)}
-            className="min-h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
+            className="field"
           >
             <option value="all">All trainers</option>
             {trainers.map((t) => (
@@ -299,6 +255,7 @@ export function ServerMembersContent() {
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
             <input
               type="checkbox"
+              disabled={urlStatus === NOT_VISITING}
               checked={urlRenewalDue}
               onChange={(e) => updateFilter("renewalDue", e.target.checked ? "true" : null)}
             />
@@ -318,140 +275,136 @@ export function ServerMembersContent() {
         </div>
       </Card>
 
-      {loadingList && items.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">Loading members...</p>
-        </Card>
-      ) : items.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No members matched the active filters.</p>
-        </Card>
+      {urlStatus === NOT_VISITING ? (
+        <NotVisitingMembers query={urlQuery} />
       ) : (
-        <div className="@container space-y-4">
-          <div
-            tabIndex={0}
-            role="region"
-            aria-label="Members table"
-            className="hidden overflow-x-auto rounded-xl border border-[var(--color-border)] glass-panel @2xl:block"
-          >
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                <tr>
-                  <th className={cn("px-5 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Member</th>
-                  {!memView.hiddenColumns.includes("code") ? (
-                    <th className={cn("px-4 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Code</th>
-                  ) : null}
-                  {!memView.hiddenColumns.includes("status") ? (
-                    <th className={cn("px-4 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Status</th>
-                  ) : null}
-                  <th className={cn("px-5 text-right font-medium", memView.density === "compact" ? "py-2" : "py-3")}>
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {items.map((m) => {
-                  const cellPad = memView.density === "compact" ? "py-2" : "py-3.5";
-                  return (
-                    <tr key={m.id} className="hover:bg-[var(--color-bg-subtle)]/40">
-                      <td className={cn("px-5", cellPad)}>
-                        <Link
-                          href={`/members/view?id=${m.id}`}
-                          className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
-                        >
-                          {m.displayName}
-                        </Link>
-                        {!memView.hiddenColumns.includes("phone") ? (
-                          <p className="text-xs text-[var(--color-text-secondary)]">{m.phone ?? "No phone"}</p>
-                        ) : null}
-                      </td>
-                      {!memView.hiddenColumns.includes("code") ? (
-                        <td className={cn("px-4 font-mono text-xs text-[var(--color-text-secondary)]", cellPad)}>
-                          {m.memberCode}
-                        </td>
-                      ) : null}
-                      {!memView.hiddenColumns.includes("status") ? (
-                        <td className={cn("px-4", cellPad)}>
-                          <MemberStatusBadge status={m.accessStatus} />
-                        </td>
-                      ) : null}
-                      <td className={cn("px-5 text-right", cellPad)}>
-                        <div className="inline-flex items-center gap-1.5">
-                          <Link
-                            href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}
-                            className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
-                          >
-                            Account
-                          </Link>
-                          <button
-                            type="button"
-                            onClick={() => openPreview(m.id)}
-                            className="min-h-11 whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
-                          >
-                            Quick view
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="space-y-3 @2xl:hidden">
-            {items.map((m) => (
-              <Card key={m.id} className={memView.density === "compact" ? "space-y-1.5 p-3.5" : "space-y-2"}>
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <Link
-                      href={`/members/view?id=${m.id}`}
-                      className="font-semibold text-[var(--color-accent-text)] hover:underline"
-                    >
-                      {m.displayName}
-                    </Link>
-                    {!memView.hiddenColumns.includes("phone") ? (
-                      <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                        {!memView.hiddenColumns.includes("code") ? `${m.memberCode} · ` : ""}
-                        {m.phone ?? "No phone"}
-                      </p>
-                    ) : null}
-                  </div>
-                  {!memView.hiddenColumns.includes("status") ? <MemberStatusBadge status={m.accessStatus} /> : null}
-                </div>
-                <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-2 text-xs">
-                  <Link
-                    href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}
-                    className="font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)]"
-                  >
-                    Account
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() => openPreview(m.id)}
-                    className="min-h-11 px-2 font-medium text-[var(--color-accent-text)]"
-                  >
-                    Quick view
-                  </button>
-                </div>
+        <ReadSection read={directory} label="members" placeholderClassName="min-h-64">
+          {() =>
+            items.length === 0 ? (
+              <Card>
+                <p className="text-sm text-[var(--color-text-secondary)]">No members matched the active filters.</p>
               </Card>
-            ))}
-          </div>
+            ) : (
+              <div className="@container space-y-4">
+                <div
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Members table"
+                  className="hidden overflow-x-auto rounded-2xl border border-[var(--color-border)] glass-panel @2xl:block"
+                >
+                  <table className="data-table data-table-flush">
+                    <thead>
+                      <tr>
+                        <th>Member</th>
+                        {!memView.hiddenColumns.includes("code") ? <th>Code</th> : null}
+                        {!memView.hiddenColumns.includes("status") ? <th>Status</th> : null}
+                        <th className="text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((m) => {
+                        const cellPad = memView.density === "compact" ? "py-2" : "";
+                        return (
+                          <tr key={m.id}>
+                            <td className={cellPad}>
+                              <Link
+                                href={`/members/view?id=${m.id}`}
+                                className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
+                              >
+                                {m.displayName}
+                              </Link>
+                              {showContact && !memView.hiddenColumns.includes("phone") ? (
+                                <p className="text-xs text-[var(--color-text-secondary)]">{m.phone ?? "No phone"}</p>
+                              ) : null}
+                            </td>
+                            {!memView.hiddenColumns.includes("code") ? (
+                              <td className={cn("tabular-nums text-[var(--color-text-secondary)]", cellPad)}>
+                                {m.memberCode}
+                              </td>
+                            ) : null}
+                            {!memView.hiddenColumns.includes("status") ? (
+                              <td className={cellPad}>
+                                <MemberStatusBadge status={m.accessStatus} />
+                              </td>
+                            ) : null}
+                            <td className={cn("text-right", cellPad)}>
+                              <div className="inline-flex items-center gap-1.5">
+                                {canCollect ? <LapsedMemberAction memberId={m.id} status={m.accessStatus} /> : null}
+                                <Button asChild size="sm" variant="secondary">
+                                  <Link href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}>
+                                    Account
+                                  </Link>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  allowOffline
+                                  className="whitespace-nowrap"
+                                  onClick={() => openPreview(m.id)}
+                                >
+                                  Quick view
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
 
-          {nextCursor ? (
-            <div className="flex justify-center">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={loadingMore}
-                allowOffline
-                onClick={() => void loadMore()}
-              >
-                {loadingMore ? "Loading..." : "Load more"}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+                <div className="space-y-3 @2xl:hidden">
+                  {items.map((m) => (
+                    <Card key={m.id} className={memView.density === "compact" ? "space-y-1.5 p-4" : "space-y-2"}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <Link
+                            href={`/members/view?id=${m.id}`}
+                            className="font-semibold text-[var(--color-accent-text)] hover:underline"
+                          >
+                            {m.displayName}
+                          </Link>
+                          {!showContact ? (
+                            !memView.hiddenColumns.includes("code") ? (
+                              <p className="truncate text-xs text-[var(--color-text-secondary)]">{m.memberCode}</p>
+                            ) : null
+                          ) : !memView.hiddenColumns.includes("phone") ? (
+                            <p className="truncate text-xs text-[var(--color-text-secondary)]">
+                              {!memView.hiddenColumns.includes("code") ? `${m.memberCode} · ` : ""}
+                              {m.phone ?? "No phone"}
+                            </p>
+                          ) : null}
+                        </div>
+                        {!memView.hiddenColumns.includes("status") ? (
+                          <MemberStatusBadge status={m.accessStatus} />
+                        ) : null}
+                      </div>
+                      <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-2 text-xs">
+                        <Link
+                          href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}
+                          className="font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-accent-text)]"
+                        >
+                          Account
+                        </Link>
+                        {canCollect ? <LapsedMemberAction memberId={m.id} status={m.accessStatus} /> : null}
+                        <button
+                          type="button"
+                          onClick={() => openPreview(m.id)}
+                          className="min-h-11 px-2 font-medium text-[var(--color-accent-text)]"
+                        >
+                          Quick view
+                        </button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+
+                <LoadMore read={directory} label="Load more" />
+              </div>
+            )
+          }
+        </ReadSection>
       )}
 
       <Dialog.Root open={Boolean(previewId)} onOpenChange={(open) => !open && closePreview()}>
@@ -459,7 +412,7 @@ export function ServerMembersContent() {
           <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--color-scrim)]/40" />
           <Dialog.Content
             aria-label="Member quick view"
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)] shadow-xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)]"
           >
             <Dialog.Description className="sr-only">
               Member quick view showing profile status, membership details, and balance summary.
@@ -489,30 +442,34 @@ export function ServerMembersContent() {
                     <span className="shrink-0 text-[var(--color-text-secondary)]">Access status</span>
                     <MemberStatusBadge status={previewMember.accessStatus} />
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0 text-[var(--color-text-secondary)]">Phone</span>
-                    <span className="truncate">{previewMember.phone ?? "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0 text-[var(--color-text-secondary)]">Email</span>
-                    <span className="truncate">{previewMember.email ?? "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0 text-[var(--color-text-secondary)]">Outstanding balance</span>
-                    <span className="tabular-nums font-semibold">
-                      {formatMoneyMinor(previewMember.outstandingMinor, previewMember.currency)}
-                    </span>
-                  </div>
+                  {showContact ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[var(--color-text-secondary)]">Phone</span>
+                        <span className="truncate">{previewMember.phone ?? "—"}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[var(--color-text-secondary)]">Email</span>
+                        <span className="truncate">{previewMember.email ?? "—"}</span>
+                      </div>
+                    </>
+                  ) : null}
+                  {canCollect ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="shrink-0 text-[var(--color-text-secondary)]">Outstanding balance</span>
+                      <span className="tabular-nums font-semibold">
+                        {formatMoneyMinor(previewMember.outstandingMinor, previewMember.currency)}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-4">
-                  <Button asChild variant="secondary" className="flex-1">
-                    <Link href={`/members/new?memberId=${encodeURIComponent(previewMember.id)}`}>Enroll</Link>
-                  </Button>
-                  <Button asChild className="flex-1">
-                    <Link href={`/members/view?id=${previewMember.id}`}>Open full profile</Link>
-                  </Button>
-                </div>
+                <QuickViewActions
+                  memberId={previewMember.id}
+                  accessStatus={previewMember.accessStatus}
+                  outstandingMinor={previewMember.outstandingMinor}
+                  canCollect={canCollect}
+                />
               </>
             ) : (
               <div className="space-y-3">
@@ -550,7 +507,7 @@ export function ServerMembersContent() {
       demo={false}
       directoryActions={directoryActions}
       directoryContent={directoryContent}
-      issuesBadge={badges.issues}
+      issuesBadge={openInvoices ? String(openInvoices) : undefined}
     />
   );
 }

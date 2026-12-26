@@ -9,8 +9,12 @@ namespace Forge.Modules.Identity.Infrastructure;
 /// <summary>The SQL of identity/routes.ts, session.ts, mfa.ts and the accounts half of admin.ts (parameters cast explicitly).</summary>
 internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
 {
+    /// <summary>Read through the row, so a database without the column answers null (no deadline).</summary>
+    private const string TemporaryPasswordDeadline =
+        "CASE WHEN u.must_change_password THEN (to_jsonb(u)->>'temporary_password_expires_at')::timestamptz END";
+
     private const string UserColumns =
-        "u.id,u.display_name,u.role,u.auth_user_id::text,u.email,u.mfa_enabled,u.must_change_password,u.status,u.auth_change_pending,u.auth_password_version,u.auth_self_change,u.locked_until";
+        "u.id,u.display_name,u.role,u.auth_user_id::text,u.email,u.mfa_enabled,u.must_change_password,u.status,u.auth_change_pending,u.auth_password_version,u.auth_self_change,u.locked_until," + TemporaryPasswordDeadline;
 
     private const string AccountColumns =
         "u.id,u.email,u.display_name,u.role,u.status,u.must_change_password,u.mfa_enabled,u.member_id,u.trainer_id,u.version,u.auth_user_id::text";
@@ -174,7 +178,7 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
 
     public Task CompleteSelfChangeAsync(string userId, string operation, CancellationToken ct) =>
         sql.ExecuteAsync(
-            "UPDATE forge.users SET must_change_password=false,auth_change_pending=false,auth_self_change=NULL,auth_password_version=$2::text WHERE id=$1::text",
+            "UPDATE forge.users SET must_change_password=false,auth_change_pending=false,auth_self_change=NULL,auth_password_version=$2::text,failed_login_count=0 WHERE id=$1::text",
             [userId, operation],
             ct);
 
@@ -244,10 +248,10 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
 
     public Task<IReadOnlyList<UserListItem>> UsersAsync(bool allBranches, string branchId, string? pattern, UserCursor? after, int take, CancellationToken ct) =>
         sql.QueryAsync(
-            """
+            $"""
             SELECT u.id,u.email,u.display_name,u.role,u.status,u.must_change_password,u.mfa_enabled,u.member_id,u.trainer_id,u.version,u.created_at,
               ARRAY(SELECT ub.branch_id FROM forge.user_branches ub WHERE ub.user_id=u.id
-                AND ($1::bool OR ub.branch_id=$2::text) ORDER BY ub.branch_id)
+                AND ($1::bool OR ub.branch_id=$2::text) ORDER BY ub.branch_id),{TemporaryPasswordDeadline}
             FROM forge.users u WHERE ($1::bool OR EXISTS
               (SELECT 1 FROM forge.user_branches WHERE user_id=u.id AND branch_id=$2::text))
               AND ($3::text IS NULL OR (u.display_name||' '||u.email) ILIKE $3::text)
@@ -257,7 +261,7 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
             [allBranches, branchId, pattern, after is null ? null : JsTimestamp.Parse(after.CreatedAt), after?.Id, take],
             r => new UserListItem(
                 r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), Text(r, 7), Text(r, 8), r.GetInt32(9),
-                JsTimestamp.Format(r.GetFieldValue<Instant>(10)), r.GetFieldValue<string[]>(11)),
+                JsTimestamp.Format(r.GetFieldValue<Instant>(10)), r.GetFieldValue<string[]>(11), r.IsDBNull(12) ? null : Format(r, 12)),
             ct);
 
     public async Task ReplaceBranchesAsync(string userId, IReadOnlyList<string> branchIds, CancellationToken ct)
@@ -275,24 +279,21 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
         await sql.ExecuteAsync("UPDATE forge.users SET version=version+1 WHERE id=$1::text", [userId], ct).ConfigureAwait(false);
     }
 
-    public Task UpdateProfileAsync(string userId, string displayName, string role, string securityStamp, CancellationToken ct) =>
+    public Task UpdateProfileAsync(
+        string userId, string displayName, string role, string securityStamp, string status, bool statusGiven, CancellationToken ct) =>
         sql.ExecuteAsync(
             """
-            UPDATE forge.users SET display_name=$2::text,role=$3::text,version=version+1,
+            UPDATE forge.users SET display_name=$2::text,role=$3::text,status=$5::text,version=version+1,
               member_id=CASE WHEN $3::text='member' THEN member_id END,trainer_id=CASE WHEN $3::text='trainer' THEN trainer_id END,
-              security_stamp=CASE WHEN role<>$3::text THEN $4::text ELSE security_stamp END WHERE id=$1::text
+              security_stamp=CASE WHEN role<>$3::text OR $6::bool THEN $4::text ELSE security_stamp END,
+              failed_login_count=CASE WHEN $6::bool THEN 0 ELSE failed_login_count END,
+              locked_until=CASE WHEN $6::bool THEN NULL ELSE locked_until END WHERE id=$1::text
             """,
-            [userId, displayName, role, securityStamp],
+            [userId, displayName, role, securityStamp, status, statusGiven],
             ct);
 
-    public Task SetStatusAsync(string userId, string status, string securityStamp, CancellationToken ct) =>
-        sql.ExecuteAsync(
-            """
-            UPDATE forge.users SET status=$2::text,security_stamp=$3::text,version=version+1,
-              failed_login_count=0,locked_until=NULL WHERE id=$1::text
-            """,
-            [userId, status, securityStamp],
-            ct);
+    public Task SetTrainerStatusAsync(string trainerId, string status, CancellationToken ct) =>
+        sql.ExecuteAsync("UPDATE forge.trainers SET status=$2::text,version=version+1 WHERE id=$1::text AND status<>$2::text", [trainerId, status], ct);
 
     public Task BeginPasswordResetAsync(string userId, string operation, CancellationToken ct) =>
         sql.ExecuteAsync(
@@ -313,6 +314,27 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
             "UPDATE forge.users SET auth_change_pending=false,auth_password_version=$2::text,failed_login_count=0,locked_until=NULL WHERE id=$1::text",
             [userId, operation],
             ct);
+
+    public async Task<Instant?> StartTemporaryPasswordAsync(string userId, CancellationToken ct)
+    {
+        var ready = await sql.QuerySingleAsync(
+                """
+                SELECT 1 FROM pg_attribute WHERE attrelid='forge.users'::regclass AND attname='temporary_password_expires_at'
+                  AND NOT attisdropped
+                """,
+                [],
+                _ => 1,
+                ct)
+            .ConfigureAwait(false) == 1;
+        return ready
+            ? await sql.QuerySingleAsync<Instant?>(
+                    "UPDATE forge.users SET temporary_password_expires_at=now()+interval '72 hours' WHERE id=$1::text RETURNING temporary_password_expires_at",
+                    [userId],
+                    r => r.GetFieldValue<Instant>(0),
+                    ct)
+                .ConfigureAwait(false)
+            : null;
+    }
 
     public Task<IReadOnlyList<UserSessionItem>> SessionsAsync(string userId, CancellationToken ct) =>
         sql.QueryAsync(
@@ -382,10 +404,11 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
             JOIN forge.mfa_challenges c ON c.user_id=u.id JOIN forge.mfa_credentials mc ON mc.user_id=u.id
             WHERE c.token_hash=$1::text AND c.auth_session_id=$2::uuid AND u.auth_user_id=$3::uuid AND u.status='active'
               AND u.mfa_enabled AND NOT u.auth_change_pending AND mc.verified_at IS NOT NULL
+              AND (u.locked_until IS NULL OR u.locked_until <= now())
               AND c.consumed_at IS NULL AND c.expires_at > now() FOR UPDATE OF u, c, mc
             """,
             [tokenHash, authSessionId, authUserId],
-            r => new ChallengeAccount(ReadUser(r), r.GetString(12), r.GetString(13)),
+            r => new ChallengeAccount(ReadUser(r), r.GetString(13), r.GetString(14)),
             ct);
 
     public async Task<bool> UseRecoveryCodeAsync(string userId, string codeHash, CancellationToken ct) =>
@@ -434,7 +457,9 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
 
     private static UserRecord ReadUser(DbDataReader r) => new(
         r.GetString(0), r.GetString(1), r.GetString(2), Text(r, 3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), r.GetString(7), r.GetBoolean(8), Text(r, 9),
-        Text(r, 10), r.IsDBNull(11) ? null : r.GetFieldValue<Instant>(11));
+        Text(r, 10), Moment(r, 11), Moment(r, 12));
+
+    private static Instant? Moment(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetFieldValue<Instant>(i);
 
     private static string? Text(DbDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);
 

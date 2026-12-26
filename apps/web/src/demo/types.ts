@@ -1,6 +1,9 @@
+import type { PersonDetails } from "@/shared/lib/person-details";
+import type { components } from "@/generated/api-schema";
+
 export type Role = "owner" | "manager" | "reception" | "trainer" | "member";
 
-export type DerivedMemberStatus = "active" | "frozen" | "scheduled" | "expired" | "none" | "anonymized";
+export type DerivedMemberStatus = "active" | "frozen" | "scheduled" | "expired" | "none" | "inactive" | "anonymized";
 
 export interface DemoBranch {
   id: string;
@@ -9,6 +12,10 @@ export interface DemoBranch {
   currency: string;
   defaultCountryCode: string;
   financialYearStartMonth: number;
+  /** Invoice profile, as GET /branches returns it; unset in the fixtures. */
+  address?: string | null;
+  upiVpa?: string | null;
+  upiPayeeName?: string | null;
 }
 
 export interface DemoMember {
@@ -20,7 +27,10 @@ export interface DemoMember {
   phone: string | null;
   email: string | null;
   notes: string | null;
-  status: "active" | "anonymized";
+  /** The optional "More details"; absent when none were given. */
+  details?: PersonDetails | null;
+  /** `inactive`: the member has left the gym (WF-04). */
+  status: "active" | "inactive" | "anonymized";
   createdAt: string;
 }
 
@@ -76,6 +86,8 @@ export interface DemoMembership {
   cancelEffectiveDate: string | null;
   priceMinor: number;
   currency: string;
+  /** Renews itself (WF-18). Optional for older saved sessions. */
+  autoRenew?: boolean;
 }
 
 export interface DemoMembershipEvent {
@@ -119,6 +131,8 @@ export interface DemoInvoice {
   currency: string;
   voidReason: string | null;
   lines: DemoInvoiceLine[];
+  /** A membership discount, as GET /invoices/{id} `discount` reports it from the membership event. */
+  discount?: { listPriceMinor: number; discountMinor: number; reason: string | null } | null;
 }
 
 export interface DemoPayment {
@@ -126,7 +140,7 @@ export interface DemoPayment {
   memberId: string;
   amountMinor: number;
   currency: string;
-  method: "cash" | "card_manual" | "bank_transfer" | "upi_manual" | "other";
+  method: "razorpay" | "cash" | "card_manual" | "bank_transfer" | "upi_manual" | "other";
   receivedAt: string;
   externalReference: string | null;
 }
@@ -177,7 +191,7 @@ export interface DemoBooking {
   id: string;
   classId: string;
   memberId: string;
-  status: "booked" | "waitlisted" | "skipped" | "cancelled";
+  status: "booked" | "waitlisted" | "skipped" | "cancelled" | "attended" | "no_show";
   waitlistSeq: number | null;
   skipReason: string | null;
   lateCancel: boolean;
@@ -208,6 +222,14 @@ export interface DemoState {
   messagingConsents?: DemoMessagingConsent[];
   /** Queued member messages (POST /integrations/reminders in demo). Optional for older saved sessions. */
   reminders?: DemoReminder[];
+  /** Counter sales: products and the cash desk. Unset until first used. */
+  counter?: DemoCounter;
+}
+
+export interface DemoCounter {
+  items: components["schemas"]["InventoryItemDto"][];
+  current: components["schemas"]["CashSessionDto"] | null;
+  recent: components["schemas"]["CashSessionDto"][];
 }
 
 export interface DemoMessagingConsent {

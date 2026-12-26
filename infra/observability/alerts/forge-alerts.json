@@ -28,7 +28,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"forge-api\",http_response_status_code=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_request_duration_seconds_count{service_name=\"forge-api\"}[5m])), 1e-9)",
@@ -87,7 +87,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name=\"forge-api\"}[5m])))",
@@ -146,10 +146,10 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
-                "expr": "(time() - max(forge_job_last_success_unixtime{job=\"forge-maintenance\"})) / 60",
+                "expr": "(time() - max(last_over_time(forge_job_last_success_unixtime_seconds{job_name=\"forge-maintenance\"}[1d]))) / 60",
                 "instant": true
               }
             },
@@ -185,6 +185,65 @@
           ]
         },
         {
+          "uid": "forge-analytics-stale",
+          "title": "Analytics rollup has not succeeded for 90 minutes",
+          "condition": "C",
+          "for": "5m",
+          "noDataState": "OK",
+          "execErrState": "Error",
+          "labels": {
+            "service": "forge",
+            "severity": "warning"
+          },
+          "annotations": {
+            "summary": "Reports still work, but read the ledgers, and the Excel download is hidden. Check the analytics service (docs/runbooks/analytics-production.md)."
+          },
+          "data": [
+            {
+              "refId": "A",
+              "relativeTimeRange": {
+                "from": 86400,
+                "to": 0
+              },
+              "datasourceUid": "$PROMETHEUS_UID",
+              "model": {
+                "refId": "A",
+                "expr": "(time() - max(last_over_time(forge_job_last_success_unixtime_seconds{job_name=\"analytics-rollup\"}[1d]))) / 60",
+                "instant": true
+              }
+            },
+            {
+              "refId": "B",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "B",
+                "type": "reduce",
+                "expression": "A",
+                "reducer": "last"
+              }
+            },
+            {
+              "refId": "C",
+              "datasourceUid": "__expr__",
+              "model": {
+                "refId": "C",
+                "type": "threshold",
+                "expression": "B",
+                "conditions": [
+                  {
+                    "evaluator": {
+                      "type": "gt",
+                      "params": [
+                        90
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
           "uid": "forge-auth-throttle-spike",
           "title": "Sign-in throttling spike",
           "condition": "C",
@@ -205,7 +264,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"forge-api\",http_response_status_code=\"429\",http_route=~\"/api/v1/auth.*\"}[5m]))",
@@ -264,7 +323,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"forge-api\",http_response_status_code=\"503\"}[5m]))",
@@ -323,7 +382,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "max(forge_capacity_level{service_name=\"forge-api\"})",
@@ -382,7 +441,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "max(forge_capacity_level{service_name=\"forge-api\"})",
@@ -441,7 +500,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(http_server_request_duration_seconds_count{service_name=\"forge-api\",http_response_status_code=\"503\"}[5m])) and on() max(forge_capacity_connection_ratio{service_name=\"forge-api\"}) > 0.8",
@@ -500,7 +559,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(forge_security_events_total{code=\"csrf-validation-failed\"}[5m]))",
@@ -559,7 +618,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(forge_security_events_total{code=\"forbidden\"}[5m]))",
@@ -618,7 +677,7 @@
                 "from": 900,
                 "to": 0
               },
-              "datasourceUid": "PROMETHEUS_UID",
+              "datasourceUid": "$PROMETHEUS_UID",
               "model": {
                 "refId": "A",
                 "expr": "sum(rate(forge_security_events_total{code=~\"method-not-allowed|method-override-forbidden|invalid-path\"}[5m]))",

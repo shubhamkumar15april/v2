@@ -1,77 +1,72 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { WithQueryId } from "@/shared/routing/query-id";
 import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
+import { EditableArea, EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
+import { RecordFieldsForm, type RecordField } from "@/shared/ui/record-fields-form";
+import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { updateTrainer as updateDemoTrainer } from "@/demo/demo-desk";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
-import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { listClasses, type ClassSummary } from "@/modules/classes";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { listClasses } from "@/modules/classes";
 import { listMembers } from "@/modules/members";
-import { getTrainer, listTrainerAvailability, type TrainerAvailability, type TrainerDetail } from "../api/trainers";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { getTrainer, trainerWorkspaceUrl, updateTrainer, type TrainerWorkspace } from "../api/trainers";
 import { formatDateTime } from "@/shared/lib/format";
 
-interface ServerMemberOpt {
-  id: string;
-  memberCode: string;
-  displayName: string;
+/** " (12)", or " (50+)" while more can be loaded; nothing until the first page is in. */
+const countLabel = (read: { data: unknown; items: unknown[]; hasMore: boolean }) =>
+  read.data === null ? "" : ` (${read.items.length}${read.hasMore ? "+" : ""})`;
+
+type TrainerField = "name" | "specialty" | "phone" | "email";
+
+function trainerFields(trainer: Record<TrainerField, string | null>): RecordField<TrainerField>[] {
+  return [
+    { key: "name", label: "Name", value: trainer.name, required: true, maxLength: 200 },
+    { key: "specialty", label: "Specialty", value: trainer.specialty, maxLength: 200 },
+    { key: "phone", label: "Mobile number", value: trainer.phone, type: "tel", maxLength: 40 },
+    { key: "email", label: "Email", value: trainer.email, type: "email", maxLength: 320 },
+  ];
 }
 
-type ServerClassOpt = Pick<ClassSummary, "id" | "name" | "startsAt">;
+const isManagement = (role: string | undefined) => role === "owner" || role === "manager";
 
 function ServerTrainerDetailView({ id }: { id: string }) {
-  const { authenticated, apiFetch } = useSession();
-  const [trainer, setTrainer] = useState<TrainerDetail | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [availability, setAvailability] = useState<TrainerAvailability[]>([]);
-  const [assignedMembers, setAssignedMembers] = useState<ServerMemberOpt[]>([]);
-  const [classes, setClasses] = useState<ServerClassOpt[]>([]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    Promise.all([
-      getTrainer(apiFetch, id),
-      listTrainerAvailability(apiFetch, id),
-      listMembers(apiFetch, { trainerId: id, limit: 50 })
-        .then((page) => page.items as ServerMemberOpt[])
-        .catch(() => [] as ServerMemberOpt[]),
-      listClasses(apiFetch, { trainerId: id }),
-    ])
-      .then(([tr, av, mem, cls]) => {
-        if (!active) return;
-        setTrainer(tr);
-        setAvailability(av);
-        setAssignedMembers(mem);
-        setClasses(cls.items);
-        setLoadError(null);
-      })
-      .catch((err) => {
-        if (active) setLoadError(err instanceof ApiProblemError ? err.message : "Failed to load trainer details.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, id]);
+  const { apiFetch, user } = useSession();
+  const editMode = useEditMode();
+  // The profile decides whether the page exists; the two lists load and fail on their own.
+  const screen = useScreenRead<TrainerWorkspace>(trainerWorkspaceUrl(id), "trainer");
+  const profile = useApiRead(
+    `trainer/${id}`,
+    screen.feed("trainer", (api) => getTrainer(api, id), { main: true }),
+    "Failed to load trainer details.",
+  );
+  const members = useApiPages(
+    `trainer/${id}/members`,
+    screen.pages("members", (api, cursor) => listMembers(api, { trainerId: id, limit: 50, cursor })),
+    "Could not load assigned members.",
+  );
+  const classes = useApiPages(
+    `trainer/${id}/classes`,
+    screen.pages("classes", (api, cursor) => listClasses(api, { trainerId: id, cursor })),
+    "Could not load scheduled classes.",
+  );
+  const trainer = profile.data;
 
   if (!trainer) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Trainer" backHref="/trainers" />
-        {loadError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-          >
-            {loadError}
-          </p>
-        ) : (
-          <Card>
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading trainer details...</p>
-          </Card>
-        )}
+        <Card>
+          <ReadSection read={profile} label="trainer details">
+            {() => null}
+          </ReadSection>
+        </Card>
       </div>
     );
   }
@@ -82,18 +77,40 @@ function ServerTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email ?? "No email"} · ${trainer.phone ?? "No phone"}`}
         backHref="/trainers"
+        actions={isManagement(user?.role) ? <EditModeSwitch mode={editMode} /> : null}
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <EditableArea mode={editMode}>
+        <Card>
+          <CardTitle className="mb-3">Edit trainer</CardTitle>
+          <RecordFieldsForm
+            name={`Edit ${trainer.name}`}
+            className="grid gap-3 @xl:grid-cols-2"
+            fields={trainerFields(trainer)}
+            onSave={async (values) => {
+              try {
+                await updateTrainer(apiFetch, trainer, values);
+              } catch (err) {
+                return err instanceof ApiProblemError ? err.message : "The trainer was not saved.";
+              }
+              editMode.finish();
+              await profile.reload();
+              return null;
+            }}
+          />
+        </Card>
+      </EditableArea>
+
+      <div className="grid gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle>Availability windows</CardTitle>
-          {availability.length === 0 ? (
+          {trainer.availability.length === 0 ? (
             <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
               No recurring availability slots published.
             </p>
           ) : (
             <ul className="mt-3 space-y-2 text-xs">
-              {availability.map((av) => (
+              {trainer.availability.map((av) => (
                 <li key={av.id} className="tabular-nums rounded bg-[var(--color-bg-subtle)] p-2">
                   {formatDateTime(av.startsAt)} → {formatDateTime(av.endsAt)}
                 </li>
@@ -103,34 +120,53 @@ function ServerTrainerDetailView({ id }: { id: string }) {
         </Card>
 
         <Card>
-          <CardTitle>Assigned members ({assignedMembers.length})</CardTitle>
-          {assignedMembers.length === 0 ? (
-            <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No members currently assigned.</p>
-          ) : (
-            <ul className="mt-3 space-y-2 text-sm">
-              {assignedMembers.map((m) => (
-                <li key={m.id}>
-                  <Link href={`/members/view?id=${m.id}`} className="text-[var(--color-accent-text)] hover:underline">
-                    {m.displayName} ({m.memberCode})
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+          <CardTitle>Assigned members{countLabel(members)}</CardTitle>
+          <ReadSection read={members} label="assigned members">
+            {({ items }) =>
+              items.length === 0 ? (
+                <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No members currently assigned.</p>
+              ) : (
+                <ul className="mt-3 space-y-2 text-sm">
+                  {items.map((m) => (
+                    <li key={m.id}>
+                      <Link
+                        href={`/members/view?id=${m.id}`}
+                        className="text-[var(--color-accent-text)] hover:underline"
+                      >
+                        {m.displayName} ({m.memberCode})
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </ReadSection>
+          <LoadMore read={members} label="Load more members" className="mt-3" />
         </Card>
 
         <Card>
-          <CardTitle>Scheduled classes ({classes.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-sm">
-            {classes.map((c) => (
-              <li key={c.id}>
-                <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
-                  {c.name}
-                </Link>
-                <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{formatDateTime(c.startsAt)}</p>
-              </li>
-            ))}
-          </ul>
+          <CardTitle>Scheduled classes{countLabel(classes)}</CardTitle>
+          <ReadSection read={classes} label="scheduled classes">
+            {({ items }) =>
+              items.length === 0 ? (
+                <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No classes scheduled.</p>
+              ) : (
+                <ul className="mt-3 space-y-2 text-sm">
+                  {items.map((c) => (
+                    <li key={c.id}>
+                      <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
+                        {c.name}
+                      </Link>
+                      <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">
+                        {formatDateTime(c.startsAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )
+            }
+          </ReadSection>
+          <LoadMore read={classes} label="Load more classes" className="mt-3" />
         </Card>
       </div>
     </div>
@@ -138,7 +174,8 @@ function ServerTrainerDetailView({ id }: { id: string }) {
 }
 
 function DemoTrainerDetailView({ id }: { id: string }) {
-  const { state } = useDemoStore();
+  const { state, apply } = useDemoStore();
+  const editMode = useEditMode();
   const trainer = state.trainers.find((t) => t.id === id);
 
   if (!trainer) {
@@ -158,9 +195,27 @@ function DemoTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email} · ${trainer.phone}`}
         backHref="/trainers"
+        actions={isManagement(state.activeRole) ? <EditModeSwitch mode={editMode} /> : null}
       />
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <EditableArea mode={editMode}>
+        <Card>
+          <CardTitle className="mb-3">Edit trainer</CardTitle>
+          <RecordFieldsForm
+            name={`Edit ${trainer.name}`}
+            className="grid gap-3 @xl:grid-cols-2"
+            fields={trainerFields(trainer)}
+            onSave={async (values) => {
+              const result = apply((current) => updateDemoTrainer(current, trainer.id, values));
+              if (!result.ok) return result.error ?? "The trainer was not saved.";
+              editMode.finish();
+              return null;
+            }}
+          />
+        </Card>
+      </EditableArea>
+
+      <div className="grid gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle>Availability windows</CardTitle>
           <ul className="mt-3 space-y-2 text-xs">

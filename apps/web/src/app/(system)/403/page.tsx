@@ -7,7 +7,7 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 export default function ForbiddenPage() {
   return (
     <div className="mx-auto max-w-lg">
-      <PageHeader title="Access denied" backHref="/overview" backLabel="Overview" />
+      <PageHeader title="Access denied" backHref="/overview" />
       <Card>
         <div className="mb-3 flex items-center justify-between">
           <CardTitle>403 — Forbidden</CardTitle>

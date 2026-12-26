@@ -3,13 +3,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
+import { WholeNumberInput } from "@/shared/ui/whole-number-input";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatStatus } from "@/shared/lib/format";
 import {
   createInventoryItem,
   listInventory,
@@ -17,6 +18,7 @@ import {
   type InventoryItem as InventoryRow,
 } from "../api/inventory";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
 
 export default function InventoryScreen() {
   const demo = isDemoMode();
@@ -41,6 +43,8 @@ export default function InventoryScreen() {
   const [delta, setDelta] = useState(5);
   const [reason, setReason] = useState("received");
   const [note, setNote] = useState("");
+  const [costMajor, setCostMajor] = useState("");
+  const [billNumber, setBillNumber] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -105,7 +109,7 @@ export default function InventoryScreen() {
         unit: unit.trim(),
         reorderThreshold: threshold,
         supplier: supplier.trim(),
-        unitCostMinor: Math.round(Number(unitCostMajor) * 100),
+        unitCostMinor: majorToMinor(unitCostMajor),
       });
       setName("");
       setSupplier("");
@@ -121,10 +125,24 @@ export default function InventoryScreen() {
     if (!selectedId) return;
     setError(null);
     setFeedback(null);
+    const costMinor = delta > 0 && costMajor.trim() ? majorToMinor(costMajor) : 0;
+    if (!Number.isFinite(costMinor) || costMinor < 0) {
+      setError("Enter the total cost as an amount.");
+      return;
+    }
     try {
-      const data = await recordInventoryMovement(apiFetch, selectedId, { delta, reason, note: note.trim() || null });
+      const data = await recordInventoryMovement(apiFetch, selectedId, {
+        delta,
+        reason,
+        note: note.trim() || null,
+        ...(costMinor > 0 ? { cost: { amountMinor: costMinor, reference: billNumber.trim() || null } } : {}),
+      });
       setNote("");
-      setFeedback(`Stock movement recorded (on hand: ${data.onHand}, status: ${data.status}).`);
+      setCostMajor("");
+      setBillNumber("");
+      setFeedback(
+        `Stock movement recorded (on hand: ${data.onHand}, status: ${data.status}).${data.expenseId ? " Its cost is in Expenses." : ""}`,
+      );
       await load();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to record stock movement.");
@@ -158,7 +176,7 @@ export default function InventoryScreen() {
   const showReorderAt = !invView.hiddenColumns.includes("reorderAt");
   const showUnitCost = !invView.hiddenColumns.includes("unitCost");
   const showStatus = !invView.hiddenColumns.includes("status");
-  const cellPad = invView.density === "compact" ? "py-1.5" : "py-2.5";
+  const cellPad = invView.density === "compact" ? "py-1.5" : "";
 
   return (
     <div className="space-y-6">
@@ -203,11 +221,11 @@ export default function InventoryScreen() {
       ) : null}
 
       {canManage ? (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid gap-6 @3xl:grid-cols-2">
           <Card>
             <CardTitle className="mb-3">Add inventory item</CardTitle>
-            <form onSubmit={handleCreateItem} className="grid gap-3 sm:grid-cols-2">
-              <div className="sm:col-span-2">
+            <form onSubmit={handleCreateItem} className="grid gap-3 @xl:grid-cols-2">
+              <div className="@xl:col-span-2">
                 <label htmlFor="inv-name" className="mb-1 block text-xs font-medium">
                   Item name
                   <RequiredMark />
@@ -217,7 +235,7 @@ export default function InventoryScreen() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -228,31 +246,24 @@ export default function InventoryScreen() {
                   id="inv-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
                 <label htmlFor="inv-unit" className="mb-1 block text-xs font-medium">
                   Unit
                 </label>
-                <input
-                  id="inv-unit"
-                  value={unit}
-                  onChange={(e) => setUnit(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-                />
+                <input id="inv-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="field w-full" />
               </div>
               <div>
                 <label htmlFor="inv-thr" className="mb-1 block text-xs font-medium">
                   Reorder threshold
                 </label>
-                <input
+                <WholeNumberInput
                   id="inv-thr"
-                  type="number"
-                  min={0}
-                  value={threshold}
-                  onChange={(e) => setThreshold(Number(e.target.value))}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  value={String(threshold)}
+                  onValueChange={(text) => setThreshold(Number(text))}
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -263,13 +274,13 @@ export default function InventoryScreen() {
                   id="inv-cost"
                   type="number"
                   min="0"
-                  step="0.01"
+                  step={minorUnitStep()}
                   value={unitCostMajor}
                   onChange={(e) => setUnitCostMajor(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="@xl:col-span-2">
                 <label htmlFor="inv-sup" className="mb-1 block text-xs font-medium">
                   Supplier
                 </label>
@@ -277,10 +288,10 @@ export default function InventoryScreen() {
                   id="inv-sup"
                   value={supplier}
                   onChange={(e) => setSupplier(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div className="@xl:col-span-2">
                 <Button type="submit">Create item</Button>
               </div>
             </form>
@@ -297,7 +308,7 @@ export default function InventoryScreen() {
                   id="mov-item"
                   value={selectedId}
                   onChange={(e) => setSelectedId(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 >
                   {items.map((i) => (
                     <option key={i.id} value={i.id}>
@@ -306,7 +317,7 @@ export default function InventoryScreen() {
                   ))}
                 </select>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 @xl:grid-cols-2">
                 <div>
                   <label htmlFor="mov-delta" className="mb-1 block text-xs font-medium">
                     Delta (+ receive / - issue)
@@ -317,7 +328,7 @@ export default function InventoryScreen() {
                     required
                     value={delta}
                     onChange={(e) => setDelta(Number(e.target.value))}
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   />
                 </div>
                 <div>
@@ -328,7 +339,7 @@ export default function InventoryScreen() {
                     id="mov-reason"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   >
                     <option value="received">Received</option>
                     <option value="issued">Issued</option>
@@ -341,13 +352,38 @@ export default function InventoryScreen() {
                 <label htmlFor="mov-note" className="mb-1 block text-xs font-medium">
                   Note
                 </label>
-                <input
-                  id="mov-note"
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-                />
+                <input id="mov-note" value={note} onChange={(e) => setNote(e.target.value)} className="field w-full" />
               </div>
+              {delta > 0 ? (
+                <div className="grid gap-3 @xl:grid-cols-2">
+                  <div>
+                    <label htmlFor="mov-cost" className="mb-1 block text-xs font-medium">
+                      Total cost (optional, saved as an expense)
+                    </label>
+                    <input
+                      id="mov-cost"
+                      type="number"
+                      min="0"
+                      step={minorUnitStep()}
+                      value={costMajor}
+                      onChange={(e) => setCostMajor(e.target.value)}
+                      className="field w-full"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="mov-bill" className="mb-1 block text-xs font-medium">
+                      Supplier bill number
+                    </label>
+                    <input
+                      id="mov-bill"
+                      maxLength={128}
+                      value={billNumber}
+                      onChange={(e) => setBillNumber(e.target.value)}
+                      className="field w-full"
+                    />
+                  </div>
+                </div>
+              ) : null}
               <Button type="submit" disabled={!selectedId}>
                 Record movement
               </Button>
@@ -365,46 +401,48 @@ export default function InventoryScreen() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search item, category, supplier…"
-            className="min-h-10 w-56 rounded-lg border border-[var(--color-border)] px-3 text-xs"
+            className="field field-sm w-56"
           />
         </div>
         {filteredItems.length === 0 ? (
           <p className="text-sm text-[var(--color-text-secondary)]">No inventory items match the selected view.</p>
         ) : (
           <div tabIndex={0} role="region" aria-label="Inventory stock items table" className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                  <th className="py-2 pr-3">Item</th>
-                  {showOnHand ? <th className="py-2 pr-3">On Hand</th> : null}
-                  {showReorderAt ? <th className="py-2 pr-3">Reorder At</th> : null}
-                  {showUnitCost ? <th className="py-2 pr-3">Unit Cost</th> : null}
-                  {showStatus ? <th className="py-2">Status</th> : null}
+                <tr>
+                  <th>Item</th>
+                  {showOnHand ? <th className="text-right">On hand</th> : null}
+                  {showReorderAt ? <th className="text-right">Reorder at</th> : null}
+                  {showUnitCost ? <th className="text-right">Unit cost</th> : null}
+                  {showStatus ? <th className="pl-6">Status</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {filteredItems.map((i) => (
-                  <tr key={i.id} className="border-b border-[var(--color-border)]">
-                    <td className={`${cellPad} pr-3`}>
+                  <tr key={i.id}>
+                    <td className={cellPad}>
                       <p className="font-medium">{i.name}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{i.category}</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">{formatStatus(i.category)}</p>
                     </td>
                     {showOnHand ? (
-                      <td className={`tabular-nums ${cellPad} pr-3 font-semibold`}>
+                      <td className={`tabular-nums ${cellPad} text-right font-semibold`}>
                         {i.onHand} {i.unit}
                       </td>
                     ) : null}
-                    {showReorderAt ? <td className={`tabular-nums ${cellPad} pr-3`}>{i.reorderThreshold}</td> : null}
+                    {showReorderAt ? (
+                      <td className={`tabular-nums ${cellPad} text-right`}>{i.reorderThreshold}</td>
+                    ) : null}
                     {showUnitCost ? (
-                      <td className={`tabular-nums ${cellPad} pr-3`}>
+                      <td className={`tabular-nums ${cellPad} text-right`}>
                         {formatMoneyMinor(i.unitCostMinor, i.currency)}
                       </td>
                     ) : null}
                     {showStatus ? (
-                      <td className={cellPad}>
+                      <td className={`${cellPad} pl-6`}>
                         <StatusBadge
                           tone={i.status === "ok" ? "active" : i.status === "low" ? "warning" : "danger"}
-                          label={i.status.toUpperCase()}
+                          label={i.status === "ok" ? "OK" : formatStatus(i.status)}
                         />
                       </td>
                     ) : null}

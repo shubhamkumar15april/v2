@@ -1,5 +1,8 @@
 import type { Context } from "./context";
 
+/** Excel reads a CSV as UTF-8 only when it starts with this mark; without it "₹" and Indian names are garbled. */
+export const CSV_BOM = "\ufeff";
+
 export function csvDownload(context: Context, filename: string, rows: Iterable<readonly unknown[]>): Response {
   const lines = rows[Symbol.iterator]();
   const encoder = new TextEncoder();
@@ -13,6 +16,9 @@ export function csvDownload(context: Context, filename: string, rows: Iterable<r
     return `"${escaped.replaceAll('"', '""')}"`;
   };
   const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(CSV_BOM));
+    },
     pull(controller) {
       let chunk = "";
       for (let i = 0; i < 128; i++) {

@@ -30,17 +30,47 @@ export function contentSecurityPolicy(isDev: boolean): string {
   ].join("; ");
 }
 
+/** Browser features the app never uses: refused for Forge itself and for anything it embeds. */
+const DENIED_FEATURES = [
+  "camera",
+  "microphone",
+  "geolocation",
+  "payment",
+  "usb",
+  "serial",
+  "hid",
+  "bluetooth",
+  "accelerometer",
+  "gyroscope",
+  "magnetometer",
+  "display-capture",
+  "browsing-topics",
+  "clipboard-read",
+  "idle-detection",
+  "local-fonts",
+  "midi",
+  "screen-wake-lock",
+  "window-management",
+  "xr-spatial-tracking",
+];
+
+/** Features in use. The player also needs them in its iframe `allow` list (video-library.tsx). */
+const PLAYER_FEATURES = ["autoplay", "encrypted-media", "fullscreen", "picture-in-picture"];
+
+export function permissionsPolicy(): string {
+  return [
+    ...DENIED_FEATURES.map((feature) => `${feature}=()`),
+    "clipboard-write=(self)",
+    ...PLAYER_FEATURES.map((feature) => `${feature}=(self "${BUNNY_PLAYER_ORIGIN}")`),
+  ].join(", ");
+}
+
 export function baseSecurityHeaders(isDev: boolean): HeaderRule["headers"] {
   return [
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "X-Frame-Options", value: "DENY" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-    {
-      key: "Permissions-Policy",
-      value:
-        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), " +
-        "accelerometer=(), gyroscope=(), magnetometer=(), display-capture=(), browsing-topics=()",
-    },
+    { key: "Permissions-Policy", value: permissionsPolicy() },
     { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
     // Isolates the app window from cross-origin openers and stops other sites embedding its responses.
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

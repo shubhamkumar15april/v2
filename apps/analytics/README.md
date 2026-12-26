@@ -29,15 +29,16 @@ apps/analytics/
 │   ├── exports.py          xlsx workbook export (xlsxwriter, formula-safe)
 │   ├── cache.py            in-process result cache and on-disk file cache, keyed by rollup version
 │   ├── api.py              FastAPI app: /health and /v1/... report endpoints
-│   └── cli.py              `forge-analytics` command (serve, rollup, schedule, export, set-role-passwords)
+│   ├── telemetry.py        OpenTelemetry traces and metrics; does nothing until an OTLP address is set
+│   └── cli.py              `forge-analytics` command (run, serve, rollup, schedule, export, set-role-passwords)
 ├── tests/                  pytest: unit tests on a fake repository; test_rollup_database.py runs
 │                           against local Supabase inside a rolled-back transaction
 └── benchmarks/measure_cost.py  before/after query cost at two years of volume (seeded and rolled back;
                                results in docs/architecture/analytics.md)
 ```
 
-Container: `infra/docker/Dockerfile.analytics`; compose services `analytics` and `analytics-jobs`
-(profile `analytics`) in `infra/docker/compose.yaml`.
+Container: `infra/docker/Dockerfile.analytics`; compose service `analytics`
+(profile `analytics`) in `infra/docker/compose.yaml`. It runs `forge-analytics run`: service and rollups in one process.
 
 ## Endpoints (all `GET`, bearer token + `X-Forge-Role` / `X-Forge-Branch` headers)
 
@@ -45,10 +46,10 @@ Container: `infra/docker/Dockerfile.analytics`; compose services `analytics` and
 | --- | --- | --- |
 | `/health` | none | `{"status":"ok"}` |
 | `/v1/insights/daily-totals?from&to` | management | period cash, refunds, expenses, check-ins and the attendance series (what `/api/v1/insights/summary` needs) |
-| `/v1/insights/monthly?from&to` | management | month-by-month trend, average active members, class fill rate |
+| `/v1/insights/monthly?from&to` | management | month-by-month trend with payments by method, average active members, class fill rate (what the `monthly_accounts` report needs) |
 | `/v1/insights/breakdowns?from&to` | management | payments by method, check-ins by weekday and hour |
 | `/v1/owner/branch-totals?from&to` | owners | per-branch totals for the branches in `X-Forge-Branches`, totals per currency |
-| `/v1/exports/summary.xlsx?from&to` | management | workbook: About, Daily, Monthly, Payment methods, Check-ins by hour |
+| `/v1/exports/summary.xlsx?from&to` | management | workbook: About, Accounts (rupees), Daily, Monthly, Payment methods, Check-ins by hour |
 
 Every query filters by `branch_id`. Single-branch reports use the session branch only; an
 `X-Forge-Branches` list is honoured for owners, and only on the owner endpoint. Answers are `503`
@@ -81,6 +82,10 @@ The host needs no Python: everything runs in the official uv image (or install
 docker run --rm -v "${PWD}/apps/analytics:/app" -w /app -e UV_PROJECT_ENVIRONMENT=/tmp/venv -e FORGE_ANALYTICS_TEST_ADMIN_URL=postgresql://postgres:postgres@host.docker.internal:54322/postgres ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim uv run --frozen pytest
 ```
 
+On the local Supabase network instead of the host port: `--network supabase_network_forge` and
+`FORGE_ANALYTICS_TEST_ADMIN_URL=postgresql://postgres:postgres@supabase_db_forge:5432/postgres`. The cost benchmark is
+`uv run --frozen python benchmarks/measure_cost.py` (local only, rolled back).
+
 - `uv sync --frozen` installs; `uv lock` after changing dependencies.
 - `uv run --frozen pytest` runs the tests. Without `FORGE_ANALYTICS_TEST_ADMIN_URL` the database tests
   are skipped; with it (local Supabase only) they seed a branch inside a transaction and roll it back.
@@ -90,11 +95,19 @@ docker run --rm -v "${PWD}/apps/analytics:/app" -w /app -e UV_PROJECT_ENVIRONMEN
 - `forge-analytics schedule` rolls up every `FORGE_ANALYTICS_SCHEDULE_SECONDS` and, once a month,
   writes last month's workbooks to `$FORGE_ANALYTICS_REPORTS_DIR/monthly/<branch>/<YYYY-MM>.xlsx`.
 - `forge-analytics export --month YYYY-MM [--branch ID]` writes those workbooks on demand.
+- `forge-analytics run [--port 8090]` does both in one process: what `schedule` does and what `serve` does. The
+  containers use it.
 - `forge-analytics serve [--port 8090]` runs the HTTP service (one worker; it is I/O-light).
 
-## Wiring into the BFF
+## Wiring into the backends
 
 `GET /api/v1/insights/summary` uses this service when `FORGE_ANALYTICS_INSIGHTS=on` and
 `FORGE_ANALYTICS_URL` / `FORGE_ANALYTICS_TOKEN` are set (`apps/web/src/server/platform/analytics.ts`).
-The response shape is unchanged; the BFF falls back to its SQL on any non-200 answer or after 2 s.
+The .NET API does the same with `Forge:Analytics:Insights`, `Url` and `Token` (`AnalyticsReports.cs` in the Reports module).
+The response shape is unchanged; both fall back to their SQL on any non-200 answer or after 2 s.
 The flag is off by default.
+
+The Excel download of Accounts by month (`GET /api/v1/reports/monthly_accounts?format=xlsx`) is
+`/v1/exports/summary.xlsx` passed on, in both backends (`Forge:Analytics:Url` / `Token` in .NET). It needs the address
+and the token but not the flag, and has no SQL fallback: the report's JSON says `excelAvailable`, and the screen shows the
+button only then. Production: [the runbook](../../docs/runbooks/analytics-production.md).

@@ -13,7 +13,16 @@
 - If `/api/health` works and `/api/v1/health` returns `503`, check the Supabase project status, the restricted database role, and Hyperdrive connectivity. For local Node.js, check the CA path and the TLS settings in `FORGE_DATABASE_URL`.
 - Inspect the `forge-maintenance` history in Supabase Cron after a maintenance failure. The scheduled function is `forge.run_maintenance()`. Use the database operator connection to run it after the cause is resolved, then confirm that the next scheduled run succeeds.
 - Inspect reconciliation results and associated entries in the Forge UI. Preserve the audit trail by using the supported allocation, reversal, and refund actions for accounting corrections.
-- The UI lists disconnected integrations in Settings. Verify any integration in an isolated environment before enabling it for staff.
+- Each connection shows its status where it is set up: Payments & invoices › Pay now setup, Attendance › Biometric devices, Messages. Verify any integration in an isolated environment before enabling it for staff.
+
+### Messages or door punches stop arriving
+
+1. Look at the connection in Settings → Integrations: a failure shows its reason, and the next working run clears it.
+2. Open the Worker's Cron Events. A failed run means the job itself could not start (secret missing, database down). One branch's failure does not fail the run: search the logs for `Forge scheduled job failed`.
+3. Messages queued more than 24 hours ago are never sent by the timer, so switching a relay on does not send old reminders. Someone sends them with **Send due messages**, which has no age limit.
+4. A branch can have its own sending hours (Messages → Message gateway, Owner only; stored as `sendFrom`/`sendTo` in the connection's `config_json`, in branch time). Outside them messages stay **Waiting** and nothing is wrong. The 24-hour limit still applies: with a very short window, 25 messages every five minutes may not clear a large queue in time, and the rest need the button.
+5. While writes are paused (section below), the timer does nothing and carries on afterwards.
+6. Punches are fetched for yesterday and today. After a longer gateway outage, fetch the missing days by hand on the Door punches page.
 
 ## Capacity thresholds and write lock
 
@@ -75,6 +84,10 @@ Review pending migrations with `dotnet tool run dotnet-ef migrations script --id
 2. In one window: run `SELECT cron.unschedule('forge-maintenance');` on the database, set `FORGE_HANGFIRE_MAINTENANCE=true`, restart the worker, then trigger `forge-maintenance` once from the dashboard.
 3. Verify `forge.job_checkpoints.updated_at` advances every 15 minutes for 24 hours.
 4. **Rollback:** set `FORGE_HANGFIRE_MAINTENANCE=false`, restart the worker, then run `SELECT cron.schedule('forge-maintenance','*/15 * * * *','SELECT forge.run_maintenance()');`. An advisory lock prevents overlapping runs if both run briefly.
+
+### Messages and door punches: Cloudflare timer → Hangfire
+
+When the worker takes over, set `Forge__Jobs__Recurring__forge-reminder-dispatch__Enabled=true` and `Forge__Jobs__Recurring__forge-punch-fetch__Enabled=true`, and `Forge__Jobs__Recurring__forge-auto-renew__Enabled=true` (memberships that renew by themselves, hourly) and `Forge__Jobs__Recurring__forge-refund-check__Enabled=true` (refunds on their way through Razorpay), restart it, then set `"crons": []` in `apps/web/wrangler.jsonc` and deploy. Both may run together for a while: a membership is renewed once (its row is locked and a renewed one is skipped), a message or a refund check is claimed first, and punches are stored once (unique index, one ingest per branch at a time).
 
 The dashboard (`/ops/jobs`) is off by default. When enabled it requires an Owner (full) or Manager (read-only) Forge session, and nginx only allows loopback unless you add your operator CIDR.
 

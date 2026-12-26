@@ -4,7 +4,7 @@ import { recordInvoice } from "./billing";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
-import { created, identify, type Context, type Route } from "../api/context";
+import { identify, type Context, type Route } from "../api/context";
 import { day, integer, json, object, optional, string, type Data } from "../api/input";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
@@ -30,7 +30,12 @@ type PlanVersion = {
   currency: string;
 };
 
-export async function reconcileMember(context: Context, b: Branch, memberId: string, today: string) {
+export async function reconcileMember(
+  context: Context,
+  b: Pick<Branch, "id" | "timeZone">,
+  memberId: string,
+  today: string,
+) {
   await context.db.rows("SELECT forge.reconcile_member($1,$2,$3,$4)", [b.id, memberId, today, b.timeZone]);
 }
 
@@ -73,7 +78,7 @@ async function planVersion(context: Context, planVersionId: string): Promise<Pla
   return item;
 }
 
-async function event(
+export async function membershipEvent(
   context: Context,
   membershipId: string,
   type: string,
@@ -117,6 +122,11 @@ export async function createMembership(
   );
   if (conflicting) conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
   const membership = { id: id("ms"), startDate, endDate, status: startDate > today ? "scheduled" : "active" };
+  // WF-04: someone marked inactive who takes a plan again is back.
+  await context.db.rows(
+    "UPDATE forge.members SET status='active',version=version+1 WHERE id=$1 AND branch_id=$2 AND status='inactive'",
+    [memberId, b.id],
+  );
   await insert(context.db, "memberships", {
     id: membership.id,
     branch_id: b.id,
@@ -148,7 +158,7 @@ export async function createMembership(
     membership.id,
     plan.currency,
   );
-  await event(
+  await membershipEvent(
     context,
     membership.id,
     previousMembershipId ? "renewed" : "created",
@@ -253,8 +263,27 @@ function daysBetween(from: string, to: string) {
   return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 }
 
-async function freeze(context: Context) {
-  const input = await json(context);
+type FreezeState = {
+  id: string;
+  status: string;
+  startDate: string;
+  plannedResumeDate: string;
+  remainingDays: number;
+  resumedOn: string | null;
+  newEndDate: string | null;
+};
+
+/** The membership as it stands after a PATCH, with the freeze that PATCH started or ended. */
+async function membershipState(context: Context, membershipId: string, freeze: FreezeState | null) {
+  const row = await context.db.one<{ id: string; status: string; endDate: string; autoRenew: boolean }>(
+    `SELECT id,status,end_date AS "endDate",coalesce((to_jsonb(s)->>'auto_renew')::bool,false) AS "autoRenew"
+     FROM forge.memberships s WHERE id=$1`,
+    [membershipId],
+  );
+  return { ...row, freeze };
+}
+
+async function freeze(context: Context, input: Data) {
   const startDate = day(input.startDate, "startDate");
   const plannedResumeDate = day(input.plannedResumeDate, "plannedResumeDate");
   const reason = string(input.reason, "reason", 300);
@@ -321,12 +350,16 @@ async function freeze(context: Context) {
       created_at: new Date(),
     });
     if (immediate) await context.db.rows("UPDATE forge.memberships SET status='frozen' WHERE id=$1", [m.id]);
-    await event(context, m.id, immediate ? "frozen" : "freeze_scheduled", startDate);
+    await membershipEvent(context, m.id, immediate ? "frozen" : "freeze_scheduled", startDate);
     await audit(context, "membership.freeze", "membership", m.id);
-    return { memberId: m.member_id, immediate, response: created(context, `/members/${m.member_id}`, data) };
+    return {
+      memberId: m.member_id,
+      immediate,
+      body: await membershipState(context, m.id, { ...data, resumedOn: null, newEndDate: null }),
+    };
   });
   if (out.immediate) await syncMemberBiometricsBestEffort(context, out.memberId);
-  return out.response;
+  return out.body;
 }
 
 async function resume(context: Context) {
@@ -334,11 +367,37 @@ async function resume(context: Context) {
   const today = gymDay(b.timeZone);
   const out = await context.db.transaction(async () => {
     const m = await lockedMembership(context, b, today);
-    const f = await context.db.one<{ id: string; remaining_days: number }>(
-      "SELECT id,remaining_days FROM forge.freezes WHERE branch_id=$1 AND membership_id=$2 AND status='active' FOR UPDATE",
+    const f = await context.db.one<{
+      id: string;
+      status: string;
+      remaining_days: number;
+      start_date: string;
+      planned_resume_date: string;
+    }>(
+      `SELECT id,status,remaining_days,start_date,planned_resume_date FROM forge.freezes
+       WHERE branch_id=$1 AND membership_id=$2 AND status IN ('active','scheduled') ORDER BY status LIMIT 1 FOR UPDATE`,
       [b.id, m.id],
     );
-    if (m.status !== "frozen" || !f) conflict("Membership does not have an active freeze to resume.");
+    // A freeze planned for a later day has changed nothing yet, so calling it off leaves the end date as it is.
+    if (m.status === "active" && f?.status === "scheduled") {
+      await context.db.rows("UPDATE forge.freezes SET status='cancelled' WHERE id=$1", [f.id]);
+      await membershipEvent(context, m.id, "freeze_cancelled", today);
+      await audit(context, "membership.freeze_cancelled", "membership", m.id);
+      return {
+        memberId: m.member_id,
+        body: await membershipState(context, m.id, {
+          id: f.id,
+          status: "cancelled",
+          startDate: f.start_date,
+          plannedResumeDate: f.planned_resume_date,
+          remainingDays: f.remaining_days,
+          resumedOn: null,
+          newEndDate: null,
+        }),
+      };
+    }
+    if (m.status !== "frozen" || f?.status !== "active")
+      conflict("Membership does not have an active freeze to resume.");
     const endDate = addDays(today, f.remaining_days - 1);
     await context.db.rows("UPDATE forge.freezes SET status='resumed',resumed_on=$2,new_end_date=$3 WHERE id=$1", [
       f.id,
@@ -346,37 +405,23 @@ async function resume(context: Context) {
       endDate,
     ]);
     await context.db.rows("UPDATE forge.memberships SET status='active',end_date=$2 WHERE id=$1", [m.id, endDate]);
-    await event(context, m.id, "resumed", today, { oldEndDate: m.end_date, newEndDate: endDate });
+    await membershipEvent(context, m.id, "resumed", today, { oldEndDate: m.end_date, newEndDate: endDate });
     await audit(context, "membership.resumed", "membership", m.id);
     return {
       memberId: m.member_id,
-      body: {
-        membership: { id: m.id, status: "active", endDate },
-        freeze: { id: f.id, status: "resumed", resumedOn: today, newEndDate: endDate },
-      },
+      body: await membershipState(context, m.id, {
+        id: f.id,
+        status: "resumed",
+        startDate: f.start_date,
+        plannedResumeDate: f.planned_resume_date,
+        remainingDays: f.remaining_days,
+        resumedOn: today,
+        newEndDate: endDate,
+      }),
     };
   });
   await syncMemberBiometricsBestEffort(context, out.memberId);
   return out.body;
-}
-
-async function cancelFreeze(context: Context) {
-  const b = await branch(context);
-  return context.db.transaction(async () => {
-    const m = await lockedMembership(context, b, gymDay(b.timeZone));
-    const f = await context.db.one<{ id: string; status: string; start_date: string }>(
-      `
-      SELECT id,status,start_date FROM forge.freezes WHERE id=$1 AND membership_id=$2 AND branch_id=$3 FOR UPDATE
-    `,
-      [context.params.freezeId, m.id, b.id],
-    );
-    if (!f) missing("Freeze not found.");
-    if (f.status !== "scheduled") conflict("Only scheduled freezes can be cancelled.");
-    await context.db.rows("UPDATE forge.freezes SET status='cancelled' WHERE id=$1", [f.id]);
-    await event(context, m.id, "freeze_cancelled", f.start_date);
-    await audit(context, "freeze.cancelled", "freeze", f.id);
-    return { id: f.id, status: "cancelled" };
-  });
 }
 
 async function cancelMembership(context: Context) {
@@ -385,6 +430,8 @@ async function cancelMembership(context: Context) {
   const a = identify(context);
   const today = gymDay(b.timeZone);
   const effective = input.effectiveDate ? day(input.effectiveDate, "effectiveDate") : today;
+  // Owner decision: cancelling needs a typed reason, kept on the audit row (both immediate and scheduled).
+  const reason = string(input.reason, "reason", 300);
   const out = await context.db.transaction(async () => {
     const m = await lockedMembership(context, b, today);
     if (["cancelled", "expired"].includes(m.status)) conflict("Membership is already terminal.");
@@ -400,9 +447,9 @@ async function cancelMembership(context: Context) {
       endDate = result?.end_date ?? endDate;
     } else {
       await context.db.rows("UPDATE forge.memberships SET cancel_effective_date=$2 WHERE id=$1", [m.id, effective]);
-      await event(context, m.id, "cancel_scheduled", effective);
+      await membershipEvent(context, m.id, "cancel_scheduled", effective);
     }
-    await audit(context, "membership.cancel", "membership", m.id);
+    await audit(context, "membership.cancel", "membership", m.id, { reason });
     return {
       memberId: m.member_id,
       immediate,
@@ -466,7 +513,7 @@ async function changePlan(context: Context) {
            AND (c.starts_at AT TIME ZONE br.time_zone)::date BETWEEN o.start_date AND o.end_date)`,
       [b.id, m.id],
     );
-    await event(context, current.id, "plan_changed", today, {
+    await membershipEvent(context, current.id, "plan_changed", today, {
       toMembershipId: result.membership.id,
       fromPlanVersionId: current.plan_version_id,
       toPlanVersionId: versionId,
@@ -488,8 +535,7 @@ async function changePlan(context: Context) {
 }
 
 /** WF-18: marks a membership for the auto-renew run (renewal invoices only; nothing is charged automatically). */
-async function setAutoRenew(context: Context) {
-  const input = await json(context);
+async function setAutoRenew(context: Context, input: Data) {
   if (typeof input.autoRenew !== "boolean") invalid("autoRenew must be true or false.");
   const a = identify(context);
   return context.db.transaction(async () => {
@@ -503,17 +549,25 @@ async function setAutoRenew(context: Context) {
       await context.db.rows("UPDATE forge.memberships SET auto_renew=$2 WHERE id=$1", [m.id, input.autoRenew]);
       await audit(context, "membership.auto_renew", "membership", m.id, { autoRenew: input.autoRenew });
     }
-    return { id: m.id, autoRenew: input.autoRenew };
+    return membershipState(context, m.id, null);
   });
+}
+
+/**
+ * PATCH /memberships/{id}: one change per request. `autoRenew` sets the flag; `freeze` with dates and a reason
+ * freezes the membership; `freeze: null` ends the current freeze today, or calls off one planned for later.
+ */
+async function patchMembership(context: Context) {
+  const input = await json(context);
+  if ((input.freeze === undefined) === (input.autoRenew === undefined)) invalid("Send either freeze or autoRenew.");
+  if (input.autoRenew !== undefined) return setAutoRenew(context, input);
+  return input.freeze === null ? resume(context) : freeze(context, object(input.freeze));
 }
 
 export const membershipRoutes: Route[] = [
   { method: "POST", path: "/enrollments", access: desk, handler: enroll },
   { method: "POST", path: "/memberships/{id}/renew", access: desk, handler: renew },
-  { method: "POST", path: "/memberships/{id}/freeze", access: desk, handler: freeze },
-  { method: "POST", path: "/memberships/{id}/resume", access: desk, handler: resume },
-  { method: "POST", path: "/memberships/{id}/freezes/{freezeId}/cancel", access: desk, handler: cancelFreeze },
+  { method: "PATCH", path: "/memberships/{id}", access: desk, handler: patchMembership },
   { method: "POST", path: "/memberships/{id}/cancel", access: management, handler: cancelMembership },
   { method: "POST", path: "/memberships/{id}/change-plan", access: management, handler: changePlan },
-  { method: "PUT", path: "/memberships/{id}/auto-renew", access: desk, handler: setAutoRenew },
 ];

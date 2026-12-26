@@ -46,11 +46,16 @@ Data flow: screen → `modules/<x>/api/*.ts` (generated types) → `useSession()
 | `npm run dev` / `npm run start:demo` | server mode on :3000 / browser-only demo |
 | `npm run verify` | lint (incl. file-name and data-flow checks) → Prettier → typecheck → Vitest → build |
 | `npm --prefix apps/web run gen:api` | regenerate `src/generated` after a contract change |
+| `npm run build` | server mode (SSR, BFF included), into `.next` or the folder in `FORGE_NEXT_DIST_DIR` |
+| `npm run build:static` | static export to `out` (`FORGE_RENDER_MODE=static`, no route handlers), deployed with `wrangler.static.jsonc` ([ADR 0005](../../docs/adr/0005-nextjs-frontend-on-cloudflare.md)) |
+| `npm run format` | Prettier (config at the repo root) |
+| `npm --prefix apps/web run headers` | regenerate `public/_headers` from `security-headers.ts`, the only place for security headers; lint checks it |
 
 ## Tests (Vitest)
 
 - `tests/unit/`: one module in isolation: pure functions, the demo store, platform clients with mocked network, the edge worker. Folders mirror `src/` (`server/platform`, `shared/api`, …) and `worker/`.
 - `tests/integration/`: layers wired together: BFF route handlers through context, access and the registry with a fake database; React providers with screens and `apiFetch`; the route table against `packages/api-contract/openapi.json`.
+- `tests/database/`: every BFF operation against a real PostgreSQL 17 with the rights of `forge_runtime`: a gym set up from nothing and used by every role, then every read for every role that may make it. Only Supabase Auth and outside services are stand-ins. An operation that is not run has to be listed with its reason (`notRun` in `operations.test.ts`). `older-database.test.ts` opens the screens on a database without the newest migrations. Skipped without `FORGE_TEST_DATABASE_URL`; required in CI.
 - Tests run in Node; a file that renders React starts with `// @vitest-environment jsdom`.
 
 ```powershell
@@ -59,6 +64,16 @@ npm run test:unit
 
 ```powershell
 npm run test:integration
+```
+
+The database tests need a PostgreSQL 17 server on this machine. They create a database with a random name and drop it afterwards:
+
+```powershell
+docker run -d --name forge-test-db -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:17-alpine
+```
+
+```powershell
+$env:FORGE_TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:55432/postgres"; npm run test:database
 ```
 
 Browser tests live outside this app, in [`tests/e2e`](../../tests/e2e/README.md).

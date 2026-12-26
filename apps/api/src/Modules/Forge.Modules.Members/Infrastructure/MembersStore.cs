@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
+using Forge.Application.Common;
 using Forge.Modules.Members.Application;
 using Forge.SharedKernel.Identifiers;
 using NodaTime;
@@ -7,50 +8,59 @@ using NodaTime.Text;
 
 namespace Forge.Modules.Members.Infrastructure;
 
-internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
+internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personDetails) : IMembersStore
 {
     private const string MemberColumns = """
         m.id,m.branch_id,m.member_code,m.first_name,m.last_name,m.phone,m.email,m.notes,m.status,m.version,m.created_at,
-        m.allow_duplicate_phone,m.duplicate_phone_reason
+        m.allow_duplicate_phone,m.duplicate_phone_reason,to_jsonb(m)->>'details'
         """;
 
     /// <summary>
-    /// <c>forge.member_access_status(branch, m.id, $3)</c> as a plain SQL expression (first match wins), so the
-    /// list can filter and page on it. Same rule as the Memberships module's <c>MemberAccess.Status</c>.
+    /// $6 is the caller's own trainer id, null for every other role. Trainers do not see contact details, so they get no
+    /// phone and their search must also match on name and code alone. <c>search_text</c> starts with those and adds phone
+    /// and email, so it stays the indexed filter for every role.
+    /// The page is picked first and the status worked out for its members only.
     /// </summary>
-    private const string AccessStatusSql = """
-        CASE
-          WHEN m.status='anonymized' THEN 'anonymized'
-          WHEN EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=m.branch_id AND s.member_id=m.id
-            AND s.status='active' AND s.start_date<=$3::date AND s.end_date+greatest(coalesce((SELECT (st.value->>'graceDays')::int
-              FROM forge.settings st WHERE st.branch_id=m.branch_id AND st.key='policies'),0),0)>=$3::date) THEN 'active'
-          WHEN EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=m.branch_id AND s.member_id=m.id AND s.status='frozen') THEN 'frozen'
-          WHEN EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=m.branch_id AND s.member_id=m.id
-            AND s.status='scheduled' AND s.start_date>$3::date) THEN 'scheduled'
-          WHEN EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=m.branch_id AND s.member_id=m.id) THEN 'expired'
-          ELSE 'none'
-        END
-        """;
-
-    private const string ListSql = $"""
-        SELECT id,member_code,first_name,last_name,phone,access_status,version FROM (
-          SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,m.version,{AccessStatusSql} AS access_status
+    private static string ListSql(string? status) => $"""
+        SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,{MemberStatusSql.Status},m.version FROM (
+          SELECT m.id,m.member_code,m.first_name,m.last_name,CASE WHEN $6::text IS NULL THEN m.phone END AS phone,m.status,m.version
           FROM forge.members m
-          WHERE m.branch_id=$1 AND m.status<>'anonymized' AND ($2::text IS NULL OR m.search_text ILIKE $2)
-            AND ($5::text IS NULL OR m.id>$5) AND m.created_at<=$6
+          WHERE m.branch_id=$1 AND m.status<>'anonymized' AND {MemberStatusSql.Filter(status)}
+            AND ($2::text IS NULL OR (m.search_text ILIKE $2
+              AND ($6::text IS NULL OR (m.first_name||' '||m.last_name||' '||m.member_code) ILIKE $2)))
+            AND ($4::text IS NULL OR m.id>$4) AND m.created_at<=$5
+            AND ($6::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
+              WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$6))
             AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
               WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$7))
-            AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
-              WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$8))
-            AND (NOT $9::bool OR EXISTS (SELECT 1 FROM (
+            AND (NOT $8::bool OR EXISTS (SELECT 1 FROM (
                 SELECT s.id,s.end_date FROM forge.memberships s WHERE s.member_id=m.id AND s.branch_id=$1
                   AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
                 ORDER BY s.end_date DESC,s.id LIMIT 1
               ) renewal WHERE abs(renewal.end_date-$3::date)<=coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND NOT EXISTS
                 (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=renewal.id)))
-        ) listed
-        WHERE ($4::text IS NULL OR access_status=$4)
-        ORDER BY id LIMIT $10
+          ORDER BY m.id LIMIT $9
+        ) m
+        ORDER BY m.id
+        """;
+
+    private const string InactiveSql = """
+        WITH quiet AS MATERIALIZED (
+          SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,s.end_date
+          FROM (SELECT member_id,max(end_date) AS end_date FROM forge.memberships
+            WHERE branch_id=$1 AND status IN ('active','frozen') GROUP BY member_id) s
+          JOIN forge.members m ON m.branch_id=$1 AND m.id=s.member_id AND m.status<>'anonymized'
+          WHERE NOT EXISTS (SELECT 1 FROM forge.attendance r WHERE r.branch_id=$1 AND r.member_id=m.id
+            AND r.checked_in_at >= (($2::date-$3::int)::timestamp AT TIME ZONE $4)))
+        SELECT m.id,m.member_code,trim(m.first_name||' '||m.last_name),m.phone,m.end_date::text,last.at
+        FROM quiet m
+        LEFT JOIN LATERAL (SELECT max(checked_in_at) AS at FROM forge.attendance
+          WHERE branch_id=$1 AND member_id=m.id) last ON true
+        CROSS JOIN LATERAL (SELECT date_trunc('milliseconds',last.at) AS at) seen
+        WHERE ($6::text IS NULL
+            OR ($5::timestamptz IS NULL AND (seen.at IS NOT NULL OR m.id > $6::text))
+            OR (seen.at,m.id) > ($5::timestamptz,$6::text))
+        ORDER BY seen.at NULLS FIRST,m.id LIMIT $7
         """;
 
     private const string FinancialsSql = """
@@ -176,16 +186,75 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
             cancellationToken);
     }
 
+    public Task<MovedMember?> ReturningRecordAsync(string branchId, MemberRecord member, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return sql.QuerySingleAsync(
+            """
+            UPDATE forge.members SET status='active',email=$5,version=version+1 WHERE id=(SELECT id FROM forge.members
+              WHERE branch_id=$1 AND phone=$2 AND lower(first_name)=lower($3) AND lower(last_name)=lower($4) AND status='inactive'
+              ORDER BY created_at DESC,id LIMIT 1 FOR UPDATE)
+            RETURNING id,member_code
+            """,
+            [branchId, member.Phone, member.FirstName, member.LastName, member.Email],
+            row => (MovedMember?)new MovedMember(row.GetString(0), row.GetString(1)),
+            cancellationToken);
+    }
+
+    public async Task LeaveBranchAsync(MemberRecord member, string newMemberId, string targetBranchId, LocalDate today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        await sql.ExecuteAsync(
+            "UPDATE forge.trainer_assignments SET assigned_to=$3::date WHERE branch_id=$1 AND member_id=$2 AND assigned_to IS NULL",
+            [member.BranchId, member.Id, Day(today)],
+            cancellationToken).ConfigureAwait(false);
+        await sql.ExecuteAsync("UPDATE forge.members SET status='inactive',version=version+1 WHERE id=$1", [member.Id], cancellationToken)
+            .ConfigureAwait(false);
+        var login = await sql.QuerySingleAsync(
+            "UPDATE forge.users SET member_id=$2,version=version+1 WHERE member_id=$1 RETURNING id", [member.Id, newMemberId], row => row.GetString(0),
+            cancellationToken).ConfigureAwait(false);
+        if (login is null)
+        {
+            return;
+        }
+
+        await sql.ExecuteAsync("DELETE FROM forge.user_branches WHERE user_id=$1", [login], cancellationToken).ConfigureAwait(false);
+        await sql.ExecuteAsync("INSERT INTO forge.user_branches (user_id,branch_id) VALUES ($1,$2)", [login, targetBranchId], cancellationToken)
+            .ConfigureAwait(false);
+        await sql.ExecuteAsync(
+            "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='branch_changed' WHERE user_id=$1 AND revoked_at IS NULL", [login], cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public Task SetStatusAsync(string memberId, string status, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("UPDATE forge.members SET status=$2 WHERE id=$1", [memberId, status], cancellationToken);
+
+    public async Task<bool> HasLiveMembershipAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
+        await sql.QuerySingleAsync(
+            "SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status IN ('active','frozen','scheduled') LIMIT 1",
+            [branchId, memberId],
+            _ => true,
+            cancellationToken).ConfigureAwait(false);
+
     public Task<IReadOnlyList<MemberListRow>> ListAsync(MemberListQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         return sql.QueryAsync(
-            ListSql,
-            [query.BranchId, query.Pattern, Day(query.Today), query.AccessStatus, query.After, query.HighWater, query.OwnTrainerId,
+            ListSql(query.AccessStatus),
+            [query.BranchId, query.Pattern, Day(query.Today), query.After, query.HighWater, query.OwnTrainerId,
                 query.TrainerId, query.RenewalDue, query.Take],
             row => new MemberListRow(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4), row.GetString(5), row.GetInt32(6)),
             cancellationToken);
     }
+
+    public Task<IReadOnlyList<InactiveMemberRow>> InactiveAsync(
+        string branchId, LocalDate today, int days, string timeZone, InactiveMemberCursor? after, int take, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            InactiveSql,
+            [branchId, Day(today), days, timeZone, after?.LastCheckInAt, after?.Id, take],
+            row => new InactiveMemberRow(
+                row.GetString(0), row.GetString(1), row.GetString(2), Text(row, 3), row.GetString(4), row.IsDBNull(5) ? null : row.GetFieldValue<Instant>(5)),
+            cancellationToken);
 
     public async Task<MemberFinancials> FinancialsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
         (await sql.QuerySingleAsync(
@@ -236,16 +305,20 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
     public Task<IReadOnlyList<MembershipRow>> MembershipsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
-            SELECT s.id,s.status,s.start_date::text,s.end_date::text,p.name,v.version_no,s.price_minor,s.currency,s.cancel_effective_date::text
+            SELECT s.id,s.status,s.start_date::text,s.end_date::text,p.name,v.version_no,s.price_minor,s.currency,s.cancel_effective_date::text,s.auto_renew,
+              f.status,f.start_date::text,f.planned_resume_date::text
             FROM forge.memberships s
             JOIN forge.plan_versions v ON v.id=s.plan_version_id
             JOIN forge.plans p ON p.id=v.plan_id
+            LEFT JOIN LATERAL (SELECT status,start_date,planned_resume_date FROM forge.freezes WHERE membership_id=s.id AND branch_id=s.branch_id
+              AND status IN ('active','scheduled') ORDER BY status LIMIT 1) f ON true
             WHERE s.branch_id=$1 AND s.member_id=$2 ORDER BY s.start_date DESC,s.id
             """,
             [branchId, memberId],
             row => new MembershipRow(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), Long(row, 6),
-                row.GetString(7), Text(row, 8)),
+                row.GetString(7), Text(row, 8), row.GetBoolean(9),
+                row.IsDBNull(10) ? null : new OpenFreeze(row.GetString(10), row.GetString(11), row.GetString(12))),
             cancellationToken);
 
     public Task<IReadOnlyList<MembershipEventRow>> EventsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
@@ -276,13 +349,16 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
             row => new AttendanceExportRow(row.GetString(0), row.GetString(1), row.GetString(2)),
             cancellationToken);
 
-    public Task<IReadOnlyList<DeletionRequestRow>> DeletionRequestsAsync(string branchId, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<DeletionRequestRow>> DeletionRequestsAsync(string branchId, DeletionRequestCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
             SELECT id,member_id,status,reason,created_at
-            FROM forge.deletion_requests WHERE branch_id=$1 ORDER BY created_at DESC,id LIMIT $2
+            FROM forge.deletion_requests WHERE branch_id=$1
+              AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',created_at) < $2::timestamptz
+                OR (date_trunc('milliseconds',created_at) = $2::timestamptz AND id > $3::text))
+            ORDER BY date_trunc('milliseconds',created_at) DESC,id LIMIT $4
             """,
-            [branchId, limit],
+            [branchId, after?.CreatedAt, after?.Id, take],
             row => new DeletionRequestRow(row.GetString(0), row.GetString(1), row.GetString(2), Text(row, 3), row.GetFieldValue<Instant>(4)),
             cancellationToken);
 
@@ -308,6 +384,17 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
             [assignmentId, branchId, memberId, trainerId, Day(today), actorUserId, now],
             cancellationToken).ConfigureAwait(false);
     }
+
+    public Task<MessagingConsent?> MessagingConsentAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            """
+            SELECT sms_opt_in,whatsapp_opt_in,email_opt_in,updated_source,updated_at
+            FROM forge.messaging_consents WHERE branch_id=$1 AND member_id=$2
+            """,
+            [branchId, memberId],
+            row => (MessagingConsent?)new MessagingConsent(
+                row.GetBoolean(0), row.GetBoolean(1), row.GetBoolean(2), row.GetString(3), Forge.Application.Common.JsTimestamp.Format(row.GetFieldValue<Instant>(4))),
+            cancellationToken);
 
     public async Task<bool> HasPendingErasureAsync(string memberId, CancellationToken cancellationToken) =>
         await sql.QuerySingleAsync("SELECT 1 FROM forge.auth_erasure_tasks WHERE member_id=$1 LIMIT 1", [memberId], _ => true, cancellationToken)
@@ -357,6 +444,7 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
             await sql.ExecuteAsync(statement, args, cancellationToken).ConfigureAwait(false);
         }
 
+        await personDetails.ClearMemberAsync(branchId, memberId, cancellationToken).ConfigureAwait(false);
         await TombstoneAsync(branchId, memberId, "anonymize_member", "owner_approved", actorUserId, now, cancellationToken).ConfigureAwait(false);
     }
 
@@ -421,7 +509,8 @@ internal sealed class MembersStore(ISqlExecutor sql) : IMembersStore
 
     private static MemberRecord ReadMember(DbDataReader row) => new(
         row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), Text(row, 5), Text(row, 6), Text(row, 7),
-        row.GetString(8), row.GetInt32(9), row.GetFieldValue<Instant>(10), row.GetBoolean(11), Text(row, 12));
+        row.GetString(8), row.GetInt32(9), row.GetFieldValue<Instant>(10), row.GetBoolean(11), Text(row, 12),
+        PersonDetails.FromStored(Text(row, 13)));
 
     private static string? Text(DbDataReader row, int ordinal) => row.IsDBNull(ordinal) ? null : row.GetString(ordinal);
 

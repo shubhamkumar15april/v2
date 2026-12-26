@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import type { Context } from "../api/context";
 import { hash } from "./crypto";
+import { absoluteSeconds } from "./session-lifetime";
 import { createSupabaseFetch } from "./supabase-fetch";
 
 const authCookie = "forge_auth";
@@ -12,6 +13,14 @@ type VerifiedClaimsResult = {
   authSessionId: string | null;
   cookiesToSet: { name: string; value: string; maxAge?: number }[];
 };
+
+/**
+ * @supabase/ssr keeps its cookie for 400 days. It holds a refresh token, so on a shared desk computer it must not
+ * outlive the Forge session it belongs to; every refresh writes it again.
+ */
+function authCookieMaxAge(value: string, requested?: number): number {
+  return value ? Math.min(requested ?? Infinity, absoluteSeconds()) : 0;
+}
 
 const inFlightClaims = new Map<string, Promise<VerifiedClaimsResult>>();
 
@@ -40,7 +49,7 @@ export function authClient(context: Context) {
           const previous = cookies.find((cookie) => cookie.name === name);
           if (previous) previous.value = value;
           else cookies.push({ name, value });
-          context.cookie(name, value, value ? options.maxAge : 0);
+          context.cookie(name, value, authCookieMaxAge(value, options.maxAge));
         }
       },
     },
@@ -80,7 +89,7 @@ export async function verifiedAuthClaims(
               const prev = stagedCookies.find((c) => c.name === name);
               if (prev) prev.value = value;
               else stagedCookies.push({ name, value });
-              cookiesToSet.push({ name, value, maxAge: value ? options.maxAge : 0 });
+              cookiesToSet.push({ name, value, maxAge: authCookieMaxAge(value, options.maxAge) });
             }
           },
         },

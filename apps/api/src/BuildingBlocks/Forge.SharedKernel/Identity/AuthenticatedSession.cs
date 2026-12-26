@@ -12,6 +12,9 @@ public sealed record AuthenticatedSession(
     string Role,
     string BranchId,
     string BranchName,
+    string BranchCurrency,
+    string BranchTimeZone,
+    bool BranchClosed,
     string DisplayName,
     string Email,
     Instant ExpiresAt,
@@ -19,4 +22,8 @@ public sealed record AuthenticatedSession(
     string? MemberId,
     string? TrainerId,
     Guid? AuthUserId,
-    Guid? AuthSessionId);
+    Guid? AuthSessionId)
+{
+    /// <summary>Set when an API key made the request instead of a signed-in person.</summary>
+    public ApiKeyGrant? ApiKey { get; init; }
+}

@@ -1,49 +1,31 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import {
-  changePassword,
-  getMfaStatus,
-  startMfaSetup,
-  verifyMfa,
-  type MfaStatus as MfaStatusResponse,
-} from "../api/auth";
+import { changePassword, startMfaSetup, verifyMfa } from "../api/auth";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { formatStatus } from "@/shared/lib/format";
 
 export function AccountSecurityPanels() {
   const demo = isDemoMode();
-  const { user, authenticated, refreshSession, setCsrfToken, apiFetch, logout } = useSession();
+  const { user, mfa: mfaStatus, refreshSession, setCsrfToken, apiFetch, logout } = useSession();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const [mfaStatus, setMfaStatus] = useState<MfaStatusResponse | null>(null);
   const [mfaSecret, setMfaSecret] = useState<{ secretBase32: string; otpauthUri: string } | null>(null);
+  const [mfaPassword, setMfaPassword] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [mfaError, setMfaError] = useState<string | null>(null);
   const [mfaBusy, setMfaBusy] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void getMfaStatus(apiFetch)
-      .then((data) => {
-        if (active) setMfaStatus(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo]);
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,15 +47,17 @@ export function AccountSecurityPanels() {
     }
   };
 
-  const handleSetupMfa = async () => {
+  const handleSetupMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (mfaBusy) return;
     setMfaError(null);
     setMfaBusy(true);
     try {
-      setMfaSecret(await startMfaSetup(apiFetch));
+      setMfaSecret(await startMfaSetup(apiFetch, mfaPassword));
     } catch (err) {
       setMfaError(err instanceof ApiProblemError ? err.message : "Failed to start MFA setup.");
     } finally {
+      setMfaPassword("");
       setMfaBusy(false);
     }
   };
@@ -89,7 +73,6 @@ export function AccountSecurityPanels() {
       setRecoveryCodes(data.recoveryCodes);
       setMfaSecret(null);
       setTotpCode("");
-      setMfaStatus(await getMfaStatus(apiFetch));
       await refreshSession();
     } catch (err) {
       setMfaError(err instanceof ApiProblemError ? err.message : "Invalid TOTP verification code.");
@@ -100,7 +83,7 @@ export function AccountSecurityPanels() {
 
   if (demo) {
     return (
-      <Card className="space-y-3">
+      <Card className="space-y-4">
         <div className="flex items-center justify-between">
           <CardTitle>Account &amp; security</CardTitle>
           <StatusBadge tone="neutral" label="Demo mode" />
@@ -114,12 +97,12 @@ export function AccountSecurityPanels() {
   }
 
   return (
-    <div className="grid gap-5 lg:grid-cols-2">
+    <div className="grid gap-6 @3xl:grid-cols-2">
       <div className="space-y-5">
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <div className="flex items-center justify-between">
             <CardTitle>{user?.displayName ?? "Signed-in account"}</CardTitle>
-            {user ? <StatusBadge tone="active" label={user.role} /> : null}
+            {user ? <StatusBadge tone="active" label={formatStatus(user.role)} /> : null}
           </div>
           <Button
             type="button"
@@ -164,16 +147,33 @@ export function AccountSecurityPanels() {
             {mfaError ? (
               <p
                 role="alert"
-                className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
               >
                 {mfaError}
               </p>
             ) : null}
 
             {!mfaStatus?.mfaEnabled && !mfaSecret ? (
-              <Button type="button" onClick={() => void handleSetupMfa()}>
-                Set up TOTP MFA
-              </Button>
+              <form onSubmit={(e) => void handleSetupMfa(e)} className="space-y-3">
+                <div>
+                  <label htmlFor="mfa-setup-password" className="mb-1 block text-xs font-medium">
+                    Your current password
+                    <RequiredMark />
+                  </label>
+                  <input
+                    id="mfa-setup-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={mfaPassword}
+                    onChange={(e) => setMfaPassword(e.target.value)}
+                    className="field w-full"
+                  />
+                </div>
+                <Button type="submit" loading={mfaBusy}>
+                  Set up TOTP MFA
+                </Button>
+              </form>
             ) : null}
 
             {mfaSecret ? (
@@ -199,7 +199,7 @@ export function AccountSecurityPanels() {
                     value={totpCode}
                     onChange={(e) => setTotpCode(e.target.value)}
                     placeholder="123456"
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 font-mono text-sm text-[var(--color-text-primary)]"
+                    className="field w-full"
                   />
                 </div>
                 <Button type="submit">Verify &amp; activate MFA</Button>
@@ -209,7 +209,7 @@ export function AccountSecurityPanels() {
             {recoveryCodes ? (
               <div
                 role="status"
-                className="space-y-2 rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs"
+                className="space-y-2 rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs"
               >
                 <p className="font-semibold text-[var(--color-success-text)]">
                   MFA activated. Save these 8 single-use recovery codes offline (shown once):
@@ -244,7 +244,7 @@ export function AccountSecurityPanels() {
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+              className="field w-full"
             />
           </div>
           <div>
@@ -258,14 +258,14 @@ export function AccountSecurityPanels() {
               minLength={12}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+              className="field w-full"
             />
           </div>
 
           {error ? (
             <p
               role="alert"
-              className="rounded-md border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs text-[var(--color-danger-text)]"
+              className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
             >
               {error}
             </p>
@@ -273,7 +273,7 @@ export function AccountSecurityPanels() {
           {success ? (
             <p
               role="status"
-              className="rounded-md border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-xs text-[var(--color-success-text)]"
+              className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
             >
               {success}
             </p>

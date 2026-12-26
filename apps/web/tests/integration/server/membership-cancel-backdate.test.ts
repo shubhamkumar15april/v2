@@ -9,13 +9,14 @@ vi.mock("@/server/features/branches", () => ({
 }));
 
 import { Problem } from "@/server/api/problem";
+import { audit } from "@/server/services/audit";
 import { makeContext } from "@/server/api/context";
 import { addDays, gymDay } from "@/server/domain/dates";
 import { membershipRoutes } from "@/server/features/memberships";
 
 const today = gymDay("UTC");
 
-async function cancel(startDate: string, effectiveDate: string) {
+async function cancel(startDate: string, effectiveDate: string, reason: unknown = "Moving cities") {
   const calls: string[] = [];
   const db = {
     one: vi.fn(async (sql: string) => {
@@ -42,7 +43,7 @@ async function cancel(startDate: string, effectiveDate: string) {
   const request = new NextRequest("http://localhost/api/v1/memberships/ms_1/cancel", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ effectiveDate }),
+    body: JSON.stringify({ effectiveDate, reason }),
   });
   const context = makeContext(request, db as never, { id: "ms_1" });
   context.session = { id: "sess_1", userId: "usr_1", role: "manager", branchId: "br_flagship" } as never;
@@ -68,5 +69,30 @@ describe("POST /memberships/{id}/cancel effective date", () => {
 
   it("allows cancelling a not-yet-started membership today", async () => {
     expect(await cancel(addDays(today, 5), today)).toEqual({ cancelled: true });
+  });
+});
+
+describe("POST /memberships/{id}/cancel reason (owner decision: required)", () => {
+  it.each([undefined, null, "", "   ", "x".repeat(301)])(
+    "refuses a missing or oversized reason: %j",
+    async (reason) => {
+      const result = await cancel(addDays(today, -10), today, reason ?? null);
+      expect(result.error?.message).toBe("reason is required and must be at most 300 characters.");
+      expect(result.cancelled).toBe(false);
+    },
+  );
+
+  it.each([
+    ["immediately", today],
+    ["on a later date", addDays(today, 5)],
+  ])("records the trimmed reason on the audit row when cancelling %s", async (_when, effective) => {
+    vi.mocked(audit).mockClear();
+    await cancel(addDays(today, -10), effective, "  Moving cities  ");
+    expect(vi.mocked(audit).mock.calls.at(-1)?.slice(1)).toEqual([
+      "membership.cancel",
+      "membership",
+      "ms_1",
+      { reason: "Moving cities" },
+    ]);
   });
 });

@@ -9,12 +9,19 @@ import {
   hasValidSessionCookie,
   sessionCookie,
 } from "../features/identity/session";
-import { burstThrottle, clientAddress } from "../features/identity/credentials";
+import { burstThrottle, clientAddress, sessionGuard } from "../features/identity/credentials";
+import { isKnownSetUp } from "../features/identity/setup-state";
 import { hash } from "../platform/crypto";
 import { withDatabase } from "../platform/postgres";
 import { capacityHeader, capacityHeaderValue, currentCapacity, pausedDetail, writePaused } from "../platform/capacity";
+import { branchChangedProblem, branchHeader } from "./branch-guard";
+import { closedBranchProblem } from "./closed-branch";
 import { identify, makeContext, type Context, type Route } from "./context";
 import { apiPrefix } from "./paths";
+import { authenticateKey, hasKeyShape, invalidKeyProblem, notPublicProblem, presentedKey } from "./public-api";
+import { rateClassOf, ratePolicy, requestClass, tenantUnits, yieldsToTenant, type RateClass } from "./rate-policy";
+import { pendingUpdateDetail } from "./pending-update";
+import { logFailure, logSecurityEvent, sqlState } from "./log";
 import { forbidden, Problem } from "./problem";
 import { routes } from "./registry";
 import { createRouteMatcher } from "./router";
@@ -23,21 +30,67 @@ const matchRoute = createRouteMatcher(routes);
 const passwordChangeRoutes = new Set(["/session", "/auth/logout", "/auth/change-password", "/health"]);
 const problemType = "https://forge.invalid/problems/";
 
-async function authorize(context: Context, route: Route, skipCsrf: boolean): Promise<void> {
-  if (!skipCsrf) csrf(context);
-  await authenticate(context);
-  if (context.session?.mustChangePassword && !passwordChangeRoutes.has(route.path)) {
-    throw new Problem(403, "password-change-required", "You must change your temporary password before using Forge.");
-  }
-  if (route.access !== "public") {
-    const actor = identify(context);
-    if (route.access !== "session" && !route.access.includes(actor.role)) forbidden();
+/** Who is calling with an API key. Its cookies, if any, are not looked at. */
+async function authorizeKey(context: Context, route: Route, key: string): Promise<void> {
+  const address = clientAddress(context.request);
+  try {
+    await authenticateKey(context, route, key);
+    sessionGuard.record(address, key, true);
+  } catch (error) {
+    if (error instanceof Problem && error.code === "invalid-api-key") {
+      sessionGuard.record(address, key, false);
+      context.headers.set("WWW-Authenticate", "Bearer");
+    }
+    throw error;
   }
 }
 
-function sqlState(error: unknown): string | undefined {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : undefined;
+async function authorizeSession(context: Context, skipCsrf: boolean): Promise<void> {
+  if (!skipCsrf) csrf(context);
+  await authenticate(context);
+  const presented = context.request.cookies.get(sessionCookie)?.value;
+  if (presented && hasValidSessionCookie(context.request)) {
+    sessionGuard.record(clientAddress(context.request), presented, Boolean(context.session));
+  }
+}
+
+const tooManyRequests = () =>
+  new Problem(429, "rate-limit-exceeded", "Too many requests. Please slow down and try again shortly.");
+
+/** One branch's share of this process. Its reads wait when it is used up; its writes and payments still go through. */
+function countForTenant(context: Context, rateClass: RateClass): void {
+  const units = tenantUnits(rateClass);
+  if (!context.session || !units) return;
+  const share = burstThrottle(`api:tenant:${context.session.branchId}`, ratePolicy().tenant, 60_000, units);
+  if (share.allowed || !yieldsToTenant(rateClass)) return;
+  context.headers.set("Retry-After", String(share.retryAfterSeconds));
+  throw tooManyRequests();
+}
+
+async function authorize(
+  context: Context,
+  route: Route,
+  caller: { key: string | null; skipCsrf: boolean; rateClass: RateClass },
+): Promise<void> {
+  if (caller.key) await authorizeKey(context, route, caller.key);
+  else await authorizeSession(context, caller.skipCsrf);
+  countForTenant(context, caller.rateClass);
+  if (context.session?.mustChangePassword && !passwordChangeRoutes.has(route.path)) {
+    throw new Problem(403, "password-change-required", "You must change your temporary password before using Forge.");
+  }
+  const branchChanged = branchChangedProblem(
+    context.request.method,
+    route,
+    context.request.headers.get(branchHeader),
+    context.session,
+  );
+  if (branchChanged) throw branchChanged;
+  if (route.access !== "public") {
+    const actor = identify(context);
+    if (typeof route.access !== "string" && !route.access.includes(actor.role)) forbidden();
+  }
+  const branchClosed = closedBranchProblem(route, context.session);
+  if (branchClosed) throw branchClosed;
 }
 
 function problemFor(error: unknown, health: boolean): Problem {
@@ -66,6 +119,8 @@ function problemFor(error: unknown, health: boolean): Problem {
   if (code === "23514" || code === "22001" || code === "22007" || code === "22021") {
     return new Problem(422, "validation-error", "The supplied data violates a validation constraint.");
   }
+  const pendingUpdate = pendingUpdateDetail(error);
+  if (pendingUpdate) return new Problem(409, "conflict", pendingUpdate);
   return new Problem(500, "internal-error", "An unexpected error occurred.");
 }
 
@@ -93,29 +148,45 @@ const securityProblemCodes: ReadonlySet<string> = new Set([
   "step-up-required",
   "mfa-step-up-required",
   "password-change-required",
+  "temporary-password-expired",
+  "invalid-api-key",
+  "operation-not-public",
+  "insufficient-scope",
 ]);
+
+/** A refusal decided before a request context exists: logged like any other, never cached. */
+function refuse(request: NextRequest, route: string, problem: Problem, headers: Record<string, string> = {}): Response {
+  const traceId = randomUUID();
+  if (securityProblemCodes.has(problem.code)) {
+    logSecurityEvent({ traceId, method: request.method, route, code: problem.code, status: problem.status });
+  }
+  return Response.json(problemBody(problem, request.nextUrl.pathname, traceId), {
+    status: problem.status,
+    headers: {
+      "Content-Type": "application/problem+json; charset=utf-8",
+      "Cache-Control": "private, no-store, no-cache, must-revalidate",
+      "X-Content-Type-Options": "nosniff",
+      "X-Correlation-ID": traceId,
+      ...headers,
+    },
+  });
+}
+
+/** The template stands in for the path in logs when no route matched: the path itself is caller input. */
+const unmatched = "(unmatched)";
 
 export async function dispatch(request: NextRequest): Promise<Response> {
   const pathname = request.nextUrl.pathname;
   const path = pathname.slice(apiPrefix.length + 1);
-  const securityHeaders = {
-    "Content-Type": "application/problem+json; charset=utf-8",
-    "Cache-Control": "private, no-store, no-cache, must-revalidate",
-    "X-Content-Type-Options": "nosniff",
-  };
   if (
     request.headers.has("x-http-method-override") ||
     request.headers.has("x-method-override") ||
     request.headers.has("x-http-method")
   ) {
-    const traceId = randomUUID();
-    return Response.json(
-      problemBody(
-        new Problem(400, "method-override-forbidden", "HTTP method override headers are not permitted."),
-        pathname,
-        traceId,
-      ),
-      { status: 400, headers: { ...securityHeaders, "X-Correlation-ID": traceId } },
+    return refuse(
+      request,
+      unmatched,
+      new Problem(400, "method-override-forbidden", "HTTP method override headers are not permitted."),
     );
   }
   let segments: string[];
@@ -123,111 +194,85 @@ export async function dispatch(request: NextRequest): Promise<Response> {
     segments = path.split("/").map(decodeURIComponent);
     if (segments.some((segment) => segment.includes("\0"))) throw new Error("Null byte in path");
   } catch {
-    const traceId = randomUUID();
-    return Response.json(problemBody(new Problem(400, "invalid-path", "Invalid request path."), pathname, traceId), {
-      status: 400,
-      headers: { ...securityHeaders, "X-Correlation-ID": traceId },
-    });
+    return refuse(request, unmatched, new Problem(400, "invalid-path", "Invalid request path."));
   }
   const match = matchRoute(request.method, segments);
-  if (!match) {
-    const traceId = randomUUID();
-    return Response.json(
-      {
-        type: `${problemType}not-found`,
-        status: 404,
-        title: "Not Found",
-        detail: "API operation could not be found.",
-        instance: pathname,
-        traceId,
-      },
-      { status: 404, headers: { ...securityHeaders, "X-Correlation-ID": traceId } },
-    );
-  }
+  if (!match) return refuse(request, unmatched, new Problem(404, "not-found", "API operation could not be found."));
 
   const { route, params } = match;
   const health = route.path === "/health";
   const isSignatureWebhook = route.access === "public" && route.path.startsWith("/webhooks/");
-  const hasSession = hasValidSessionCookie(request);
+  const apiKey = health ? null : presentedKey(request);
+  const hasSession = !apiKey && hasValidSessionCookie(request);
+  const rateClass = requestClass(rateClassOf(route), request.nextUrl.searchParams);
 
   for (const val of Object.values(params)) {
     if (!val || val.length > 128 || /[\0\r\n<>'"\\;]/.test(val)) {
-      const traceId = randomUUID();
-      return Response.json(
-        problemBody(new Problem(400, "validation-error", "Invalid path parameter."), pathname, traceId),
-        { status: 400, headers: { ...securityHeaders, "X-Correlation-ID": traceId } },
-      );
+      return refuse(request, route.path, new Problem(400, "validation-error", "Invalid path parameter."));
     }
   }
 
   if (!health) {
     // Enforce stateless in-memory burst rate limits BEFORE touching CSRF/auth or Postgres connections.
     const ip = clientAddress(request);
-    const sessionToken = request.cookies.get(sessionCookie)?.value;
-    const actorBucket = sessionToken ? `sess:${hash(sessionToken).slice(0, 16)}` : `ip:${ip}`;
-    const isWrite = !["GET", "HEAD", "OPTIONS"].includes(request.method);
-    const isAuthPublic =
-      route.access === "public" && (route.path.startsWith("/auth/") || route.path.startsWith("/setup"));
-    const tier = isAuthPublic ? "auth" : isWrite ? "write" : "read";
-    const maxReq = tier === "auth" ? 30 : tier === "write" ? 60 : 180;
-    const burst = burstThrottle(`api:${tier}:${isAuthPublic ? `ip:${ip}` : actorBucket}`, maxReq, 60_000);
-    if (!burst.allowed) {
-      const traceId = randomUUID();
-      return Response.json(
-        problemBody(
-          new Problem(429, "rate-limit-exceeded", "Too many requests. Please slow down and try again shortly."),
-          pathname,
-          traceId,
-        ),
-        {
-          status: 429,
-          headers: {
-            ...securityHeaders,
-            "Retry-After": String(burst.retryAfterSeconds),
-            "X-Correlation-ID": traceId,
-          },
-        },
-      );
+    // A cookie that cannot be a session counts against the address, so made-up values do not open fresh buckets.
+    const sessionToken = hasSession ? request.cookies.get(sessionCookie)!.value : null;
+    const byAddress = rateClass === "authentication" || rateClass === "webhook" || (!sessionToken && !apiKey);
+    const actorBucket = byAddress
+      ? `ip:${ip}`
+      : `${apiKey ? "key" : "sess"}:${hash(apiKey ?? sessionToken!).slice(0, 16)}`;
+    const limitName = apiKey ? "apiKey" : rateClass === "none" ? "read" : rateClass;
+    const burst = burstThrottle(`api:${limitName}:${actorBucket}`, ratePolicy()[limitName], 60_000);
+    const credential = apiKey ?? (byAddress ? null : sessionToken);
+    const allowance = burst.allowed && credential ? sessionGuard.check(ip, credential) : burst;
+    if (!allowance.allowed) {
+      return refuse(request, route.path, tooManyRequests(), { "Retry-After": String(allowance.retryAfterSeconds) });
     }
 
-    if (!isSignatureWebhook) {
+    if (apiKey) {
+      if (!hasKeyShape(apiKey)) {
+        sessionGuard.record(ip, apiKey, false);
+        return refuse(request, route.path, invalidKeyProblem(), { "WWW-Authenticate": "Bearer" });
+      }
+      if (!route.publicApi) return refuse(request, route.path, notPublicProblem());
+    }
+
+    // A browser never adds the Authorization header by itself, so a request with a key cannot be forged across sites.
+    if (!isSignatureWebhook && !apiKey) {
       try {
         validateCsrfRequest(request);
       } catch (error) {
-        const traceId = randomUUID();
-        const problem = problemFor(error, false);
-        return Response.json(problemBody(problem, pathname, traceId), {
-          status: problem.status,
-          headers: { ...securityHeaders, "X-Correlation-ID": traceId },
-        });
+        return refuse(request, route.path, problemFor(error, false));
       }
     }
 
-    if (route.access !== "public" && !hasSession) {
-      const traceId = randomUUID();
-      return Response.json(
-        problemBody(new Problem(401, "unauthenticated", "Sign in to continue."), pathname, traceId),
-        {
-          status: 401,
-          headers: { ...securityHeaders, "X-Correlation-ID": traceId },
-        },
-      );
+    if (route.access === "api-key" && !apiKey) {
+      return refuse(request, route.path, new Problem(401, "unauthenticated", "Send an API key to use this operation."));
+    }
+    if (route.access !== "public" && !hasSession && !apiKey) {
+      return refuse(request, route.path, new Problem(401, "unauthenticated", "Sign in to continue."));
     }
 
-    if (route.path === "/session" && !hasSession) {
-      // Anonymous session probes only mint a CSRF token without opening a DB connection.
+    if (route.path === "/session" && !hasSession && isKnownSetUp()) {
+      // Anonymous session probes only mint a CSRF token without opening a DB connection. Until this process knows that
+      // setup has run, they go to the handler, which asks the database.
       const context = makeContext(request, null as unknown as Parameters<typeof makeContext>[1], params);
       csrf(context);
-      const body = {
+      const session = {
+        initialized: true,
         authenticated: false,
         user: null,
         branchId: null,
         branchName: null,
+        branchCurrency: null,
+        branchTimeZone: null,
+        branchClosed: false,
         expiresAt: null,
         csrfToken: context.csrfToken,
         mustChangePassword: false,
+        mfa: null,
       };
-      return context.finalize(context.respond(body));
+      return context.finalize(context.respond(session));
     }
   }
 
@@ -243,45 +288,45 @@ export async function dispatch(request: NextRequest): Promise<Response> {
             context.headers.set("Retry-After", "60");
             throw new Problem(503, "service-paused", pausedDetail(capacity));
           }
-          await authorize(context, route, isSignatureWebhook);
+          await authorize(context, route, { key: apiKey, skipCsrf: isSignatureWebhook, rateClass });
         }
         const response = await route.handler(context);
         return context.finalize(response instanceof Response ? response : context.respond(response));
       } catch (error) {
         const problem = problemFor(error, health);
         if (problem.code === "service-paused") context.headers.set("Retry-After", "60");
-        if (securityProblemCodes.has(problem.code)) {
-          // Same audit trail as .NET's Forge.Security log (event 7101): code, method and route template only.
-          console.warn("Forge security event", {
-            code: problem.code,
-            status: problem.status,
-            method: request.method,
-            route: route.path,
-            traceId: context.traceId,
-          });
-        }
-        if (problem.status >= 500 && !(error instanceof Problem)) {
-          console.error("Forge API request failed", {
-            traceId: context.traceId,
-            route: route.path,
-            sqlState: sqlState(error),
-          });
-        }
+        const failure = {
+          traceId: context.traceId,
+          method: request.method,
+          route: route.path,
+          code: problem.code,
+          status: problem.status,
+        };
+        if (securityProblemCodes.has(problem.code)) logSecurityEvent(failure);
+        // A database behind the migrations is told to the user as a conflict, and still logged for the operator.
+        if (problem.status >= 500 || pendingUpdateDetail(error)) logFailure("Forge API request failed", failure, error);
         context.headers.set("Content-Type", "application/problem+json; charset=utf-8");
         return context.finalize(context.respond(problemBody(problem, pathname, context.traceId), problem.status));
       }
     });
   } catch (error) {
-    const traceId = randomUUID();
-    console.error("Forge database connection failed", { traceId, route: route.path, sqlState: sqlState(error) });
     const problem = new Problem(
       503,
       "service-unavailable",
       health ? "Database connectivity check failed." : "Forge is temporarily unavailable.",
     );
-    return Response.json(problemBody(problem, pathname, traceId), {
-      status: problem.status,
-      headers: { ...securityHeaders, "X-Correlation-ID": traceId },
-    });
+    const response = refuse(request, route.path, problem);
+    logFailure(
+      "Forge database connection failed",
+      {
+        traceId: response.headers.get("X-Correlation-ID") ?? "",
+        method: request.method,
+        route: route.path,
+        code: problem.code,
+        status: problem.status,
+      },
+      error,
+    );
+    return response;
   }
 }

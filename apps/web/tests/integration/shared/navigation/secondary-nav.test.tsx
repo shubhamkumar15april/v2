@@ -20,16 +20,32 @@ afterEach(() => {
 });
 
 describe("SecondaryNav", () => {
-  it("renders destinations and quick actions as links with exactly one current entry", () => {
+  it("renders destinations as links with exactly one current entry, and quick actions in a menu", () => {
     pathname = "/members";
     render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: false }} />);
     const nav = screen.getByRole("navigation", { name: "Members menu" });
     const links = within(nav).getAllByRole("link");
-    expect(links.length).toBe(7);
+    expect(links.length).toBe(5);
     expect(links.filter((link) => link.hasAttribute("aria-current"))).toHaveLength(1);
     expect(within(nav).getByRole("link", { name: "Directory" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("group", { name: "Members" })).toBeInTheDocument();
-    expect(within(nav).getByRole("group", { name: "Quick actions" })).toBeInTheDocument();
+    expect(within(nav).getByRole("list", { name: "Members" })).toBeInTheDocument();
+
+    const button = screen.getByRole("button", { name: "Actions: Members" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const actions = within(screen.getByRole("list", { name: "Quick actions" }));
+    expect(actions.getByRole("link", { name: "Import CSV" })).toHaveAttribute("href", "/members/import");
+    // These are buttons of their own: beside the menu, and in the header.
+    for (const name of ["Enroll and pay", "New enquiry"]) {
+      expect(actions.queryByRole("link", { name })).not.toBeInTheDocument();
+    }
+    expect(within(nav).queryByRole("link", { name: "Enroll and pay" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Enroll and pay" })).toHaveAttribute("href", "/members/new");
+    // Pay now is in the payment step, not on the bar.
+    expect(screen.queryByRole("link", { name: "Pay now" })).not.toBeInTheDocument();
+    fireEvent.keyDown(button, { key: "Escape" });
+    expect(screen.queryByRole("list", { name: "Quick actions" })).not.toBeInTheDocument();
   });
 
   it("follows the tab the page is on", () => {
@@ -37,42 +53,27 @@ describe("SecondaryNav", () => {
     render(
       <SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: false }} tab="issues" />,
     );
-    expect(screen.getByRole("link", { name: "Needs attention" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Directory" })).not.toHaveAttribute("aria-current");
   });
 
-  it("collapses with a labelled toggle that controls the menu, and keeps names for icon-only links", () => {
+  it("shows a filter only for a screen that filters its own content, and keeps every entry", () => {
     pathname = "/settings/branch";
-    render(<SecondaryNav menu={SETTINGS_MENU} basePath="/settings" audience={{ role: "owner", demo: false }} />);
-    const toggle = screen.getByRole("button", { name: "Collapse settings menu" });
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    const nav = screen.getByRole("navigation", { name: "Settings menu" });
-    expect(toggle).toHaveAttribute("aria-controls", nav.id);
-    fireEvent.click(toggle);
-    const expand = screen.getByRole("button", { name: "Expand settings menu" });
-    expect(expand).toHaveAttribute("aria-expanded", "false");
-    expect(within(nav).getByRole("link", { name: "Branch & policies" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("filters entries without losing the current page", () => {
-    pathname = "/members";
+    const onQueryChange = vi.fn();
     render(
       <SecondaryNav
-        menu={MEMBERS_MENU}
-        basePath="/members"
+        menu={SETTINGS_MENU}
+        basePath="/settings"
         audience={{ role: "owner", demo: false }}
-        filterLabel="Filter member tools"
+        filterLabel="Filter settings"
+        onQueryChange={onQueryChange}
       />,
     );
-    fireEvent.change(screen.getByLabelText("Filter member tools"), { target: { value: "csv" } });
-    const nav = screen.getByRole("navigation", { name: "Members menu" });
-    expect(
-      within(nav)
-        .getAllByRole("link")
-        .map((link) => link.textContent),
-    ).toEqual(["Import CSV"]);
-    fireEvent.change(screen.getByLabelText("Filter member tools"), { target: { value: "zzz" } });
-    expect(within(nav).getByText("Nothing matches.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Filter settings"), { target: { value: "zone" } });
+    expect(onQueryChange).toHaveBeenCalledWith("zone");
+    const nav = screen.getByRole("navigation", { name: "Settings menu" });
+    expect(within(nav).getByRole("link", { name: "Branch & policies" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: /^Actions/ })).not.toBeInTheDocument();
   });
 
   it("uses in-page anchors on Attendance and tracks the hash", () => {
@@ -90,6 +91,12 @@ describe("SecondaryNav", () => {
 });
 
 describe("SecondaryNav in Demo Mode", () => {
+  it("leaves out the button the header already has", () => {
+    pathname = "/members";
+    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: true }} />);
+    expect(screen.queryByRole("link", { name: "Enroll and pay" })).not.toBeInTheDocument();
+  });
+
   it("starts Attendance at the first section the viewer can see", () => {
     pathname = "/attendance";
     render(<SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role: "owner", demo: true }} />);
@@ -103,19 +110,26 @@ describe("PageHeader Back", () => {
     render(<PageHeader title="Invoice" backHref="/billing" />);
     const back = screen.getByRole("link", { name: "Back to Payments & invoices" });
     expect(back).toHaveAttribute("href", "/billing");
-    expect(back).toHaveTextContent("Payments & invoices");
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(back).toHaveTextContent("Back to Payments & invoices");
+    // It is the only link: the page's own name is the title, not repeated in a trail.
+    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getAllByRole("link")).toEqual([back]);
+    expect(screen.getAllByText("Invoice")).toEqual([screen.getByRole("heading", { level: 1, name: "Invoice" })]);
   });
 
-  it("says Back beside breadcrumbs, which already name the parent", () => {
+  it("goes to the nearest page above that has an address", () => {
     render(
       <PageHeader
-        title="Add member"
-        backHref="/members"
-        breadcrumbs={[{ label: "Members", href: "/members" }, { label: "Add member" }]}
+        title="Account history"
+        breadcrumbs={[
+          { label: "Members", href: "/members" },
+          { label: "Asha Rao", href: "/members/view?id=m1" },
+          { label: "Records" },
+          { label: "Account history" },
+        ]}
       />,
     );
-    expect(screen.getByRole("link", { name: "Back to Members" })).toHaveTextContent("Back");
+    expect(screen.getByRole("link", { name: "Back to Asha Rao" })).toHaveAttribute("href", "/members/view?id=m1");
+    expect(screen.queryByRole("link", { name: /Members/ })).not.toBeInTheDocument();
   });
 
   it("runs a custom handler as a button", () => {

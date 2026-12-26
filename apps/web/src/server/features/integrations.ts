@@ -1,13 +1,11 @@
 import { createHmac } from "node:crypto";
 import { branch } from "./branches";
-import { desk, management, owners, staff } from "../domain/access";
-import { gymDay } from "../domain/dates";
+import { desk, management, owners } from "../domain/access";
 import { created, identify, type Context, type Route } from "../api/context";
-import { csvDownload } from "../api/csv";
-import { choice, day, json, limit, object, optional, queryKeys, readBoundedText, string } from "../api/input";
+import { choice, json, limit, object, optional, queryKeys, string } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { conflict, invalid, Problem } from "../api/problem";
 import { id } from "../platform/crypto";
-import { insert } from "../platform/postgres";
 import {
   assertSafeOutboundTarget,
   assertStrongConnectorSecret,
@@ -20,78 +18,16 @@ import {
   encryptProviderSecret,
   maskProviderSecret,
   normalizeProviderEndpointUrl,
-  RAZORPAY_SIGNATURE_HEADER,
-  verifyRazorpaySignature,
 } from "../platform/provider-crypto";
-import { audit } from "../services/audit";
+import { audit, type AuditActor } from "../services/audit";
+import { verifyKeys, type RazorpayKeys } from "../platform/razorpay";
 import { throttle } from "./identity/credentials";
 import { member } from "./members";
 import { verifyOwnerStepUp } from "./identity/mfa";
+import { PAYMENT_PROVIDER, paymentKeyAad } from "../services/payment-provider";
+import { requireOnlinePayments } from "./online-payments";
 
-const CATEGORIES = ["payment", "messaging", "accounting"] as const;
-/** Payments are collected through Razorpay only. */
-const PAYMENT_PROVIDER = "razorpay";
-/** Razorpay events that mean money was captured; anything else is recorded as unmatched. */
-const CAPTURE_EVENTS = new Set(["payment.captured", "order.paid", "payment_link.paid"]);
-
-function entity(value: unknown, key: string): Record<string, unknown> | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const wrapper = (value as Record<string, unknown>)[key];
-  if (!wrapper || typeof wrapper !== "object" || Array.isArray(wrapper)) return null;
-  const inner = (wrapper as Record<string, unknown>).entity;
-  return inner && typeof inner === "object" && !Array.isArray(inner) ? (inner as Record<string, unknown>) : null;
-}
-
-function text(value: unknown, max: number): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed && trimmed.length <= max ? trimmed : null;
-}
-
-/** Razorpay sends `notes` as an object, or as [] when empty. */
-function notesOf(value: Record<string, unknown> | null): Record<string, unknown> {
-  const notes = value?.notes;
-  return notes && typeof notes === "object" && !Array.isArray(notes) ? (notes as Record<string, unknown>) : {};
-}
-
-export interface RazorpayWebhook {
-  event: string;
-  externalEventId: string;
-  paymentReference: string | null;
-  paymentStatus: string | null;
-  amountMinor: number | null;
-  currency: string | null;
-  invoiceId: string | null;
-  invoiceNumber: string | null;
-}
-
-/**
- * Reads a Razorpay webhook body (`{event, payload:{payment|order|payment_link:{entity}}}`). The event id is derived
- * from the signed body (event + entity id), never from the unsigned `X-Razorpay-Event-Id` header.
- * Invoice reference: notes.forge_invoice_id, then notes.forge_invoice_number, order.receipt, payment_link.reference_id.
- */
-export function parseRazorpayWebhook(parsed: Record<string, unknown>): RazorpayWebhook {
-  const event = string(parsed.event, "event", 64);
-  const payment = entity(parsed.payload, "payment");
-  const order = entity(parsed.payload, "order");
-  const link = entity(parsed.payload, "payment_link");
-  const paymentReference = text(payment?.id, 64);
-  const entityId = paymentReference ?? text(order?.id, 64) ?? text(link?.id, 64);
-  if (!entityId) invalid("Webhook payload has no payment, order or payment link entity.");
-  const amount = payment?.amount;
-  const rawCurrency = text(payment?.currency, 3)?.toUpperCase() ?? null;
-  const notes = { ...notesOf(order), ...notesOf(link), ...notesOf(payment) };
-  return {
-    event,
-    externalEventId: `${event}:${entityId}`,
-    paymentReference,
-    paymentStatus: text(payment?.status, 32),
-    amountMinor: typeof amount === "number" && Number.isSafeInteger(amount) && amount > 0 ? amount : null,
-    currency: rawCurrency && /^[A-Z]{3}$/.test(rawCurrency) ? rawCurrency : null,
-    invoiceId: text(notes.forge_invoice_id, 64),
-    invoiceNumber: text(notes.forge_invoice_number, 64) ?? text(order?.receipt, 64) ?? text(link?.reference_id, 64),
-  };
-}
+const CATEGORIES = ["payment", "messaging"] as const;
 type ProviderCategory = (typeof CATEGORIES)[number];
 
 interface ProviderConnectorRow {
@@ -101,6 +37,9 @@ interface ProviderConnectorRow {
   endpoint_url: string | null;
   secret_ciphertext: string | null;
   secret_mask: string | null;
+  api_key_id: string | null;
+  api_key_ciphertext: string | null;
+  api_key_mask: string | null;
   config_json: Record<string, unknown>;
   enabled: boolean;
   last_verified_at: Date | null;
@@ -115,6 +54,8 @@ function projectProvider(row: ProviderConnectorRow) {
     provider: row.provider,
     endpointUrl: row.endpoint_url,
     secretMask: row.secret_mask,
+    keyId: row.api_key_id,
+    keySecretMask: row.api_key_mask,
     config: row.config_json ?? {},
     enabled: row.enabled,
     lastVerifiedAt: row.last_verified_at,
@@ -124,16 +65,79 @@ function projectProvider(row: ProviderConnectorRow) {
   };
 }
 
+/** The Pay now keys, or null on a database still waiting for 20261223090000_online_payments.sql. */
+const KEY_COLUMNS = `to_jsonb(c)->>'api_key_id' AS api_key_id, to_jsonb(c)->>'api_key_ciphertext' AS api_key_ciphertext,
+  to_jsonb(c)->>'api_key_mask' AS api_key_mask`;
+
+/** Keyset of both lists: newest first (created or received), then id. */
+type NewestFirst = { at: string; id: string };
+
+/**
+ * The connectors with the first page of reminder messages and of payment callbacks, for the one screen that shows all
+ * three. Asked with `remindersCursor` or `eventsCursor` it continues that list; the parts not asked for are empty.
+ */
 async function listProviders(context: Context) {
-  queryKeys(context, []);
+  queryKeys(context, ["remindersCursor", "eventsCursor", "limit"]);
   const b = await branch(context);
+  const pageSize = limit(context, 25);
+  const remindersFilter = JSON.stringify(["reminders"]);
+  const eventsFilter = JSON.stringify(["payment-events"]);
+  const afterReminder = decodeKeysetCursor<NewestFirst>(context, remindersFilter, "remindersCursor");
+  const afterEvent = decodeKeysetCursor<NewestFirst>(context, eventsFilter, "eventsCursor");
+  const firstPage = !afterReminder && !afterEvent;
+  const reminders = finalizeKeysetPage(
+    firstPage || afterReminder ? await newestReminders(context, b.id, afterReminder, pageSize + 1) : [],
+    pageSize,
+    context,
+    remindersFilter,
+    (row) => ({ at: row.createdAt.toISOString(), id: row.id }),
+  );
+  const events = finalizeKeysetPage(
+    firstPage || afterEvent ? await newestPaymentEvents(context, b.id, afterEvent, pageSize + 1) : [],
+    pageSize,
+    context,
+    eventsFilter,
+    (row) => ({ at: row.receivedAt.toISOString(), id: row.id }),
+  );
+  const rest = {
+    reminders: reminders.items,
+    paymentEvents: events.items,
+    nextRemindersCursor: reminders.nextCursor,
+    nextEventsCursor: events.nextCursor,
+  };
+  if (!firstPage) return { items: [], ...rest };
   const rows = await context.db.rows<ProviderConnectorRow>(
-    `SELECT branch_id, category, provider, endpoint_url, secret_mask, config_json, enabled,
+    `SELECT branch_id, category, provider, endpoint_url, secret_mask, ${KEY_COLUMNS}, config_json, enabled,
        last_verified_at, last_error, version, updated_at
-     FROM forge.provider_connectors WHERE branch_id=$1 ORDER BY category`,
+     FROM forge.provider_connectors c WHERE branch_id=$1 AND category IN ('payment','messaging') ORDER BY category`,
     [b.id],
   );
-  return { items: rows.map(projectProvider) };
+  return { items: rows.map(projectProvider), ...rest };
+}
+
+const TIME_OF_DAY = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * Messaging `config.sendFrom`/`config.sendTo` ("HH:MM", branch time): when the timer may send (scheduled-jobs.ts).
+ * Neither means any time; a start after the end runs past midnight.
+ */
+function checkSendingHours({ sendFrom, sendTo }: Record<string, unknown>) {
+  if (sendFrom == null && sendTo == null) return;
+  if (typeof sendFrom !== "string" || typeof sendTo !== "string") invalid("Enter both a start and an end time.");
+  if (!TIME_OF_DAY.test(sendFrom) || !TIME_OF_DAY.test(sendTo)) invalid("Enter sending times as HH:MM, such as 09:00.");
+  if (sendFrom === sendTo) invalid("The start and end of the sending hours must differ.");
+}
+
+/** The Razorpay API keys in a PUT body; null when they are left out, which keeps the stored ones. */
+function apiKeys(input: Record<string, unknown>): RazorpayKeys | null {
+  const keyId = optional(input.keyId, "keyId", 64);
+  const keySecret = optional(input.keySecret, "keySecret", 128);
+  if (!keyId && !keySecret) return null;
+  if (!keyId || !/^rzp_[a-z]+_[A-Za-z0-9]{6,48}$/.test(keyId)) {
+    invalid("Enter the Razorpay Key ID. It starts with rzp_live_ or rzp_test_.");
+  }
+  if (!keySecret) invalid("Enter the Razorpay Key Secret that belongs to this Key ID.");
+  return { keyId, keySecret: assertStrongConnectorSecret(keySecret, 16, "Razorpay Key Secret") };
 }
 
 async function upsertProvider(context: Context) {
@@ -151,7 +155,9 @@ async function upsertProvider(context: Context) {
   const endpointUrl = rawEndpoint ? normalizeProviderEndpointUrl(rawEndpoint) : null;
   const rawSecret = optional(input.secret, "secret", 400);
   const configObj = input.config == null ? {} : object(input.config);
+  const newKeys = category === "payment" ? apiKeys(input) : null;
 
+  if (category === "messaging") checkSendingHours(configObj);
   if (category === "messaging" && enabled && !endpointUrl) {
     invalid("An HTTPS messaging relay/gateway endpointUrl is required when enabling messaging.");
   }
@@ -161,18 +167,25 @@ async function upsertProvider(context: Context) {
     : null;
   // The payment connector decides which webhooks can settle invoices: changing it needs Owner step-up.
   if (category === "payment") await verifyOwnerStepUp(context, input, "provider.payment.update");
+  // Wrong keys are refused here, not discovered at the desk with a member waiting to pay.
+  if (newKeys) {
+    await requireOnlinePayments(context);
+    await verifyKeys(newKeys);
+  }
 
   return context.db.transaction(async () => {
     const existing = await context.db.one<ProviderConnectorRow>(
-      `SELECT branch_id, category, secret_ciphertext, secret_mask, version
-       FROM forge.provider_connectors WHERE branch_id=$1 AND category=$2 FOR UPDATE`,
+      `SELECT branch_id, category, secret_ciphertext, secret_mask, ${KEY_COLUMNS}, version
+       FROM forge.provider_connectors c WHERE branch_id=$1 AND category=$2 FOR UPDATE`,
       [b.id, category],
     );
     if (
       (category === "payment" || category === "messaging") &&
       enabled &&
       !validatedSecret &&
-      !existing?.secret_ciphertext
+      !existing?.secret_ciphertext &&
+      !newKeys &&
+      !existing?.api_key_ciphertext
     ) {
       invalid(`A webhook/API signing secret is required to enable ${category} integration.`);
     }
@@ -183,11 +196,14 @@ async function upsertProvider(context: Context) {
       : (existing?.secret_ciphertext ?? null);
     const mask = validatedSecret ? maskProviderSecret(validatedSecret) : (existing?.secret_mask ?? null);
 
+    // The key columns are written only with new keys; otherwise the stored ones stay as they are.
     const saved = await context.db.one<ProviderConnectorRow>(
-      `INSERT INTO forge.provider_connectors
+      `INSERT INTO forge.provider_connectors AS c
          (branch_id, category, provider, endpoint_url, secret_ciphertext, secret_mask, config_json,
-          enabled, last_error, version, updated_by, updated_at, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, NULL, $9, $10, now(), now())
+          enabled, last_error, version, updated_by, updated_at, created_at
+          ${newKeys ? ", api_key_id, api_key_ciphertext, api_key_mask, last_verified_at" : ""})
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, NULL, $9, $10, now(), now()
+          ${newKeys ? ", $11, $12, $13, now()" : ""})
        ON CONFLICT (branch_id, category) DO UPDATE SET
          provider = excluded.provider,
          endpoint_url = excluded.endpoint_url,
@@ -195,11 +211,18 @@ async function upsertProvider(context: Context) {
          secret_mask = excluded.secret_mask,
          config_json = excluded.config_json,
          enabled = excluded.enabled,
+         -- Keys are checked with Razorpay just before; a new address, secret or provider has not been verified yet.
+         last_verified_at = CASE WHEN excluded.last_verified_at IS NOT NULL THEN excluded.last_verified_at
+           WHEN c.provider = excluded.provider
+             AND c.endpoint_url IS NOT DISTINCT FROM excluded.endpoint_url
+             AND c.secret_ciphertext IS NOT DISTINCT FROM excluded.secret_ciphertext
+           THEN c.last_verified_at END,
          last_error = NULL,
-         version = provider_connectors.version + 1,
+         version = c.version + 1,
          updated_by = excluded.updated_by,
          updated_at = excluded.updated_at
-       RETURNING branch_id, category, provider, endpoint_url, secret_mask, config_json,
+         ${newKeys ? ", api_key_id = excluded.api_key_id, api_key_ciphertext = excluded.api_key_ciphertext, api_key_mask = excluded.api_key_mask" : ""}
+       RETURNING branch_id, category, provider, endpoint_url, secret_mask, ${KEY_COLUMNS}, config_json,
          enabled, last_verified_at, last_error, version, updated_at`,
       [
         b.id,
@@ -212,6 +235,13 @@ async function upsertProvider(context: Context) {
         enabled,
         (existing?.version ?? 0) + 1,
         actor.userId,
+        ...(newKeys
+          ? [
+              newKeys.keyId,
+              encryptProviderSecret(newKeys.keySecret, paymentKeyAad(b.id)),
+              maskProviderSecret(newKeys.keySecret),
+            ]
+          : []),
       ],
     );
 
@@ -220,50 +250,28 @@ async function upsertProvider(context: Context) {
       provider,
       enabled,
       secretRotated: Boolean(rawSecret),
+      ...(category === "payment" ? { keysRotated: Boolean(newKeys) } : {}),
     });
 
     return { item: projectProvider(saved!) };
   });
 }
 
-async function getMemberConsent(context: Context) {
-  queryKeys(context, []);
-  const m = await member(context, context.params.id);
-  const row = await context.db.one<{
-    smsOptIn: boolean;
-    whatsappOptIn: boolean;
-    emailOptIn: boolean;
-    updatedSource: string;
-    updatedAt: Date;
-  }>(
-    `SELECT sms_opt_in AS "smsOptIn", whatsapp_opt_in AS "whatsappOptIn", email_opt_in AS "emailOptIn",
-       updated_source AS "updatedSource", updated_at AS "updatedAt"
-     FROM forge.messaging_consents WHERE branch_id=$1 AND member_id=$2`,
-    [m.branchId, m.id],
-  );
-  return (
-    row ?? {
-      smsOptIn: false,
-      whatsappOptIn: false,
-      emailOptIn: false,
-      updatedSource: "default_opt_out",
-      updatedAt: null,
-    }
-  );
-}
-
 async function updateMemberConsent(context: Context) {
   const actor = identify(context);
-  const m = await member(context, context.params.id, { lock: true });
-  if (m.status === "anonymized") conflict("Anonymized members cannot opt in to messaging.");
+  const known = await member(context, context.params.id);
+  if (known.status === "anonymized") conflict("Anonymized members cannot opt in to messaging.");
   const input = await json(context);
   const smsOptIn = input.smsOptIn === true;
   const whatsappOptIn = input.whatsappOptIn === true;
   const emailOptIn = input.emailOptIn === true;
   const source = optional(input.source, "source", 64) ?? "staff_desk";
 
-  await context.db.rows(
-    `INSERT INTO forge.messaging_consents
+  return context.db.transaction(async () => {
+    const m = await member(context, known.id, { lock: true });
+    if (m.status === "anonymized") conflict("Anonymized members cannot opt in to messaging.");
+    await context.db.rows(
+      `INSERT INTO forge.messaging_consents
        (branch_id, member_id, sms_opt_in, whatsapp_opt_in, email_opt_in, updated_source, updated_by, updated_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, now())
      ON CONFLICT (branch_id, member_id) DO UPDATE SET
@@ -273,25 +281,20 @@ async function updateMemberConsent(context: Context) {
        updated_source = excluded.updated_source,
        updated_by = excluded.updated_by,
        updated_at = excluded.updated_at`,
-    [m.branchId, m.id, smsOptIn, whatsappOptIn, emailOptIn, source, actor.userId],
-  );
-  await audit(context, "messaging.consent_updated", "member", m.id, {
-    smsOptIn,
-    whatsappOptIn,
-    emailOptIn,
-    source,
+      [m.branchId, m.id, smsOptIn, whatsappOptIn, emailOptIn, source, actor.userId],
+    );
+    await audit(context, "messaging.consent_updated", "member", m.id, {
+      smsOptIn,
+      whatsappOptIn,
+      emailOptIn,
+      source,
+    });
+    return { memberId: m.id, smsOptIn, whatsappOptIn, emailOptIn, updatedSource: source };
   });
-  return { memberId: m.id, smsOptIn, whatsappOptIn, emailOptIn, updatedSource: source };
 }
 
-async function listReminders(context: Context) {
-  queryKeys(context, ["status", "channel", "limit"]);
-  const b = await branch(context);
-  const status = optional(context.query.get("status"), "status", 32);
-  const channel = optional(context.query.get("channel"), "channel", 16);
-  const pageSize = limit(context, 100);
-
-  const items = await context.db.rows(
+function newestReminders(context: Context, branchId: string, after: NewestFirst | null, take: number) {
+  return context.db.rows<{ id: string; createdAt: Date }>(
     `SELECT r.id, r.member_id AS "memberId", m.member_code AS "memberCode",
        trim(m.first_name || ' ' || m.last_name) AS "memberName",
        r.channel, r.template_key AS "templateKey", r.recipient, r.status,
@@ -301,13 +304,11 @@ async function listReminders(context: Context) {
      FROM forge.reminder_jobs r
      JOIN forge.members m ON m.id = r.member_id
      WHERE r.branch_id = $1
-       AND ($2::text IS NULL OR $2 = 'all' OR r.status = $2)
-       AND ($3::text IS NULL OR r.channel = $3)
-     ORDER BY r.created_at DESC, r.id DESC
+       AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at), r.id) < ($2::timestamptz, $3::text))
+     ORDER BY date_trunc('milliseconds', r.created_at) DESC, r.id DESC
      LIMIT $4`,
-    [b.id, status, channel, pageSize],
+    [branchId, after?.at ?? null, after?.id ?? null, take],
   );
-  return { items };
 }
 
 async function enqueueReminder(context: Context) {
@@ -346,61 +347,92 @@ async function enqueueReminder(context: Context) {
 
   const jobId = id("rem");
   const initialStatus = optedIn ? "queued" : "skipped_opt_out";
-  const inserted = await context.db.one<{ id: string; status: string }>(
-    `INSERT INTO forge.reminder_jobs
+  return context.db.transaction(async () => {
+    const inserted = await context.db.one<{ id: string; status: string }>(
+      `INSERT INTO forge.reminder_jobs
        (id, branch_id, member_id, channel, template_key, recipient, payload_json, status,
         last_error, idempotency_key, created_by, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, now())
      ON CONFLICT (branch_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING id, status`,
-    [
-      jobId,
-      b.id,
-      m.id,
+      [
+        jobId,
+        b.id,
+        m.id,
+        channel,
+        templateKey,
+        recipient,
+        JSON.stringify(payloadObj),
+        initialStatus,
+        optedIn ? null : `Member has not opted in to ${channel} notifications.`,
+        idempotencyKey,
+        actor.userId,
+      ],
+    );
+
+    if (!inserted) {
+      // A plain body is a 200; returning a { status, body } object here would be serialized as the body itself.
+      return { deduplicated: true, idempotencyKey };
+    }
+
+    await audit(context, "reminder.enqueued", "reminder_job", jobId, {
+      memberId: m.id,
       channel,
       templateKey,
-      recipient,
-      JSON.stringify(payloadObj),
-      initialStatus,
-      optedIn ? null : `Member has not opted in to ${channel} notifications.`,
-      idempotencyKey,
-      actor.userId,
-    ],
-  );
+      status: initialStatus,
+    });
 
-  if (!inserted) {
-    // A plain body is a 200; returning a { status, body } object here would be serialized as the body itself.
-    return { deduplicated: true, idempotencyKey };
-  }
-
-  await audit(context, "reminder.enqueued", "reminder_job", jobId, {
-    memberId: m.id,
-    channel,
-    templateKey,
-    status: initialStatus,
+    return created(context, "/integrations/reminders", { id: jobId, status: initialStatus, optedIn, recipient });
   });
-
-  return created(context, "/integrations/reminders", { id: jobId, status: initialStatus, optedIn, recipient });
 }
 
 async function dispatchDueReminders(context: Context) {
   const actor = identify(context);
   const b = await branch(context);
   await throttle(context, "reminder-dispatch", b.id, 10, "global");
-
-  const connector = await context.db.one<ProviderConnectorRow>(
-    "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='messaging'",
-    [b.id],
-  );
-  if (!connector?.enabled || !connector.endpoint_url || !connector.secret_ciphertext) {
+  const result = await sendDueMessages(context, b.id, actor);
+  if (!result) {
     throw new Problem(
       409,
       "messaging-not-configured",
       "Configure and enable an HTTPS messaging gateway in Settings -> Integrations first.",
     );
   }
-  const secretKey = decryptProviderSecret(connector.secret_ciphertext, `provider:${b.id}:messaging`);
+  return result;
+}
+
+/**
+ * Sends one branch's due messages (25 per pass): the desk's button and the scheduled job (scheduled-jobs.ts) share it.
+ * `maxAgeHours` leaves messages queued longer ago for a person to send. Null when no gateway is switched on.
+ */
+export async function sendDueMessages(
+  context: Context,
+  branchId: string,
+  actor: AuditActor,
+  maxAgeHours: number | null = null,
+) {
+  const connector = await context.db.one<ProviderConnectorRow>(
+    "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='messaging'",
+    [branchId],
+  );
+  if (!connector?.enabled || !connector.endpoint_url || !connector.secret_ciphertext) return null;
+  const secretKey = decryptProviderSecret(connector.secret_ciphertext, `provider:${branchId}:messaging`);
   const safeEndpoint = await assertSafeOutboundTarget(connector.endpoint_url, false);
+
+  // Consent is checked again at sending time: a member may have opted out after the message was queued.
+  const skipped = (
+    await context.db.rows(
+      `UPDATE forge.reminder_jobs r
+       SET status='skipped_opt_out', last_error='Member has not opted in to '||r.channel||' notifications.'
+       WHERE r.branch_id=$1 AND r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
+         AND NOT EXISTS (
+           SELECT 1 FROM forge.messaging_consents c
+           WHERE c.branch_id=r.branch_id AND c.member_id=r.member_id
+             AND CASE r.channel WHEN 'sms' THEN c.sms_opt_in WHEN 'whatsapp' THEN c.whatsapp_opt_in ELSE c.email_opt_in END)
+       RETURNING r.id`,
+      [branchId],
+    )
+  ).length;
 
   const dueJobs = await context.db.rows<{
     id: string;
@@ -412,17 +444,30 @@ async function dispatchDueReminders(context: Context) {
     attempt_count: number;
     max_attempts: number;
   }>(
-    `SELECT id, member_id, channel, template_key, recipient, payload_json, attempt_count, max_attempts
-     FROM forge.reminder_jobs
-     WHERE branch_id=$1 AND status IN ('queued','retry_scheduled') AND next_attempt_at <= now()
-     ORDER BY next_attempt_at ASC
-     LIMIT 25`,
-    [b.id],
+    // Claims the jobs for ten minutes, so two runs at once never send the same one; a run that dies leaves them due
+    // again after that.
+    `WITH due AS (
+       SELECT id, next_attempt_at FROM forge.reminder_jobs
+       WHERE branch_id=$1 AND status IN ('queued','retry_scheduled') AND next_attempt_at <= now()
+         AND ($2::int IS NULL OR created_at > now() - make_interval(hours => $2::int))
+       ORDER BY next_attempt_at ASC
+       LIMIT 25
+       FOR UPDATE SKIP LOCKED
+     ), claimed AS (
+       UPDATE forge.reminder_jobs r SET next_attempt_at=now() + interval '10 minutes'
+       FROM due WHERE r.id=due.id
+       RETURNING r.id, r.member_id, r.channel, r.template_key, r.recipient, r.payload_json, r.attempt_count, r.max_attempts,
+         due.next_attempt_at AS due_at
+     )
+     SELECT id, member_id, channel, template_key, recipient, payload_json, attempt_count, max_attempts
+     FROM claimed ORDER BY due_at, id`,
+    [branchId, maxAgeHours],
   );
 
   let sent = 0;
   let retried = 0;
   let failed = 0;
+  let lastError: string | null = null;
 
   for (const job of dueJobs) {
     const nextAttempt = job.attempt_count + 1;
@@ -469,6 +514,7 @@ async function dispatchDueReminders(context: Context) {
     } catch (err) {
       const rawMsg = err instanceof Error ? err.message : "Delivery attempt failed.";
       const msg = redactUpstreamMessage(rawMsg, [secretKey]);
+      lastError = msg;
       const exhausted = nextAttempt >= job.max_attempts;
       const delaySec = computeRetryBackoffSeconds(nextAttempt);
       await context.db.rows(
@@ -482,302 +528,48 @@ async function dispatchDueReminders(context: Context) {
     }
   }
 
-  await context.db.rows(
-    "UPDATE forge.provider_connectors SET last_verified_at=now() WHERE branch_id=$1 AND category='messaging'",
-    [b.id],
-  );
-  await audit(context, "reminder.batch_dispatched", "branch", actor.branchId, {
-    processed: dueJobs.length,
-    sent,
-    retried,
-    failed,
-  });
-
-  return { processed: dueJobs.length, sent, retried, failed };
-}
-
-async function receivePaymentWebhook(context: Context) {
-  const branchId = string(context.params.branchId, "branchId", 64);
-  const rawBody = await readBoundedText(context.request, 262_144);
-  if (!rawBody) {
-    invalid("Webhook payload is missing.");
-  }
-
-  const rejectWebhook = async () => {
-    await throttle(context, "webhook_fail", branchId, 10, "ip");
-    await throttle(context, "webhook_fail", branchId, 10, "global");
-    throw new Problem(401, "invalid-webhook-signature", "Webhook authentication failed.");
-  };
-
-  const connector = await context.db.one<ProviderConnectorRow>(
-    "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='payment'",
-    [branchId],
-  );
-  if (!connector?.enabled || !connector.secret_ciphertext || connector.provider !== PAYMENT_PROVIDER) {
-    await rejectWebhook();
-  }
-
-  const activeConnector = connector!;
-  const signingSecret = decryptProviderSecret(activeConnector.secret_ciphertext!, `provider:${branchId}:payment`);
-  if (!verifyRazorpaySignature(rawBody, context.request.headers.get(RAZORPAY_SIGNATURE_HEADER), signingSecret)) {
-    await rejectWebhook();
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(rawBody) as Record<string, unknown>;
-  } catch {
-    invalid("Webhook body must be valid JSON.");
-  }
-
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) invalid("Webhook body must be a JSON object.");
-  const hook = parseRazorpayWebhook(parsed);
-  const { externalEventId, invoiceId, invoiceNumber, amountMinor, currency } = hook;
-  const eventType = hook.event;
-  const externalRef = hook.paymentReference;
-
-  return context.db.transaction(async () => {
-    const webhookId = id("pwh");
-    const insertedEvent = await context.db.one<{ id: string }>(
-      `INSERT INTO forge.payment_webhook_events
-         (id, branch_id, provider, external_event_id, event_type, signature_verified,
-          invoice_id, amount_minor, currency, reconciliation_status, payload_summary_json, received_at)
-       VALUES ($1, $2, $3, $4, $5, true, $6, $7, $8, 'pending', $9::jsonb, now())
-       ON CONFLICT (branch_id, provider, external_event_id) DO NOTHING
-       RETURNING id`,
-      [
-        webhookId,
-        branchId,
-        activeConnector.provider,
-        externalEventId,
-        eventType,
-        invoiceId,
-        amountMinor,
-        currency,
-        JSON.stringify({ eventType, invoiceNumber, invoiceId, externalRef }),
-      ],
-    );
-
-    if (!insertedEvent) {
-      return { accepted: true, duplicate: true, externalEventId };
-    }
-
-    let matchedInvoiceId: string | null = null;
-    let paymentId: string | null = null;
-    let status: "matched" | "unmatched" | "duplicate" = "unmatched";
-
-    if (
-      CAPTURE_EVENTS.has(eventType) &&
-      hook.paymentStatus === "captured" &&
-      externalRef &&
-      amountMinor !== null &&
-      currency &&
-      (invoiceId || invoiceNumber)
-    ) {
-      const inv = await context.db.one<{
-        id: string;
-        member_id: string;
-        total_minor: string;
-        allocated_minor: string;
-        currency: string;
-        status: string;
-      }>(
-        `SELECT i.id, i.member_id, i.total_minor, i.currency, i.status,
-           coalesce((SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.invoice_id=i.id), 0) AS allocated_minor
-         FROM forge.invoices i
-         WHERE i.branch_id=$1 AND (($2<>'' AND i.id=$2) OR ($2='' AND i.number=$3))
-         FOR UPDATE OF i`,
-        [branchId, invoiceId ?? "", invoiceNumber ?? ""],
-      );
-      // payment.captured and order.paid both carry the same payment: the invoice lock serializes them, so the
-      // second sees the first's row and records a duplicate instead of a second payment.
-      const recorded = inv
-        ? await context.db.one<{ id: string }>(
-            "SELECT id FROM forge.payments WHERE branch_id=$1 AND method=$2 AND external_reference=$3",
-            [branchId, PAYMENT_PROVIDER, externalRef],
-          )
-        : null;
-
-      if (recorded) {
-        paymentId = recorded.id;
-        matchedInvoiceId = inv!.id;
-        status = "duplicate";
-      } else if (inv && (inv.status === "open" || inv.status === "partially_paid") && currency === inv.currency) {
-        const remainingDue = BigInt(inv.total_minor) - BigInt(inv.allocated_minor);
-        const payAmt = BigInt(amountMinor!);
-        const allocAmt = payAmt <= remainingDue ? payAmt : remainingDue;
-
-        if (remainingDue > 0n && allocAmt > 0n) {
-          matchedInvoiceId = inv.id;
-          paymentId = id("pay");
-          await insert(context.db, "payments", {
-            id: paymentId,
-            branch_id: branchId,
-            member_id: inv.member_id,
-            amount_minor: amountMinor,
-            currency: inv.currency,
-            method: PAYMENT_PROVIDER,
-            received_at: new Date(),
-            external_reference: externalRef,
-            recorded_by: `webhook:${activeConnector.provider}`,
-            created_at: new Date(),
-          });
-          await insert(context.db, "payment_allocations", {
-            id: id("al"),
-            branch_id: branchId,
-            payment_id: paymentId,
-            invoice_id: inv.id,
-            amount_minor: allocAmt.toString(),
-            refund_id: null,
-            reason: null,
-            created_by: `webhook:${activeConnector.provider}`,
-            created_at: new Date(),
-          });
-          const newTotalAlloc = BigInt(inv.allocated_minor) + allocAmt;
-          const nextInvStatus = newTotalAlloc >= BigInt(inv.total_minor) ? "paid" : "partially_paid";
-          await context.db.rows("UPDATE forge.invoices SET status=$2 WHERE id=$1", [inv.id, nextInvStatus]);
-          status = "matched";
-        }
-      }
-    }
-
+  // One accepted message proves the gateway works; when none was accepted the connection shows why.
+  if (sent > 0)
     await context.db.rows(
-      `UPDATE forge.payment_webhook_events
-       SET invoice_id=coalesce($2, invoice_id), payment_id=$3, reconciliation_status=$4, processed_at=now()
-       WHERE id=$1`,
-      [webhookId, matchedInvoiceId, paymentId, status],
-    );
-    await context.db.rows(
-      "UPDATE forge.provider_connectors SET last_verified_at=now(), last_error=NULL WHERE branch_id=$1 AND category='payment'",
+      "UPDATE forge.provider_connectors SET last_verified_at=now(), last_error=NULL WHERE branch_id=$1 AND category='messaging'",
       [branchId],
     );
-
-    await audit(
-      context,
-      "payment.webhook_ingested",
-      "payment_webhook_event",
-      webhookId,
-      { provider: activeConnector.provider, externalEventId, status, paymentId },
-      { userId: `webhook:${activeConnector.provider}`, role: "owner", branchId },
+  else if (lastError !== null)
+    await context.db.rows(
+      "UPDATE forge.provider_connectors SET last_error=$2 WHERE branch_id=$1 AND category='messaging'",
+      [branchId, lastError],
     );
+  await audit(
+    context,
+    "reminder.batch_dispatched",
+    "branch",
+    branchId,
+    { processed: dueJobs.length, sent, retried, failed, skipped },
+    actor,
+  );
 
-    return { accepted: true, duplicate: false, id: webhookId, status, paymentId, invoiceId: matchedInvoiceId };
-  });
+  return { processed: dueJobs.length, sent, retried, failed, skipped };
 }
 
-async function listPaymentWebhooks(context: Context) {
-  queryKeys(context, ["status", "limit"]);
-  const b = await branch(context);
-  const status = optional(context.query.get("status"), "status", 32);
-  const pageSize = limit(context, 100);
-  const items = await context.db.rows(
+function newestPaymentEvents(context: Context, branchId: string, after: NewestFirst | null, take: number) {
+  return context.db.rows<{ id: string; receivedAt: Date }>(
     `SELECT id, provider, external_event_id AS "externalEventId", event_type AS "eventType",
        signature_verified AS "signatureVerified", invoice_id AS "invoiceId", payment_id AS "paymentId",
        amount_minor::float8 AS "amountMinor", currency, reconciliation_status AS "reconciliationStatus",
        received_at AS "receivedAt", processed_at AS "processedAt"
      FROM forge.payment_webhook_events
-     WHERE branch_id=$1 AND ($2::text IS NULL OR $2='all' OR reconciliation_status=$2)
-     ORDER BY received_at DESC, id DESC
-     LIMIT $3`,
-    [b.id, status, pageSize],
+     WHERE branch_id=$1
+       AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', received_at), id) < ($2::timestamptz, $3::text))
+     ORDER BY date_trunc('milliseconds', received_at) DESC, id DESC
+     LIMIT $4`,
+    [branchId, after?.at ?? null, after?.id ?? null, take],
   );
-  return { items };
-}
-
-async function exportAccountingJournal(context: Context) {
-  queryKeys(context, ["from", "to"]);
-  const b = await branch(context);
-  const actor = identify(context);
-  await throttle(context, "accounting-export", actor.userId, 10, "global");
-  const connector = await context.db.one<ProviderConnectorRow>(
-    "SELECT provider, enabled FROM forge.provider_connectors WHERE branch_id=$1 AND category='accounting'",
-    [b.id],
-  );
-  if (!connector?.enabled) {
-    throw new Problem(
-      409,
-      "accounting-not-configured",
-      "Enable an accounting export profile (e.g. tally_gst, zoho_books, xero_csv) in Settings -> Integrations first.",
-    );
-  }
-
-  const today = gymDay(b.timeZone);
-  const fromDay = context.query.get("from") ? day(context.query.get("from"), "from") : `${today.slice(0, 7)}-01`;
-  const toDay = context.query.get("to") ? day(context.query.get("to"), "to") : today;
-  if (toDay < fromDay) invalid("to date cannot precede from date.");
-  if ((Date.parse(toDay) - Date.parse(fromDay)) / 86_400_000 > 366) {
-    invalid("Accounting export window cannot exceed 366 days per download.");
-  }
-
-  const entries = await context.db.rows<{
-    entryDate: string;
-    entryType: string;
-    reference: string;
-    party: string;
-    amountMinor: string;
-    currency: string;
-    methodOrCategory: string;
-  }>(
-    `SELECT to_char(p.received_at AT TIME ZONE $4, 'YYYY-MM-DD') AS "entryDate",
-       'RECEIPT' AS "entryType",
-       coalesce(p.external_reference, p.id) AS reference,
-       coalesce(m.member_code, p.member_id) AS party,
-       p.amount_minor::text AS "amountMinor",
-       p.currency,
-       p.method AS "methodOrCategory"
-     FROM forge.payments p
-     LEFT JOIN forge.members m ON m.id = p.member_id
-     WHERE p.branch_id=$1
-       AND (p.received_at AT TIME ZONE $4)::date BETWEEN $2::date AND $3::date
-     UNION ALL
-     SELECT e.expense_date::text AS "entryDate",
-       'EXPENSE' AS "entryType",
-       coalesce(e.reference, e.id) AS reference,
-       e.supplier AS party,
-       e.amount_minor::text AS "amountMinor",
-       e.currency,
-       e.category AS "methodOrCategory"
-     FROM forge.expenses e
-     WHERE e.branch_id=$1 AND e.expense_date BETWEEN $2::date AND $3::date
-     ORDER BY 1 ASC, 2 ASC`,
-    [b.id, fromDay, toDay, b.timeZone],
-  );
-
-  await audit(context, "accounting.journal_exported", "branch", actor.branchId, {
-    profile: connector.provider,
-    fromDay,
-    toDay,
-    rowCount: entries.length,
-  });
-
-  function* csvRows() {
-    yield ["Profile", "Date", "VoucherType", "Reference", "Party", "AmountMinor", "Currency", "AccountCategory"];
-    for (const row of entries) {
-      yield [
-        connector!.provider,
-        row.entryDate,
-        row.entryType,
-        row.reference,
-        row.party,
-        row.amountMinor,
-        row.currency,
-        row.methodOrCategory,
-      ];
-    }
-  }
-
-  return csvDownload(context, `forge-accounting-${connector.provider}-${fromDay}-to-${toDay}.csv`, csvRows());
 }
 
 export const integrationRoutes: Route[] = [
   { method: "GET", path: "/integrations/providers", access: management, handler: listProviders },
   { method: "PUT", path: "/integrations/providers/{category}", access: owners, handler: upsertProvider },
-  { method: "GET", path: "/members/{id}/messaging-consent", access: staff, handler: getMemberConsent },
   { method: "PUT", path: "/members/{id}/messaging-consent", access: desk, handler: updateMemberConsent },
-  { method: "GET", path: "/integrations/reminders", access: desk, handler: listReminders },
   { method: "POST", path: "/integrations/reminders", access: desk, handler: enqueueReminder },
   { method: "POST", path: "/integrations/reminders/dispatch", access: management, handler: dispatchDueReminders },
-  { method: "POST", path: "/webhooks/payments/{branchId}", access: "public", handler: receivePaymentWebhook },
-  { method: "GET", path: "/integrations/payments/webhooks", access: management, handler: listPaymentWebhooks },
-  { method: "GET", path: "/integrations/accounting/export", access: owners, handler: exportAccountingJournal },
 ];

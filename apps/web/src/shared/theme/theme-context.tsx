@@ -67,7 +67,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const resolved: ResolvedForgeTheme = mode === "system" ? systemTheme : mode;
 
   useEffect(() => {
-    applyDocumentTheme(resolved);
+    // The first effect still carries the server's "dark"; read the saved mode, so a light page never flashes dark.
+    const saved = readStoredMode();
+    applyDocumentTheme(saved === "system" ? readSystemTheme() : saved);
   }, [resolved]);
 
   const setMode = useCallback((next: ForgeThemeMode) => {

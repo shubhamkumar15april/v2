@@ -45,7 +45,7 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 | `apps/web/src/modules/<domain>` | UI by business domain: `screens/` (one per route; `page.tsx` files only re-export them), `components/`, `lib/`, `index.ts` public surface |
 | `apps/web/src/shared` | Cross-domain UI: `ui/` primitives, `layout/` (`app-shell.tsx`), `auth/session-context.tsx` (`useSession`, `apiFetch`, CSRF), `api/` (openapi-fetch client), `customization/`, `theme/`, `pwa/`, `config/mode.ts`; generated API types in `src/generated/` |
 | `apps/web/src/demo` | Demo-mode store and fixtures (no server writes) |
-| `apps/web/src/server/api` | `dispatch.ts` (pipeline), `router.ts` (specificity matcher), `registry.ts` (all routes), `workspaces.ts` (one-request screen reads composed from existing GET handlers), `context.ts` (Context, ETag/If-Match, cookies), `input.ts` (validation), `pagination.ts` (keyset), `problem.ts` (RFC 7807 errors) |
+| `apps/web/src/server/api` | `dispatch.ts` (pipeline), `router.ts` (specificity matcher), `registry.ts` (all routes), `page-includes.ts` (`?include=` page reads, built from existing GET handlers), `workspaces.ts` (`GET /enroll/workspace` only), `rate-policy.ts` (request limits), `public-api.ts` (API key boundary), `context.ts` (Context, ETag/If-Match, cookies), `input.ts` (validation), `pagination.ts` (keyset), `problem.ts` (RFC 7807 errors) |
 | `apps/web/src/server/features` | One file per domain exporting `xxxRoutes: Route[]`; owns its SQL, validation, transactions and audit events |
 | `apps/web/src/server/features/identity` | Setup, login, session cookies, CSRF, throttling, password change, branch switch, Owner/Manager TOTP MFA |
 | `apps/web/src/server/domain` | Roles/role groups (`access.ts`) and branch-local gym-day date math (`dates.ts`) |
@@ -58,7 +58,7 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 
 1. Reject method-override headers, bad/NUL path segments, unsafe path params (>128 chars or injection chars).
 2. Match route by method + segment count, most literal segments wins (`router.ts`). Unknown → 404 problem.
-3. In-memory burst rate limit per tier: auth 30/min per IP, writes 60/min, reads 180/min per session or IP.
+3. In-memory rate limit per class (`rate-policy.ts`), a minute: sign-in 30 per address; reads 180, searches 120, writes 60, payments 30, exports 20 per session; plus a share per branch.
 4. Origin/CSRF validation (skipped only for public `/webhooks/*`, which use HMAC signatures).
 5. Non-public route without session cookie → 401 (no DB connection opened). Anonymous `GET /session` mints a CSRF token without DB.
 6. `withDatabase()` checks out one connection; `authenticate()` binds Supabase claims → Forge session → user, role, active branch.
@@ -72,11 +72,12 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 - **Check-in / attendance** (operations.ts): desk check-in validates access via `forge.member_access_status`; management can override.
 - **Membership lifecycle** (DB): `forge.run_membership_lifecycle()` activates, freezes/resumes, cancels and expires memberships by branch-local gym day and appends `membership_events`.
 - **Scheduled maintenance**: pg_cron `forge-maintenance` every 15 min → `forge.run_maintenance()` → lifecycle + per-branch `reconcile_ledgers` when dirty (checkpointed in `job_checkpoints`) → `reconciliation_incidents`.
+- **Messages, door punches, refund checks and automatic renewals** (renewals once an hour): Cloudflare Cron Trigger every 5 min → `worker/scheduled.ts` (signed, in-Worker) → `/api/internal/jobs` → `scheduled-jobs.ts`: one query finds branches with work, then due messages under 24 h old are sent (inside the branch's own sending hours, if set) and yesterday's and today's punches fetched, per branch. `Forge.Worker` has the same jobs, off until it is deployed.
 - **CSV member import**: `POST /imports/members/preview` streams ≤5 MiB to the edge function with an HMAC (`branch:actor:time`, 60 s window); function validates/normalizes phones and writes `import_previews` via `forge.create_import_preview`. Owner applies with `POST /imports/{id}/apply` → `forge.apply_import_preview`.
 - **Biometrics (M5)**: Owner configures TimeWatch iDMS connector (AES-256-GCM-encrypted API key) → device sync, member↔device-user mappings, punch pull/ingest → `classifyBiometricPunch` → attendance or manual review queue; revoke/reinstate devices; branch reconciliation.
-- **External connectors (M5)**: payment webhooks `POST /webhooks/payments/{branchId}` (public, HMAC-SHA256 verified, replay-safe events → invoice reconciliation); reminder queue (`reminder_jobs`, opt-in `messaging_consents`, exponential backoff, dispatched via `POST /integrations/reminders/dispatch`); accounting CSV export.
+- **External connectors (M5)**: Pay now `POST /invoices/{id}/online-payment` (Razorpay payment links, recorded once per Razorpay payment id; see `payments-and-integrations.md`); payment webhooks `POST /webhooks/payments/{branchId}` (public, HMAC-SHA256 verified, replay-safe events → invoice reconciliation); reminder queue (`reminder_jobs`, opt-in `messaging_consents`, exponential backoff, dispatched via `POST /integrations/reminders/dispatch`). Accounts for the accountant are the `monthly_accounts` and `day_book` reports.
 - **Privacy**: member export/anonymize, retention due list + confirm-delete (scrubs assessments, writes `privacy_action_tombstones`), legal holds, data-subject privacy exports by token, portal deletion requests. Tombstones are replayed after backup restore (`apps/web/scripts/backup.mjs`, `infra/supabase/recovery/replay-tombstones.sql`).
-- **Screen reads**: the overview and member screens load with one request each (`GET /overview/workspace`, `GET /members/{id}/workspace`): existing handlers run in-process on one connection, each with its own role rule.
+- **Page reads**: a page opens with one request. Twelve reads take `?include=` (for example `GET /members?include=trainers,overview`): existing handlers run in-process on one connection, each with its own role rule. Only the enrol page has a read of its own (`GET /enroll/workspace`). Details: [api-platform.md](api-platform.md).
 - **Health data**: assessment measures and notes are stored AES-256-GCM encrypted (`frg_hd1`, `platform/health-crypto.ts`; format in `security.md` §6).
 - **Client data access**: pages call `useSession().apiFetch` (adds CSRF, handles 401/password-change); in demo mode the same pages read `useDemoStore()`.
 
@@ -88,7 +89,7 @@ Dependencies flow downward only: `app → apps/api/api → apps/api/features →
 4. **Own session layer on top of Supabase Auth** — Supabase verifies passwords; Forge issues `forge_session` cookies bound to user + branch, enforces idle/absolute expiry, roles, Owner/Manager MFA, CSRF.
 5. **Branch scoping everywhere** — every business row carries `branch_id`; queries filter by the session's active branch.
 6. **Safe writes** — `Idempotency-Key` on money/enrollment writes (`services/idempotency.ts`), ETag/`If-Match` optimistic concurrency on mutable records, append-only ledgers, audit events in the same transaction.
-7. **Contract-first API** — `packages/api-contract/openapi.json` is the contract; `src/generated/api-schema.d.ts` is generated; `apps/web/tests/integration/contract/api-contract.test.ts` checks registered routes against it.
+7. **Contract-first API** — `packages/api-contract/openapi.json` is the contract; `src/generated/api-schema.d.ts` is generated; `apps/web/tests/integration/contract/api-contract.test.ts` checks registered routes against it, and the API tests of both backends compare every real answer with it.
 8. **Branch-local time** — dates are `gym_day` strings; `pg` parsers keep `date`, `bigint`, `numeric` as strings (money is integer minor units).
 9. **Security by default** — strict CSP/HSTS headers (`next.config.ts`), SSRF guard for all outbound connector calls, encrypted provider secrets, service worker never caches API or authenticated HTML.
 10. **Demo mode** — same UI against an in-browser store for sales/demo and E2E regression without a backend.

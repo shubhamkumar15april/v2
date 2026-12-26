@@ -10,7 +10,8 @@ migration (see the root `CLAUDE.md`, "Reality check"):
 ```text
 infra/
 ├── docker/           Dockerfile.dotnet (targets api, worker, tools), Dockerfile.web, Dockerfile.analytics,
-│                     compose.yaml (profiles: localdb, tools, analytics), .env.example
+│                     compose.yaml (profiles: localdb, tools, analytics, grafana), .env.example,
+│                     compose.analytics.yaml + analytics.env.example (analytics alone, for production)
 ├── proxy/            nginx/, caddy/ (LAN and public), cloudflared/ (Tunnel config)
 ├── observability/    Grafana Cloud dashboards and alert rules as code, validated in CI (own README)
 └── supabase/
@@ -28,7 +29,7 @@ infra/
 - Always run `npx supabase --workdir infra db push --remote --dry-run` before a real push; releases do this in
   `.github/workflows/deploy-web.yml`.
 - No new database functions (ADR 0004); declarative constraints, indexes and `REVOKE`s stay in SQL.
-- Images build from the repository root (`docker build -f infra/docker/Dockerfile.dotnet --target api .`); the root
+- Images build from the repository root (`docker build -f infra/docker/Dockerfile.dotnet --target api|worker|tools .`; web `Dockerfile.web`, analytics `Dockerfile.analytics`); the root
   `.dockerignore` keeps tests, docs and secrets out of the build context.
 - `docker/.env` (copied from `docker/.env.example`) and `supabase/functions/.env` hold secrets: never commit them.
 

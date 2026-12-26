@@ -76,7 +76,7 @@ export function alertLines(
       count: inactiveMembers.count,
       title: `${inactiveMembers.count} member${inactiveMembers.count === 1 ? "" : "s"} without an active plan`,
       detail: `${inactiveMembers.expired} expired · ${inactiveMembers.frozen} frozen · ${inactiveMembers.noPlan} no plan`,
-      href: "/members/inactive",
+      href: "/members?status=not_active",
       tone: "warning",
     });
   if (enabled.failedPayments && failedPayments.count > 0)
@@ -85,7 +85,7 @@ export function alertLines(
       count: failedPayments.count,
       title: `${failedPayments.count} failed payment${failedPayments.count === 1 ? "" : "s"}`,
       detail: `Gateway events in the last ${failedPayments.days} days`,
-      href: "/settings/integrations",
+      href: "/billing/pay-now",
       tone: "danger",
     });
   return lines;
@@ -118,7 +118,7 @@ export function demoOwnerAlerts(
         s.endDate >= today &&
         s.endDate <= windowEnd &&
         !renewed.has(s.id) &&
-        members.get(s.memberId)?.status !== "anonymized",
+        members.get(s.memberId)?.status === "active",
     )
     .sort((a, b) => a.endDate.localeCompare(b.endDate) || a.id.localeCompare(b.id));
   const overdue = state.invoices
@@ -128,7 +128,7 @@ export function demoOwnerAlerts(
     .sort((a, b) => a.invoice.dueDate.localeCompare(b.invoice.dueDate) || a.invoice.id.localeCompare(b.invoice.id));
   const counts = { expired: 0, frozen: 0, none: 0 };
   for (const m of state.members) {
-    if (m.status === "anonymized") continue;
+    if (m.status !== "active") continue;
     const status = helpers.getDerivedMemberStatus(m.id);
     if (status === "expired" || status === "frozen" || status === "none") counts[status] += 1;
   }

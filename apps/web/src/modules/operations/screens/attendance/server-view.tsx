@@ -1,21 +1,32 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { getMember, listMembers, MemberStatusBadge } from "@/modules/members";
+import { getMember, joinHref, listMembers, MemberStatusBadge } from "@/modules/members";
 import { getBiometricState } from "@/modules/biometrics";
 import type { DerivedMemberStatus } from "@/demo/types";
-import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { getBranchOverview } from "@/shared/api/branch-overview";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
-import { checkInMember, listAttendance, overrideCheckIn, type Attendance } from "@/modules/classes";
+import {
+  attendanceWorkspaceUrl,
+  checkInMember,
+  listAttendance,
+  overrideCheckIn,
+  type AttendanceWorkspace,
+} from "@/modules/classes";
+import { exactLookup } from "../../lib/check-in-lookup";
 import { overrideReasonProblem } from "../../lib/override-reason";
 import { OccupancyCard } from "./occupancy-card";
 
@@ -23,6 +34,7 @@ interface ServerLookupMember {
   id: string;
   memberCode: string;
   displayName: string;
+  phone: string | null;
   accessStatus: DerivedMemberStatus;
 }
 
@@ -35,8 +47,6 @@ interface ServerMemberBalance {
   outstandingMinor: number;
   currency: string;
 }
-
-type ServerAttendanceRow = Attendance;
 
 export function ServerAttendanceView() {
   const { user, authenticated, apiFetch } = useSession();
@@ -56,13 +66,10 @@ export function ServerAttendanceView() {
     attView.defaultFilter === "biometric"
       ? attView.defaultFilter
       : "all");
-  const [biometricStatus, setBiometricStatus] = useState<{ enabled: boolean; devices: number } | null>(null);
-  const [attendanceLog, setAttendanceLog] = useState<ServerAttendanceRow[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const canManageDevices = user?.role === "owner" || user?.role === "manager";
   const [logSearch, setLogSearch] = useState("");
   const [debouncedLogSearch, setDebouncedLogSearch] = useState("");
-  const [gymDay, setGymDay] = useState("");
+  const gymDay = useBranchToday();
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,78 +77,64 @@ export function ServerAttendanceView() {
     return () => clearTimeout(timer);
   }, [logSearch]);
 
-  useEffect(() => {
-    const canManageBio = user?.role === "owner" || user?.role === "manager";
-    if (!authenticated || !canManageBio) return;
-    let active = true;
-    void getBiometricState(apiFetch)
-      .then((data) => {
-        if (!active) return;
-        setBiometricStatus({
-          enabled: Boolean(data.connector?.enabled),
-          devices: data.devices.filter((d) => !d.revokedAt).length,
-        });
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, user?.role]);
-
-  const loadLog = useCallback(async () => {
-    if (!authenticated) return;
-    try {
-      const data = await listAttendance(apiFetch, {
-        limit: attView.pageSize,
-        source: sourceFilter !== "all" ? sourceFilter : undefined,
-        q: debouncedLogSearch || undefined,
-      });
-      setAttendanceLog(data.items);
-      setNextCursor(data.nextCursor ?? null);
-    } catch {
-      // ignore
-    }
-  }, [apiFetch, attView.pageSize, authenticated, debouncedLogSearch, sourceFilter]);
-
-  const loadMoreLog = async () => {
-    if (!nextCursor || loadingMore || !authenticated) return;
-    setLoadingMore(true);
-    try {
-      const data = await listAttendance(apiFetch, {
-        limit: attView.pageSize,
-        cursor: nextCursor,
-        source: sourceFilter !== "all" ? sourceFilter : undefined,
-        q: debouncedLogSearch || undefined,
-      });
-      setAttendanceLog((prev) => [...prev, ...data.items]);
-      setNextCursor(data.nextCursor ?? null);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingMore(false);
-    }
+  const logQuery = {
+    limit: attView.pageSize,
+    source: sourceFilter !== "all" ? sourceFilter : undefined,
+    q: debouncedLogSearch || undefined,
   };
+  const screen = useScreenRead<AttendanceWorkspace>(attendanceWorkspaceUrl(logQuery), "attendance");
+  const biometrics = useApiRead(
+    canManageDevices ? "attendance/biometrics" : null,
+    screen.feed("biometrics", getBiometricState),
+    "Could not load the door devices.",
+  ).data;
+  const biometricStatus = biometrics
+    ? {
+        enabled: Boolean(biometrics.connector?.enabled),
+        devices: biometrics.devices.filter((d) => !d.revokedAt).length,
+      }
+    : null;
 
+  const log = useApiPages(
+    `attendance/${sourceFilter}/${attView.pageSize}/${debouncedLogSearch}`,
+    screen.pages("attendance", (api, cursor) => listAttendance(api, { ...logQuery, cursor }), { main: true }),
+    "Could not load today's attendance.",
+    { keepPrevious: true },
+  );
+  const attendanceLog = log.items;
+
+  const selectMember = useCallback(
+    async (memberId: string) => {
+      setFeedback(null);
+      try {
+        const data = await getMember(apiFetch, memberId);
+        setSelected({
+          ...data,
+          accessStatus: data.accessStatus as DerivedMemberStatus,
+          outstandingMinor: data.outstandingMinor ?? 0,
+        });
+      } catch (err) {
+        setFeedback(err instanceof ApiProblemError ? err.message : "Failed to inspect member.");
+      }
+    },
+    [apiFetch, setFeedback, setSelected],
+  );
+
+  // The first six members come with the page; a typed name, code or number asks for its own matches.
+  const firstMembers = useRef(screen.feed("members", (api) => listMembers(api, { limit: 6 })));
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void getBranchOverview(apiFetch)
-      .then((data) => {
-        if (active) setGymDay(data.gymDay);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
+    const q = query.trim();
     const timer = setTimeout(() => {
-      void listMembers(apiFetch, { q: query.trim(), limit: 6 })
+      void (q ? listMembers(apiFetch, { q, limit: 6 }) : firstMembers.current(apiFetch))
         .then((data) => {
-          if (active) setCandidates(data.items as ServerLookupMember[]);
+          if (!active) return;
+          const found = data.items as ServerLookupMember[];
+          setCandidates(found);
+          // A scanned or keyed code or phone number names one member: no need to pick them from the list.
+          const exact = exactLookup(query, found);
+          if (exact) void selectMember(exact.id);
         })
         .catch(() => {});
     }, 200);
@@ -149,40 +142,7 @@ export function ServerAttendanceView() {
       active = false;
       clearTimeout(timer);
     };
-  }, [apiFetch, authenticated, query]);
-
-  useEffect(() => {
-    let active = true;
-    if (!authenticated) return;
-    listAttendance(apiFetch, {
-      limit: attView.pageSize,
-      source: sourceFilter !== "all" ? sourceFilter : undefined,
-      q: debouncedLogSearch || undefined,
-    })
-      .then((data) => {
-        if (!active) return;
-        setAttendanceLog(data.items);
-        setNextCursor(data.nextCursor ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, attView.pageSize, authenticated, debouncedLogSearch, sourceFilter]);
-
-  const selectMember = async (memberId: string) => {
-    setFeedback(null);
-    try {
-      const data = await getMember(apiFetch, memberId);
-      setSelected({
-        ...data,
-        accessStatus: data.accessStatus as DerivedMemberStatus,
-        outstandingMinor: data.outstandingMinor ?? 0,
-      });
-    } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Failed to inspect member.");
-    }
-  };
+  }, [apiFetch, authenticated, query, selectMember]);
 
   const handleCheckIn = async () => {
     if (!selected) return;
@@ -190,7 +150,7 @@ export function ServerAttendanceView() {
     try {
       await checkInMember(apiFetch, selected.id, "desk");
       setFeedback(`Checked in ${selected.firstName} ${selected.lastName}.`);
-      await loadLog();
+      await log.reload();
     } catch (err) {
       setFeedback(err instanceof ApiProblemError ? err.message : "Check-in rejected.");
     }
@@ -208,7 +168,7 @@ export function ServerAttendanceView() {
       await overrideCheckIn(apiFetch, selected.id, overrideReason.trim());
       setOverrideReason("");
       setFeedback("Manual override check-in recorded.");
-      await loadLog();
+      await log.reload();
     } catch (err) {
       setFeedback(err instanceof ApiProblemError ? err.message : "Override rejected.");
     }
@@ -218,11 +178,7 @@ export function ServerAttendanceView() {
     <div className="space-y-6">
       <PageHeader
         title="Attendance"
-        subtitle={
-          gymDay
-            ? `Check members in and monitor the front desk in real time · Today, ${formatDate(gymDay)}`
-            : "Check members in and monitor the front desk in real time."
-        }
+        subtitle={`Check members in and monitor the front desk in real time · Today, ${formatDate(gymDay)}`}
         actions={
           <ViewCustomizer
             sectionKey="attendance"
@@ -244,16 +200,22 @@ export function ServerAttendanceView() {
 
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
         <section id="occupancy" aria-label="Occupancy" className="scroll-mt-24">
-          <OccupancyCard refreshKey={attendanceLog[0]?.id ?? ""} />
+          {log.data || log.loading ? (
+            <OccupancyCard occupancy={log.data?.occupancy} onChanged={log.reload} />
+          ) : (
+            <Card>
+              <CardTitle>In the gym now</CardTitle>
+              <p className="mt-2 text-sm text-[var(--color-danger-text)]">
+                Not available: today&apos;s attendance could not be loaded. Try again from the activity log.
+              </p>
+            </Card>
+          )}
         </section>
 
-        <div className="grid gap-6 xl:grid-cols-2">
-          <Card id="check-in" className="flex scroll-mt-24 flex-col justify-between space-y-5">
+        <div className="grid gap-6 @5xl:grid-cols-2">
+          <Card id="check-in" className="flex scroll-mt-24 flex-col justify-between space-y-4">
             <div className="space-y-4">
               <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
-                  <Fingerprint className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <CardTitle>Member check-in</CardTitle>
                   <p className="text-xs text-[var(--color-text-secondary)]">Find a member to verify access.</p>
@@ -271,7 +233,7 @@ export function ServerAttendanceView() {
                   placeholder="Name, member code, or phone..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] py-2 pr-3 pl-9 text-sm"
+                  className="field w-full pr-3 pl-9"
                 />
               </div>
 
@@ -316,10 +278,16 @@ export function ServerAttendanceView() {
                   {selected.outstandingMinor > 0 ? (
                     <p
                       role="alert"
-                      className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-2 text-xs font-medium text-[var(--color-warning-text)]"
+                      className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]"
                     >
                       Unpaid balance warning: {formatMoneyMinor(selected.outstandingMinor, selected.currency)} open.
-                      Check-in remains allowed if active.
+                      Check-in remains allowed if active.{" "}
+                      <Link
+                        href={joinHref("payment", { memberId: selected.id })}
+                        className="font-semibold underline underline-offset-2"
+                      >
+                        Collect payment
+                      </Link>
                     </p>
                   ) : null}
 
@@ -337,7 +305,7 @@ export function ServerAttendanceView() {
                         placeholder="Required override reason..."
                         value={overrideReason}
                         onChange={(e) => setOverrideReason(e.target.value)}
-                        className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
+                        className="field w-full"
                       />
                       <Button type="button" variant="danger" className="w-full" onClick={() => void handleOverride()}>
                         Record override check-in
@@ -378,11 +346,19 @@ export function ServerAttendanceView() {
                   Manual check-in available
                   {biometricStatus?.enabled
                     ? ` · TimeWatch biometric gateway active (${biometricStatus.devices} terminal${biometricStatus.devices === 1 ? "" : "s"})`
-                    : user?.role === "owner" || user?.role === "manager"
+                    : canManageDevices
                       ? " · Biometric device not connected"
                       : ""}
                 </span>
               </p>
+              {canManageDevices ? (
+                <Link
+                  href="/attendance/devices"
+                  className="inline-flex min-h-9 items-center font-semibold text-[var(--color-accent-text)] hover:underline"
+                >
+                  {biometricStatus?.enabled ? "Manage biometric devices" : "Connect a biometric device"}
+                </Link>
+              ) : null}
             </div>
           </Card>
 
@@ -391,7 +367,8 @@ export function ServerAttendanceView() {
               <div>
                 <CardTitle>Activity log</CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">
-                  {attendanceLog.length} recorded entries · Check-in ledger
+                  {log.data ? `${attendanceLog.length}${log.hasMore ? "+" : ""} recorded entries · ` : ""}Check-in
+                  ledger
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -406,7 +383,7 @@ export function ServerAttendanceView() {
                     value={logSearch}
                     onChange={(e) => setLogSearch(e.target.value)}
                     placeholder="Filter member or code"
-                    className="min-h-11 w-44 rounded-lg border border-[var(--color-border)] py-1.5 pr-2.5 pl-8 text-xs"
+                    className="field field-sm w-44 pr-2.5 pl-8"
                   />
                 </div>
                 <select
@@ -415,7 +392,7 @@ export function ServerAttendanceView() {
                   onChange={(e) =>
                     setManualSourceFilter(e.target.value as "all" | "desk" | "manual_override" | "biometric")
                   }
-                  className="min-h-11 rounded-lg border border-[var(--color-border)] px-2.5 text-xs"
+                  className="field field-sm"
                 >
                   <option value="all">All activity</option>
                   <option value="desk">Desk</option>
@@ -425,71 +402,64 @@ export function ServerAttendanceView() {
               </div>
             </div>
 
-            {attendanceLog.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
-                No attendance activity matches this filter yet.
-              </p>
-            ) : (
-              <ul className="divide-y divide-[var(--color-border)] text-sm">
-                {attendanceLog.map((att) => {
-                  const displayLabel = att.memberName
-                    ? att.memberCode
-                      ? `${att.memberName} (${att.memberCode})`
-                      : att.memberName
-                    : att.memberId;
-                  return (
-                    <li
-                      key={att.id}
-                      className={cn(
-                        "flex items-center justify-between gap-2",
-                        attView.density === "compact" ? "py-1.5" : "py-2.5",
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <span
+            <ReadSection read={log} label="attendance" placeholderClassName="min-h-40">
+              {() =>
+                attendanceLog.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
+                    No attendance activity matches this filter yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[var(--color-border)] text-sm">
+                    {attendanceLog.map((att) => {
+                      const displayLabel = att.memberName
+                        ? att.memberCode
+                          ? `${att.memberName} (${att.memberCode})`
+                          : att.memberName
+                        : att.memberId;
+                      return (
+                        <li
+                          key={att.id}
                           className={cn(
-                            "h-2 w-2 shrink-0 rounded-full",
-                            att.source === "manual_override"
-                              ? "bg-[var(--color-warning)]"
-                              : "bg-[var(--color-success)]",
+                            "flex items-center justify-between gap-2",
+                            attView.density === "compact" ? "py-1.5" : "py-2.5",
                           )}
-                          aria-hidden="true"
-                        />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-[var(--color-text-primary)]">
-                            {displayLabel}
-                          </p>
-                          {!attView.hiddenColumns.includes("source") ? (
-                            <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                              {att.overrideReason ? `Override: ${att.overrideReason}` : `Checked in · ${att.source}`}
-                            </p>
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span
+                              className={cn(
+                                "h-2 w-2 shrink-0 rounded-full",
+                                att.source === "manual_override"
+                                  ? "bg-[var(--color-warning)]"
+                                  : "bg-[var(--color-success)]",
+                              )}
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-[var(--color-text-primary)]">
+                                {displayLabel}
+                              </p>
+                              {!attView.hiddenColumns.includes("source") ? (
+                                <p className="truncate text-xs text-[var(--color-text-secondary)]">
+                                  {att.overrideReason
+                                    ? `Override: ${att.overrideReason}`
+                                    : `Checked in · ${formatStatus(att.source)}`}
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+                          {!attView.hiddenColumns.includes("gymDay") ? (
+                            <span className="tabular-nums shrink-0 text-xs text-[var(--color-text-secondary)]">
+                              {formatDate(att.gymDay)}
+                            </span>
                           ) : null}
-                        </div>
-                      </div>
-                      {!attView.hiddenColumns.includes("gymDay") ? (
-                        <span className="tabular-nums shrink-0 text-xs text-[var(--color-text-secondary)]">
-                          {formatDate(att.gymDay)}
-                        </span>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-
-            {nextCursor ? (
-              <div className="flex justify-center border-t border-[var(--color-border)] pt-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  loading={loadingMore}
-                  onClick={() => void loadMoreLog()}
-                >
-                  Load more check-ins
-                </Button>
-              </div>
-            ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              }
+            </ReadSection>
+            <LoadMore read={log} label="Load more check-ins" />
           </Card>
         </div>
       </SecondaryLayout>

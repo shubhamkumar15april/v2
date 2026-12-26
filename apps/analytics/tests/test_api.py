@@ -145,7 +145,19 @@ def test_xlsx_export_is_cached_on_disk_and_escapes_formulas(client, repo, settin
     assert len(list((settings.reports_dir / "cache").glob("*.xlsx"))) == 1
 
     book = openpyxl.load_workbook(io.BytesIO(first.content))
-    assert book.sheetnames == ["About", "Daily", "Monthly", "Payment methods", "Check-ins by hour"]
+    assert book.sheetnames == [
+        "About",
+        "Accounts",
+        "Daily",
+        "Monthly",
+        "Payment methods",
+        "Check-ins by hour",
+    ]
+    accounts = list(book["Accounts"].iter_rows(values_only=True))
+    assert accounts[0][:2] == ("Month", "Cash (INR)")
+    # Rupees: cash 1,100, other (an unknown method) 400, received 1,500, refunds 100, expenses 40, balance 1,360.
+    assert accounts[1] == ("2026-12", 1100, 0, 0, 0, 0, 400, 1500, 100, 40, 1360)
+    assert accounts[2] == ("Total", *accounts[1][1:])
     methods = [row[0] for row in book["Payment methods"].iter_rows(min_row=2, values_only=True)]
     assert methods == ["cash", "'=upi"]
     daily = list(book["Daily"].iter_rows(min_row=2, values_only=True))

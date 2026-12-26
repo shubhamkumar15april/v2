@@ -1,13 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
-import "@fontsource/plus-jakarta-sans/500.css";
-import "@fontsource/plus-jakarta-sans/600.css";
-import "@fontsource/plus-jakarta-sans/700.css";
-import "@fontsource/plus-jakarta-sans/800.css";
 import "@/styles/globals.css";
 import { SessionProvider } from "@/shared/auth/session-context";
 import { AppShell } from "@/shared/layout/app-shell";
@@ -38,7 +33,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#16161C",
+  themeColor: "#070B14",
 };
 
 const THEME_INIT_SCRIPT = `
@@ -54,10 +49,11 @@ const THEME_INIT_SCRIPT = `
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
+      <head>
+        {/* A plain script runs before the first paint; next/script would run later and flash the dark theme. */}
+        <script id="forge-theme-init" dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body>
-        <Script id="forge-theme-init" strategy="beforeInteractive">
-          {THEME_INIT_SCRIPT}
-        </Script>
         <ThemeProvider>
           <SessionProvider>
             <DemoStoreProvider>

@@ -9,21 +9,24 @@ namespace Forge.Modules.Classes.Infrastructure;
 /// <summary>SQL from classes.ts (classes, bookings, waitlist promotion). Date and timestamp parameters carry explicit casts.</summary>
 internal sealed class ClassStore(ISqlExecutor sql) : IClassStore
 {
+    /// <summary>Bookings that hold a seat: marking who came must not free the seat or hide the booking (WF-35).</summary>
+    internal const string SeatStatuses = "('booked','attended','no_show')";
+
     private const string Fields = """
         c.id,c.name,c.trainer_id AS "trainerId",c.starts_at AS "startsAt",c.ends_at AS "endsAt",c.capacity,
           c.status,c.version,c.delivery_mode AS "deliveryMode",c.meeting_url AS "meetingUrl",c.location
         """;
 
-    private const string ListSql = """
+    private const string ListSql = $"""
         SELECT c.id,c.name,c.trainer_id AS "trainerId",c.starts_at AS "startsAt",c.ends_at AS "endsAt",c.capacity,
           c.status,c.version,c.delivery_mode AS "deliveryMode",
           CASE WHEN $7::bool AND NOT EXISTS (
-            SELECT 1 FROM forge.bookings bk WHERE bk.branch_id=c.branch_id AND bk.class_id=c.id AND bk.member_id=$8 AND bk.status='booked'
+            SELECT 1 FROM forge.bookings bk WHERE bk.branch_id=c.branch_id AND bk.class_id=c.id AND bk.member_id=$8 AND bk.status IN {SeatStatuses}
           ) THEN NULL ELSE c.meeting_url END AS "meetingUrl",
           c.location,
           bookings.booked AS "bookedCount",bookings.waitlisted AS "waitlistCount"
         FROM forge.classes c CROSS JOIN LATERAL (
-          SELECT count(*) FILTER(WHERE status='booked')::int AS booked,
+          SELECT count(*) FILTER(WHERE status IN {SeatStatuses})::int AS booked,
             count(*) FILTER(WHERE status='waitlisted')::int AS waitlisted FROM forge.bookings WHERE class_id=c.id
         ) bookings
         WHERE c.branch_id=$1 AND (NOT $2::bool OR c.trainer_id=$3) AND ($4::text IS NULL OR c.trainer_id=$4)
@@ -105,17 +108,33 @@ internal sealed class ClassStore(ISqlExecutor sql) : IClassStore
 
     public async Task<bool> BookedAboveAsync(string classId, int capacity, CancellationToken cancellationToken) =>
         await sql.QuerySingleAsync(
-                "SELECT 1 FROM forge.bookings WHERE class_id=$1 AND status='booked' HAVING count(*)>$2", [classId, capacity], _ => true, cancellationToken)
+                $"SELECT 1 FROM forge.bookings WHERE class_id=$1 AND status IN {SeatStatuses} HAVING count(*)>$2", [classId, capacity], _ => true, cancellationToken)
             .ConfigureAwait(false);
 
     public async Task<int> BookedCountAsync(string classId, CancellationToken cancellationToken) =>
         await sql.QuerySingleAsync(
-                "SELECT count(*)::int FROM forge.bookings WHERE class_id=$1 AND status='booked'", [classId], row => row.GetInt32(0), cancellationToken)
+                $"SELECT count(*)::int FROM forge.bookings WHERE class_id=$1 AND status IN {SeatStatuses}", [classId], row => row.GetInt32(0), cancellationToken)
             .ConfigureAwait(false);
+
+    public async Task<int> MarkAttendanceAsync(
+        string classId, string branchId, IReadOnlyDictionary<string, string> marks, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(marks);
+        var changed = await sql.QueryAsync(
+                $"""
+                UPDATE forge.bookings b SET status=mark.status FROM unnest($3::text[],$4::text[]) mark(id,status)
+                WHERE b.id=mark.id AND b.class_id=$1 AND b.branch_id=$2 AND b.status IN {SeatStatuses} RETURNING b.id
+                """,
+                [classId, branchId, marks.Keys.ToArray(), marks.Values.ToArray()],
+                row => row.GetString(0),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return changed.Count;
+    }
 
     public async Task<bool> MemberBookedAsync(string branchId, string classId, string memberId, CancellationToken cancellationToken) =>
         await sql.QuerySingleAsync(
-                "SELECT 1 FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3 AND status='booked' LIMIT 1",
+                $"SELECT 1 FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3 AND status IN {SeatStatuses} LIMIT 1",
                 [branchId, classId, memberId],
                 _ => true,
                 cancellationToken)

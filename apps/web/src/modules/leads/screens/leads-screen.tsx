@@ -14,8 +14,9 @@ import { isDemoMode } from "@/shared/config/mode";
 import { MEMBERS_MENU, SecondaryLayout } from "@/shared/navigation";
 import { cn } from "@/shared/lib/utils";
 import { listLeads, type Lead } from "../api/leads";
-import { formatStatus } from "@/shared/lib/format";
+import { formatStatus, formatDate } from "@/shared/lib/format";
 import { Notice } from "@/shared/ui/notice";
+import { SummaryCard } from "@/shared/ui/summary-card";
 
 const LEADS_CRUMBS = [{ label: "Members", href: "/members" }, { label: "Leads" }];
 
@@ -106,7 +107,7 @@ function LeadsPageContent() {
     return (
       <div className="space-y-6">
         <PageHeader title="Leads" subtitle="Track prospects from first inquiry to joining" breadcrumbs={LEADS_CRUMBS} />
-        <SecondaryLayout menu={MEMBERS_MENU} basePath="/members" filterLabel="Filter member tools">
+        <SecondaryLayout menu={MEMBERS_MENU} basePath="/members">
           <Card>
             <CardTitle>Leads CRM (Demo)</CardTitle>
             <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
@@ -126,9 +127,6 @@ function LeadsPageContent() {
         breadcrumbs={LEADS_CRUMBS}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button asChild>
-              <Link href="/members/new?kind=lead">Add lead</Link>
-            </Button>
             <ViewCustomizer
               sectionKey="leads"
               title="Leads"
@@ -147,16 +145,24 @@ function LeadsPageContent() {
               ]}
               onApplyFilter={(f) => setManualStageFilter(f === "all" ? "" : f)}
             />
+            {/* The header has this button on a computer. */}
+            <Button asChild className="lg:hidden">
+              <Link href="/leads/new">New enquiry</Link>
+            </Button>
           </div>
         }
       />
 
-      <SecondaryLayout menu={MEMBERS_MENU} basePath="/members" filterLabel="Filter member tools">
+      <SecondaryLayout menu={MEMBERS_MENU} basePath="/members">
         {createdLeadId ? (
           <Notice tone="success">
-            Lead saved.{" "}
+            Enquiry saved.{" "}
             <Link href={`/leads/view?id=${encodeURIComponent(createdLeadId)}`} className="font-semibold underline">
               Open lead
+            </Link>{" "}
+            or{" "}
+            <Link href={`/members/new?leadId=${encodeURIComponent(createdLeadId)}`} className="font-semibold underline">
+              Enroll and pay
             </Link>
           </Notice>
         ) : null}
@@ -170,12 +176,9 @@ function LeadsPageContent() {
           </p>
         ) : null}
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 @xl:grid-cols-5">
           {["new", "contacted", "trial_booked", "won", "lost"].map((st) => (
-            <Card key={st} className="p-3">
-              <p className="text-xs font-medium text-[var(--color-text-secondary)] capitalize">{formatStatus(st)}</p>
-              <p className="tabular-nums mt-1 text-xl font-bold">{funnel[st] ?? 0}</p>
-            </Card>
+            <SummaryCard key={st} label={formatStatus(st)} value={funnel[st] ?? 0} />
           ))}
         </div>
 
@@ -190,14 +193,14 @@ function LeadsPageContent() {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search name, phone, email…"
-                  className="min-h-11 w-48 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
+                  className="field field-sm w-48"
                 />
                 <label className="inline-flex items-center gap-2 text-xs font-medium">
                   <span>Stage</span>
                   <select
                     value={stageFilter}
                     onChange={(e) => setManualStageFilter(e.target.value)}
-                    className="min-h-11 rounded-md border border-[var(--color-border)] px-2.5 py-1.5 text-sm"
+                    className="field field-sm"
                   >
                     <option value="">All stages</option>
                     <option value="new">New</option>
@@ -223,22 +226,22 @@ function LeadsPageContent() {
               <p className="text-sm text-[var(--color-text-secondary)]">No leads match the selected filters.</p>
             ) : (
               <div tabIndex={0} role="region" aria-label="Leads pipeline table" className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="data-table">
                   <thead>
-                    <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                      <th className="py-2 pr-3">Name</th>
-                      {!leadView.hiddenColumns.includes("phone") ? <th className="py-2 pr-3">Phone</th> : null}
-                      {!leadView.hiddenColumns.includes("source") ? <th className="py-2 pr-3">Source</th> : null}
-                      <th className="py-2 pr-3">Stage</th>
-                      {!leadView.hiddenColumns.includes("followUpOn") ? <th className="py-2">Follow-up</th> : null}
+                    <tr>
+                      <th>Name</th>
+                      {!leadView.hiddenColumns.includes("phone") ? <th>Phone</th> : null}
+                      {!leadView.hiddenColumns.includes("source") ? <th>Source</th> : null}
+                      <th>Stage</th>
+                      {!leadView.hiddenColumns.includes("followUpOn") ? <th>Follow-up</th> : null}
                     </tr>
                   </thead>
                   <tbody>
                     {leads.map((l) => {
-                      const pad = leadView.density === "compact" ? "py-1.5" : "py-2.5";
+                      const pad = leadView.density === "compact" ? "py-1.5" : "";
                       return (
-                        <tr key={l.id} className="border-b border-[var(--color-border)]">
-                          <td className={cn("pr-3", pad)}>
+                        <tr key={l.id}>
+                          <td className={pad}>
                             <Link
                               href={`/leads/view?id=${l.id}`}
                               className="font-semibold text-[var(--color-accent-text)] hover:underline"
@@ -247,16 +250,16 @@ function LeadsPageContent() {
                             </Link>
                           </td>
                           {!leadView.hiddenColumns.includes("phone") ? (
-                            <td className={cn("pr-3 font-mono text-xs", pad)}>{l.phone}</td>
+                            <td className={cn("tabular-nums", pad)}>{l.phone}</td>
                           ) : null}
                           {!leadView.hiddenColumns.includes("source") ? (
-                            <td className={cn("pr-3 capitalize", pad)}>{formatStatus(l.source)}</td>
+                            <td className={pad}>{formatStatus(l.source)}</td>
                           ) : null}
-                          <td className={cn("pr-3", pad)}>
+                          <td className={pad}>
                             <StatusBadge tone={STAGE_TONE[l.stage] ?? "neutral"} label={formatStatus(l.stage)} />
                           </td>
                           {!leadView.hiddenColumns.includes("followUpOn") ? (
-                            <td className={cn("text-xs", pad)}>{l.followUpOn ?? "—"}</td>
+                            <td className={pad}>{l.followUpOn ? formatDate(l.followUpOn) : "—"}</td>
                           ) : null}
                         </tr>
                       );

@@ -16,9 +16,10 @@ public sealed record InsightsSummary(
     int CheckInsCount,
     IReadOnlyList<AttendancePoint> AttendanceSeries,
     string Source,
-    string Limitations);
+    string Limitations,
+    AttentionList Attention);
 
-/// <summary><c>GET /insights/attention-list</c>: rule-based counts of items needing attention today.</summary>
+/// <summary>Rule-based counts of items needing attention today: overdue maintenance, open incidents, due lead follow-ups.</summary>
 public sealed record AttentionList(
     string RuleLabel, int OverdueMaintenanceCount, int OpenReconciliationIncidentsCount, int DueLeadFollowUpsCount);
 

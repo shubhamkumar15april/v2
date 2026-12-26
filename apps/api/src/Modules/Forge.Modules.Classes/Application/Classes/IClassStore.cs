@@ -11,7 +11,7 @@ public interface IClassStore
 
     Task<bool> TrainerExistsAsync(string trainerId, string branchId, CancellationToken cancellationToken);
 
-    /// <summary>Whether more than <paramref name="capacity"/> bookings are currently booked.</summary>
+    /// <summary>Whether more than <paramref name="capacity"/> bookings hold a seat.</summary>
     Task<bool> BookedAboveAsync(string classId, int capacity, CancellationToken cancellationToken);
 
     Task<int> BookedCountAsync(string classId, CancellationToken cancellationToken);
@@ -21,6 +21,9 @@ public interface IClassStore
     Task InsertAsync(ClassRecord record, string branchId, string createdBy, Instant createdAt, CancellationToken cancellationToken);
 
     Task UpdateAsync(ClassRecord record, CancellationToken cancellationToken);
+
+    /// <summary>Sets who came (booking id to status) on bookings that hold a seat in the class; returns how many matched.</summary>
+    Task<int> MarkAttendanceAsync(string classId, string branchId, IReadOnlyDictionary<string, string> marks, CancellationToken cancellationToken);
 
     /// <summary>Marks the class cancelled and cancels its open bookings; returns the affected member ids (one per booking).</summary>
     Task<IReadOnlyList<string>> CancelAsync(string classId, string branchId, CancellationToken cancellationToken);

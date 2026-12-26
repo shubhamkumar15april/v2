@@ -1,9 +1,14 @@
 using Forge.Application.Abstractions;
+using Forge.Modules.Reports.Application.Analytics;
 
 namespace Forge.Modules.Reports.Application.Exports;
 
 /// <summary>A validated report request (reports.ts <c>report()</c>).</summary>
-public sealed record ReportQuery(string Name, BranchInfo Branch, string From, string To, string Today, bool Csv);
+public sealed record ReportQuery(string Name, BranchInfo Branch, string From, string To, string Today, bool Csv)
+{
+    /// <summary>Accounts by month from the rollups (ADR 0009), or null to add up the ledgers.</summary>
+    public RollupMonths? Rollup { get; init; }
+}
 
 /// <summary>The outcome of a report request.</summary>
 public abstract record ReportResult;
@@ -13,6 +18,9 @@ public sealed record ReportJson(IReadOnlyDictionary<string, object?> Document, i
 
 /// <summary>CSV rows, header first, streamed from the database.</summary>
 public sealed record ReportCsv(string FileName, IAsyncEnumerable<IReadOnlyList<object?>> Rows) : ReportResult;
+
+/// <summary>An Excel workbook.</summary>
+public sealed record ReportWorkbook(string FileName, byte[] File) : ReportResult;
 
 /// <summary>
 /// Plain report queries. Rows come back in <see cref="ReportSpec.Keys"/> order with values as JSON-ready types:

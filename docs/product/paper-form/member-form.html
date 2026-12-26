@@ -1,0 +1,350 @@
+<!doctype html>
+<!--
+  Paper form for a new member, form code MF1. See docs/architecture/paper-form-scanning.md.
+  Print from here at 100% on A4, or use the PDFs beside it. Open with ?test for the test copy.
+  Moving or resizing a box changes where the reader looks: give the form a new code (MF2) when you do.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>New member form</title>
+    <style>
+      @font-face {
+        font-family: Inter;
+        font-weight: 400;
+        src: url("../../../apps/web/node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2");
+      }
+      @font-face {
+        font-family: Inter;
+        font-weight: 600;
+        src: url("../../../apps/web/node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2");
+      }
+      @font-face {
+        font-family: Inter;
+        font-weight: 700;
+        src: url("../../../apps/web/node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2");
+      }
+      @page {
+        size: A4;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html {
+        background: #e9edf3;
+        color-scheme: light;
+      }
+      body {
+        position: relative;
+        width: 210mm;
+        height: 297mm;
+        margin: 0 auto;
+        padding: 9mm 14mm 0;
+        overflow: hidden;
+        background: #fff;
+        color: #0f172a;
+        font: 400 8.5pt/1.35 Inter, Arial, sans-serif;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        height: 20mm;
+      }
+      h1 {
+        font-size: 17pt;
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+      }
+      .how {
+        margin-top: 1.2mm;
+        color: #334155;
+      }
+      .gym {
+        width: 62mm;
+        height: 16mm;
+        padding: 1.2mm 2mm;
+        border: 0.25mm solid #94a3b8;
+        border-radius: 1.5mm;
+        color: #475569;
+        font-size: 7pt;
+      }
+      /* The part that is read. Only what lies inside the four corner marks would be sent. */
+      .read {
+        position: relative;
+        height: 207mm;
+        padding-top: 4mm;
+      }
+      .mark {
+        position: absolute;
+        width: 5mm;
+        height: 5mm;
+        background: #000;
+      }
+      .mark.tl { top: 0; left: -7mm; }
+      .mark.tr { top: 0; right: -7mm; }
+      .mark.bl { bottom: 0; left: -7mm; }
+      .mark.br { bottom: 0; right: -7mm; }
+      h2 {
+        height: 5.5mm;
+        margin-top: 2.6mm;
+        border-bottom: 0.3mm solid #0f172a;
+        font-size: 9.5pt;
+        font-weight: 700;
+        line-height: 4.8mm;
+      }
+      h2:first-of-type {
+        margin-top: 0;
+      }
+      h2 small {
+        margin-left: 1.5mm;
+        color: #475569;
+        font-size: 7.5pt;
+        font-weight: 400;
+      }
+      .field {
+        margin-top: 1.9mm;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+      }
+      .label {
+        height: 4.1mm;
+        font-size: 8pt;
+        font-weight: 600;
+        line-height: 3.8mm;
+        white-space: nowrap;
+      }
+      .label small {
+        margin-left: 1mm;
+        color: #475569;
+        font-size: 7pt;
+        font-weight: 400;
+      }
+      /* Pale lines: easy to write in, easy to tell from ink. */
+      .boxes {
+        display: flex;
+        height: 8.1mm;
+      }
+      .boxes + .boxes {
+        margin-top: 1.2mm;
+      }
+      .boxes i {
+        width: 7.25mm;
+        height: 8.1mm;
+        margin-right: -0.25mm;
+        border: 0.25mm solid #9fb4d0;
+      }
+      .boxes b {
+        width: 5mm;
+        color: #64748b;
+        font-weight: 400;
+        font-size: 11pt;
+        line-height: 7.9mm;
+        text-align: center;
+      }
+      .ticks {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1.6mm 5mm;
+        min-height: 5mm;
+      }
+      .ticks span {
+        display: inline-flex;
+        align-items: center;
+        gap: 1.5mm;
+        white-space: nowrap;
+      }
+      .ticks span::before {
+        width: 4.4mm;
+        height: 4.4mm;
+        border: 0.35mm solid #475569;
+        content: "";
+      }
+      .ticks u {
+        width: 34mm;
+        height: 5mm;
+        border-bottom: 0.25mm solid #64748b;
+        text-decoration: none;
+      }
+      footer {
+        margin-top: 3.2mm;
+      }
+      .consent {
+        padding: 2.4mm 3mm 2.6mm;
+        border: 0.25mm solid #94a3b8;
+        border-radius: 1.5mm;
+      }
+      .consent p {
+        margin-bottom: 1.6mm;
+      }
+      .sign {
+        display: grid;
+        grid-template-columns: 1fr 1fr 34mm;
+        gap: 6mm;
+        margin-top: 13mm;
+        color: #475569;
+        font-size: 7pt;
+      }
+      .sign span {
+        padding-top: 0.8mm;
+        border-top: 0.25mm solid #64748b;
+      }
+      .foot {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 2mm;
+        color: #475569;
+        font-size: 7pt;
+      }
+      .test {
+        display: none;
+      }
+      .is-test .gym {
+        display: none;
+      }
+      .is-test .test {
+        display: block;
+        width: 62mm;
+        height: 16mm;
+        padding: 1.6mm 2.5mm;
+        border: 0.5mm solid #0f172a;
+        border-radius: 1.5mm;
+        font-size: 7.5pt;
+      }
+      .test strong {
+        display: block;
+        font-size: 9.5pt;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>New member form</h1>
+        <p class="how">
+          Use a <strong>dark pen</strong> and <strong>CAPITAL LETTERS</strong>, one letter in each box.<br />
+          Leave one box empty between words. Fields with * are needed.
+        </p>
+      </div>
+      <div class="gym">Gym name or stamp</div>
+      <div class="test">
+        <strong>TEST COPY no. ______</strong>
+        Made-up details only. Never write a real person's name, number or address.
+      </div>
+    </header>
+
+    <main class="read">
+      <div class="mark tl"></div>
+      <div class="mark tr"></div>
+      <div class="mark bl"></div>
+      <div class="mark br"></div>
+
+      <h2>About you</h2>
+      <div class="field">
+        <div class="label">First name *</div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+      <div class="field">
+        <div class="label">Last name *</div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+      <div class="field row">
+        <div>
+          <div class="label">Mobile number * <small>10 digits</small></div>
+          <div class="boxes" data-n="10"></div>
+        </div>
+        <div>
+          <div class="label">Date of birth <small>day / month / year</small></div>
+          <div class="boxes" data-n="2/2/4"></div>
+        </div>
+      </div>
+      <div class="field">
+        <div class="label">Email * <small>Copy it exactly. Small letters are fine here.</small></div>
+        <div class="boxes" data-n="26"></div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+      <div class="field row">
+        <div class="label" style="line-height: 5mm">Gender <small>Tick one</small></div>
+        <div class="ticks" style="width: 154mm"><span>Female</span><span>Male</span><span>Other</span></div>
+      </div>
+      <div class="field">
+        <div class="label">Home address <small>House, street, area, city, PIN code</small></div>
+        <div class="boxes" data-n="26"></div>
+        <div class="boxes" data-n="26"></div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+
+      <h2>Family member <small>Optional</small></h2>
+      <div class="field">
+        <div class="label">Full name</div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+      <div class="field ticks" style="gap: 4mm">
+        <div class="label" style="line-height: 4.4mm">Relationship</div>
+        <span>Father</span><span>Mother</span><span>Husband</span><span>Wife</span><span>Guardian</span
+        ><span>Other: <u></u></span>
+      </div>
+
+      <h2>Emergency contact <small>Optional. Whom to call if something happens at the gym. Give both name and number.</small></h2>
+      <div class="field">
+        <div class="label">Full name</div>
+        <div class="boxes" data-n="26"></div>
+      </div>
+      <div class="field row">
+        <div>
+          <div class="label">Mobile number <small>10 digits</small></div>
+          <div class="boxes" data-n="10"></div>
+        </div>
+        <div style="width: 102mm">
+          <div class="label">Relationship <small>Tick one</small></div>
+          <div class="ticks" style="gap: 1mm 5mm">
+            <span>Father</span><span>Mother</span><span>Husband</span><span>Wife</span><span>Friend</span
+            ><span>Other: <u></u></span>
+          </div>
+        </div>
+      </div>
+
+      <h2>Fitness goal <small>Optional. Tick one.</small></h2>
+      <div class="field ticks">
+        <span>Weight loss</span><span>Strength</span><span>General fitness</span><span>Other: <u style="width: 58mm"></u></span>
+      </div>
+    </main>
+
+    <footer>
+      <div class="consent">
+        <p>
+          <strong>Reading this form by computer.</strong> To save typing, the gym may photograph the part between the
+          black squares and have it read by an outside service (Google Cloud Vision). The gym's staff check the result.
+          The photo is not kept. You can say no: your details are then typed by hand.
+        </p>
+        <div class="ticks"><span>Yes, you may read it this way</span><span>No, please type it by hand</span></div>
+        <div class="sign">
+          <span>Signature</span><span>Parent or guardian, if under 18</span><span>Date</span>
+        </div>
+      </div>
+      <div class="foot">
+        <span>Please do not write Aadhaar, PAN, card or health details on this form.</span><span>Form MF1</span>
+      </div>
+    </footer>
+
+    <script>
+      for (const row of document.querySelectorAll("[data-n]")) {
+        row.innerHTML = row.dataset.n
+          .split("/")
+          .map((n) => "<i></i>".repeat(Number(n)))
+          .join("<b>/</b>");
+      }
+      if (location.search === "?test") {
+        document.body.classList.add("is-test");
+        document.title = "New member form - test copy";
+      }
+    </script>
+  </body>
+</html>

@@ -4,18 +4,23 @@ import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { useDemoStore } from "@/demo/demo-store";
+import { markAttendance } from "@/demo/demo-desk";
+import { BookedCard, isSeat } from "./booked-card";
 import { ClassDeliveryCard } from "./shared";
 import { formatDateTime } from "@/shared/lib/format";
 
 export function DemoClassDetailView({ id }: { id: string }) {
-  const { state, updateClassDelivery, bookClass, cancelBooking, cancelClass } = useDemoStore();
+  const { state, apply, updateClassDelivery, assignClassTrainer, bookClass, cancelBooking, cancelClass } =
+    useDemoStore();
   const isDesk = state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const editMode = useEditMode();
 
   const cls = state.classes.find((c) => c.id === id);
   if (!cls) {
@@ -28,7 +33,12 @@ export function DemoClassDetailView({ id }: { id: string }) {
 
   const trainer = state.trainers.find((t) => t.id === cls.trainerId);
   const classBookings = state.bookings.filter((b) => b.classId === cls.id);
-  const booked = classBookings.filter((b) => b.status === "booked");
+  const booked = classBookings.flatMap((b) => {
+    const m = state.members.find((mem) => mem.id === b.memberId);
+    return isSeat(b.status)
+      ? [{ id: b.id, name: m ? `${m.firstName} ${m.lastName}` : b.memberId, status: b.status }]
+      : [];
+  });
   const waitlisted = classBookings
     .filter((b) => b.status === "waitlisted")
     .sort((a, b) => (a.waitlistSeq ?? 0) - (b.waitlistSeq ?? 0));
@@ -40,15 +50,17 @@ export function DemoClassDetailView({ id }: { id: string }) {
         title={cls.name}
         subtitle={`Trainer: ${trainer?.name ?? "Unassigned"} · ${formatDateTime(cls.startsAt, state.branch.timeZone)} · Capacity ${booked.length}/${cls.capacity}`}
         backHref="/classes"
-
+        status={
+          <StatusBadge
+            tone={cls.status === "cancelled" ? "danger" : "scheduled"}
+            label={cls.status === "cancelled" ? "Cancelled" : "Scheduled"}
+          />
+        }
         actions={
-          <div className="flex items-center gap-2">
-            <StatusBadge
-              tone={cls.status === "cancelled" ? "danger" : "scheduled"}
-              label={cls.status === "cancelled" ? "Cancelled" : "Scheduled"}
-            />
-            {isDesk && cls.status === "scheduled" ? (
-              <Button type="button" variant="danger" onClick={() => setCancelConfirmOpen(true)}>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDesk && cls.status === "scheduled" ? <EditModeSwitch mode={editMode} /> : null}
+            {isDesk && cls.status === "scheduled" && editMode.on ? (
+              <Button type="button" variant="dangerOutline" onClick={() => setCancelConfirmOpen(true)}>
                 Cancel class
               </Button>
             ) : null}
@@ -66,21 +78,28 @@ export function DemoClassDetailView({ id }: { id: string }) {
       ) : null}
 
       <ClassDeliveryCard
+        key={editMode.on ? "edit" : "read"}
+        mode={editMode}
         deliveryMode={cls.deliveryMode ?? "in_person"}
         meetingUrl={cls.meetingUrl ?? null}
         location={cls.location ?? null}
+        trainer={{ id: cls.trainerId, name: trainer?.name, options: state.trainers }}
         scheduled={isDesk && cls.status === "scheduled"}
         onSave={
           isDesk
             ? (next) => {
+                if (next.trainerId !== undefined) {
+                  const assigned = assignClassTrainer(cls.id, next.trainerId || null);
+                  if (!assigned.ok) return assigned.error ?? "The trainer was not saved.";
+                }
                 const res = updateClassDelivery({
                   classId: cls.id,
                   deliveryMode: next.deliveryMode,
                   meetingUrl: next.meetingUrl,
                   location: next.location,
                 });
-                if (!res.ok) return res.error ?? "Failed to update class format.";
-                setFeedback("Class format and meeting link updated.");
+                if (!res.ok) return res.error ?? "Failed to update the class.";
+                setFeedback("Class updated.");
                 return null;
               }
             : undefined
@@ -95,11 +114,11 @@ export function DemoClassDetailView({ id }: { id: string }) {
               aria-label="Member to book"
               value={selectedMemberId}
               onChange={(e) => setSelectedMemberId(e.target.value)}
-              className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm text-[var(--color-text-primary)]"
+              className="field min-w-0 flex-1"
             >
               <option value="">Select member...</option>
               {state.members
-                .filter((m) => m.status !== "anonymized")
+                .filter((m) => m.status === "active")
                 .map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.firstName} {m.lastName} ({m.memberCode})
@@ -124,35 +143,26 @@ export function DemoClassDetailView({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardTitle>Booked ({booked.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-sm">
-            {booked.map((b) => {
-              const m = state.members.find((mem) => mem.id === b.memberId);
-              return (
-                <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
-                  <span>{m ? `${m.firstName} ${m.lastName}` : b.memberId}</span>
-                  {isDesk ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        cancelBooking(b.id);
-                        setFeedback("Booking cancelled; FIFO waitlist evaluated.");
-                      }}
-                      className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
-                    >
-                      Cancel
-                    </button>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+      <div className="grid gap-6 @3xl:grid-cols-3">
+        <BookedCard
+          seats={booked}
+          startsAt={cls.startsAt}
+          canEdit={isDesk && cls.status === "scheduled"}
+          onCancel={(bookingId) => {
+            cancelBooking(bookingId);
+            setFeedback("Booking cancelled; FIFO waitlist evaluated.");
+          }}
+          onMark={(marks) => {
+            const res = apply((s) => markAttendance(s, cls.id, marks));
+            setFeedback(res.ok ? null : (res.error ?? "Attendance was not saved."));
+          }}
+        />
 
         <Card>
-          <CardTitle>FIFO Waitlist ({waitlisted.length})</CardTitle>
+          <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
+          {waitlisted.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+          ) : null}
           <ul className="mt-3 space-y-2 text-sm">
             {waitlisted.map((b) => {
               const m = state.members.find((mem) => mem.id === b.memberId);
@@ -169,7 +179,10 @@ export function DemoClassDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Skipped log ({skipped.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-xs">
+          {skipped.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody was skipped.</p>
+          ) : null}
+          <ul className="mt-3 space-y-2 text-sm">
             {skipped.map((b) => {
               const m = state.members.find((mem) => mem.id === b.memberId);
               return (

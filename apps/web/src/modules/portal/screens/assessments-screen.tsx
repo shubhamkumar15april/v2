@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -11,22 +11,21 @@ import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
+import { useApiRead } from "@/shared/api/use-api-read";
+import { useScreenRead } from "@/shared/api/use-screen-read";
+import { portalMembers } from "../lib/portal-members";
+import { HEALTH_NOTICE, HealthNotice } from "../components/health-notice";
 import {
   createAssessment,
-  getMemberPortal,
-  getTrainerPortal,
+  getPortal,
   grantConsent,
   listAssessments,
-  listConsents,
+  portalWorkspaceUrl,
   withdrawConsent,
+  type PortalWorkspace,
 } from "../api/portal";
 import { RequiredMark } from "@/shared/ui/required-mark";
-
-interface MemberChoice {
-  id: string;
-  memberCode: string;
-  displayName: string;
-}
+import { formatDate } from "@/shared/lib/format";
 
 interface ConsentRow {
   id: string;
@@ -75,19 +74,12 @@ function AssessmentsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
+  const { user, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const asmView = prefs.views.assessments;
   const [filterOverride, setFilterOverride] = useState<string | null>(null);
   const assessmentFilter = filterOverride ?? asmView.defaultFilter;
-  const [members, setMembers] = useState<MemberChoice[]>([]);
-  const [selectedMemberId, setSelectedMemberId] = useState("");
-  const [hasActiveConsent, setHasActiveConsent] = useState(false);
-  const [consents, setConsents] = useState<ConsentRow[]>([]);
-  const [items, setItems] = useState<AssessmentRow[]>([]);
-  const [disclaimer, setDisclaimer] = useState(
-    "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.",
-  );
+  const [chosenMemberId, setSelectedMemberId] = useState("");
 
   const [evidenceNote, setEvidenceNote] = useState("");
   const [measuresJson, setMeasuresJson] = useState('{"weightKg":70}');
@@ -96,77 +88,27 @@ function AssessmentsContent() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (demo || !authenticated || !user) return;
-    let active = true;
-    if (user.role === "member") {
-      void getMemberPortal(apiFetch)
-        .then((data) => {
-          if (!active) return;
-          const choice = {
-            id: data.member.id,
-            memberCode: data.member.memberCode,
-            displayName: `${data.member.firstName} ${data.member.lastName}`,
-          };
-          setMembers([choice]);
-          setSelectedMemberId(choice.id);
-        })
-        .catch(() => {});
-    } else if (user.role === "trainer") {
-      void getTrainerPortal(apiFetch)
-        .then((data) => {
-          if (!active) return;
-          setMembers(data.assignedMembers);
-          const match = requestedMemberId ? data.assignedMembers.find((m) => m.id === requestedMemberId) : null;
-          if (match) setSelectedMemberId(match.id);
-          else if (data.assignedMembers[0]) setSelectedMemberId(data.assignedMembers[0].id);
-        })
-        .catch(() => {});
-    }
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, requestedMemberId, user]);
-
-  const loadData = useCallback(async () => {
-    if (demo || !authenticated || !selectedMemberId) return;
-    try {
-      const [asm, consentItems] = await Promise.all([
-        listAssessments(apiFetch, selectedMemberId),
-        listConsents(apiFetch, selectedMemberId),
-      ]);
-      setHasActiveConsent(asm.hasActiveConsent);
-      if (asm.disclaimer) setDisclaimer(asm.disclaimer);
-      setItems(asm.items);
-      setConsents(consentItems);
-      setError(null);
-    } catch (err) {
-      setItems([]);
-      setError(err instanceof ApiProblemError ? err.message : "Assessments unavailable.");
-    }
-  }, [apiFetch, authenticated, demo, selectedMemberId]);
-
-  useEffect(() => {
-    if (demo || !authenticated || !selectedMemberId) return;
-    let active = true;
-    Promise.all([listAssessments(apiFetch, selectedMemberId), listConsents(apiFetch, selectedMemberId)])
-      .then(([asm, consentItems]) => {
-        if (!active) return;
-        setHasActiveConsent(asm.hasActiveConsent);
-        if (asm.disclaimer) setDisclaimer(asm.disclaimer);
-        setItems(asm.items);
-        setConsents(consentItems);
-        setError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setItems([]);
-        setError(err instanceof ApiProblemError ? err.message : "Assessments unavailable.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo, selectedMemberId]);
+  const screen = useScreenRead<PortalWorkspace>(portalWorkspaceUrl("assessments", requestedMemberId), "portal");
+  const portal = useApiRead(
+    user?.role === "member" || user?.role === "trainer" ? "assessments/portal" : null,
+    screen.feed("portal", getPortal, { main: true }),
+    "Could not load your members.",
+  );
+  const { members, firstMemberId } = useMemo(
+    () => portalMembers(portal.data, requestedMemberId),
+    [portal.data, requestedMemberId],
+  );
+  const selectedMemberId = chosenMemberId || firstMemberId;
+  const read = useApiRead(
+    selectedMemberId ? `assessments/${selectedMemberId}` : null,
+    screen.feed("assessments", (api) => listAssessments(api, selectedMemberId)),
+    "Assessments unavailable.",
+  );
+  const items: AssessmentRow[] = useMemo(() => read.data?.items ?? [], [read.data]);
+  const consents: ConsentRow[] = read.data?.consents ?? [];
+  const hasActiveConsent = read.data?.hasActiveConsent ?? false;
+  const disclaimer = read.data?.disclaimer || HEALTH_NOTICE;
+  const shownError = error ?? portal.error ?? read.error;
 
   const handleGrantConsent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -178,7 +120,7 @@ function AssessmentsContent() {
       await grantConsent(apiFetch, selectedMemberId, "assessments", evidenceNote.trim());
       setEvidenceNote("");
       setFeedback("Assessment consent recorded.");
-      await loadData();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to record consent.");
     } finally {
@@ -194,7 +136,7 @@ function AssessmentsContent() {
     try {
       await withdrawConsent(apiFetch, consentId);
       setFeedback("Consent withdrawn. New assessments are blocked.");
-      await loadData();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to withdraw consent.");
     } finally {
@@ -226,7 +168,7 @@ function AssessmentsContent() {
       });
       setNotes("");
       setFeedback("Assessment recorded.");
-      await loadData();
+      await read.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to record assessment.");
     } finally {
@@ -244,6 +186,7 @@ function AssessmentsContent() {
     return (
       <div className="space-y-6">
         <PageHeader title="Assessments & consent" subtitle="Consent-gated fitness assessments" />
+        <HealthNotice />
         <Card>
           <CardTitle>Body assessments &amp; consent (Demo)</CardTitle>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
@@ -272,19 +215,14 @@ function AssessmentsContent() {
         }
       />
 
-      <div
-        role="note"
-        className="rounded-lg border border-[var(--color-info)]/35 bg-[var(--color-info-bg)] p-3 text-xs font-medium text-[var(--color-info-text)]"
-      >
-        {disclaimer}
-      </div>
+      <HealthNotice text={disclaimer} />
 
-      {error ? (
+      {shownError ? (
         <p
           role="alert"
           className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
         >
-          {error}
+          {shownError}
         </p>
       ) : null}
       {feedback ? (
@@ -320,8 +258,8 @@ function AssessmentsContent() {
           ) : null}
 
           {selectedMemberId ? (
-            <div className="grid gap-6 lg:grid-cols-2">
-              <Card className="space-y-3">
+            <div className="grid gap-6 @3xl:grid-cols-2">
+              <Card className="space-y-4">
                 <div className="flex items-center justify-between">
                   <CardTitle>Assessment consent</CardTitle>
                   <StatusBadge
@@ -343,7 +281,7 @@ function AssessmentsContent() {
                         value={evidenceNote}
                         onChange={(e) => setEvidenceNote(e.target.value)}
                         placeholder="Signed paper form or portal confirmation"
-                        className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                        className="field w-full"
                       />
                     </div>
                     <Button type="submit" variant="secondary" disabled={submitting}>
@@ -363,14 +301,14 @@ function AssessmentsContent() {
                         <div>
                           <p className="font-medium">{c.evidenceNote}</p>
                           <p className="text-[var(--color-text-secondary)]">
-                            Granted {c.grantedAt.slice(0, 10)}
-                            {c.withdrawnAt ? ` · Withdrawn ${c.withdrawnAt.slice(0, 10)}` : ""}
+                            Granted {formatDate(c.grantedAt)}
+                            {c.withdrawnAt ? ` · Withdrawn ${formatDate(c.withdrawnAt)}` : ""}
                           </p>
                         </div>
                         {user.role === "member" && !c.withdrawnAt ? (
                           <Button
                             type="button"
-                            variant="danger"
+                            variant="dangerOutline"
                             disabled={submitting}
                             onClick={() => void handleWithdrawConsent(c.id)}
                           >
@@ -396,7 +334,7 @@ function AssessmentsContent() {
                         rows={3}
                         value={measuresJson}
                         onChange={(e) => setMeasuresJson(e.target.value)}
-                        className="w-full rounded-md border border-[var(--color-border)] px-3 py-2 font-mono text-xs"
+                        className="field w-full"
                       />
                     </div>
                     <div>
@@ -407,7 +345,7 @@ function AssessmentsContent() {
                         id="asm-notes"
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
-                        className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                        className="field w-full"
                       />
                     </div>
                     <Button type="submit" disabled={!hasActiveConsent || submitting}>

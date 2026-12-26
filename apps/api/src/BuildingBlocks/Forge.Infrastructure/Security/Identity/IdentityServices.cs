@@ -34,8 +34,6 @@ internal sealed class SupabaseIdentityProvider(
     IClock clock,
     ILogger<SupabaseIdentityProvider> logger) : IIdentityProvider
 {
-    private static readonly TimeSpan CookieMaxAge = TimeSpan.FromDays(400);
-
     private SupabaseOptions Supabase => options.Value.Supabase;
 
     private HttpClient Client => httpClientFactory.CreateClient(SupabaseAuthBridge.HttpClientName);
@@ -286,7 +284,7 @@ internal sealed class SupabaseIdentityProvider(
         var existing = SupabaseSessionCookie.Collect(context.Request.Cookies, name).Select(c => c.Key);
         foreach (var (cookie, value) in SupabaseSessionCookie.Encode(session, name, existing))
         {
-            cookies.Write(context, cookie, value, value.Length == 0 ? TimeSpan.Zero : CookieMaxAge);
+            cookies.Write(context, cookie, value, value.Length == 0 ? TimeSpan.Zero : cookies.AuthCookieMaxAge);
         }
     }
 }

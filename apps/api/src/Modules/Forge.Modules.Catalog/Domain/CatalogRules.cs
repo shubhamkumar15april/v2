@@ -1,10 +1,8 @@
 namespace Forge.Modules.Catalog.Domain;
 
-/// <summary>Allowed values and limits for trainers and plans (catalog.ts).</summary>
+/// <summary>Allowed values and limits for plans (catalog.ts).</summary>
 public static class CatalogRules
 {
-    public static readonly IReadOnlyList<string> TrainerStatuses = ["active", "inactive"];
-
     /// <summary>Upper bound for plan duration and freeze days (100 years).</summary>
     public const long MaxDays = 36600;
 

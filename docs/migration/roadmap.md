@@ -60,7 +60,7 @@ Total: **about 26–34 weeks** calendar (some phases overlap).
 4. Production data volume and backup inventory (to size the P6 window).
 5. The deployment target (single on-prem gym PC vs cloud VM vs container platform) → decides the LAN biometrics design and the managed-PG choice.
 6. Test-library licensing decision (FluentAssertions 7.x vs licensed 8.x vs AwesomeAssertions).
-7. Whether reminder dispatch should become scheduled (a behavior change, so it is off by default).
+7. ~~Whether reminder dispatch should become scheduled.~~ Decided 2026-12-24: yes, with door-punch fetch, every five minutes. Messages go out at any hour unless the branch has custom sending hours.
 
 ### 3. Definition of done (program)
 
@@ -133,7 +133,7 @@ _Date: 2026-12-13. Impact: business consequence if left. Effort: S < 1 day, M 1�
 | TD-04 | Chatty screens (overview 7 requests, member page 6) | CurrentArchitecture F1/F2 | Medium: latency, Worker invocations, DB sessions | M | **Fixed** (aggregated workspace reads) |
 | TD-05 | 33 hand-written frontend response types; generated `schema.d.ts` used by 1 file | the enterprise review §2 | Medium: silent contract drift | M | **Partly fixed**: module `api/` files use generated contract types; data-flow baseline 0 |
 | TD-06 | Health data not field-encrypted | Security S-02 | High in a breach | M | **Fixed** (`frg_hd1`; backfill is an operator step) |
-| TD-07 | Per-isolate rate limiting | Security S-03 | Medium | S (edge rules) | Open |
+| TD-07 | Per-isolate rate limiting | Security S-03 | Medium | S (edge rules) | Done in code 2026-12-23 (`worker/rate-limit.ts`); active from the next deploy |
 | TD-08 | Biometric ingestion N+1 | DataAndJobs D3 | Medium for gyms using devices | M | **Fixed** (batched ingestion) |
 | TD-09 | God components (1.3k–2.3k lines) | the enterprise review §2 | Medium: review and onboarding cost | L | Open |
 | TD-10 | No frontend request cache | CurrentArchitecture F3 | Low–medium | M | **Fixed**: `apiFetch` 10 s read cache, cleared on every write |

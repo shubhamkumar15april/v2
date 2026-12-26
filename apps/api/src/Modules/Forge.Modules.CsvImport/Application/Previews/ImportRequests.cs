@@ -17,12 +17,14 @@ public sealed record ImportApplied(int CreatedCount, int SkippedCount, bool Dupl
 /// POST /imports/members/preview. Replaces the BFF's hop to the forge-csv-preview edge function: the CSV is checked
 /// in-process, then stored as a two-hour preview.
 /// </summary>
-public sealed class PreviewMemberImport(ICurrentSession currentSession, ImportCountryCode countryCode, CreateImportPreview create)
+public sealed class PreviewMemberImport(
+    ICurrentSession currentSession, IRequestThrottle throttle, ImportCountryCode countryCode, CreateImportPreview create)
 {
     public async Task<ImportPreview> ExecuteAsync(byte[] data, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(data);
         var actor = currentSession.Require();
+        await throttle.HitAsync("import-preview", actor.UserId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);
         var country = await countryCode.GetAsync(actor.BranchId, actor.UserId, cancellationToken).ConfigureAwait(false)
             ?? throw Problem.Forbidden();
         var rows = MemberCsv.Rows(data, country);
@@ -36,11 +38,12 @@ public sealed class PreviewMemberImport(ICurrentSession currentSession, ImportCo
 /// <summary>POST /imports/{id}/apply (imports.ts <c>applyImport</c>): idempotent, audited unless the file was already applied.</summary>
 public sealed class ApplyMemberImport(
     ICurrentSession currentSession,
+    IRequestThrottle throttle,
     IIdempotencyService idempotency,
     ApplyImportPreview apply,
     IAuditWriter audit)
 {
-    public Task<IdempotentResponse> ExecuteAsync(
+    public async Task<IdempotentResponse> ExecuteAsync(
         string previewId, JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
     {
         var actor = currentSession.Require();
@@ -50,7 +53,8 @@ public sealed class ApplyMemberImport(
         }
 
         var expected = (int)Input.WholeNumber(Input.Get(input, "expectedValidRowCount"), "expectedValidRowCount", 0, int.MaxValue);
-        return idempotency.ExecuteAsync(
+        await throttle.HitAsync("import-apply", actor.UserId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);
+        return await idempotency.ExecuteAsync(
             idempotencyKey,
             "POST",
             path,
@@ -80,6 +84,6 @@ public sealed class ApplyMemberImport(
 
                 return new IdempotentResponse(200, new ImportApplied(result.CreatedCount, result.SkippedCount, result.DuplicateFile));
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
     }
 }

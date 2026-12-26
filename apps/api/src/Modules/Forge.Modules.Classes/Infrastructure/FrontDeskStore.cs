@@ -25,7 +25,8 @@ internal sealed class FrontDeskStore(ISqlExecutor sql) : IFrontDeskStore
 
     private const string OpenBookingSql = """
         SELECT id,class_id AS "classId",member_id AS "memberId",status,waitlist_seq AS "waitlistPosition"
-        FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3 AND status IN ('booked','waitlisted')
+        FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3
+          AND status IN ('booked','waitlisted','attended','no_show')
         """;
 
     private const string CoveredSql = """
@@ -33,8 +34,8 @@ internal sealed class FrontDeskStore(ISqlExecutor sql) : IFrontDeskStore
           AND start_date<=$3::date AND end_date>=$3::date AND (cancel_effective_date IS NULL OR cancel_effective_date>$3::date)
         """;
 
-    private const string CountsSql = """
-        SELECT count(*) FILTER (WHERE status='booked')::int AS booked,coalesce(max(waitlist_seq),0)::int AS sequence
+    private const string CountsSql = $"""
+        SELECT count(*) FILTER (WHERE status IN {ClassStore.SeatStatuses})::int AS booked,coalesce(max(waitlist_seq),0)::int AS sequence
         FROM forge.bookings WHERE class_id=$1 AND branch_id=$2
         """;
 

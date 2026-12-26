@@ -68,20 +68,19 @@ flows that have no nav entry of their own.
 | Primary item (group label)                                                           | Owns routes                                                                                                                                    | Permission (from `ROUTE_ROLES`)                |
 | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | Gym desk (Front desk)                                                                | `/overview`                                                                                                                                    | desk                                           |
-| **Attendance** (Front desk)                                                          | `/attendance`                                                                                                                                  | desk                                           |
-| **Members** (Front desk)                                                             | `/members`, `/members/view`, `/members/history`, `/members/new`, `/members/inactive`, `/members/import`, `/enroll/**`, `/leads`, `/leads/view` | staff (sub-routes narrower: see `ROUTE_ROLES`) |
-| Renewals (Front desk)                                                                | `/renewals`                                                                                                                                    | desk                                           |
+| **Attendance** (Front desk) | `/attendance`, `/attendance/punches`, `/attendance/devices`, `/renewals`, `/messages` (management) | desk |
+| **Members** (Front desk) | `/members`, `/members/view`, `/members/history`, `/members/new`, `/members/inactive`, `/members/import`, `/enroll/**`, `/leads`, `/leads/view`, `/plans` | staff (sub-routes narrower: see `ROUTE_ROLES`) |
 | Classes (Front desk)                                                                 | `/classes`, `/classes/new`, `/classes/view`                                                                                                    | all (new: desk)                                |
 | Complaints (Front desk)                                                              | `/complaints`                                                                                                                                  | desk                                           |
-| Payments & invoices (Finance)                                                        | `/billing`, `/billing/invoices/view`, `/billing/payments/view`                                                                                 | desk                                           |
-| Counter sales / Inventory / Membership plans (Finance)                               | `/counter`, `/inventory`, `/plans`                                                                                                             | desk                                           |
+| Payments & invoices (Finance) | `/billing`, `/billing/invoices/view`, `/billing/payments/view`, `/billing/pay-now` | desk |
+| Counter sales / Inventory (Finance) | `/counter`, `/inventory` | desk |
 | Expenses (Finance)                                                                   | `/expenses`                                                                                                                                    | management                                     |
 | Trainers (Team & floor)                                                              | `/trainers`, `/trainers/view`                                                                                                                  | desk (view: staff)                             |
 | Shifts / Announcements / Equipment (Team & floor)                                    | `/shifts`, `/announcements`, `/assets`                                                                                                         | staff / all / maintenance                      |
 | Portal / Workouts / Assessments (Training)                                           | `/portal`, `/workouts`, `/assessments`                                                                                                         | trainer, member                                |
 | Analytics / Reports & exports (Insights)                                             | `/insights`, `/reports`                                                                                                                        | management                                     |
-| Staff accounts / Audit log / Health data & privacy / Reconciliation (Administration) | `/accounts`, `/audit`, `/retention`, `/admin/reconciliation`                                                                                   | management / owner                             |
-| **Settings** (header gear + account menu)                                            | `/settings`, `/settings/[section]`, `/my-account`                                                                                              | all (sections narrower)                        |
+| Staff accounts / Branches / Audit log / Health data & privacy / Reconciliation (Administration) | `/accounts`, `/branches`, `/audit`, `/retention`, `/admin/reconciliation` | management / owner |
+| **Settings** (header gear only) | `/settings`, `/settings/[section]`, `/my-account` | all (sections narrower) |
 
 Route groups such as `(revenue)/leads` are file organisation only; they are not changed.
 
@@ -109,60 +108,126 @@ A new `src/shared/navigation/` folder (shared code, so it imports no module) hol
     destinations and actions, Settings sections), one entry per href, no in-page anchors.
   - `customizableItems(audience)`: Settings › Appearance & menu builds its pin/hide list from this, replacing F.
   - `mobileShortcuts(audience)` and `backLabelFor(href)`.
-- `secondary-nav.tsx`, one secondary sidebar used by every module that has one:
+- `secondary-nav.tsx`, the **Glass Bar**: one horizontal bar under the page title, used by every module that has a menu
+  (2026-12-25; it replaced the secondary sidebar, and with it the collapse state and its button):
   - Real `<Link>`s; `aria-current="page"` on exactly one item.
-  - A "Quick actions" section, kept visually apart from the destinations.
-  - A collapse state persisted per module in preferences (`nav.collapsedRails`). Older saved preferences still load,
-    because the field is optional.
-  - The same "Collapse/Expand ‹module› menu" button, with `aria-expanded` and `aria-controls`.
-  - On phones and tablets it is a horizontal scrolling strip with a label.
+  - Destinations sit in the bar, with a divider between sections. Quick actions sit in its **Actions** menu.
+  - An action that already has a button of its own is marked `ownButton` in the config and left out of that menu: New
+    enquiry (the header button) and Schedule class (the page's button). The command palette still lists it.
+  - `barButton` ("primary" or "secondary") makes an action a button at the right of the bar, beside Actions: Enroll and
+    pay. The one the header already shows (`headerAction`) is left out.
+  - The header button is New enquiry; in Demo Mode, which has no leads, it is Enroll and pay.
+  - When the entries don't fit, the bar scrolls sideways and brings the current one into view.
+  - Settings also has a filter in it, which filters the screen and never the entries.
 
 ### 3.2 Primary sidebar
 
 Each group has a saved **key** (`NAV_GROUPS`, used by `nav.collapsedGroups` and role presets; keys never change) and a
 **label** (`NAV_GROUP_LABELS`). Shown as "Label (key)":
 
-- **Front desk (Operations):** Gym desk · Attendance · Members · Renewals · Classes · Complaints
-- **Finance (Revenue):** Payments & invoices · Counter sales · Inventory · Membership plans · Expenses
+- **Front desk (Operations):** Gym desk · Attendance · Members · Classes · Complaints
+- **Finance (Revenue):** Payments & invoices · Counter sales · Inventory · Expenses
 - **Team & floor (Training & Floor):** Trainers · Shifts · Announcements · Equipment
 - **Training (Training):** Portal · Workouts · Assessments (trainer and member only)
 - **Insights (Insights):** Analytics · Reports & exports
-- **Administration (Administration):** Staff accounts · Audit log · Health data & privacy · Reconciliation. "Import
+- **Administration (Administration):** Staff accounts · Branches (owners: manage and compare) · Audit log · Health data & privacy · Reconciliation. "Import
   members" is a Members quick action, not a sidebar item.
 
 Members (role `member`) see one list without headings, in this order: Portal, Classes, Workouts, Assessments,
 Announcements (`FLAT_NAV_ROLES`, `FLAT_NAV_ORDER`).
 
-### 3.3 Secondary sidebars
+### 3.3 Module menus (the Glass Bar)
 
-- **Members**: shown on `/members`, `/members/inactive`, `/members/import` and `/leads`, so it no longer disappears
-  when you open Inactive or Leads.
-  - Destinations: Directory (`/members`) · Inactive members (`/members/inactive`) · Leads (`/leads`, server only) ·
-    Member balance (`/members?tab=account`) · Needs attention (`/members?tab=issues`).
-  - Quick actions: Add member (`/members/new`; `/members?tab=add` forwards there) · Enroll & collect (`/enroll`) ·
-    Import CSV (`/members/import`, management, server only). `/members/new` shows the Members menu too.
-  - **Removed (duplicates of primary items):** Payments & invoices, Attendance, Renewals, Plans, Complaints.
+- **Members**: shown on `/members`, `/members/new`, `/members/import`, `/leads`, `/leads/new` and `/plans`.
+  - Destinations: Directory (`/members`; its status dropdown has an **Inactive members** group, `?status=…`) ·
+    Membership plans (`/plans`, desk; moved here from Finance on 2026-12-25) · Leads (`/leads`, server only) · Member accounts (`/members?tab=account`) · Issues (`/members?tab=issues`).
+  - Buttons: Enroll and pay (`/members/new`; `/members?tab=add` forwards there). Pay now is
+    in its Payment step, not on the bar. New enquiry (`/leads/new`, server only) is in the header.
+  - Quick actions: Import CSV (`/members/import`, management, server only).
+  - **Removed (duplicates of primary items):** Payments & invoices, Attendance, Renewals, Complaints.
     `?tab=payments` etc. keep redirecting, so old links still work.
-- **Settings**: Overview (All settings) · This branch (Branch & policies, Integrations) · All branches (Branches) ·
+- **Classes** (2026-12-25): shown on `/classes` and `/classes/new`.
+  - Destinations: Schedule (`/classes`; Month, Week, Agenda and Day views) · Assignments (`/classes?tab=assignments`,
+    desk: the trainer of each class, and adding a member to one) · Bookings & waitlists (`/classes?tab=bookings`, staff) · On-demand classes
+    (`/classes?tab=on-demand`, the video library that used to sit under the schedule).
+  - Quick actions: Schedule class (`/classes/new`, desk). Trainers is a Related link.
+  - The dates on screen are a button that opens a month calendar; choosing a day goes to its week (or month).
+  - Schedule, Assignments and Bookings share one read: `GET /classes?include=trainers` with `from` and `to`,
+    then `GET /classes` when the dates change (a month asks for its whole weeks). Before, the page asked for the oldest classes first, so a gym with a longer
+    history saw an empty week.
+- **Settings** opens from the gear in the header (phones: from the menu drawer) and nowhere else; the account menu
+  holds only who is signed in, the color theme and Logout. Its menu: Overview (All settings) · This branch (Branch & policies) · All branches (Branches) ·
   Personal (Gym desk layout, Appearance & menu, Account & security), with the same roles as today. Team & compliance
   left the menu (each of its tools is a sidebar page); `/settings/team` forwards to Staff accounts. A test checks that
   no Settings entry duplicates a sidebar page. It moves onto the shared component and
-  stays highlighted while you type a filter. Labels are sentence case and match the account menu. Account & security
+  stays highlighted while you type a filter. Labels are sentence case. Account & security
   is server only (it was already hidden in demo by the route list).
-- **Attendance**: only one page exists (`/attendance`), so its rail lists **sections of that page**, as in-page
+- **Attendance**: also has Follow-up › Renewals (`/renewals`, desk) and Messages (`/messages`, management, server only),
+  since 2026-12-24 at the owner's request; their addresses did not change. It has Door access › Door punches (`/attendance/punches`, desk) and Biometric devices
+  (`/attendance/devices`, management), both server only, since 2026-12-24. `/attendance` is otherwise one page, so its
+  bar lists **sections of that page**, as in-page
   anchors under "On this page": Occupancy (server only), Check-in, Activity log. No placeholder pages are added. The
   current anchor follows `location.hash` (`aria-current="location"`); there is no scroll spy.
   - Filters stay in the page. The header `ViewCustomizer`'s "Default view / filter" was first read as a duplicate of
     the log's select, but it is a saved preference, not a second live filter, so it stays; its options now include
     Biometric, like the log's select.
+- **Payments**: Collect payment (`/enroll/payment`, desk) asks for the member, then collects what is due or records an
+  advance. Pay now setup (`/billing/pay-now`, management). Both are palette entries and buttons on Payments & invoices.
 
 ### 3.3a Related pages
 
-Pages that belong to one workflow but different modules link to each other under their title ("Related: …"). The sets
-are `RELATED_SETS` in `nav-config.ts` (stock, renewals, door access, privacy requests, people; see
+Pages that belong to one workflow but different modules link to each other in their header ("Related", beside Back). The
+sets are `RELATED_SETS` in `nav-config.ts` (stock, renewals, door access, privacy requests, people; see
 `navigation-review.md` §9). `PageHeader` renders them for the current route (or the `relatedTo` it is given) through
 `relatedPages`, which applies the same visibility rules as the menus. They are links between modules, so they are never
 in a secondary menu.
+
+### 3.3b Where each outside connection lives
+
+A connection is set up on the page where its work happens. There is no Integrations page:
+`/settings/integrations` forwards to Settings, so old bookmarks still open.
+
+| Connection | Page | Who |
+|---|---|---|
+| Razorpay (Pay now) | `/billing/pay-now`, or the Pay now form itself | Owner edits; Manager reads |
+| SMS, WhatsApp and email relay, and the message queue | `/messages` | Owner edits; Manager reads and sends |
+| Biometric devices (TimeWatch iDMS) | `/attendance/devices` | Owner and Manager |
+| Door punches and their review | `/attendance/punches` | Desk; fetching and linking are Owner and Manager |
+| Video library (Bunny Stream, .NET only) | `/classes?tab=on-demand`, only where the server supports video | Owner |
+
+### Page header (2026-12-24)
+
+`PageHeader` has two rows:
+
+1. **Where you can go:** the way back on the left ("Back to Members"), Related links on the right.
+2. **Where you are and what you can do:** title, status badge and subtitle on the left, the page's actions on the right.
+
+Rules:
+
+- **One way back.** Every page except the viewer's home page has it. It goes to the nearest page above that has an
+  address (`pageTrail` and `homePage` in `nav-model.ts`), so a new page gets it without asking. A page passes `backHref`
+  or `breadcrumbs` only to name something the route does not say, such as a member.
+- **No visible trail.** It repeated the title and Back, and the sidebar already marks the module. The way back keeps the
+  `Breadcrumb` landmark for screen readers.
+- **Status goes in `status`**, beside the title, never among the actions.
+- **Actions share one height.** The header sizes them, so a page passes plain buttons, links and selects.
+- **Phones:** title first, then Related, then the actions; every control is at least 44 px high.
+- The header sits on the page's gradient, so its quiet text uses `--color-text-on-canvas`, which is stronger than the
+  secondary text colour used on cards.
+
+### Edit mode (2026-12-24)
+
+Pages that show a saved record open read only. An **Edit mode** switch in the header (or in the record's card) turns
+editing on for that page; it starts off on every visit and is remembered nowhere (`shared/ui/edit-mode.tsx`).
+
+- **Needs it:** changing saved details and settings, and actions that end something (cancel a membership, archive a plan,
+  close a branch, erase a member).
+- **Never needs it:** everyday work (check-in, collect payment, renew, freeze and resume, book a class) and creating
+  something new.
+- It guards against slips. It is not a permission: the server checks the role on every write either way, and a viewer who
+  may not edit sees no switch.
+- Used on: member profile, enquiry, trainer, plans, staff accounts, shifts, equipment, class, branches, Settings › This
+  branch.
 
 ### 3.4 Controls
 
@@ -171,15 +236,14 @@ What each control does, everywhere (agreed 2026-12-22):
 | Control                | Behaviour                                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------------------------- |
 | Primary sidebar item   | Switches business module.                                                                             |
-| Secondary sidebar item | Opens a workspace inside the module.                                                                  |
+| Glass Bar entry | Opens a workspace inside the module. |
 | Sidebar chevron        | Collapses or expands that sidebar (state saved).                                                      |
-| Back                   | Returns to the previous page or the parent, and says which ("Back to Members", "Back to Membership"). |
-| Next                   | Only in a workflow: moves to the next step and names it ("Next: Payment").                            |
-| Breadcrumb             | Moves up the page hierarchy.                                                                          |
+| Back | Moves up to the page above and names it ("Back to Members"); in a workflow, to the step before. |
+| Next | Only in a workflow: moves to the next step and names it ("Continue to Payment"). |
 | Cancel                 | Leaves the current operation without saving, and asks first if work would be lost.                    |
 
 Pages that follow a workflow but are not steps of it say where they go ("Send welcome message", "Account history"),
-not "Next". The Add member flow (`member-onboarding.md`) is the reference workflow.
+not "Next". The Enroll and pay flow (`member-onboarding.md`) is the reference workflow.
 
 Detail:
 
@@ -187,19 +251,19 @@ Detail:
   - Detail pages and secondary destinations go to the owning module's main page, labelled with its config name
     ("Members", "Payments & invoices", …) unless the screen passes its own `backLabel` (member history keeps "Member
     profile").
-  - It is one `<Link>` named "Back to ‹label›"; with breadcrumbs (which already name the parent) its text is "Back".
-    A screen that needs custom behaviour passes `onBack` and gets a button. The `router.back()` fallback is gone.
+  - It is one `<Link>` that reads "Back to ‹label›". A screen that needs custom behaviour passes
+    `onBack` and gets a button. The `router.back()` fallback is gone.
   - The Members private tab history goes away: tabs are real URLs, so the browser Back button works.
 - **Next.** Workflows use `FlowStepper`. Steps inside one page pass `onSelect` (done steps reopen them), and a
   skipped step stays in the bar marked "skipped", so the count never changes.
-- **Collapse.** One hook and one button style for the primary sidebar, the secondary sidebars and group toggles.
+- **Collapse.** One hook and one button style for the primary sidebar and group toggles.
   Every state is persisted and exposes `aria-expanded`/`aria-controls`.
 
 ### 3.5 Unchanged
 
 Every route and URL (including `?tab=` links), every role rule, the saved group keys, pins and hidden items, Forge
-tokens and look, the command palette's shortcut, the demo-store behaviour. The header add button is **Add member**
-(`/members/new`), the one member-creation flow; the `primaryAddRoute` preference and the Members menu's "Enroll &
+tokens and look (restyled later, on 2026-12-25), the command palette's shortcut, the demo-store behaviour. The header button is **Enroll & pay**
+(`/members/new`, `HEADER_ACTION`; until 2026-12-25 it was Enquiry, which is now under Members › Actions); the `primaryAddRoute` preference and the Members menu's "Enroll &
 collect" entry are gone (Round 18).
 
 ## 4. Rollout, tests and open items
@@ -217,17 +281,28 @@ Regression tests (`tests/unit/shared/navigation/nav-model.test.ts`,
 - `ownerOf` gives exactly one primary item for every route and for detail pages.
 - Rendered shell: exactly one `aria-current="page"` in the primary nav; collapse buttons expose `aria-expanded`;
   secondary items are links.
-- PageHeader Back is one named link, or a button with `onBack`.
+- PageHeader Back is one link that names the nearest page above, or a button with `onBack`; the page's name appears only
+  in the title.
 - Round 18 (`related pages` block in `nav-model.test.ts`, `related-pages.test.tsx`): every related page is a menu
   entry, each set has two or more pages, no health-data pages, per-role links, the Members tab override, nothing
   without a role.
 - Round 17 (`hierarchy` block in `nav-model.test.ts`, `settings-navigation.test.tsx`): group order and labels per
   role, saved keys kept, members' flat list, no Settings entry duplicating a sidebar page, `/settings/team` forwarding,
-  Add member's one address and the header button's name.
+  Enroll and pay's one address and the header button's name.
 
 Open items:
 
 - The Members header no longer has an "Import CSV" button; import is a quick action in the Members menu.
 - A pin or hide saved for "Import members" in the primary sidebar no longer applies (the item left the sidebar).
-- Old `/settings?section=…` links still open the right section but do not highlight the rail.
-- No scroll spy on the Attendance rail: the current entry changes when you click it, not when you scroll.
+- Old `/settings?section=…` links still open the right section but do not highlight an entry in the bar.
+- No scroll spy on the Attendance bar: the current entry changes when you click it, not when you scroll.
+
+## Fitting the screen (2026-12-25)
+
+- The content area has no fixed width: it uses the whole window beside the sidebar, on a phone as on a wide monitor.
+- Page grids respond to the space they have, not to the window: `<main>` is a
+  size container, so use `@xl:`, `@2xl:`, `@3xl:`, `@5xl:` for columns inside a page. `sm:`, `lg:` and so on are for the
+  shell itself (sidebar, header, bottom bar) and for sign-in and setup. A dialog is outside the page, so it does not match them.
+- Lists of cards use `grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]`: as many columns as fit.
+- Longer forms are made of `FormSection` (`shared/ui/form-section.tsx`): one, two or four fields a row.
+- Whole numbers (days, seats, quantities) are typed in `WholeNumberInput`: digits only, no steppers, no leading zero.

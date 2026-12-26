@@ -16,7 +16,7 @@
 // - Paths, operation ids, summaries and request bodies are never changed. Operations missing from the contract
 //   are reported, never added.
 // - Organisation and security metadata always follow .NET, because the pipeline enforces it: each operation's
-//   `tags` (its module), `security` and `x-forge-access`, plus `components.securitySchemes` and the top-level
+//   `tags` (its module), `security`, `x-forge-access`, `x-forge-exposure`, `x-forge-scope` and `x-forge-rate-limit`, plus `components.securitySchemes` and the top-level
 //   `tags` list (one per module, described below).
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -37,6 +37,11 @@ contract.components.schemas ??= {};
 const schemas = contract.components.schemas;
 
 const schemaRef = (response) => response?.content?.["application/json"]?.schema?.$ref ?? null;
+// An operation with two answers lists both under oneOf in the contract; .NET's document names only one of them.
+const sameSchema = (current, fresh) => {
+  const several = current?.content?.["application/json"]?.schema?.oneOf?.map((entry) => entry.$ref);
+  return several ? several.includes(schemaRef(fresh)) : schemaRef(current) === schemaRef(fresh);
+};
 const shape = (schema) =>
   JSON.stringify([Object.keys(schema?.properties ?? {}).sort(), [...(schema?.required ?? [])].sort()]);
 
@@ -55,7 +60,7 @@ const tagDescriptions = {
   Biometrics: "TimeWatch iDMS connector, devices, member mappings and punch review.",
   Catalog: "Plans, trainers, workout plans and renewals.",
   Classes: "Class schedule, bookings and attendance.",
-  Identity: "Setup, sign-in, sessions, MFA and staff accounts.",
+  Identity: "Setup, sign-in, sessions, MFA, staff accounts and API keys.",
   Imports: "CSV member import preview and apply.",
   Integrations: "Payment and messaging connectors and reminder dispatch.",
   Leads: "Lead pipeline and follow-ups.",
@@ -71,6 +76,8 @@ const tagDescriptions = {
   Workspaces: "Composed screen reads (one request per screen).",
 };
 const usedTags = new Set();
+const marks = ["x-forge-access", "x-forge-exposure", "x-forge-scope", "x-forge-rate-limit"];
+const protection = (operation) => JSON.stringify([operation.tags, operation.security, ...marks.map((mark) => operation[mark])]);
 let securityChanged = 0;
 for (const [path, item] of Object.entries(generated.paths ?? {})) {
   if (!path.startsWith("/api/v1/")) continue;
@@ -78,12 +85,15 @@ for (const [path, item] of Object.entries(generated.paths ?? {})) {
     const target = contract.paths?.[path]?.[verb];
     if (!target) continue;
     const source = item[verb];
-    const before = JSON.stringify([target.tags, target.security, target["x-forge-access"]]);
+    const before = protection(target);
     if (source.tags?.length) target.tags = source.tags;
     if (source.security) target.security = source.security;
     else delete target.security;
-    if (source["x-forge-access"] !== undefined) target["x-forge-access"] = source["x-forge-access"];
-    if (JSON.stringify([target.tags, target.security, target["x-forge-access"]]) !== before) securityChanged++;
+    for (const mark of marks) {
+      if (source[mark] !== undefined) target[mark] = source[mark];
+      else if (mark === "x-forge-scope") delete target[mark];
+    }
+    if (protection(target) !== before) securityChanged++;
   }
 }
 for (const item of Object.values(contract.paths ?? {}))
@@ -106,7 +116,7 @@ for (const [path, item] of Object.entries(generated.paths ?? {})) {
     const current = target.responses ?? {};
     const success = Object.entries(mine).filter(([code]) => code.startsWith("2"));
     const unchanged =
-      success.every(([code, response]) => current[code] && schemaRef(current[code]) === schemaRef(response)) &&
+      success.every(([code, response]) => current[code] && sameSchema(current[code], response)) &&
       Object.keys(current)
         .filter((code) => code.startsWith("2"))
         .every((code) => mine[code]);

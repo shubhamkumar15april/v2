@@ -9,6 +9,7 @@ namespace Forge.Modules.Biometrics.Application;
 public sealed class BiometricConnectors(
     ICurrentSession currentSession,
     IRequestThrottle throttle,
+    IOwnerStepUp stepUp,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IProviderConnectivity secrets,
@@ -34,6 +35,9 @@ public sealed class BiometricConnectors(
         var baseUrl = gateway.NormalizeBaseUrl(Input.RequiredString(Input.Get(input, "baseUrl"), "baseUrl", 500), allowLanHttp);
         var rawApiKey = Input.Optional(Input.Get(input, "apiKey"), "apiKey", 300);
         var apiKey = rawApiKey is null ? null : secrets.AssertStrongSecret(rawApiKey, 12, "Biometric gateway API key");
+
+        // This connector opens doors: pointing it at another gateway needs the same Owner re-check as the payment one.
+        await stepUp.VerifyAsync(input, "biometric.connector.update", cancellationToken).ConfigureAwait(false);
 
         return await unitOfWork.InTransactionAsync(
             async ct =>

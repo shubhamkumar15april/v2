@@ -63,6 +63,20 @@ public sealed class RazorpayWebhookTests
         link.InvoiceNumber.Should().Be("INV-9");
         link.PaymentReference.Should().BeNull();
 
+        // Two refunds of one payment are two events, each with its own amount.
+        static RazorpayWebhook Refund(string refund) => RazorpayWebhook.Parse(Json($$$$$"""
+            {"event":"refund.processed","payload":{"refund":{"entity":{{{{{refund}}}}}},
+             "payment":{"entity":{"id":"pay_1","amount":150000,"currency":"INR","status":"refunded"}}}}
+            """));
+        var ours = Refund("""{"id":"rfnd_1","amount":5000,"status":"processed","receipt":"rfr_1"}""");
+        ours.ExternalEventId.Should().Be("refund.processed:rfnd_1");
+        ours.AmountMinor.Should().Be(5000);
+        ours.PaymentReference.Should().Be("pay_1");
+        ours.Refund!.RequestId.Should().Be("rfr_1");
+        var outside = Refund("""{"id":"rfnd_2","amount":700,"status":"processed","receipt":"their own note"}""");
+        outside.ExternalEventId.Should().Be("refund.processed:rfnd_2");
+        outside.Refund!.RequestId.Should().BeNull();
+
         var missing = () => RazorpayWebhook.Parse(Json("""{"event":"payment.captured","payload":{}}"""));
         missing.Should().Throw<ForgeProblemException>().Which.Message.Should().Be("Webhook payload has no payment, order or payment link entity.");
     }

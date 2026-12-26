@@ -31,9 +31,6 @@ internal static class PortalEndpoints
                 TypedResults.Ok(await useCase.ExecuteAsync(id, versionId, ct).ConfigureAwait(false)))
             .Describe("PublishWorkoutPlanVersion", "Publish a workout plan version; published versions are immutable.", ForgeAccess.Session);
 
-        api.MapGet("/members/{id}/consents", async (string id, HealthRecords useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ListConsentsAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ListMemberConsents", "Health consent records for a member.", ForgeAccess.Session);
         api.MapPost("/members/{id}/consents", async (string id, HttpRequest request, HealthRecords useCase, CancellationToken ct) =>
             {
                 var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
@@ -46,7 +43,7 @@ internal static class PortalEndpoints
             .Describe("WithdrawConsent", "Withdraw health consent (the member themself).", ForgeAccess.Session);
         api.MapGet("/members/{id}/assessments", async (string id, HealthRecords useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ListAssessmentsAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ListMemberAssessments", "Body assessments for a member, decrypted.", ForgeAccess.Session);
+            .Describe("ListMemberAssessments", "Body assessments for a member, decrypted, and their health consent records.", ForgeAccess.Session);
         api.MapPost("/members/{id}/assessments", async (string id, HttpRequest request, HealthRecords useCase, CancellationToken ct) =>
             {
                 var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
@@ -55,9 +52,9 @@ internal static class PortalEndpoints
             })
             .Describe("CreateMemberAssessment", "Record a body assessment (assigned trainer; needs active consent).", ForgeAccess.Session);
 
-        api.MapGet("/portal/member", async (Portals useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.MemberAsync(ct).ConfigureAwait(false)))
-            .Describe("GetMemberPortal", "The signed-in member's portal.", PortalRoles);
+        api.MapGet("/portal", async (Portals useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.HomeAsync(ct).ConfigureAwait(false)))
+            .Describe("GetPortal", "The signed-in member's or trainer's own portal.", PortalRoles);
         api.MapGet("/portal/member/export", async (Portals useCase, CancellationToken ct) =>
             {
                 var export = await useCase.ExportAsync(ct).ConfigureAwait(false);
@@ -69,14 +66,11 @@ internal static class PortalEndpoints
             {
                 var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
                 var (result, created) = await useCase.RequestDeletionAsync(input, ct).ConfigureAwait(false);
-                return created ? Results.Created($"{ApiPaths.Prefix}/portal/member", result) : Results.Ok(result);
+                return created ? Results.Created($"{ApiPaths.Prefix}/portal", result) : Results.Ok(result);
             })
             .Produces<DeletionRequested>(StatusCodes.Status201Created)
             .Produces<DeletionRequested>(StatusCodes.Status200OK)
             .Describe("RequestOwnDeletion", "Ask the gym to delete the signed-in member's data.", PortalRoles);
-        api.MapGet("/portal/trainer", async (Portals useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.TrainerAsync(ct).ConfigureAwait(false)))
-            .Describe("GetTrainerPortal", "The signed-in trainer's portal.", PortalRoles);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

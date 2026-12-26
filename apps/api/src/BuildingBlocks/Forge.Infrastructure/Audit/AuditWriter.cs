@@ -24,9 +24,13 @@ internal sealed class AuditWriter(ForgeDbContext db, ICurrentSession currentSess
         CancellationToken cancellationToken = default)
     {
         var session = currentSession.Session;
-        var resolved = actor ?? (session is null
-            ? new AuditActor(null, "anonymous", null)
-            : new AuditActor(session.UserId, session.Role, session.BranchId));
+        var resolved = actor ?? session switch
+        {
+            null => new AuditActor(null, "anonymous", null),
+            _ when session.UserId.StartsWith(ISystemSession.UserPrefix, StringComparison.Ordinal) => AuditActor.System(session.BranchId),
+            { ApiKey: not null } => new AuditActor(session.UserId, "api-key", session.BranchId),
+            _ => new AuditActor(session.UserId, session.Role, session.BranchId),
+        };
 
         db.AuditEvents.Add(new AuditEventRecord
         {

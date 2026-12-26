@@ -39,7 +39,10 @@ describe("Security hardening & pen-test regressions", () => {
     const res = csvDownload(ctx, "test.csv", [
       ["=cmd|' /C calc'!A0", "+1+1", "-2", "@SUM(1,2)", "\ufeff=1+1", "\tcmd", "\rcmd", "normal text"],
     ]);
-    const text = await res.text();
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    // Excel reads the file as UTF-8 only with a byte order mark first.
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    const text = new TextDecoder().decode(bytes);
     expect(text).toContain(`"'=cmd|' /C calc'!A0"`);
     expect(text).toContain(`"'+1+1"`);
     expect(text).toContain(`"'-2"`);
@@ -103,6 +106,11 @@ describe("Security hardening & pen-test regressions", () => {
     expect(map.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(map.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(map.get("Content-Security-Policy")).toContain("object-src 'none'");
+    const permissions = map.get("Permissions-Policy")!.split(", ");
+    for (const feature of ["camera", "microphone", "geolocation", "payment", "clipboard-read"])
+      expect(permissions).toContain(`${feature}=()`);
+    expect(permissions).toContain("clipboard-write=(self)");
+    expect(permissions).toContain('fullscreen=(self "https://iframe.mediadelivery.net")');
   });
 
   it("blocks non-JSON content types, prototype pollution keys, and respects max bounds in input helpers", async () => {

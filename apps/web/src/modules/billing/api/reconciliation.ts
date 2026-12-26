@@ -1,15 +1,21 @@
 // Ledger reconciliation-incident API (served by the Billing module in .NET) for the privacy module's admin screen.
 // Types come from the generated contract (packages/api-contract/openapi.json), never hand-written.
 import type { components } from "@/generated/api-schema";
+import { toQueryString } from "@/shared/api/query";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
-export type ReconciliationIncident = components["schemas"]["ReconciliationIncidentDto"];
 type ReconciliationIncidentPage = components["schemas"]["ReconciliationIncidentPageDto"];
 type ReconciliationRun = components["schemas"]["ReconciliationRunDto"];
 
-export async function listReconciliationIncidents(apiFetch: ApiFetch): Promise<ReconciliationIncident[]> {
-  const { data } = await apiFetch<ReconciliationIncidentPage>("/api/v1/admin/reconciliation-incidents");
-  return data.items;
+/** One page of incidents, newest first. */
+export async function listReconciliationIncidents(
+  apiFetch: ApiFetch,
+  cursor: string | null,
+): Promise<ReconciliationIncidentPage> {
+  const { data } = await apiFetch<ReconciliationIncidentPage>(
+    `/api/v1/admin/reconciliation-incidents${toQueryString({ limit: 50, cursor })}`,
+  );
+  return data;
 }
 
 /** Reconciles the branch ledgers now; returns how many new incidents were opened. */

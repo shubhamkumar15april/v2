@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using Forge.Api.Modules;
 using Forge.Infrastructure.Crypto;
+using Forge.IntegrationTests.Api.Contract;
 using Forge.Modularity;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -26,6 +27,19 @@ public sealed class ApiDatabase : ForgeTestDatabase
             AuthSessionId = authSessionId,
         });
         return (seeded.RawToken, seeded.UserId, seeded.BranchId);
+    }
+
+    /// <summary>Adds a live session for an existing user; returns its row id.</summary>
+    public async Task<string> SeedSessionForAsync(string userId, string? sessionId = null)
+    {
+        var id = sessionId ?? AppSecret.Hash(AppSecret.NewToken());
+        await ExecuteAsync(
+            """
+            INSERT INTO forge.sessions (id,user_id,created_at,last_seen_at,idle_expires_at,absolute_expires_at,client_summary,auth_session_id)
+            VALUES (@s,@u,now(),now(),now()+interval '30 minutes',now()+interval '8 hours','tests',gen_random_uuid())
+            """,
+            ("s", id), ("u", userId));
+        return id;
     }
 }
 
@@ -83,7 +97,12 @@ public sealed class ForgeApiFactory(
         });
     }
 
-    public HttpClient CreateApiClient() => CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = false });
+    /// <summary>
+    /// A client without redirects or cookies. Every answer is compared with the contract, unless a stand-in for the
+    /// legacy BFF may be the one answering.
+    /// </summary>
+    public HttpClient CreateApiClient() =>
+        legacyBaseUrl is null ? CreateDefaultClient(new ResponseContractHandler()) : CreateDefaultClient();
 }
 
 internal static class RequestExtensions
@@ -108,7 +127,8 @@ internal static class RequestExtensions
     public static HttpRequestMessage Json(this HttpRequestMessage request, string body)
     {
         request.Content = new StringContent(body);
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue(
+            request.RequestUri!.OriginalString.EndsWith("/imports/members/preview", StringComparison.Ordinal) ? "text/csv" : "application/json");
         return request;
     }
 }

@@ -17,25 +17,31 @@ export function useNavAudience(): NavAudience {
 }
 
 /**
- * A module page with its secondary sidebar beside the content, for pages that don't need tabs, badges or a
- * controlled filter (Members' own screen and Settings use `SecondaryNav` directly).
+ * A module page with its sub-navigation bar above the content, for pages that don't need badges or a search box
+ * (Members' own screen and Settings use `SecondaryNav` directly).
+ * The content is a size container: its grids use `@…:` widths, because the space left beside the sidebar says nothing
+ * about the size of the window.
  */
 export function SecondaryLayout({
   menu,
   basePath,
-  filterLabel,
+  tab,
+  focused = false,
   children,
 }: {
   menu: SecondaryMenu;
   basePath: string;
-  filterLabel?: string;
+  /** The page's current `?tab=` value, when the module uses tabs. */
+  tab?: string | null;
+  /** A form with its own Cancel: the form alone, without the module's bar. */
+  focused?: boolean;
   children: React.ReactNode;
 }) {
   const audience = useNavAudience();
   return (
-    <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-      <SecondaryNav menu={menu} basePath={basePath} audience={audience} filterLabel={filterLabel} />
-      <div className="w-full min-w-0 flex-1 space-y-6">{children}</div>
+    <div className="space-y-5">
+      {focused ? null : <SecondaryNav menu={menu} basePath={basePath} audience={audience} tab={tab} />}
+      <div className="@container w-full min-w-0 space-y-6">{children}</div>
     </div>
   );
 }

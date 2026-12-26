@@ -1,13 +1,21 @@
 import { escapeIdentifier, escapeLiteral } from "pg";
 import { branch } from "./branches";
 import { throttle } from "./identity/credentials";
-import { management } from "../domain/access";
+import { management, type Session } from "../domain/access";
+import { CSV_BOM } from "../api/csv";
 import { queryKeys, choice, day } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { invalid } from "../api/problem";
+import { invalid, Problem } from "../api/problem";
 import { identify, type Context, type Route } from "../api/context";
-import { analyticsDailyTotals, analyticsEnabled } from "../platform/analytics";
+import {
+  analyticsConfigured,
+  analyticsDailyTotals,
+  analyticsEnabled,
+  analyticsMonthlyAccounts,
+  analyticsWorkbook,
+} from "../platform/analytics";
+import { dayBook, monthlyAccounts } from "./account-reports";
 
 const cashRollup = `
   SELECT coalesce((SELECT sum(amount_minor) FROM forge.payments WHERE branch_id=$1
@@ -15,6 +23,19 @@ const cashRollup = `
     coalesce((SELECT sum(amount_minor) FROM forge.refunds WHERE branch_id=$1
     AND created_at >= ($2::timestamp AT TIME ZONE $4) AND created_at < (($3::date+1)::timestamp AT TIME ZONE $4)),0)::float8 AS "refundsMinor"
 `;
+
+/** Rule-based counts of items needing attention today (always live, also when the totals come from the rollups). */
+async function attention(context: Context, branchId: string, today: string) {
+  return context.db.one(
+    `
+      SELECT 'Rule-based operational attention checklist (no AI/ML predictions)' AS "ruleLabel",
+        (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status<>'done' AND due_on<$2) AS "overdueMaintenanceCount",
+        (SELECT count(*)::int FROM forge.reconciliation_incidents WHERE branch_id=$1 AND status='open') AS "openReconciliationIncidentsCount",
+        (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on<=$2 AND stage NOT IN ('won','lost')) AS "dueLeadFollowUpsCount"
+    `,
+    [branchId, today],
+  );
+}
 
 async function insights(context: Context) {
   queryKeys(context, ["period"]);
@@ -43,6 +64,7 @@ async function insights(context: Context) {
         attendanceSeries: rollup.attendanceSeries,
         source: "payments, refunds, expenses, attendance",
         limitations: `As recorded in Forge; excludes external bank reconciliation. From analytics rollups refreshed at ${rollup.rolledUpAt}.`,
+        attention: await attention(context, b.id, toDay),
       };
     }
   }
@@ -78,7 +100,26 @@ async function insights(context: Context) {
     attendanceSeries,
     source: "payments, refunds, expenses, attendance",
     limitations: "As recorded in Forge; excludes external bank reconciliation.",
+    attention: await attention(context, b.id, toDay),
   };
+}
+
+/** Excel for Accounts by month, made by the analytics service. The other reports name people, whom it may not see. */
+async function workbook(context: Context, actor: Session, name: string | undefined, from: string, to: string) {
+  if (name !== "monthly_accounts") invalid("Excel is only available for Accounts by month.");
+  const file = await analyticsWorkbook(actor, from, to, context.traceId);
+  if (!file) {
+    throw new Problem(
+      503,
+      "service-unavailable",
+      "The Excel file is not available right now. Download the CSV file instead.",
+    );
+  }
+  await audit(context, "report.exported", "report", name, { format: "xlsx" });
+  const headers = new Headers(context.headers);
+  headers.set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  headers.set("Content-Disposition", `attachment; filename="forge-monthly-accounts-${from}-to-${to}.xlsx"`);
+  return new Response(file, { headers });
 }
 
 type ReportRow = Record<string, unknown>;
@@ -90,6 +131,8 @@ type Report = {
   filename: string;
   extra: ReportRow;
   array?: string;
+  /** Total name in the JSON answer → the row field it adds up. */
+  totals?: Record<string, string>;
 };
 
 async function report(context: Context) {
@@ -101,11 +144,12 @@ async function report(context: Context) {
   const from = context.query.has("from") ? day(context.query.get("from"), "from") : addDays(today, -29);
   const to = context.query.has("to") ? day(context.query.get("to"), "to") : today;
   if (to < from) invalid("'to' must be greater than or equal to 'from'.");
-  const format = choice(context.query.get("format") || "json", "format", ["json", "csv"]);
+  const format = choice(context.query.get("format") || "json", "format", ["json", "csv", "xlsx"]);
   if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > 731) {
     invalid("Reports support a maximum window of 731 days per request.");
   }
   const name = context.params.name;
+  if (format === "xlsx") return workbook(context, actor, name, from, to);
   const temporal = { timeZone: b.timeZone, from, to };
   const period = [b.id, from, to];
   let config: Report;
@@ -153,6 +197,7 @@ async function report(context: Context) {
         keys: ["number", "memberId", "dueDate", "totalMinor", "outstandingMinor", "currency"],
         filename: "forge-outstanding-balances.csv",
         extra: { timeZone: b.timeZone, currency: b.currency },
+        totals: { totalOutstandingMinor: "outstandingMinor" },
       };
       break;
     case "lead_funnel": {
@@ -178,9 +223,20 @@ async function report(context: Context) {
     }
     case "membership_status":
       config = {
-        sql: `SELECT id,member_code AS "memberCode",first_name||' '||last_name AS name,
-        forge.member_access_status(branch_id,id,$2) AS "accessStatus" FROM forge.members
-        WHERE branch_id=$1 AND status<>'anonymized' ORDER BY member_code,id`,
+        // The rule of member_access_status() in one pass over the branch, instead of one call for each member.
+        sql: `SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS name,
+        CASE
+          WHEN bool_or(s.status='active' AND s.start_date<=$2::date AND s.end_date+grace.days>=$2::date) THEN 'active'
+          WHEN bool_or(s.status='frozen') THEN 'frozen'
+          WHEN bool_or(s.status='scheduled' AND s.start_date>$2::date) THEN 'scheduled'
+          WHEN count(s.id)>0 THEN 'expired'
+          ELSE 'none' END AS "accessStatus"
+        FROM forge.members m
+        CROSS JOIN (SELECT greatest(coalesce((SELECT (value->>'graceDays')::int FROM forge.settings
+          WHERE branch_id=$1 AND key='policies'),0),0) AS days) grace
+        LEFT JOIN forge.memberships s ON s.branch_id=m.branch_id AND s.member_id=m.id
+        WHERE m.branch_id=$1 AND m.status<>'anonymized'
+        GROUP BY m.id,m.member_code,m.first_name,m.last_name ORDER BY m.member_code,m.id`,
         values: [b.id, today],
         columns: ["member_code", "member_name", "access_status"],
         keys: ["memberCode", "name", "accessStatus"],
@@ -262,6 +318,32 @@ async function report(context: Context) {
         ],
         filename: `forge-expenses-${from}-to-${to}.csv`,
         extra: { timeZone: b.timeZone, currency: b.currency },
+        totals: { netExpensesMinor: "amountMinor" },
+      };
+      break;
+    case "monthly_accounts": {
+      // From the rollups when they are on; any failure falls back to the ledgers, with the same figures. An answer also
+      // shows that the Excel file can be made now, so it is asked for whenever the service is set up.
+      const answer = analyticsConfigured() ? await analyticsMonthlyAccounts(actor, from, to, context.traceId) : null;
+      const rollup = analyticsEnabled("insights") ? answer : null;
+      config = {
+        ...monthlyAccounts(
+          { branchId: b.id, from, to, timeZone: b.timeZone, currency: b.currency, csv: format === "csv" },
+          rollup?.facts ?? null,
+        ),
+        extra: {
+          ...temporal,
+          currency: b.currency,
+          ...(rollup ? { rolledUpAt: rollup.rolledUpAt } : {}),
+          excelAvailable: answer !== null,
+        },
+      };
+      break;
+    }
+    case "day_book":
+      config = {
+        ...dayBook({ branchId: b.id, from, to, timeZone: b.timeZone, currency: b.currency, csv: format === "csv" }),
+        extra: { ...temporal, currency: b.currency },
       };
       break;
     default:
@@ -288,16 +370,16 @@ async function report(context: Context) {
     const headers = new Headers(context.headers);
     headers.set("Content-Type", "text/csv; charset=utf-8");
     headers.set("Content-Disposition", `attachment; filename="${config.filename}"`);
+    const mark = new TransformStream<Uint8Array, Uint8Array>({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(CSV_BOM)),
+    });
     const stream = context.db.copy(`COPY (SELECT ${columns.join(",")} FROM (${query}) r)
       TO STDOUT WITH (FORMAT CSV, HEADER TRUE, FORCE_QUOTE *)`);
-    return new Response(stream, { headers });
+    return new Response(stream.pipeThrough(mark), { headers });
   }
-  const aggregate =
-    name === "expenses"
-      ? ",'netExpensesMinor',coalesce(sum(r.\"amountMinor\"),0)"
-      : name === "outstanding_balances"
-        ? ",'totalOutstandingMinor',coalesce(sum(r.\"outstandingMinor\"),0)"
-        : "";
+  const aggregate = Object.entries(config.totals ?? {})
+    .map(([total, key]) => `,${escapeLiteral(total)},coalesce(sum(r.${escapeIdentifier(key)}),0)`)
+    .join("");
   const row = await context.db.one<{ response: string; count: number }>(
     `
     WITH full_rows AS (${config.sql}),
@@ -316,22 +398,5 @@ async function report(context: Context) {
 
 export const reportRoutes: Route[] = [
   { method: "GET", path: "/insights/summary", access: management, handler: insights },
-  {
-    method: "GET",
-    path: "/insights/attention-list",
-    access: management,
-    async handler(context) {
-      const b = await branch(context);
-      return context.db.one(
-        `
-      SELECT 'Rule-based operational attention checklist (no AI/ML predictions)' AS "ruleLabel",
-        (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status<>'done' AND due_on<$2) AS "overdueMaintenanceCount",
-        (SELECT count(*)::int FROM forge.reconciliation_incidents WHERE branch_id=$1 AND status='open') AS "openReconciliationIncidentsCount",
-        (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on<=$2 AND stage NOT IN ('won','lost')) AS "dueLeadFollowUpsCount"
-    `,
-        [b.id, gymDay(b.timeZone)],
-      );
-    },
-  },
   { method: "GET", path: "/reports/{name}", access: management, handler: report },
 ];

@@ -21,7 +21,7 @@ public sealed record MemberDeleteCheck(
     int BiometricMappingCount, bool HasLinkedPortalAccount, bool OwnerMfaEnabled, IReadOnlyList<string> Blockers,
     bool EligibleForHardDelete, bool EligibleForAnonymize);
 
-public sealed record ExportedMember(string Id, string MemberCode, string FirstName, string LastName, string? Phone, string? Email, string Status);
+public sealed record ExportedMember(string Id, string MemberCode, string FirstName, string LastName, string? Phone, string? Email, PersonDetails? Details, string Status);
 
 public sealed record ExportedInvoice(string Id, string Number, string Status, long TotalMinor, string Currency);
 
@@ -32,18 +32,22 @@ public sealed record MemberExport(
 /// <summary>Either the JSON export or the CSV download of GET /members/{id}/export.</summary>
 public sealed record MemberExportResult(MemberExport? Json, string? CsvFilename, IReadOnlyList<IReadOnlyList<object?>>? CsvRows);
 
-/// <summary>POST /members, PATCH /members/{id} and POST /members/{id}/trainer.</summary>
+/// <summary>POST /members and PATCH /members/{id} (which also assigns the trainer).</summary>
 public sealed class MemberEditing(
     ICurrentSession currentSession,
     IBranchDirectory branches,
     MemberRecords records,
     IMembersStore store,
+    IPersonDetailsStore personDetails,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IMemberBiometricSync biometrics,
     IIdempotencyService idempotency,
+    IMemberLifecycle lifecycle,
     IClock clock)
 {
+    private static readonly string[] MemberStatuses = ["active", "inactive"];
+
     /// <summary>
     /// POST /members. With an <c>Idempotency-Key</c> a retried submit replays the first response (F-20);
     /// without one it creates the member as before.
@@ -109,9 +113,19 @@ public sealed class MemberEditing(
                 }
 
                 await store.UpdateAsync(m.Id, new MemberChanges(firstName, lastName, phone, email, notes, overridden, reason), ct).ConfigureAwait(false);
+                var details = PersonDetails.Read(
+                    Input.Get(input, "details"), GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()), branch.DefaultCountryCode);
+                await personDetails.SaveAsync(PersonRecord.Member, m.Id, details, ct).ConfigureAwait(false);
                 await audit.WriteAsync("member.updated", "member", m.Id, cancellationToken: ct).ConfigureAwait(false);
+                var status = Input.IsNullish(Input.Get(input, "status")) ? m.Status : await SetStatusAsync(branch, m, Input.Get(input, "status"), ct).ConfigureAwait(false);
+                if (Input.Get(input, "trainerId") is { } trainer)
+                {
+                    var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()));
+                    await records.AssignTrainerAsync(m.Id, Input.RequiredString(trainer, "trainerId", 64), today, ct).ConfigureAwait(false);
+                }
+
                 return (
-                    new MemberUpdated(m.Id, m.MemberCode, firstName, lastName, phone, email, notes, m.Status, overridden, reason, m.Version + 1),
+                    new MemberUpdated(m.Id, m.MemberCode, firstName, lastName, phone, email, notes, status, overridden, reason, m.Version + 1),
                     firstName != m.FirstName || lastName != m.LastName);
             },
             cancellationToken).ConfigureAwait(false);
@@ -123,19 +137,37 @@ public sealed class MemberEditing(
         return body;
     }
 
-    public async Task<(string MemberId, TrainerAssignment Assignment)> AssignTrainerAsync(string memberId, JsonElement input, CancellationToken cancellationToken)
+    /// <summary>
+    /// WF-04: marks a member who has left inactive, or brings them back. Their records stay; they leave the everyday lists and
+    /// reminders until they take a plan again. Not while a plan is running: that is cancelled first, with its reason.
+    /// </summary>
+    private async Task<string> SetStatusAsync(BranchInfo branch, MemberRecord member, JsonElement? raw, CancellationToken ct)
     {
-        var trainerId = Input.Get(input, "trainerId");
-        return await unitOfWork.InTransactionAsync(
-            async ct =>
+        var status = Input.Choice(raw, "status", MemberStatuses);
+        if (currentSession.Require().Role is not (Roles.Owner or Roles.Manager))
+        {
+            throw Problem.Forbidden("Only Owners and Managers can change a member's status.");
+        }
+
+        if (status == member.Status)
+        {
+            return status;
+        }
+
+        if (status == "inactive")
+        {
+            var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()));
+            await lifecycle.ReconcileAsync(branch.Id, member.Id, today, branch.TimeZone, ct).ConfigureAwait(false);
+            if (await store.HasLiveMembershipAsync(branch.Id, member.Id, ct).ConfigureAwait(false))
             {
-                var m = await records.FindAsync(memberId, forUpdate: true, active: true, ct).ConfigureAwait(false);
-                var trainer = Input.RequiredString(trainerId, "trainerId", 64);
-                var branch = await branches.CurrentAsync(ct).ConfigureAwait(false);
-                var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()));
-                return (m.Id, await records.AssignTrainerAsync(m.Id, trainer, today, ct).ConfigureAwait(false));
-            },
-            cancellationToken).ConfigureAwait(false);
+                throw Problem.Conflict("Cancel the member's membership before marking them inactive.", "membership-active");
+            }
+        }
+
+        await store.SetStatusAsync(member.Id, status, ct).ConfigureAwait(false);
+        await audit.WriteAsync(status == "inactive" ? "member.deactivated" : "member.reactivated", "member", member.Id, cancellationToken: ct)
+            .ConfigureAwait(false);
+        return status;
     }
 }
 
@@ -186,7 +218,7 @@ public sealed class MemberPrivacy(
         return new MemberExportResult(
             new MemberExport(
                 JsTimestamp.Format(clock.GetCurrentInstant()),
-                new ExportedMember(m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, m.Status),
+                new ExportedMember(m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, m.Details, m.Status),
                 memberships,
                 invoices.Select(i => new ExportedInvoice(i.Id, i.Number, i.Status, i.TotalMinor, i.Currency)).ToList(),
                 attendance),

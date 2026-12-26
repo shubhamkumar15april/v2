@@ -8,13 +8,14 @@
 
 import { apiGate, type GateEnv } from "./api-gate";
 import { problem } from "./problem";
+import { edgeRateLimit, type RateLimitEnv } from "./rate-limit";
 
 /** The subset of a Worker handler this edge wraps (OpenNext's generated worker, or a static-assets handler). */
 export interface EdgeHandler<E> {
   fetch(request: Request, env: E, ctx: unknown): Response | Promise<Response>;
 }
 
-export interface EdgeEnv extends GateEnv {
+export interface EdgeEnv extends GateEnv, RateLimitEnv {
   /** API host behind the tunnel, e.g. `https://api.forge.example`. Unset: the Worker serves `/api/*` itself. */
   FORGE_API_ORIGIN?: string;
   /**
@@ -51,6 +52,9 @@ const DROPPED_REQUEST_HEADERS = new Set([
   "cf-access-client-secret",
   EDGE_HEADER,
 ]);
+
+/** Only this Worker's own schedule may call it (worker/scheduled.ts), so nobody outside gets past the edge. */
+const isInternalPath = (pathname: string) => /^\/+api\/+internal(?:\/|$)/i.test(pathname);
 
 const isApiPath = (pathname: string) => pathname === "/api" || pathname.startsWith("/api/");
 
@@ -111,8 +115,12 @@ export function createEdgeWorker<E extends EdgeEnv>(
   return {
     async fetch(request: Request, env: E, ctx: unknown): Promise<Response> {
       const url = new URL(request.url);
+      if (isInternalPath(url.pathname)) {
+        return problem(404, "not-found", "API operation could not be found.", url.pathname);
+      }
       const origin = env.FORGE_API_ORIGIN?.trim();
-      if (!origin || !isApiPath(url.pathname)) return next.fetch(withoutEdgeHeader(request), env, ctx);
+      if (!isApiPath(url.pathname)) return next.fetch(withoutEdgeHeader(request), env, ctx);
+      if (!origin) return (await edgeRateLimit(request, env)) ?? next.fetch(withoutEdgeHeader(request), env, ctx);
 
       const secret = env.FORGE_EDGE_SECRET ?? "";
       if (secret.length < 32) {
@@ -123,6 +131,9 @@ export function createEdgeWorker<E extends EdgeEnv>(
       // A request the API forwarded back to its legacy BFF (an operation not ported yet): serve it here.
       const marker = request.headers.get(EDGE_HEADER);
       if (marker !== null && sameSecret(marker, secret)) return next.fetch(withoutEdgeHeader(request), env, ctx);
+
+      const limited = await edgeRateLimit(request, env);
+      if (limited) return limited;
 
       // Answer what the API would reject anyway (malformed, unknown, cross-site, anonymous) without the round trip.
       const rejected = apiGate(request, env);

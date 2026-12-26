@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Persistence.Baseline;
 using Forge.Infrastructure.Security;
@@ -26,6 +27,25 @@ public sealed class PlatformComponentTests
         builder.RootCertificate.Should().Be("C:/certs/ca.pem");
     }
 
+    [Fact]
+    public void Migrations_and_jobs_refuse_the_transaction_pooler_and_the_api_does_not_reset_it()
+    {
+        const string pooler = "postgresql://x:y@db.example.com:6543/postgres";
+        const string session = "postgresql://x:y@db.example.com:5432/postgres";
+        var parse = () => PostgresConnectionString.ParseSession(pooler, "Forge:Database:Jobs");
+        parse.Should().Throw<InvalidOperationException>().WithMessage("Forge:Database:Jobs must not use the transaction pooler (port 6543)*");
+        PostgresConnectionString.ParseSession(session, "Forge:Database:Jobs").Port.Should().Be(5432);
+
+        static bool NoReset(string connection)
+        {
+            using var source = ForgeDataSources.Build(connection, new DatabaseOptions(), "test");
+            return new NpgsqlConnectionStringBuilder(source.ConnectionString).NoResetOnClose;
+        }
+
+        NoReset(pooler).Should().BeTrue();
+        NoReset(session).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("Host=db;Username=x", GssEncryptionMode.Disable)]
     [InlineData("postgresql://x:y@db/forge", GssEncryptionMode.Disable)]
@@ -45,7 +65,7 @@ public sealed class PlatformComponentTests
         scripts[1].Name.Should().Be("20261207000100_forge_schema.sql");
         scripts.Select(s => s.Name).Should().NotContain("20261207000700_schedule_jobs.sql");
         scripts.Skip(1).Select(s => s.Name).Should().BeInAscendingOrder(StringComparer.Ordinal);
-        scripts.Should().HaveCount(21, "twenty Supabase migrations (schedule_jobs excluded) plus the preamble");
+        scripts.Should().HaveCount(27, "twenty-six Supabase migrations (schedule_jobs excluded) plus the preamble");
     }
 
     [Fact]

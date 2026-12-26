@@ -19,13 +19,6 @@ public sealed class HealthRecords(
     IAuditWriter audit,
     IClock clock)
 {
-    public async Task<Consents> ListConsentsAsync(string memberId, CancellationToken cancellationToken)
-    {
-        var member = await healthMembers.FindAsync(memberId, trainerOnly: false, lockRow: false, cancellationToken).ConfigureAwait(false);
-        var rows = await store.ConsentsAsync(member.BranchId, member.Id, cancellationToken).ConfigureAwait(false);
-        return new Consents([.. rows.Select(r => new ConsentItem(r.Id, r.Purpose, r.EvidenceNote, JsTimestamp.Format(r.GrantedAt), JsTimestamp.Format(r.WithdrawnAt)))]);
-    }
-
     public async Task<ConsentGranted> GrantConsentAsync(string memberId, JsonElement input, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
@@ -85,7 +78,16 @@ public sealed class HealthRecords(
                 return new AssessmentItem(row.Id, row.AssessedOn, row.AssessorUserId, opened.MeasuresJson, opened.Notes, row.ConsentId);
             })
             .ToList();
-        return new Assessments(active, HealthMembers.Disclaimer, items);
+        var consents = await store.ConsentsAsync(member.BranchId, member.Id, cancellationToken).ConfigureAwait(false);
+        if (items.Count > 0 && currentSession.Require().Role != Roles.Member)
+        {
+            // Who looked, whose and when: never what it says. Without the row, nothing is shown.
+            await audit.WriteAsync("assessment.viewed", "health_record", member.Id, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
+
+        return new Assessments(
+            active, HealthMembers.Disclaimer, items,
+            [.. consents.Select(r => new ConsentItem(r.Id, r.Purpose, r.EvidenceNote, JsTimestamp.Format(r.GrantedAt), JsTimestamp.Format(r.WithdrawnAt)))]);
     }
 
     public async Task<(string MemberId, AssessmentCreated Body)> CreateAssessmentAsync(string memberId, JsonElement input, CancellationToken cancellationToken)

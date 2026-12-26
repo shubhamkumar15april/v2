@@ -1,6 +1,6 @@
 import { branch } from "./branches";
-import { desk, management, type Role } from "../domain/access";
-import { limit, queryKeys, choice, day, instant, integer, json, optional, string } from "../api/input";
+import { desk, maintenanceAccess, management } from "../domain/access";
+import { limit, queryKeys, choice, day, instant, integer, json, object, optional, string } from "../api/input";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing } from "../api/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
@@ -167,10 +167,11 @@ async function inventory(context: Context) {
   const pageSize = limit(context, 100);
   const filter = JSON.stringify(["inventory", q]);
   const cursor = decodeKeysetCursor<{ name: string; id: string }>(context, filter);
+  // sale_price_minor through to_jsonb: null, not an error, while the database does not have the column yet.
   const rows = await context.db.rows<{ name: string; id: string }>(
     `
     SELECT i.id,i.name,i.category,i.unit,i.reorder_threshold AS "reorderThreshold",i.supplier,
-      i.unit_cost_minor::float8 AS "unitCostMinor",i.currency,i.version,on_hand.qty::float8 AS "onHand",
+      i.unit_cost_minor::float8 AS "unitCostMinor",(to_jsonb(i)->>'sale_price_minor')::float8 AS "salePriceMinor",i.currency,i.version,on_hand.qty::float8 AS "onHand",
       CASE WHEN on_hand.qty<=0 THEN 'out' WHEN on_hand.qty<=i.reorder_threshold THEN 'low' ELSE 'ok' END AS status
     FROM forge.inventory_items i CROSS JOIN LATERAL (SELECT coalesce(sum(delta),0) AS qty
       FROM forge.inventory_movements WHERE item_id=i.id AND branch_id=i.branch_id) on_hand
@@ -213,9 +214,13 @@ async function moveInventory(context: Context) {
   const input = await json(context);
   const delta = integer(input.delta, "delta", -2_147_483_648, 2_147_483_647);
   if (!delta) invalid("Inventory movement delta must be nonzero.");
+  // WF-51: what a delivery cost is recorded with it, as an expense in the same transaction.
+  const cost = input.cost == null ? null : object(input.cost);
+  if (cost && delta < 0) invalid("Only stock coming in can have a cost.");
+  const b = cost ? await branch(context) : null;
   const write = async () => {
-    const item = await context.db.one<{ id: string; reorder_threshold: number }>(
-      "SELECT id,reorder_threshold FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+    const item = await context.db.one<{ id: string; reorder_threshold: number; supplier: string }>(
+      "SELECT id,reorder_threshold,supplier FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
       [context.params.id, a.branchId],
     );
     if (!item) missing("Inventory item not found.");
@@ -239,8 +244,26 @@ async function moveInventory(context: Context) {
       created_at: new Date(),
     });
     await audit(context, "inventory.movement", "inventory_item", item.id, { delta, onHand });
+    let expenseId: string | null = null;
+    if (cost && b) {
+      expenseId = id("exp");
+      await insert(context.db, "expenses", {
+        id: expenseId,
+        branch_id: b.id,
+        category: "Stock purchase",
+        amount_minor: integer(cost.amountMinor, "amountMinor", 1),
+        currency: b.currency,
+        expense_date: gymDay(b.timeZone),
+        supplier: optional(cost.supplier, "supplier") ?? item.supplier,
+        reference: optional(cost.reference, "reference", 128),
+        created_by: a.userId,
+        created_at: new Date(),
+      });
+      await audit(context, "expense.created", "expense", expenseId, { movementId });
+    }
     return {
       movementId,
+      expenseId,
       itemId: item.id,
       onHand,
       status: onHand === 0 ? "out" : onHand <= item.reorder_threshold ? "low" : "ok",
@@ -393,38 +416,10 @@ async function editMaintenance(context: Context) {
   });
 }
 
-async function writeAnnouncement(context: Context, edit: boolean) {
+async function createAnnouncement(context: Context) {
   const a = identify(context);
   const input = await json(context);
   return context.db.transaction(async () => {
-    if (edit) {
-      const existing = await context.db.one<{
-        id: string;
-        title: string;
-        body: string;
-        expires_at: Date | null;
-        publish_at: Date;
-        version: number;
-      }>(
-        "SELECT id,title,body,expires_at,publish_at,version FROM forge.announcements WHERE id=$1 AND branch_id=$2 FOR UPDATE",
-        [context.params.id, a.branchId],
-      );
-      if (!existing) missing("Announcement not found.");
-      matchVersion(context, existing.version);
-      const title = input.title == null ? existing.title : string(input.title, "title");
-      const body = input.body == null ? existing.body : string(input.body, "body", 4000);
-      const expires =
-        input.expiresAt == null ? existing.expires_at : input.expiresAt ? instant(input.expiresAt, "expiresAt") : null;
-      if (input.expiresAt && expires && new Date(expires) <= existing.publish_at)
-        invalid("expiresAt must be after publishAt.");
-      await context.db.rows(
-        "UPDATE forge.announcements SET title=$2,body=$3,expires_at=$4,version=version+1 WHERE id=$1",
-        [existing.id, title, body, expires],
-      );
-      await audit(context, "announcement.updated", "announcement", existing.id);
-      etag(context, existing.version + 1);
-      return { id: existing.id, title, version: existing.version + 1 };
-    }
     const record = {
       id: id("ann"),
       title: string(input.title, "title"),
@@ -451,8 +446,6 @@ async function writeAnnouncement(context: Context, edit: boolean) {
   });
 }
 
-const maintenanceAccess: readonly Role[] = ["owner", "manager", "trainer"];
-
 export const operationRoutes: Route[] = [
   { method: "GET", path: "/expenses", access: management, handler: expenses },
   { method: "POST", path: "/expenses", access: management, handler: createExpense },
@@ -465,11 +458,16 @@ export const operationRoutes: Route[] = [
     path: "/assets",
     access: maintenanceAccess,
     async handler(context) {
-      const items = await context.db.rows(
-        `SELECT ${assetFields},serial_number AS "serialNumber" FROM forge.assets WHERE branch_id=$1 ORDER BY asset_tag,id LIMIT $2`,
-        [identify(context).branchId, limit(context, 100, 200)],
+      queryKeys(context, ["cursor", "limit"]);
+      const pageSize = limit(context, 100, 200);
+      const filter = JSON.stringify(["assets"]);
+      const after = decodeKeysetCursor<{ assetTag: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ assetTag: string; id: string }>(
+        `SELECT ${assetFields},serial_number AS "serialNumber" FROM forge.assets
+         WHERE branch_id=$1 AND ($2::text IS NULL OR (asset_tag,id) > ($2::text,$3::text)) ORDER BY asset_tag,id LIMIT $4`,
+        [identify(context).branchId, after?.assetTag ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items, nextCursor: null };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({ assetTag: row.assetTag, id: row.id }));
     },
   },
   { method: "POST", path: "/assets", access: management, handler: (context) => writeAsset(context, false) },
@@ -478,16 +476,27 @@ export const operationRoutes: Route[] = [
     method: "GET",
     path: "/maintenance",
     access: maintenanceAccess,
+    // Unfinished tasks first: a branch with many finished ones must still see what is due.
     async handler(context) {
+      queryKeys(context, ["cursor", "limit"]);
       const b = await branch(context);
-      const items = await context.db.rows(
+      const pageSize = limit(context, 100, 200);
+      const filter = JSON.stringify(["maintenance"]);
+      const after = decodeKeysetCursor<{ done: boolean; dueOn: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ id: string; dueOn: string; status: string }>(
         `
       SELECT id,asset_id AS "assetId",description,due_on AS "dueOn",status,assignee_user_id AS "assigneeUserId",
-        status<>'done' AND due_on<$2 AS overdue,version FROM forge.maintenance_tasks WHERE branch_id=$1 ORDER BY due_on,id LIMIT $3
+        status<>'done' AND due_on<$2 AS overdue,version FROM forge.maintenance_tasks
+      WHERE branch_id=$1 AND ($3::bool IS NULL OR (status='done', due_on, id) > ($3::bool, $4::date, $5::text))
+      ORDER BY status='done',due_on,id LIMIT $6
     `,
-        [b.id, gymDay(b.timeZone), limit(context, 100, 200)],
+        [b.id, gymDay(b.timeZone), after?.done ?? null, after?.dueOn ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items, nextCursor: null };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+        done: row.status === "done",
+        dueOn: row.dueOn,
+        id: row.id,
+      }));
     },
   },
   { method: "POST", path: "/maintenance", access: management, handler: createMaintenance },
@@ -497,31 +506,33 @@ export const operationRoutes: Route[] = [
     path: "/announcements",
     access: "session",
     async handler(context) {
+      queryKeys(context, ["cursor", "limit"]);
       const a = identify(context);
-      const items = await context.db.rows(
+      const pageSize = limit(context, 100);
+      const filter = JSON.stringify(["announcements"]);
+      const after = decodeKeysetCursor<{ publishAt: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ publishAt: Date; id: string }>(
         `
       SELECT id,title,body,audience,publish_at AS "publishAt",expires_at AS "expiresAt",version
       FROM forge.announcements WHERE branch_id=$1 AND (
         $2::text IN ('owner','manager') OR (publish_at<=now() AND (expires_at IS NULL OR expires_at>now())
           AND (audience='members' OR ($2='trainer' AND audience='trainers') OR ($2<>'member' AND audience='all_staff')))
-      )
-      ORDER BY publish_at DESC,id LIMIT $3
+      ) AND ($3::timestamptz IS NULL OR date_trunc('milliseconds',publish_at) < $3::timestamptz
+        OR (date_trunc('milliseconds',publish_at) = $3::timestamptz AND id > $4::text))
+      ORDER BY date_trunc('milliseconds',publish_at) DESC,id LIMIT $5
     `,
-        [a.branchId, a.role, limit(context, 100)],
+        [a.branchId, a.role, after?.publishAt ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items, nextCursor: null };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+        publishAt: row.publishAt.toISOString(),
+        id: row.id,
+      }));
     },
   },
   {
     method: "POST",
     path: "/announcements",
     access: management,
-    handler: (context) => writeAnnouncement(context, false),
-  },
-  {
-    method: "PATCH",
-    path: "/announcements/{id}",
-    access: management,
-    handler: (context) => writeAnnouncement(context, true),
+    handler: createAnnouncement,
   },
 ];

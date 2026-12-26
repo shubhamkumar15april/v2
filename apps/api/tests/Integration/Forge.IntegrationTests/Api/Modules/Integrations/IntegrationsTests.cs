@@ -3,12 +3,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.Modules.Integrations.Application;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.IntegrationTests.Api.Modules.Integrations;
 
 /// <summary>
-/// Provider connectors, messaging consent, reminders, payment webhooks and the accounting export served by
+/// Provider connectors, messaging consent, reminders, and payment webhooks served by
 /// Forge.Modules.Integrations, restating integrations.ts: masked secrets and validation, consent defaults and
 /// anonymized members, opt-out skips and idempotent reminders, webhook signatures and invoice matching, and the CSV.
 /// </summary>
@@ -123,11 +124,12 @@ public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
         var token = owner.RawToken;
         var member = await SeedMemberAsync(owner);
 
-        var initial = await SendAsync(HttpMethod.Get, $"/api/v1/members/{member}/messaging-consent", token);
-        initial.Status.Should().Be(HttpStatusCode.OK);
-        initial.Body.GetProperty("smsOptIn").GetBoolean().Should().BeFalse();
-        initial.Body.GetProperty("updatedSource").GetString().Should().Be("default_opt_out");
-        initial.Body.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.Null);
+        async Task<JsonElement> ConsentAsync() =>
+            (await SendAsync(HttpMethod.Get, $"/api/v1/members/{member}", token)).Body.GetProperty("messagingConsent");
+        var initial = await ConsentAsync();
+        initial.GetProperty("smsOptIn").GetBoolean().Should().BeFalse();
+        initial.GetProperty("updatedSource").GetString().Should().Be("default_opt_out");
+        initial.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.Null);
 
         var updated = await SendAsync(HttpMethod.Put, $"/api/v1/members/{member}/messaging-consent", token, """{"smsOptIn":true,"emailOptIn":true}""");
         updated.Status.Should().Be(HttpStatusCode.OK, updated.Body.ToString());
@@ -135,16 +137,16 @@ public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
         updated.Body.GetProperty("whatsappOptIn").GetBoolean().Should().BeFalse();
         updated.Body.GetProperty("updatedSource").GetString().Should().Be("staff_desk");
 
-        var read = await SendAsync(HttpMethod.Get, $"/api/v1/members/{member}/messaging-consent", token);
-        read.Body.GetProperty("emailOptIn").GetBoolean().Should().BeTrue();
-        read.Body.GetProperty("updatedAt").GetString().Should().EndWith("Z");
+        var read = await ConsentAsync();
+        read.GetProperty("emailOptIn").GetBoolean().Should().BeTrue();
+        read.GetProperty("updatedAt").GetString().Should().EndWith("Z");
 
         var anonymized = await SeedMemberAsync(owner, "anonymized");
         var refused = await SendAsync(HttpMethod.Put, $"/api/v1/members/{anonymized}/messaging-consent", token, """{"smsOptIn":true}""");
         refused.Status.Should().Be(HttpStatusCode.Conflict);
         Detail(refused.Body).Should().Be("Anonymized members cannot opt in to messaging.");
 
-        (await SendAsync(HttpMethod.Get, "/api/v1/members/mem_missing/messaging-consent", token)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendAsync(HttpMethod.Put, "/api/v1/members/mem_missing/messaging-consent", token, """{"smsOptIn":true}""")).Status.Should().Be(HttpStatusCode.NotFound);
     }
 
     [Fact]
@@ -177,8 +179,17 @@ public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
         replay.Status.Should().Be(HttpStatusCode.OK);
         replay.Body.GetProperty("deduplicated").GetBoolean().Should().BeTrue();
 
-        var list = await SendAsync(HttpMethod.Get, "/api/v1/integrations/reminders?status=queued", token);
-        list.Body.GetProperty("items").GetArrayLength().Should().Be(1);
+        var list = await SendAsync(HttpMethod.Get, "/api/v1/integrations/providers", token);
+        list.Body.GetProperty("reminders").EnumerateArray().Select(r => r.GetProperty("status").GetString()).Should().Equal("queued", "skipped_opt_out");
+        (await SendAsync(HttpMethod.Get, "/api/v1/integrations/providers?limit=1", token)).Body.GetProperty("reminders").GetArrayLength().Should().Be(1);
+
+        // Two runs at once never send the same reminder: a claimed job is not due again for ten minutes.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var store = scope.ServiceProvider.GetRequiredService<IIntegrationStore>();
+            (await store.DueRemindersAsync(owner.BranchId, null, CancellationToken.None)).Should().ContainSingle();
+            (await store.DueRemindersAsync(owner.BranchId, null, CancellationToken.None)).Should().BeEmpty();
+        }
 
         var dispatch = await SendAsync(HttpMethod.Post, "/api/v1/integrations/reminders/dispatch", token);
         dispatch.Status.Should().Be(HttpStatusCode.Conflict);
@@ -241,36 +252,28 @@ public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
         var empty = await PostWebhookAsync(owner.BranchId, """{"entity":"event","event":"payment.captured","payload":{}}""", null);
         empty.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
 
-        var list = await SendAsync(HttpMethod.Get, "/api/v1/integrations/payments/webhooks", token);
+        var list = await SendAsync(HttpMethod.Get, "/api/v1/integrations/providers", token);
         list.Status.Should().Be(HttpStatusCode.OK);
-        list.Body.GetProperty("items").GetArrayLength().Should().Be(3);
-        list.Body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("reconciliationStatus").GetString())
+        list.Body.GetProperty("paymentEvents").GetArrayLength().Should().Be(3);
+        list.Body.GetProperty("paymentEvents").EnumerateArray().Select(i => i.GetProperty("reconciliationStatus").GetString())
             .Should().BeEquivalentTo(["matched", "duplicate", "unmatched"]);
     }
 
     [Fact]
-    public async Task Accounting_export_requires_a_profile_and_streams_csv()
+    public async Task Accounting_is_no_longer_a_connector()
     {
+        // The accounting file is replaced by the monthly_accounts and day_book reports.
         var owner = await database.SeedSessionAsync();
-        var token = owner.RawToken;
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.provider_connectors (branch_id,category,provider,config_json,enabled,version,updated_by,updated_at,created_at)
+            VALUES (@b,'accounting','old_profile','{}',true,1,@u,now(),now())
+            """,
+            ("b", owner.BranchId), ("u", owner.UserId));
 
-        var missing = await SendAsync(HttpMethod.Get, "/api/v1/integrations/accounting/export", token);
-        missing.Status.Should().Be(HttpStatusCode.Conflict);
-
-        (await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/accounting", token, """{"provider":"tally_gst","enabled":true}"""))
-            .Status.Should().Be(HttpStatusCode.OK);
-        Detail((await SendAsync(HttpMethod.Get, "/api/v1/integrations/accounting/export?from=2026-02-01&to=2026-01-01", token)).Body)
-            .Should().Be("to date cannot precede from date.");
-        Detail((await SendAsync(HttpMethod.Get, "/api/v1/integrations/accounting/export?from=2024-01-01&to=2026-01-01", token)).Body)
-            .Should().Be("Accounting export window cannot exceed 366 days per download.");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/integrations/accounting/export?from=2026-01-01&to=2026-01-31");
-        request.WithSession(token);
-        using var response = await _client.SendAsync(request);
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("text/csv");
-        response.Content.Headers.ContentDisposition!.ToString().Should().Contain("forge-accounting-tally_gst-2026-01-01-to-2026-01-31.csv");
-        (await response.Content.ReadAsStringAsync()).Should().StartWith("\"Profile\",\"Date\",\"VoucherType\",\"Reference\",\"Party\",\"AmountMinor\",\"Currency\",\"AccountCategory\"");
+        (await SendAsync(HttpMethod.Get, "/api/v1/integrations/providers", owner.RawToken)).Body.GetProperty("items").GetArrayLength().Should().Be(0);
+        (await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/accounting", owner.RawToken, """{"provider":"old_profile","enabled":true}"""))
+            .Status.Should().Be(HttpStatusCode.UnprocessableEntity);
     }
 
     /// <summary>A Razorpay webhook body: the invoice number travels as the order receipt; notes are [] as Razorpay sends them.</summary>

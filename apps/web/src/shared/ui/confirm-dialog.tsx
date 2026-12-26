@@ -15,6 +15,7 @@ export function ConfirmDialog({
   onConfirm,
   destructive = true,
   loading = false,
+  confirmDisabled = false,
   children,
 }: {
   open: boolean;
@@ -26,13 +27,15 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
   destructive?: boolean;
   loading?: boolean;
+  /** Holds the confirm button until what the action needs (such as a reason) has been entered. */
+  confirmDisabled?: boolean;
   children?: React.ReactNode;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const isBusy = loading || submitting;
 
   const handleConfirm = async () => {
-    if (isBusy) return;
+    if (isBusy || confirmDisabled) return;
     setSubmitting(true);
     try {
       await onConfirm();
@@ -50,7 +53,7 @@ export function ConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-6 shadow-2xl">
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <AlertTriangle
@@ -93,6 +96,7 @@ export function ConfirmDialog({
               type="button"
               variant={destructive ? "danger" : "primary"}
               loading={isBusy}
+              disabled={confirmDisabled}
               onClick={() => void handleConfirm()}
             >
               {confirmLabel}

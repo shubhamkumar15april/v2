@@ -38,8 +38,8 @@ cd tests/e2e && npx playwright install chromium
 
 | Command (repo root) | What it runs |
 | --- | --- |
-| `npm run test:e2e` | Demo suite. Build the app first with `NEXT_PUBLIC_FORGE_MODE=demo npm run build`; Playwright starts `next start` itself. |
-| `npm run test:e2e:server` | Server suite against `FORGE_E2E_BASE_URL` (default `http://127.0.0.1:3005`). The stack must be fresh, because onboarding runs the setup wizard. You also need `FORGE_E2E_SETUP_TOKEN`. CI shows the full recipe (`.github/workflows/ci-web.yml`, job `browser-acceptance`). |
+| `npm run test:e2e` | Demo suite. Build the app first with `NEXT_PUBLIC_FORGE_MODE=demo npm run build`; Playwright starts `next start` itself. It reuses whatever already listens on the port, so set `FORGE_DEMO_PORT` if port 3000 is busy. |
+| `npm run test:e2e:server` | Server suite against `FORGE_E2E_BASE_URL` (default `http://127.0.0.1:3005`). It needs local Supabase (`npx supabase --workdir infra start`) and a server-mode build. The stack must be fresh, because onboarding runs the setup wizard. You also need `FORGE_E2E_SETUP_TOKEN`. CI shows the full recipe (`.github/workflows/ci-web.yml`, job `browser-acceptance`). |
 | `npm run e2e:verify` | Lint, Prettier, typecheck, then workbook validation. |
 
 From `tests/e2e`, pass extra Playwright arguments through the launcher:

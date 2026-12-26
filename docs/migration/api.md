@@ -8,8 +8,10 @@ Sections: API inventory (`/api/v1`) · API consolidation plan · API migration p
 
 > **Status (2026-12-13):** Accurate: 163 operations (161 + 2 workspace reads). `POST /users/{id}/mfa-reset` now has a UI caller, so 11 UI gaps + 1 external webhook remain.
 
+> **Superseded (2026-12-23):** the current list of all 166 operations, with roles, callers and decisions, is [api-review.md](../architecture/api-review.md). The tables below are the 2026-12-12 snapshot and still name the operations removed or merged since, including eight of the UI gaps' operations.
+
 Generated from the route registry (`apps/web/src/server/features/**`, `apps/web/src/server/api/registry.ts`) and every `/api/v1` call site in `apps/web/src/app`, `components` and `lib`.
-Rows marked "no UI caller" were verified by hand (any HTTP method, any path construction). Do not delete an operation because it has no UI caller: most are spec features whose screen was never built.
+Rows marked "no UI caller" were verified by hand (any HTTP method, any path construction). No UI caller was not a reason to delete an operation at the time; the owner decided on 2026-12-23 to remove the ones still without a screen.
 
 _Snapshot: 2026-12-12, commit e687849._
 
@@ -67,6 +69,9 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 | GET | `/audit` | owners | `app/(admin)/audit/page.tsx`, `app/(operations)/overview/page.tsx`, `lib/api/schema.d.ts` |
 | GET | `/branches` | session | `lib/api/schema.d.ts` |
 | POST | `/branches` | owners | `lib/auth/session-context.tsx` |
+| PATCH | `/branches/{id}` | owners | `modules/organization/api/branches.ts` |
+| GET | `/branches/{id}/history` | owners | `modules/organization/api/branches.ts` |
+| GET | `/branches/overview` | owners | `modules/organization/api/branches.ts` |
 | DELETE | `/me/preferences` | session | `lib/customization/preferences.tsx` |
 | GET | `/me/preferences` | session | `lib/api/schema.d.ts`, `lib/customization/preferences.tsx` |
 | PUT | `/me/preferences` | session | `lib/customization/preferences.tsx` |
@@ -144,7 +149,6 @@ Access levels: `management` 43 · `desk` 42 · `owners` 31 · `session` 23 · `p
 | POST | `/bookings` | desk | `app/(operations)/classes/[id]/page.tsx` |
 | POST | `/bookings/{id}/cancel` | desk | `app/(operations)/classes/[id]/page.tsx` |
 | POST | `/check-ins` | desk | `app/(operations)/attendance/page.tsx`, `app/(operations)/overview/page.tsx`, `components/members/member-workspace-panels.tsx` |
-| POST | `/check-ins/overrides` | management | `app/(operations)/attendance/page.tsx`, `components/members/member-workspace-panels.tsx` |
 | GET | `/classes` | session | `app/(operations)/classes/page.tsx`, `app/(operations)/overview/page.tsx`, `app/(training)/trainers/[id]/page.tsx`, `lib/api/schema.d.ts` |
 | POST | `/classes` | desk | `app/(operations)/classes/new/page.tsx` |
 | GET | `/classes/{id}` | session | `app/(operations)/classes/[id]/page.tsx`, `lib/api/schema.d.ts` |
@@ -336,7 +340,7 @@ Based on [api.md](api.md) (161 operations, verified frontend usage). Every propo
 
 **Not done, deliberately:**
 
-- **No renaming into a "pure" resource style** (for example `POST /memberships/{id}/freeze` → `PATCH /memberships/{id}` with a state field). Command-style sub-resources match the domain state machine and are idempotency-friendly; renaming would break the frontend and `schema.d.ts` for no runtime gain.
+- *(Superseded 2026-12-23: the owner asked for fewer addresses, so state changes of one record are now fields of its `PATCH` or `PUT`.)* **No renaming into a "pure" resource style** (for example `POST /memberships/{id}/freeze` → `PATCH /memberships/{id}` with a state field). Command-style sub-resources match the domain state machine and are idempotency-friendly; renaming would break the frontend and `schema.d.ts` for no runtime gain.
 - **No GraphQL or BFF-per-screen layer.** Two aggregated reads cover the measured fan-out.
 - **No removals.** The API surface is already lean for 17 domains.
 
@@ -550,7 +554,7 @@ Common to all modules: endpoints in `Forge.Api/Endpoints/<Module>Endpoints.cs`, 
 - **Risks**: `frg_bio1/2` decryption compatibility → cross-language test vectors. Docker network reachability to the gym LAN → `network_mode`/routing documented in the Docker plan.
 
 #### 15. Integrations (`integrations.ts`): 10 ops · **L**
-- **Purpose**: provider connectors per category (payment, messaging, accounting), payment webhooks (inbound, public, HMAC), webhook event list, reminders (list, dispatch), messaging consent, accounting export.
+- **Purpose**: provider connectors per category (payment, messaging), payment webhooks (inbound, public, HMAC), webhook event list, reminders (list, dispatch), messaging consent. (The accounting export was removed 2026-12-24.)
 - **Target**: webhook endpoint reads the **raw body** (`EnableBuffering` + `PipeReader`) before verification, then verifies the Razorpay signature (`X-Razorpay-Signature`, hex HMAC-SHA256 of the raw body). `ReminderDispatchJob` (Hangfire) with the same backoff formula (`computeRetryBackoffSeconds`). The dispatch endpoint enqueues and returns the same payload.
 - **Risks**: signature verification over re-serialized JSON → always use raw bytes, and test with provider sample payloads.
 

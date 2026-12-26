@@ -8,6 +8,7 @@ const MAP: Record<DerivedMemberStatus, { tone: ForgeStatusTone; label: string }>
   scheduled: { tone: "scheduled", label: "Scheduled" },
   expired: { tone: "danger", label: "Expired" },
   none: { tone: "neutral", label: "No plan" },
+  inactive: { tone: "neutral", label: "Left the gym" },
   anonymized: { tone: "neutral", label: "Anonymized" },
 };
 

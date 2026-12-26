@@ -16,32 +16,43 @@ internal sealed class TrainerStore(ISqlExecutor sql) : ITrainerStore
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         """;
 
-    private const string UpdateSql = """
-        UPDATE forge.trainers SET name=$3,specialty=$4,phone=$5,email=$6,status=$7,version=$8 WHERE id=$1 AND branch_id=$2
-        """;
-
     private const string AvailabilitySql = """
         SELECT id,starts_at AS "startsAt",ends_at AS "endsAt" FROM forge.trainer_availability
         WHERE trainer_id=$1 AND branch_id=$2 ORDER BY starts_at,id
         """;
 
-    private const string InsertAvailabilitySql = """
-        INSERT INTO forge.trainer_availability (id,branch_id,trainer_id,starts_at,ends_at,created_at) VALUES ($1,$2,$3,$4,$5,$6)
-        """;
-
-    public Task<IReadOnlyList<TrainerRecord>> ListAsync(string branchId, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<TrainerRecord>> ListAsync(string branchId, TrainerCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            $"SELECT {TrainerFields} FROM forge.trainers WHERE branch_id=$1 ORDER BY name,id LIMIT $2",
-            [branchId, limit],
+            $"""
+            SELECT {TrainerFields} FROM forge.trainers
+            WHERE branch_id=$1 AND ($2::text IS NULL OR (name,id) > ($2::text,$3::text)) ORDER BY name,id LIMIT $4
+            """,
+            [branchId, after?.Name, after?.Id, take],
             MapTrainer,
             cancellationToken);
 
-    public Task<TrainerRecord?> GetAsync(string id, string branchId, bool forUpdate, CancellationToken cancellationToken) =>
+    public Task<TrainerRecord?> GetAsync(string id, string branchId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
-            $"SELECT {TrainerFields} FROM forge.trainers WHERE id=$1 AND branch_id=$2{(forUpdate ? " FOR UPDATE" : string.Empty)}",
+            $"SELECT {TrainerFields} FROM forge.trainers WHERE id=$1 AND branch_id=$2",
             [id, branchId],
             MapTrainer,
             cancellationToken);
+
+    public Task<TrainerRecord?> LockAsync(string id, string branchId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            $"SELECT {TrainerFields} FROM forge.trainers WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+            [id, branchId],
+            MapTrainer,
+            cancellationToken);
+
+    public Task UpdateAsync(TrainerRecord trainer, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(trainer);
+        return sql.ExecuteAsync(
+            "UPDATE forge.trainers SET name=$2,specialty=$3,phone=$4,email=$5,version=$6 WHERE id=$1",
+            [trainer.Id, trainer.Name, trainer.Specialty, trainer.Phone, trainer.Email, trainer.Version],
+            cancellationToken);
+    }
 
     public Task InsertAsync(TrainerRecord trainer, string branchId, Instant createdAt, CancellationToken cancellationToken)
     {
@@ -52,15 +63,6 @@ internal sealed class TrainerStore(ISqlExecutor sql) : ITrainerStore
             cancellationToken);
     }
 
-    public Task UpdateAsync(TrainerRecord trainer, string branchId, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(trainer);
-        return sql.ExecuteAsync(
-            UpdateSql,
-            [trainer.Id, branchId, trainer.Name, trainer.Specialty, trainer.Phone, trainer.Email, trainer.Status, trainer.Version],
-            cancellationToken);
-    }
-
     public Task<IReadOnlyList<AvailabilityWindow>> ListAvailabilityAsync(string trainerId, string branchId, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             AvailabilitySql,
@@ -68,18 +70,6 @@ internal sealed class TrainerStore(ISqlExecutor sql) : ITrainerStore
             row => new AvailabilityWindow(
                 row.GetString(0), JsTimestamp.Format(row.GetFieldValue<Instant>(1)), JsTimestamp.Format(row.GetFieldValue<Instant>(2))),
             cancellationToken);
-
-    public Task InsertAvailabilityAsync(
-        string id, string branchId, string trainerId, Instant startsAt, Instant endsAt, Instant createdAt, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync(InsertAvailabilitySql, [id, branchId, trainerId, startsAt, endsAt, createdAt], cancellationToken);
-
-    public async Task<bool> DeleteAvailabilityAsync(string id, string trainerId, string branchId, CancellationToken cancellationToken) =>
-        await sql.QuerySingleAsync(
-                "DELETE FROM forge.trainer_availability WHERE id=$1 AND trainer_id=$2 AND branch_id=$3 RETURNING id",
-                [id, trainerId, branchId],
-                row => row.GetString(0),
-                cancellationToken)
-            .ConfigureAwait(false) is not null;
 
     private static TrainerRecord MapTrainer(DbDataReader row) =>
         new(

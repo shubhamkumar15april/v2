@@ -4,10 +4,11 @@ using Forge.Modules.Organization.Application.Branches;
 using Forge.Modules.Organization.Application.Overview;
 using Forge.Modules.Organization.Application.Preferences;
 using Forge.Modules.Organization.Application.Settings;
+using Forge.Modules.Organization.Application.Shifts;
 
 namespace Forge.Modules.Organization.Endpoints;
 
-/// <summary>HTTP surface for overview, branches, settings, workspace preferences and the audit log.</summary>
+/// <summary>HTTP surface for overview, branches, settings, workspace preferences, staff shifts and the audit log.</summary>
 internal static class OrganizationEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -16,8 +17,8 @@ internal static class OrganizationEndpoints
                 TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("GetOverview", "Today's counters for the branch dashboard.", ForgeAccess.Desk);
 
-        api.MapGet("/branches", async (ListBranches useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(ct).ConfigureAwait(false)))
+        api.MapGet("/branches", async (HttpRequest request, ListBranches useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("ListBranches", "Branches the signed-in user can switch to.", ForgeAccess.Session);
 
         api.MapPost("/branches", async (HttpRequest request, CreateBranch useCase, CancellationToken ct) =>
@@ -27,6 +28,23 @@ internal static class OrganizationEndpoints
                 return TypedResults.Created($"{ApiPaths.Prefix}/branches/{created.Branch.Id}", created);
             })
             .Describe("CreateBranch", "Create a branch, copying policies and preferences from the current one.", ForgeAccess.Owners);
+
+        api.MapGet("/branches/overview", async (HttpRequest request, GetBranchOverview useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("GetBranchOverview", "Every branch side by side for a period: counts and sums only.", ForgeAccess.Owners);
+
+        api.MapPatch("/branches/{id}", async (string id, HttpContext http, UpdateBranch useCase, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                var branch = await useCase.ExecuteAsync(id, http.Request.IfMatch(), input, ct).ConfigureAwait(false);
+                http.Response.SetVersion(branch.Version);
+                return TypedResults.Ok(branch);
+            })
+            .Describe("UpdateBranch", "Edit, close or reopen any branch (requires If-Match).", ForgeAccess.Owners);
+
+        api.MapGet("/branches/{id}/history", async (string id, HttpRequest request, ListBranchHistory useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(id, request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListBranchHistory", "Who changed a branch and when, newest first.", ForgeAccess.Owners);
 
         api.MapGet("/settings", async (HttpContext http, GetSettings useCase, CancellationToken ct) =>
             {
@@ -46,6 +64,7 @@ internal static class OrganizationEndpoints
             .Describe("UpdateSettings", "Update branch settings (requires If-Match).", ForgeAccess.Owners);
 
         MapPreferences(api);
+        MapShifts(api);
 
         api.MapGet("/audit", async (HttpRequest request, ListAuditEvents useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
@@ -54,15 +73,6 @@ internal static class OrganizationEndpoints
 
     private static void MapPreferences(RouteGroupBuilder api)
     {
-        api.MapGet("/preferences", async (HttpRequest request, WorkspacePreferenceService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.GetBranchAsync(request.QueryValues(), ct).ConfigureAwait(false)))
-            .Describe("GetWorkspacePreferences", "The branch's workspace preferences.", ForgeAccess.Session);
-
-        api.MapPut("/preferences", async (HttpRequest request, WorkspacePreferenceService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.PutBranchAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct)
-                    .ConfigureAwait(false)))
-            .Describe("UpdateWorkspacePreferences", "Replace the branch's workspace preferences.", ForgeAccess.Owners);
-
         api.MapGet("/me/preferences", async (HttpRequest request, WorkspacePreferenceService service, CancellationToken ct) =>
                 TypedResults.Ok(await service.GetMineAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("GetMyPreferences", "The signed-in user's effective workspace preferences.", ForgeAccess.Session);
@@ -70,11 +80,29 @@ internal static class OrganizationEndpoints
         api.MapPut("/me/preferences", async (HttpRequest request, WorkspacePreferenceService service, CancellationToken ct) =>
                 TypedResults.Ok(await service.PutMineAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct)
                     .ConfigureAwait(false)))
-            .Describe("UpdateMyPreferences", "Save a personal override of the workspace preferences.", ForgeAccess.Session);
+            .Describe("UpdateMyPreferences", "Save a personal override of the workspace preferences, or drop it with null.", ForgeAccess.Session);
 
-        api.MapDelete("/me/preferences", async (HttpRequest request, WorkspacePreferenceService service, CancellationToken ct) =>
-                TypedResults.Ok(await service.ResetMineAsync(request.QueryValues(), ct).ConfigureAwait(false)))
-            .Describe("ResetMyPreferences", "Drop the personal override and return to the branch preferences.", ForgeAccess.Session);
+    }
+
+    private static void MapShifts(RouteGroupBuilder api)
+    {
+        api.MapGet("/shifts", async (HttpRequest request, StaffShifts shifts, CancellationToken ct) =>
+                TypedResults.Ok(await shifts.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListShifts", "Staff shifts overlapping a period of at most 62 days.", ForgeAccess.Staff);
+
+        api.MapPost("/shifts", async (HttpRequest request, StaffShifts shifts, CancellationToken ct) =>
+            {
+                var shift = await shifts.CreateAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                return TypedResults.Created($"{ApiPaths.Prefix}/shifts/{shift.Id}", shift);
+            })
+            .Describe("CreateShift", "Plan a shift for a staff member; shifts of one person never overlap.", ForgeAccess.Management);
+
+        api.MapDelete("/shifts/{id}", async (string id, StaffShifts shifts, CancellationToken ct) =>
+            {
+                await shifts.DeleteAsync(id, ct).ConfigureAwait(false);
+                return TypedResults.NoContent();
+            })
+            .Describe("DeleteShift", "Delete a shift that has not ended.", ForgeAccess.Management);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

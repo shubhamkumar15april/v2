@@ -78,6 +78,12 @@ function fakeDb() {
     }),
     rows: vi.fn(async (sql: string, values: unknown[] = []) => {
       record(sql, values);
+      if (sql.includes("JOIN forge.biometric_punch_events")) {
+        const [, serials, users, times] = values as [string, string[], string[], string[]];
+        return serials
+          .map((s, i) => ({ s, u: users[i]!, t: times[i]! }))
+          .filter(({ s, u, t }) => punchKeys.has(`${s}|${u}|${t}`));
+      }
       if (sql.includes("FROM unnest(")) {
         const [, serials, users] = values as [string, string[], string[]];
         return serials.flatMap((serial, i) => {
@@ -107,6 +113,9 @@ function context(db: unknown) {
     role: "owner",
     branchId: "br_flagship",
     branchName: "Forge Flagship",
+    branchCurrency: "INR",
+    branchTimeZone: "Asia/Kolkata",
+    branchClosed: false,
     displayName: "Owner",
     email: "owner@example.com",
     expiresAt: new Date(Date.now() + 3600_000),
@@ -163,6 +172,7 @@ describe("biometric punch ingestion batching", () => {
       "branch",
       "br_flagship",
       expect.objectContaining({ admitted: 3, needsReview: 2 }),
+      expect.objectContaining({ userId: "usr_1" }),
     );
   });
 
@@ -207,6 +217,16 @@ describe("biometric punch ingestion batching", () => {
     expect(locks).toHaveLength(1);
     expect(locks[0]!.values).toEqual(["br_flagship", ["mem_a", "mem_b"]]);
     expect(calls.indexOf(locks[0]!)).toBeLessThan(calls.findIndex((c) => c.sql.includes("forge.reconcile_member")));
+  });
+
+  it("drops punches already stored with one read, so a repeated fetch costs almost nothing", async () => {
+    const { db, calls } = fakeDb();
+    await ingest(context(db));
+    calls.length = 0;
+    expect(await ingest(context(db))).toMatchObject({ fetched: 8, inserted: 0, replayedSkipped: 7, admitted: 0 });
+    expect(calls.filter((c) => c.sql.includes("JOIN forge.biometric_punch_events"))).toHaveLength(1);
+    expect(calls.some((c) => c.sql.includes("INSERT INTO forge.biometric_punch_events"))).toBe(false);
+    expect(calls.some((c) => c.sql.includes("FROM forge.attendance"))).toBe(false);
   });
 
   it("skips the mapping query when the device returned nothing usable", async () => {

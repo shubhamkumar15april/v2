@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
+import { RecordFieldsForm } from "@/shared/ui/record-fields-form";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
@@ -10,21 +12,30 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { zonedTimestamp } from "@/shared/lib/zoned-time";
 import { isDemoMode } from "@/shared/config/mode";
+import { formatDateTime, formatStatus } from "@/shared/lib/format";
+import { TemporaryPasswordNote } from "../components/temporary-password-note";
 import {
   createUser,
   listUserSessions,
   listUsers,
   resetUserMfa,
+  renameUser,
   resetUserPassword,
   revokeUserSession,
   setUserBranches,
   setUserEnabled,
+  setUserRole,
   type UserRow,
   type UserSession as SessionRow,
 } from "../api/users";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { OwnerStepUpFields, ownerStepUp, type OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
+import { StepUpPanel } from "@/shared/ui/step-up-panel";
+import { SegmentedControl } from "@/shared/ui/segmented-control";
+
+/** The roles an account can be moved to. Trainer and member logins belong to a profile, so they are created instead. */
+const ROLE_LABELS: Record<string, string> = { owner: "Owner", manager: "Manager", reception: "Reception" };
 
 export default function AccountsScreen() {
   const demo = isDemoMode();
@@ -45,30 +56,30 @@ export default function AccountsScreen() {
   const [createBranchIds, setCreateBranchIds] = useState<string[]>([]);
   const [editingBranchUser, setEditingBranchUser] = useState<UserRow | null>(null);
   const [editBranchIds, setEditBranchIds] = useState<string[]>([]);
-  const [revealedPassword, setRevealedPassword] = useState<{ label: string; password: string } | null>(null);
+  const [revealedPassword, setRevealedPassword] = useState<{
+    label: string;
+    password: string;
+    worksUntil: string | null;
+  } | null>(null);
   const [selectedSessionsUser, setSelectedSessionsUser] = useState<UserRow | null>(null);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [submittingCreate, setSubmittingCreate] = useState(false);
   const [savingBranches, setSavingBranches] = useState(false);
   const [busyUserActionId, setBusyUserActionId] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<
-    | { kind: "reset_password"; user: UserRow }
-    | { kind: "toggle_status"; user: UserRow }
-    | { kind: "revoke_session"; userId: string; sessionId: string }
-    | null
+    { kind: "toggle_status"; user: UserRow } | { kind: "revoke_session"; userId: string; sessionId: string } | null
   >(null);
   const [error, setError] = useState<string | null>(null);
-  const [mfaResetUser, setMfaResetUser] = useState<UserRow | null>(null);
-  const [stepUpPassword, setStepUpPassword] = useState("");
-  const [stepUpCode, setStepUpCode] = useState("");
-  const [resettingMfa, setResettingMfa] = useState(false);
+  // Account changes are confirmed with the signed-in person's own password.
+  const [stepUpAction, setStepUpAction] = useState<
+    { kind: "password" | "mfa"; user: UserRow } | { kind: "role"; user: UserRow; role: string } | null
+  >(null);
+  const [createPassword, setCreatePassword] = useState("");
+  const [createCode, setCreateCode] = useState("");
+  const [branchPassword, setBranchPassword] = useState("");
+  const [branchCode, setBranchCode] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
-
-  const closeMfaReset = () => {
-    setMfaResetUser(null);
-    setStepUpPassword("");
-    setStepUpCode("");
-  };
+  const editMode = useEditMode();
 
   const branchNameById = React.useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
 
@@ -149,8 +160,13 @@ export default function AccountsScreen() {
         memberId: null,
         trainerId: null,
         branchIds: assignedIds,
+        ...ownerStepUp(createPassword, createCode),
       });
-      setRevealedPassword({ label: `${email.trim()} (${role})`, password: data.temporaryPassword });
+      setRevealedPassword({
+        label: `${email.trim()} (${role})`,
+        password: data.temporaryPassword,
+        worksUntil: data.temporaryPasswordExpiresAt,
+      });
       setEmail("");
       setDisplayName("");
       setCreateBranchIds([]);
@@ -158,6 +174,8 @@ export default function AccountsScreen() {
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to create account.");
     } finally {
+      setCreatePassword("");
+      setCreateCode("");
       setSubmittingCreate(false);
     }
   };
@@ -168,12 +186,14 @@ export default function AccountsScreen() {
     setError(null);
     setSavingBranches(true);
     try {
-      await setUserBranches(apiFetch, editingBranchUser, editBranchIds);
+      await setUserBranches(apiFetch, editingBranchUser, editBranchIds, ownerStepUp(branchPassword, branchCode));
       setEditingBranchUser(null);
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to update branch access.");
     } finally {
+      setBranchPassword("");
+      setBranchCode("");
       setSavingBranches(false);
     }
   };
@@ -182,7 +202,7 @@ export default function AccountsScreen() {
     setError(null);
     setBusyUserActionId(u.id);
     try {
-      await setUserEnabled(apiFetch, u.id, u.status !== "active");
+      await setUserEnabled(apiFetch, u, u.status !== "active");
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to update account status.");
@@ -191,39 +211,48 @@ export default function AccountsScreen() {
     }
   };
 
-  const handleResetPassword = async (u: UserRow) => {
+  const handleResetPassword = async (u: UserRow, stepUp: OwnerStepUpInput) => {
     setError(null);
-    setBusyUserActionId(u.id);
+    setNotice(null);
     try {
-      const temporaryPassword = await resetUserPassword(apiFetch, u.id);
-      setRevealedPassword({ label: `Password reset for ${u.displayName}`, password: temporaryPassword });
+      const reset = await resetUserPassword(apiFetch, u.id, stepUp);
+      setRevealedPassword({
+        label: `Password reset for ${u.displayName}`,
+        password: reset.temporaryPassword,
+        worksUntil: reset.temporaryPasswordExpiresAt,
+      });
+      setStepUpAction(null);
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to reset password.");
-    } finally {
-      setBusyUserActionId(null);
     }
   };
 
-  const handleResetMfa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mfaResetUser) return;
+  const handleChangeRole = async (u: UserRow, nextRole: string, stepUp: OwnerStepUpInput) => {
     setError(null);
     setNotice(null);
-    setResettingMfa(true);
-    const code = stepUpCode.trim();
     try {
-      await resetUserMfa(apiFetch, mfaResetUser.id, stepUpPassword, code);
+      await setUserRole(apiFetch, u, nextRole, stepUp);
+      setNotice(`${u.displayName} is now ${ROLE_LABELS[nextRole]}. They were signed out and sign in again.`);
+      setStepUpAction(null);
+      await loadUsers();
+    } catch (err) {
+      setError(err instanceof ApiProblemError ? err.message : "Failed to change the role.");
+    }
+  };
+
+  const handleResetMfa = async (u: UserRow, stepUp: OwnerStepUpInput) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await resetUserMfa(apiFetch, u.id, stepUp);
       setNotice(
-        `Two-factor authentication was reset for ${mfaResetUser.displayName}. Their sessions were signed out; they can enroll again from Settings.`,
+        `Two-factor authentication was reset for ${u.displayName}. Their sessions were signed out; they can enroll again from Settings.`,
       );
-      closeMfaReset();
+      setStepUpAction(null);
       await loadUsers();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to reset two-factor authentication.");
-    } finally {
-      setStepUpPassword("");
-      setResettingMfa(false);
     }
   };
 
@@ -272,8 +301,9 @@ export default function AccountsScreen() {
   const showRole = !accView.hiddenColumns.includes("role");
   const showBranches = !accView.hiddenColumns.includes("branches");
   const showStatus = !accView.hiddenColumns.includes("status");
-  const showActions = !accView.hiddenColumns.includes("actions");
-  const cellPad = accView.density === "compact" ? "py-1.5" : "py-2.5";
+  // With Edit mode off only the Owner's Sessions button is left in the column.
+  const showActions = !accView.hiddenColumns.includes("actions") && (editMode.on || currentUser?.role === "owner");
+  const cellPad = accView.density === "compact" ? "py-1.5" : "";
   const displayedUsers = users;
   const colSpanCount = 1 + (showRole ? 1 : 0) + (showBranches ? 1 : 0) + (showStatus ? 1 : 0) + (showActions ? 1 : 0);
 
@@ -283,25 +313,28 @@ export default function AccountsScreen() {
         title="Staff accounts"
         subtitle="Add staff, set their roles and sign them out of devices"
         actions={
-          <ViewCustomizer
-            sectionKey="accounts"
-            title="Staff accounts"
-            columns={[
-              { id: "role", label: "Role" },
-              { id: "branches", label: "Branches" },
-              { id: "status", label: "Status" },
-              { id: "actions", label: "Actions" },
-            ]}
-            filterOptions={
-              currentUser?.role === "owner" && branches.length > 1
-                ? [
-                    { value: "branch", label: "Current branch" },
-                    { value: "all", label: "All branches" },
-                  ]
-                : undefined
-            }
-            onApplyFilter={(val) => setScopeOverride(val === "all")}
-          />
+          <>
+            <EditModeSwitch mode={editMode} />
+            <ViewCustomizer
+              sectionKey="accounts"
+              title="Staff accounts"
+              columns={[
+                { id: "role", label: "Role" },
+                { id: "branches", label: "Branches" },
+                { id: "status", label: "Status" },
+                { id: "actions", label: "Actions" },
+              ]}
+              filterOptions={
+                currentUser?.role === "owner" && branches.length > 1
+                  ? [
+                      { value: "branch", label: "Current branch" },
+                      { value: "all", label: "All branches" },
+                    ]
+                  : undefined
+              }
+              onApplyFilter={(val) => setScopeOverride(val === "all")}
+            />
+          </>
         }
       />
 
@@ -316,6 +349,9 @@ export default function AccountsScreen() {
           </p>
           <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
             Share securely once. The user must change it immediately upon sign-in.
+            {revealedPassword.worksUntil
+              ? ` It works until ${formatDateTime(revealedPassword.worksUntil, timeZone)}.`
+              : null}
           </p>
         </div>
       ) : null}
@@ -337,7 +373,7 @@ export default function AccountsScreen() {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle className="mb-3">Create account</CardTitle>
           <form onSubmit={handleCreate} className="space-y-3">
@@ -351,7 +387,7 @@ export default function AccountsScreen() {
                 required
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -365,19 +401,14 @@ export default function AccountsScreen() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
               <label htmlFor="acc-role" className="mb-1 block text-xs font-medium">
                 Role
               </label>
-              <select
-                id="acc-role"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-              >
+              <select id="acc-role" value={role} onChange={(e) => setRole(e.target.value)} className="field w-full">
                 {currentUser?.role === "owner" ? <option value="owner">Owner</option> : null}
                 {currentUser?.role === "owner" ? <option value="manager">Manager</option> : null}
                 <option value="reception">Reception</option>
@@ -419,13 +450,22 @@ export default function AccountsScreen() {
                 </div>
               </div>
             ) : null}
-            <Button type="submit" loading={submittingCreate} className="w-full">
+            <OwnerStepUpFields
+              idPrefix="acc-create"
+              passwordLabel="Your current password"
+              password={createPassword}
+              totp={createCode}
+              onPasswordChange={setCreatePassword}
+              onTotpChange={setCreateCode}
+              disabled={submittingCreate}
+            />
+            <Button type="submit" loading={submittingCreate} disabled={!createPassword}>
               Create user
             </Button>
           </form>
         </Card>
 
-        <Card className="lg:col-span-2">
+        <Card className="@3xl:col-span-2">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle>{scopeAll ? "All organization users" : "Branch users"}</CardTitle>
@@ -438,56 +478,92 @@ export default function AccountsScreen() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search name or email…"
-                className="min-h-10 w-48 rounded-lg border border-[var(--color-border)] px-3 text-xs"
+                className="field field-sm w-48"
               />
               {currentUser?.role === "owner" && branches.length > 1 ? (
-                <div className="inline-flex rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setScopeOverride(false)}
-                    className={`rounded-md px-2.5 py-1 font-medium ${!scopeAll ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)]" : "text-[var(--color-text-secondary)]"}`}
-                  >
-                    Current branch
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setScopeOverride(true)}
-                    className={`rounded-md px-2.5 py-1 font-medium ${scopeAll ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)]" : "text-[var(--color-text-secondary)]"}`}
-                  >
-                    All branches
-                  </button>
-                </div>
+                <SegmentedControl
+                  label="Accounts shown"
+                  value={scopeAll ? "all" : "branch"}
+                  options={[
+                    { value: "branch", label: "Current branch" },
+                    { value: "all", label: "All branches" },
+                  ]}
+                  onChange={(scope) => setScopeOverride(scope === "all")}
+                />
               ) : null}
             </div>
           </div>
           <div tabIndex={0} role="region" aria-label="Staff accounts table" className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="data-table">
               <thead>
-                <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                  <th className="py-2 pr-3">User</th>
-                  {showRole ? <th className="py-2 pr-3">Role</th> : null}
-                  {showBranches ? <th className="py-2 pr-3">Branches</th> : null}
-                  {showStatus ? <th className="py-2 pr-3">Status</th> : null}
-                  {showActions ? <th className="py-2">Actions</th> : null}
+                <tr>
+                  <th>User</th>
+                  {showRole ? <th>Role</th> : null}
+                  {showBranches ? <th>Branches</th> : null}
+                  {showStatus ? <th>Status</th> : null}
+                  {showActions ? <th className="text-right">Actions</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {displayedUsers.length === 0 ? (
                   <tr>
-                    <td colSpan={colSpanCount} className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
+                    <td colSpan={colSpanCount} className="text-center text-[var(--color-text-secondary)]">
                       No staff or member accounts found.
                     </td>
                   </tr>
                 ) : (
                   displayedUsers.map((u) => (
-                    <tr key={u.id} className="border-b border-[var(--color-border)]">
-                      <td className={`${cellPad} pr-3`}>
-                        <p className="font-medium">{u.displayName}</p>
+                    <tr key={u.id}>
+                      <td className={cellPad}>
+                        {editMode.on ? (
+                          <RecordFieldsForm
+                            key={u.version}
+                            name={`Edit ${u.displayName}`}
+                            fields={[{ key: "displayName", label: "Name", value: u.displayName, required: true }]}
+                            saveLabel="Save name"
+                            onSave={async ({ displayName }) => {
+                              try {
+                                await renameUser(apiFetch, u, displayName);
+                                await loadUsers();
+                                return null;
+                              } catch (err) {
+                                return err instanceof ApiProblemError ? err.message : "Failed to save the name.";
+                              }
+                            }}
+                          />
+                        ) : (
+                          <p className="font-medium">{u.displayName}</p>
+                        )}
                         <p className="text-xs text-[var(--color-text-secondary)]">{u.email}</p>
                       </td>
-                      {showRole ? <td className={`${cellPad} pr-3 capitalize`}>{u.role}</td> : null}
+                      {showRole ? (
+                        <td className={`${cellPad} capitalize`}>
+                          {editMode.on &&
+                          currentUser?.role === "owner" &&
+                          u.id !== currentUser.id &&
+                          u.role !== "member" ? (
+                            <select
+                              aria-label={`Role of ${u.displayName}`}
+                              value={u.role}
+                              onChange={(e) => setStepUpAction({ kind: "role", user: u, role: e.target.value })}
+                              className="field field-sm"
+                            >
+                              {u.role in ROLE_LABELS ? null : (
+                                <option value={u.role}>{u.role === "trainer" ? "Trainer" : u.role}</option>
+                              )}
+                              {Object.entries(ROLE_LABELS).map(([value, label]) => (
+                                <option key={value} value={value}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            u.role
+                          )}
+                        </td>
+                      ) : null}
                       {showBranches ? (
-                        <td className={`${cellPad} pr-3`}>
+                        <td className={cellPad}>
                           <div className="flex flex-wrap gap-1">
                             {(u.branchIds ?? (branchId ? [branchId] : [])).map((bid) => (
                               <span
@@ -501,34 +577,45 @@ export default function AccountsScreen() {
                         </td>
                       ) : null}
                       {showStatus ? (
-                        <td className={`${cellPad} pr-3`}>
-                          <StatusBadge tone={u.status === "active" ? "active" : "danger"} label={u.status} />
+                        <td className={cellPad}>
+                          <StatusBadge
+                            tone={u.status === "active" ? "active" : "danger"}
+                            label={formatStatus(u.status)}
+                          />
+                          <TemporaryPasswordNote deadline={u.temporaryPasswordExpiresAt} timeZone={timeZone} />
                         </td>
                       ) : null}
                       {showActions ? (
                         <td className={cellPad}>
-                          <div className="flex flex-wrap gap-2">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              loading={busyUserActionId === u.id}
-                              onClick={() => setPendingAction({ kind: "reset_password", user: u })}
-                            >
-                              Reset password
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              loading={busyUserActionId === u.id}
-                              onClick={() => setPendingAction({ kind: "toggle_status", user: u })}
-                            >
-                              {u.status === "active" ? "Disable" : "Enable"}
-                            </Button>
+                          <div className="flex flex-wrap justify-end gap-2">
+                            {editMode.on ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  loading={busyUserActionId === u.id}
+                                  onClick={() => setStepUpAction({ kind: "password", user: u })}
+                                >
+                                  Reset password
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  loading={busyUserActionId === u.id}
+                                  onClick={() => setPendingAction({ kind: "toggle_status", user: u })}
+                                >
+                                  {u.status === "active" ? "Disable" : "Enable"}
+                                </Button>
+                              </>
+                            ) : null}
                             {currentUser?.role === "owner" ? (
                               <>
-                                {branches.length > 1 ? (
+                                {editMode.on && branches.length > 1 ? (
                                   <Button
                                     type="button"
+                                    size="sm"
                                     variant="secondary"
                                     onClick={() => {
                                       setEditingBranchUser(u);
@@ -540,6 +627,7 @@ export default function AccountsScreen() {
                                 ) : null}
                                 <Button
                                   type="button"
+                                  size="sm"
                                   variant="secondary"
                                   allowOffline
                                   loading={busyUserActionId === u.id}
@@ -547,14 +635,12 @@ export default function AccountsScreen() {
                                 >
                                   Sessions
                                 </Button>
-                                {u.mfaEnabled && u.id !== currentUser?.id ? (
+                                {editMode.on && u.mfaEnabled && u.id !== currentUser?.id ? (
                                   <Button
                                     type="button"
+                                    size="sm"
                                     variant="secondary"
-                                    onClick={() => {
-                                      setNotice(null);
-                                      setMfaResetUser(u);
-                                    }}
+                                    onClick={() => setStepUpAction({ kind: "mfa", user: u })}
                                   >
                                     Reset MFA
                                   </Button>
@@ -587,7 +673,7 @@ export default function AccountsScreen() {
       </div>
 
       {editingBranchUser ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <div className="flex items-center justify-between gap-2">
             <CardTitle>Assign branches for {editingBranchUser.displayName}</CardTitle>
             <Button type="button" variant="ghost" onClick={() => setEditingBranchUser(null)}>
@@ -627,8 +713,17 @@ export default function AccountsScreen() {
             <p className="text-[11px] text-[var(--color-text-secondary)]">
               At least one branch must remain assigned per account.
             </p>
+            <OwnerStepUpFields
+              idPrefix="acc-branches"
+              passwordLabel="Your current password"
+              password={branchPassword}
+              totp={branchCode}
+              onPasswordChange={setBranchPassword}
+              onTotpChange={setBranchCode}
+              disabled={savingBranches}
+            />
             <div className="flex items-center gap-2">
-              <Button type="submit" loading={savingBranches}>
+              <Button type="submit" loading={savingBranches} disabled={!branchPassword}>
                 Save branch access
               </Button>
             </div>
@@ -636,50 +731,44 @@ export default function AccountsScreen() {
         </Card>
       ) : null}
 
-      {mfaResetUser ? (
-        <Card className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <CardTitle>Reset two-factor authentication for {mfaResetUser.displayName}</CardTitle>
-            <Button type="button" variant="ghost" onClick={closeMfaReset}>
-              Cancel
-            </Button>
-          </div>
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            Use this when {mfaResetUser.email} has lost their authenticator and recovery codes. It removes their
-            authenticator and recovery codes and signs out all of their sessions. Confirm with your own password and, if
-            your account uses MFA, your authenticator or a recovery code.
-          </p>
-          <form onSubmit={handleResetMfa} className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                type="password"
-                aria-label="Your current password"
-                required
-                autoComplete="current-password"
-                placeholder="Your current password"
-                value={stepUpPassword}
-                onChange={(e) => setStepUpPassword(e.target.value)}
-                className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 text-sm text-[var(--color-text-primary)]"
-              />
-              <input
-                aria-label="Your authenticator or recovery code"
-                autoComplete="one-time-code"
-                maxLength={24}
-                placeholder="Authenticator code or recovery code (if your MFA is on)"
-                value={stepUpCode}
-                onChange={(e) => setStepUpCode(e.target.value)}
-                className="min-h-10 w-full rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 font-mono text-sm text-[var(--color-text-primary)]"
-              />
-            </div>
-            <Button type="submit" variant="danger" loading={resettingMfa} disabled={!stepUpPassword}>
-              Reset MFA and sign out {mfaResetUser.displayName}
-            </Button>
-          </form>
-        </Card>
+      {stepUpAction ? (
+        <StepUpPanel
+          key={`${stepUpAction.kind}:${stepUpAction.user.id}:${stepUpAction.kind === "role" ? stepUpAction.role : ""}`}
+          idPrefix="acc-step-up"
+          title={
+            stepUpAction.kind === "role"
+              ? `Make ${stepUpAction.user.displayName} ${ROLE_LABELS[stepUpAction.role]}`
+              : stepUpAction.kind === "mfa"
+                ? `Reset two-factor authentication for ${stepUpAction.user.displayName}`
+                : `Reset password for ${stepUpAction.user.displayName}`
+          }
+          description={
+            stepUpAction.kind === "role"
+              ? `Changes what ${stepUpAction.user.email} can see and do, and signs them out everywhere. Confirm with your own password and, if your account uses MFA, your authenticator or a recovery code.`
+              : stepUpAction.kind === "mfa"
+                ? `Use this when ${stepUpAction.user.email} has lost their authenticator and recovery codes. It removes both and signs out all of their sessions. Confirm with your own password and, if your account uses MFA, your authenticator or a recovery code.`
+                : `Creates a new temporary password for ${stepUpAction.user.email}, signs out all of their sessions and asks them to choose a new password at the next sign-in. Confirm with your own password and, if your account uses MFA, your authenticator or a recovery code.`
+          }
+          confirmLabel={
+            stepUpAction.kind === "role"
+              ? "Change role"
+              : stepUpAction.kind === "mfa"
+                ? `Reset MFA and sign out ${stepUpAction.user.displayName}`
+                : "Generate temporary password"
+          }
+          onConfirm={(stepUp) =>
+            stepUpAction.kind === "role"
+              ? handleChangeRole(stepUpAction.user, stepUpAction.role, stepUp)
+              : stepUpAction.kind === "mfa"
+                ? handleResetMfa(stepUpAction.user, stepUp)
+                : handleResetPassword(stepUpAction.user, stepUp)
+          }
+          onCancel={() => setStepUpAction(null)}
+        />
       ) : null}
 
       {selectedSessionsUser ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <div className="flex items-center justify-between gap-2">
             <CardTitle>Active sessions for {selectedSessionsUser.displayName}</CardTitle>
             <Button type="button" variant="ghost" onClick={() => setSelectedSessionsUser(null)}>
@@ -690,25 +779,25 @@ export default function AccountsScreen() {
             <p className="text-sm text-[var(--color-text-secondary)]">No active sessions.</p>
           ) : (
             <div tabIndex={0} role="region" aria-label="User active sessions" className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="data-table">
                 <thead>
-                  <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                    <th className="py-2 pr-3">Prefix</th>
-                    <th className="py-2 pr-3">Last seen</th>
-                    <th className="py-2 pr-3">Client</th>
-                    <th className="py-2">Action</th>
+                  <tr>
+                    <th>Prefix</th>
+                    <th>Last seen</th>
+                    <th>Client</th>
+                    <th>Action</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessions.map((s) => (
-                    <tr key={s.id} className="border-b border-[var(--color-border)]">
-                      <td className="py-2 pr-3 font-mono text-xs">{s.id}</td>
-                      <td className="py-2 pr-3 text-xs">{zonedTimestamp(s.lastSeenAt, timeZone)}</td>
-                      <td className="py-2 pr-3 text-xs">{s.clientSummary ?? "Browser"}</td>
-                      <td className="py-2">
+                    <tr key={s.id}>
+                      <td>{s.id}</td>
+                      <td>{formatDateTime(s.lastSeenAt, timeZone)}</td>
+                      <td>{s.clientSummary ?? "Browser"}</td>
+                      <td>
                         <Button
                           type="button"
-                          variant="danger"
+                          variant="dangerOutline"
                           loading={busyUserActionId === s.sessionId}
                           onClick={() =>
                             setPendingAction({
@@ -736,44 +825,35 @@ export default function AccountsScreen() {
           if (!open) setPendingAction(null);
         }}
         title={
-          pendingAction?.kind === "reset_password"
-            ? "Reset account password"
-            : pendingAction?.kind === "toggle_status"
-              ? `${pendingAction.user.status === "active" ? "Disable" : "Enable"} account`
-              : "Revoke active session"
+          pendingAction?.kind === "toggle_status"
+            ? `${pendingAction.user.status === "active" ? "Disable" : "Enable"} account`
+            : "Revoke active session"
         }
         description={
-          pendingAction?.kind === "reset_password"
-            ? `Generates a new temporary password for ${pendingAction.user.displayName} and forces password rotation on next login.`
-            : pendingAction?.kind === "toggle_status"
-              ? pendingAction.user.status === "active"
-                ? `Immediately signs out ${pendingAction.user.displayName} and blocks login access until re-enabled.`
-                : `Restores login access for ${pendingAction.user.displayName}.`
-              : "Immediately signs out this browser/device session."
+          pendingAction?.kind === "toggle_status"
+            ? pendingAction.user.status === "active"
+              ? `Immediately signs out ${pendingAction.user.displayName} and blocks login access until re-enabled.`
+              : `Restores login access for ${pendingAction.user.displayName}.`
+            : "Immediately signs out this browser/device session."
         }
         consequence={
-          pendingAction?.kind === "reset_password"
-            ? `Account: ${pendingAction.user.email} · Existing active sessions will be revoked.`
-            : pendingAction?.kind === "toggle_status"
-              ? `Account: ${pendingAction.user.email} (${pendingAction.user.role})`
-              : `Session prefix: ${pendingAction?.kind === "revoke_session" ? pendingAction.sessionId.slice(0, 8) : ""}`
+          pendingAction?.kind === "toggle_status"
+            ? `Account: ${pendingAction.user.email} (${pendingAction.user.role})`
+            : `Session prefix: ${pendingAction?.kind === "revoke_session" ? pendingAction.sessionId.slice(0, 8) : ""}`
         }
         confirmLabel={
-          pendingAction?.kind === "reset_password"
-            ? "Generate temporary password"
-            : pendingAction?.kind === "toggle_status"
-              ? pendingAction.user.status === "active"
-                ? "Disable account"
-                : "Enable account"
-              : "Revoke session"
+          pendingAction?.kind === "toggle_status"
+            ? pendingAction.user.status === "active"
+              ? "Disable account"
+              : "Enable account"
+            : "Revoke session"
         }
         destructive={pendingAction?.kind !== "toggle_status" || pendingAction.user.status === "active"}
         onConfirm={async () => {
           if (!pendingAction) return;
           const act = pendingAction;
           setPendingAction(null);
-          if (act.kind === "reset_password") await handleResetPassword(act.user);
-          else if (act.kind === "toggle_status") await handleToggleStatus(act.user);
+          if (act.kind === "toggle_status") await handleToggleStatus(act.user);
           else await handleRevokeSession(act.userId, act.sessionId);
         }}
       />

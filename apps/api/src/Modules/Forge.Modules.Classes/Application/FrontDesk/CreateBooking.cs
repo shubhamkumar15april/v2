@@ -88,7 +88,7 @@ public sealed class CreateBooking(
                         .ConfigureAwait(false);
                     await audit.WriteAsync("booking.created", "booking", booking.Id, new Dictionary<string, object?> { ["status"] = status }, cancellationToken: ct)
                         .ConfigureAwait(false);
-                    return new IdempotentResponse(201, booking, $"/classes/{gymClass.Id}/bookings");
+                    return new IdempotentResponse(201, booking, $"/classes/{gymClass.Id}");
                 },
                 cancellationToken)
             .ConfigureAwait(false);

@@ -7,10 +7,15 @@ public sealed record ClassRecord(
     string Id, string Name, string? TrainerId, Instant StartsAt, Instant EndsAt, int Capacity, string Status, int Version,
     string DeliveryMode, string? MeetingUrl, string? Location);
 
-/// <summary>A class as the API returns it (<c>GET /classes/{id}</c>, create, update).</summary>
+/// <summary>A class as the API returns it after create and update.</summary>
 public sealed record ClassItem(
     string Id, string Name, string? TrainerId, string StartsAt, string EndsAt, int Capacity, string Status, int Version,
     string DeliveryMode, string? MeetingUrl, string? Location);
+
+/// <summary><c>GET /classes/{id}</c>: the class with its bookings and waitlist in queue order (at most 500).</summary>
+public sealed record ClassDetail(
+    string Id, string Name, string? TrainerId, string StartsAt, string EndsAt, int Capacity, string Status, int Version,
+    string DeliveryMode, string? MeetingUrl, string? Location, IReadOnlyList<BookingItem> Bookings);
 
 public sealed record ClassListItem(
     string Id, string Name, string? TrainerId, string StartsAt, string EndsAt, int Capacity, string Status, int Version,
@@ -20,13 +25,9 @@ public sealed record ClassPage(IReadOnlyList<ClassListItem> Items, string? NextC
 
 public sealed record ClassCursor(string StartsAt, string Id);
 
-public sealed record ClassCancelled(string Id, string Status, IReadOnlyList<string> AffectedMemberIds);
-
 public sealed record BookingItem(
     string Id, string BranchId, string ClassId, string MemberId, string Status, int? WaitlistSeq, string? SkipReason, bool LateCancel,
     string CreatedBy, string CreatedAt, string? CancelledAt, string? MemberCode, string? MemberName);
-
-public sealed record BookingList(IReadOnlyList<BookingItem> Items);
 
 public sealed record BookingCancelled(string Id, string Status, bool LateCancel, string? PromotedBookingId);
 

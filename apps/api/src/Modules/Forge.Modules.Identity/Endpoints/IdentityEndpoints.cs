@@ -7,20 +7,16 @@ namespace Forge.Modules.Identity.Endpoints;
 /// <summary>HTTP surface for setup, sign-in, sessions, MFA and account management.</summary>
 internal static class IdentityEndpoints
 {
-    private static readonly string[] UserStatuses = ["active", "disabled"];
-
     public static void Map(RouteGroupBuilder api)
     {
         MapSessions(api);
         MapMfa(api);
         MapAccounts(api);
+        MapApiKeys(api);
     }
 
     private static void MapSessions(RouteGroupBuilder api)
     {
-        api.MapGet("/setup/status", async (Sessions sessions, CancellationToken ct) => TypedResults.Ok(await sessions.SetupStatusAsync(ct).ConfigureAwait(false)))
-            .Describe("GetSetupStatus", "Whether the first branch and Owner exist.", ForgeAccess.Public);
-
         api.MapPost("/setup", async (HttpRequest request, Sessions sessions, CancellationToken ct) =>
                 TypedResults.Created(
                     $"{ApiPaths.Prefix}/settings",
@@ -28,8 +24,8 @@ internal static class IdentityEndpoints
             .Describe("CompleteSetup", "Create the first branch and Owner with a one-time setup token.", ForgeAccess.Public)
             .Produces<SetupCompleted>(StatusCodes.Status201Created);
 
-        api.MapGet("/session", (Sessions sessions) => TypedResults.Ok(sessions.Current()))
-            .Describe("GetSession", "The signed-in user, active branch and a CSRF token.", ForgeAccess.Public);
+        api.MapGet("/session", async (Sessions sessions, CancellationToken ct) => TypedResults.Ok(await sessions.CurrentAsync(ct).ConfigureAwait(false)))
+            .Describe("GetSession", "Whether Forge is set up, the signed-in user, their two-step sign-in, active branch and a CSRF token.", ForgeAccess.Public);
 
         api.MapPost("/auth/login", async (HttpRequest request, Sessions sessions, CancellationToken ct) =>
                 TypedResults.Ok(await sessions.LoginAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
@@ -51,11 +47,9 @@ internal static class IdentityEndpoints
 
     private static void MapMfa(RouteGroupBuilder api)
     {
-        api.MapGet("/auth/mfa/status", async (Mfa mfa, CancellationToken ct) => TypedResults.Ok(await mfa.StatusAsync(ct).ConfigureAwait(false)))
-            .Describe("GetMfaStatus", "Whether MFA is enabled and how many recovery codes remain.", ForgeAccess.Session);
-
-        api.MapPost("/auth/mfa/setup", async (Mfa mfa, CancellationToken ct) => TypedResults.Ok(await mfa.SetupAsync(ct).ConfigureAwait(false)))
-            .Describe("SetupMfa", "Start TOTP enrolment.", ForgeAccess.Management);
+        api.MapPost("/auth/mfa/setup", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
+                TypedResults.Ok(await mfa.SetupAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("SetupMfa", "Start TOTP enrolment (own password required).", ForgeAccess.Management);
 
         api.MapPost("/auth/mfa/verify", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
                 TypedResults.Ok(await mfa.VerifyAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
@@ -100,19 +94,11 @@ internal static class IdentityEndpoints
                 http.Response.SetVersion(updated.Version);
                 return TypedResults.Ok(updated);
             })
-            .Describe("UpdateUser", "Rename an account or change its role (requires If-Match).", ForgeAccess.Management);
+            .Describe("UpdateUser", "Rename an account, change its role, or enable or disable it (requires If-Match).", ForgeAccess.Management);
 
-        api.MapPut("/users/{id}/status", async (string id, HttpRequest request, Accounts accounts, CancellationToken ct) =>
-            {
-                var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
-                var status = Input.Choice(Input.Get(input, "status"), "status", UserStatuses);
-                return TypedResults.Ok(await accounts.ChangeStatusAsync(id, enabled: status == "active", ct).ConfigureAwait(false));
-            })
-            .Describe("SetUserStatus", "Enable an account, or disable it and revoke its sessions (status: active | disabled).", ForgeAccess.Management);
-
-        api.MapPost("/users/{id}/reset-password", async (string id, Accounts accounts, CancellationToken ct) =>
-                TypedResults.Ok(await accounts.ResetPasswordAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ResetUserPassword", "Issue a temporary password and revoke the account's sessions.", ForgeAccess.Management);
+        api.MapPost("/users/{id}/reset-password", async (string id, HttpRequest request, Accounts accounts, CancellationToken ct) =>
+                TypedResults.Ok(await accounts.ResetPasswordAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("ResetUserPassword", "Issue a temporary password and revoke the account's sessions (own password required).", ForgeAccess.Management);
 
         api.MapGet("/users/{id}/sessions", async (string id, Accounts accounts, CancellationToken ct) =>
                 TypedResults.Ok(await accounts.SessionsAsync(id, ct).ConfigureAwait(false)))
@@ -121,6 +107,31 @@ internal static class IdentityEndpoints
         api.MapPost("/users/{id}/sessions/{sessionId}/revoke", async (string id, string sessionId, Accounts accounts, CancellationToken ct) =>
                 TypedResults.Ok(await accounts.RevokeSessionAsync(id, sessionId, ct).ConfigureAwait(false)))
             .Describe("RevokeUserSession", "Revoke one of an account's sessions.", ForgeAccess.Owners);
+    }
+
+    private static void MapApiKeys(RouteGroupBuilder api)
+    {
+        api.MapGet("/api-keys", async (HttpRequest request, ApiKeys keys, CancellationToken ct) =>
+                TypedResults.Ok(await keys.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListApiKeys", "The branch's API keys with their use, and the scopes a key can be given.", ForgeAccess.Owners);
+
+        api.MapPost("/api-keys", async (HttpRequest request, ApiKeys keys, CancellationToken ct) =>
+                TypedResults.Created(
+                    $"{ApiPaths.Prefix}/api-keys",
+                    await keys.CreateAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("CreateApiKey", "Create an API key for this branch; the key is shown once (own password required).", ForgeAccess.Owners)
+            .Produces<ApiKeyIssued>(StatusCodes.Status201Created);
+
+        api.MapGet("/api-keys/current", (HttpRequest request, ApiKeys keys) => TypedResults.Ok(keys.Current(request.QueryValues())))
+            .Describe("GetCurrentApiKey", "The calling API key: its branch, scopes, limits and requests today.", ForgeAccess.ApiKey)
+            .WithPublicApi(scope: null);
+
+        api.MapPost("/api-keys/{id}/rotate", async (string id, HttpRequest request, ApiKeys keys, CancellationToken ct) =>
+                TypedResults.Ok(await keys.RotateAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("RotateApiKey", "Replace an API key; the old one can keep working for up to 72 hours (own password required).", ForgeAccess.Owners);
+
+        api.MapDelete("/api-keys/{id}", async (string id, ApiKeys keys, CancellationToken ct) => TypedResults.Ok(await keys.RevokeAsync(id, ct).ConfigureAwait(false)))
+            .Describe("RevokeApiKey", "Stop an API key at once.", ForgeAccess.Owners);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

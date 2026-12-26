@@ -44,7 +44,8 @@ internal sealed class SupabasePasswordVerifier(IHttpClientFactory httpClientFact
             };
             AddApiHeaders(request, supabase.PublishableKey);
             using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            if ((int)response.StatusCode >= 500)
+            // No verdict on the password (5xx, or the provider's own rate limit): not a wrong attempt.
+            if ((int)response.StatusCode is >= 500 or 429)
             {
                 return (PasswordCheckResult.Unavailable, null);
             }

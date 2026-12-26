@@ -1,99 +1,85 @@
-# All-branches view: design proposal
+# Branches page: managing and comparing branches
 
-Status: **proposal, awaiting approval** (2026-12-22). Nothing here is built. It answers the open question from
-`navigation-review.md` §7 ("Do owners with several branches need an all-branches view?"). The owner asked for a design
-before any code.
+Status: **built 2026-12-24**, in the BFF (what runs today) and in .NET (behind its flag). It replaces the design proposal of
+2026-12-22; the owner asked for branch management to be the owner's alone, with every load checked against its branch.
 
-## 1. What exists today
+## 1. What it is
 
-- **Branches and access.** A deployment is one organization. `branches` holds each gym (own time zone and **own
-  currency**). Staff logins are organization-wide (`users`), and `user_branches` lists the branches each one may use.
-  Owners can use every branch (`listBranches` in `server/features/admin.ts`).
-- **One branch at a time.** The session carries one `branchId`. `POST /auth/switch-branch` changes it, and every
-  query filters by it (CLAUDE.md, Database). The header branch switcher and Settings › All branches › Branches
-  (`/settings/locations`) both switch it.
-- **What is already cross-branch.** Settings › Branches lists the branches you can use, with active members and staff
-  count per branch. That is the only cross-branch read.
-- **Per-branch numbers.** `analytics_daily` (and the method and hourly tables) hold one row per branch and day:
-  payments, refunds, expenses, check-ins, new members, renewals, active members, expiring memberships and class
-  fill. Analytics (`/insights`) reads them for the current branch only.
+`/branches`, owners only, in the sidebar under Administration. Two tabs:
 
-## 2. Proposal
+- **Branches.** Add a branch; edit its name, time zone, currency, invoice address and UPI payee; choose its staff; read
+  its change history; close or reopen it. This works on any branch without switching to it.
+- **Compare** (`?tab=compare`). Every branch side by side for this month, last month or the last 30 days: active members,
+  check-ins, payments less refunds, new members, renewals, memberships expiring in the branch's renewal window, class
+  places filled and open reconciliation incidents, and expenses. A branch's name opens its gym desk. With more than one
+  branch, a card above the table adds them all together, once for each currency.
 
-A read-only **All branches** page that compares the branches you can use, side by side, for a period. It adds no
-writes and no new kind of data: it reuses the rollups and a few live counts that the Gym desk already shows per branch.
+Nothing is read before it is needed: a branch's staff and history when their panel opens, the comparison when its tab
+opens. Settings › Branches stays for owners and managers who only want to switch.
 
-### 2.1 What it shows
+The demo has one branch, so its page edits the invoice details and shows a one-row comparison from the demo store.
 
-One row per branch you can use (owners: all; others: their `user_branches`), for a chosen period (default: this
-month to date, in each branch's own time zone):
+## 2. Closing a branch
 
-| Column                          | Source                                                        |
-| ------------------------------- | ------------------------------------------------------------- |
-| Branch (name, currency)         | `branches`                                                    |
-| Active members                  | `analytics_daily.active_members` (latest day)                 |
-| Check-ins                       | sum of `analytics_daily.check_ins`                            |
-| Payments, net of refunds        | `gross_payments_minor − refunds_minor`, in the branch currency |
-| New members / renewals          | sums of `new_members`, `renewals`                             |
-| Expiring in the renewal window  | `expiring_memberships` (latest day)                           |
-| Class fill                      | `class_booked / class_capacity`                               |
-| Open reconciliation incidents   | live count (`reconciliation_incidents`, status `open`)        |
+A closed branch keeps its records, its staff and its place in the switcher, and refuses **new business**: members, leads,
+sales, enrollments, renewals and plan changes, classes, bookings, imports and check-ins, door devices included.
+Everything that winds it down goes on: payments on existing invoices, refunds, voids, freezes, cancellations, the cash
+desk, privacy requests and settings. Memberships are not cancelled; they run until they end or someone changes them.
 
-- **No mixed-currency totals.** Branches can have different currencies, so money is never summed across them. A
-  totals row appears per currency ("INR total", "AED total"); counts (members, check-ins) may be summed.
-- **Freshness** is stated on the page ("from rollups refreshed at …"), as Analytics already does.
-- **Drill-down.** Each branch name switches to that branch (the existing `switch-branch`) and opens its Gym desk. No
-  cross-branch detail pages.
+- **Stored** as the branch's `closure` setting (`{"closedAt","reason"}` in `forge.settings`), which exists only while it
+  is closed. No migration.
+- **Refused in one place**, before the handler: `server/api/closed-branch.ts` and `ClosedBranchGuard` (.NET) answer
+  `409 branch-closed`. The contract marks each operation `x-forge-closed-branch: refused`, and a test in each backend
+  compares its list with the marks. **An operation that starts new business must be added to both lists and marked.**
+  Reviewing a device punch depends on the request body, so that handler decides: dismissing is still allowed.
+- Closing needs a reason and the owner's password (`branch.close`); reopening needs the password (`branch.reopen`). The
+  last open branch cannot close (`409 last-open-branch`).
+- A session with no chosen branch starts in an open one. The shell shows a banner on every page of a closed branch.
+- A door device keeps its own access list. Forge stops recording its check-ins, but does not lock the door; the closing
+  form says so.
+- The check runs when a request starts, so a sale already being saved in that instant completes.
 
-### 2.2 Who sees it, and where
+## 3. The one read that crosses branches
 
-- Route `/branches/overview` (name to confirm), guarded by `management` in `ROUTE_ROLES`.
-- The sidebar shows it under **Insights** as "All branches" only when the viewer can use **two or more branches**. That
-  is a data rule, unlike the role-only rules today, so `nav-model.ts` needs a branch count in the audience. A single-
-  branch gym sees no change.
-- Settings › All branches › Branches stays the place to add or switch branches. It links to this page as a related
-  page, and the page links back.
+`GET /branches/overview` is a deliberate exception to "every query filters by the session's branch":
 
-### 2.3 Keeping it branch-safe
+- Owners only. The branches come from the database, never from the request.
+- Only counts and sums leave it: no member, invoice or health record.
+- Money is never added up across currencies. The server adds up each currency by itself (`totals`), and the card shows
+  one block for each; the table repeats a total only where two or more branches share a currency.
+- Days are each branch's own, in its time zone.
 
-This page is a deliberate exception to "every query filters by the session's branch". To keep the exception narrow:
+`GET /branches/{id}/history` reads another branch's audit rows, but only those that changed the branch or its set-up.
 
-- The branch list is computed **on the server from the session** (`owner` → all branches; otherwise `user_branches` for
-  the session's user), never taken from the request. The query filters with `branch_id = ANY($ids)` over that list.
-- The endpoint reads rollups and counts only: no member, invoice or health data crosses branches.
-- Tests: a unit test for the branch list per role; the e2e branch-isolation suite
-  (`tests/e2e/tests/server/70-branch-isolation.spec.ts`) gains a case where a manager with one assigned branch sees
-  only that row; the anonymous-access security test covers the new operation.
-- Record the exception in CLAUDE.md (Database) and `docs/architecture/security.md` when built.
+## 4. Where the figures come from
 
-### 2.4 Where the code goes
+- **The period's figures** (check-ins, payments, refunds, expenses, new members, renewals, class places) come from
+  `analytics_daily` when every branch's summaries were made in the last 90 minutes, which allows for an hourly run. If one
+  branch has none or older ones, all of them are read from the tables themselves, so one page never mixes the two.
+- **Active members, memberships expiring soon and open incidents** are always live: they say how things are now.
+- The answer says which it was (`source`: `rollup` or `live`) and until when (`asOf`), and the page shows it under the table.
+- This needs the summaries, not the Python service's address or its flag. A database without the tables works as before.
 
-- Contract: `GET /api/v1/branches/overview?from=&to=` in `packages/api-contract/openapi.json`, with a real schema.
-- Backend: the Organization module is ported to .NET but not switched on, and new features go in the BFF until their
-  module flips (CLAUDE.md). So: the BFF first (`server/features/admin.ts`, next to `listBranches`), and the .NET
-  `Forge.Modules.Organization` port in the same change so parity and `ContractDiffTests` stay green.
-- Reads go through the rollup tables. The Python analytics service (ADR 0009) could serve it later, behind
-  `FORGE_ANALYTICS_INSIGHTS`, like Insights; the SQL path is the fallback either way.
-- Web: a screen in `modules/organization/screens/`, reached through `apiFetch`; demo-store parity with the demo's
-  single branch (one row, so the page shows what it does without inventing branches).
-- No migration: the rollup tables already have `(branch_id, day)` primary keys, which serve `branch_id = ANY(...)` with a
-  day range. Confirm with `EXPLAIN ANALYZE` on a seeded multi-branch database before shipping.
+Tests in both backends change a summary row to prove which source was read.
 
-### 2.5 Cost
+Measured with `EXPLAIN ANALYZE` on PostgreSQL 17 (Docker, 2026-12-24, median of 5): 10 branches, each with 2,000 members,
+8,000 memberships, 54,000 check-ins and 14,600 payments, summarised by the real rollup. Both sources gave the same figures
+for all three periods.
 
-One query over `analytics_daily` for N branches × D days (31 rows per branch per month), plus one grouped count over
-`reconciliation_incidents`. Per the measurements in `analytics.md`, this is in the same range as one Insights summary
-per branch. No new background work.
+| Comparison   | Live                | Summaries           |
+| ------------ | ------------------- | ------------------- |
+| This month   | 65 ms, 35,928 pages | 57 ms, 34,241 pages |
+| Last month   | 66 ms, 36,340 pages | 56 ms, 34,300 pages |
+| Last 30 days | 64 ms, 36,325 pages | 56 ms, 34,259 pages |
 
-## 3. Out of scope
+The saving is small, about an eighth: nearly all the work is the live membership counts, which read every active
+membership. The summaries are used because reports should not read the ledgers, not because the page was slow. (An earlier
+measurement of the live version, 310 to 399 ms, was made on another copy of the data and is not comparable.)
 
-Cross-branch member search, moving members between branches, consolidated billing or invoices, currency conversion,
-and any write. Each would need its own decision.
+With many more branches, take the two membership counts from the summaries as well. That needs a decision first: the
+summaries count a member as active through the grace days, and this page does not.
 
-## 4. Decisions needed
+## 5. Out of scope
 
-1. Build it as described (read-only comparison from rollups)?
-2. Who sees it: owners only, or owners and managers (managers see only their assigned branches)?
-3. Columns: the eight above, or fewer?
-4. Sidebar entry only for viewers with two or more branches (recommended), or always for management?
-5. Default period: this month to date (recommended), or the last 30 days?
+Cross-branch member search, moving members between branches, consolidated billing, currency conversion, and deleting a
+branch. Each would need its own decision.

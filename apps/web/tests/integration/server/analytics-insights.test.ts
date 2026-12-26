@@ -19,6 +19,8 @@ const branchRow = {
   version: 1,
 };
 
+const attentionRow = { overdueMaintenanceCount: 2, openReconciliationIncidentsCount: 1, dueLeadFollowUpsCount: 0 };
+
 function fakeDb() {
   const sql: string[] = [];
   const db = {
@@ -26,6 +28,7 @@ function fakeDb() {
       sql.push(text);
       if (text.includes("FROM forge.branches b")) return branchRow;
       if (text.includes("grossPaymentsMinor")) return { grossPaymentsMinor: 1000, refundsMinor: 100 };
+      if (text.includes("overdueMaintenanceCount")) return attentionRow;
       if (text.includes("FROM forge.expenses")) return { amount: 50 };
       return undefined;
     }),
@@ -94,6 +97,7 @@ describe("analytics service flag for /insights/summary (ADR 0009)", () => {
     const result = await summary(db);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(result.grossPaymentsMinor).toBe(1000);
+    expect(result.attention).toMatchObject(attentionRow);
     expect(sql.some((s) => s.includes("FROM forge.payments"))).toBe(true);
   });
 
@@ -128,8 +132,10 @@ describe("analytics service flag for /insights/summary (ADR 0009)", () => {
       source: "payments, refunds, expenses, attendance",
     });
     expect(result.limitations).toContain("2026-12-21T09:00:00+00:00");
-    // Only the branch lookup ran; no payments, refunds, expenses or attendance query.
-    expect(sql).toHaveLength(1);
+    // Only the branch lookup and the attention counts ran; no payments, refunds, expenses or attendance query.
+    expect(sql).toHaveLength(2);
+    expect(sql.join()).not.toMatch(/forge\.(payments|refunds|expenses|attendance)/);
+    expect(result.attention).toMatchObject(attentionRow);
   });
 
   it.each([

@@ -4,13 +4,14 @@ import React, { useMemo, useState } from "react";
 import {
   CommandCenterView,
   type ActivityFeedItem,
-  type AttentionItem,
   type CheckInPoint,
   type ScheduleItem,
   type WeeklyAttendanceDay,
 } from "../../components/command-center";
+import { holdsSeat } from "@/demo/demo-desk";
 import { useDemoStore } from "@/demo/demo-store";
-import { diffDaysIso, formatMoneyMinor, formatDate, formatTime } from "@/shared/lib/format";
+import { demoDeskCounts, demoRenewalsDue } from "@/shared/api/attention";
+import { formatMoneyMinor, formatDate, formatTime } from "@/shared/lib/format";
 import { formatRelativeMinutes, useHydratedNowMs, buildWeeklyAttendance } from "./shared";
 
 export function DemoOverviewView() {
@@ -26,11 +27,7 @@ export function DemoOverviewView() {
   const monthlyRevenueMinor =
     state.payments.reduce((s, p) => s + p.amountMinor, 0) - state.refunds.reduce((s, r) => s + r.amountMinor, 0);
 
-  const renewalsDue = state.memberships.filter((enr) => {
-    if (enr.status === "cancelled" || enr.status === "expired") return false;
-    const daysLeft = diffDaysIso(today, enr.endDate);
-    return daysLeft >= 0 && daysLeft <= 14;
-  });
+  const renewalsDue = demoRenewalsDue(state);
 
   const upcomingClasses = state.classes.filter((c) => c.status !== "cancelled");
 
@@ -50,30 +47,11 @@ export function DemoOverviewView() {
 
   const trainerById = new Map(state.trainers.map((t) => [t.id, t.name]));
 
-  const attentionItems: AttentionItem[] = [
-    {
-      id: "demo-inv",
-      severity: openInvoices.length > 0 ? "critical" : "success",
-      title: `${openInvoices.length} unpaid invoice${openInvoices.length === 1 ? "" : "s"}`,
-      detail: `${formatMoneyMinor(totalOutstandingMinor, state.branch.currency)} outstanding`,
-      actionLabel: "Review",
-      href: "/billing",
-    },
-    {
-      id: "demo-ren",
-      severity: renewalsDue.length > 0 ? "warning" : "success",
-      title: `${renewalsDue.length} membership${renewalsDue.length === 1 ? "" : "s"} expiring`,
-      detail: "Next 14 days",
-      actionLabel: "Renew",
-      href: "/renewals",
-    },
-  ];
-
   const todaySchedule: ScheduleItem[] = upcomingClasses.slice(0, 4).map((cls) => ({
     id: cls.id,
     timeLabel: formatTime(cls.startsAt, state.branch.timeZone),
     name: cls.name,
-    bookedCount: state.bookings.filter((b) => b.classId === cls.id && b.status === "booked").length,
+    bookedCount: state.bookings.filter((b) => b.classId === cls.id && holdsSeat(b)).length,
     capacity: cls.capacity,
     trainerName: cls.trainerId ? (trainerById.get(cls.trainerId) ?? null) : null,
   }));
@@ -122,45 +100,20 @@ export function DemoOverviewView() {
       dateLabel={today}
       currency={state.branch.currency}
       activeMembers={activeMembers}
-      activeMembersTrendLabel="Active"
-      activeMembersTrendPositive={true}
       activeMembersContext={`${state.members.length} total members in directory`}
       checkInsToday={checkInsToday}
-      attendanceTrendLabel="Today"
-      attendanceTrendPositive={checkInsToday > 0 ? true : null}
       attendanceContext={`Today, ${formatDate(today)}`}
       monthlyRevenueMinor={monthlyRevenueMinor}
-      revenueTrendLabel="Collected"
-      revenueTrendPositive={true}
-      revenueContext="Payments net of refunds"
+      revenueLabel="Net collections"
       outstandingMinor={totalOutstandingMinor}
-      outstandingTrendLabel={`${openInvoices.length} open`}
-      outstandingTrendPositive={openInvoices.length === 0 ? true : false}
-      outstandingContext="Pending member invoices"
       renewalsDueCount={renewalsDue.length}
       paymentIssuesCount={openInvoices.length}
       checkInSeries={checkInSeries}
-      attentionItems={attentionItems}
+      desk={demoDeskCounts(state, getInvoiceOutstandingMinor)}
+      deskAttention={[]}
       todaySchedule={todaySchedule}
       weeklyAttendance={weeklyAttendance}
       activityFeed={activityFeed}
-      forecastRenewalsCount={renewalsDue.length}
-      forecastProjectedMinor={renewalsDue.reduce((sum, enr) => sum + enr.priceMinor, 0)}
-      forecastProjectionTitle="Renewal value"
-      forecastProjectionSubtitle="Expiring plan total"
-      forecastChurnLabel={`${renewalsDue.length + openInvoices.length} to contact`}
-      insightsObservations={[
-        {
-          title: `${upcomingClasses[0]?.name ?? "Morning classes"} leading today's bookings`,
-          detail: "Track live fill rates and trainer coverage from Today's Schedule.",
-          tone: "positive",
-        },
-        {
-          title: `${openInvoices.length} open invoice${openInvoices.length === 1 ? "" : "s"} pending`,
-          detail: `${formatMoneyMinor(totalOutstandingMinor, state.branch.currency)} ready to collect in Billing.`,
-          tone: openInvoices.length > 0 ? "warning" : "positive",
-        },
-      ]}
       isFreshWorkspace={false}
       onboarding={{
         hasMember: state.members.length > 0,

@@ -66,7 +66,7 @@ export function DeskLayoutControls({
       {showPresets ? (
         <div>
           <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">One-click role presets</p>
-          <div className="grid gap-1.5 sm:grid-cols-2">
+          <div className="grid gap-1.5 @xl:grid-cols-2">
             {(Object.keys(ROLE_PRESETS) as RolePresetId[]).map((presetKey) => {
               const spec = ROLE_PRESETS[presetKey];
               return (
@@ -152,7 +152,7 @@ export function DeskLayoutControls({
 
       <div>
         <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Key metric cards (KPI strip)</p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-1.5 @xl:grid-cols-4">
           {ALL_DASHBOARD_KPIS.map((kpi) => {
             const visible = !prefs.dashboard.hiddenKpis.includes(kpi.id);
             return (
@@ -184,7 +184,7 @@ export function DeskLayoutControls({
 
       <div>
         <p className="mb-2 text-xs font-semibold text-[var(--color-text-primary)]">Quick Actions shortcuts</p>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-1.5 @xl:grid-cols-3">
           {roleAllowedQuickActions.map((act) => {
             const enabled = prefs.dashboard.quickActionHrefs.includes(act.href);
             return (

@@ -1,11 +1,12 @@
 // Portal API: the member and trainer portals, member self-service (export, deletion request), health-data consents,
 // fitness assessments and versioned workout plans.
 import type { components } from "@/generated/api-schema";
+import { toQueryString } from "@/shared/api/query";
+import type { PageRead } from "@/shared/api/use-screen-read";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
 type Schemas = components["schemas"];
-export type MemberPortal = Schemas["MemberPortalDto"];
-export type TrainerPortal = Schemas["TrainerPortalDto"];
+export type Portal = Schemas["PortalDto"];
 export type AssessmentList = Schemas["AssessmentListDto"];
 export type Consent = Schemas["ConsentDto"];
 export type WorkoutPlanList = Schemas["WorkoutPlanListDto"];
@@ -16,15 +17,16 @@ const planPath = (id: string) => `/api/v1/workout-plans/${encodeURIComponent(id)
 /** Download link for the signed-in member's own CSV export (a plain browser download). */
 export const PORTAL_EXPORT_URL = "/api/v1/portal/member/export";
 
-export async function getMemberPortal(apiFetch: ApiFetch): Promise<MemberPortal> {
-  const { data } = await apiFetch<MemberPortal>("/api/v1/portal/member");
+/** The signed-in person's portal: `member` is filled for a member, `trainer` for a trainer. */
+export async function getPortal(apiFetch: ApiFetch): Promise<Portal> {
+  const { data } = await apiFetch<Portal>("/api/v1/portal");
   return data;
 }
 
-export async function getTrainerPortal(apiFetch: ApiFetch): Promise<TrainerPortal> {
-  const { data } = await apiFetch<TrainerPortal>("/api/v1/portal/trainer");
-  return data;
-}
+/** What Workouts and Assessments open with: whose records these are, and the first member's. */
+export type PortalWorkspace = PageRead<"portal", Portal>;
+export const portalWorkspaceUrl = (include: "workouts" | "assessments", memberId: string | null) =>
+  `/api/v1/portal${toQueryString({ include, memberId })}`;
 
 export async function requestMyDeletion(apiFetch: ApiFetch, reason: string): Promise<void> {
   await apiFetch("/api/v1/portal/member/deletion-request", { method: "POST", body: { reason } });
@@ -41,11 +43,6 @@ export async function createAssessment(
   input: { measuresJson: string; notes: string | null; assessedOn: string | null },
 ): Promise<void> {
   await apiFetch(`${memberPath(memberId)}/assessments`, { method: "POST", body: input });
-}
-
-export async function listConsents(apiFetch: ApiFetch, memberId: string): Promise<Consent[]> {
-  const { data } = await apiFetch<Schemas["ConsentListDto"]>(`${memberPath(memberId)}/consents`);
-  return data.items;
 }
 
 export async function grantConsent(

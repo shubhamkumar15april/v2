@@ -41,9 +41,10 @@ test.describe("Offline behaviour", { tag: ["@server", "@pwa"] }, () => {
 
     await test.step("an offline navigation gets the static fallback, not member data", async () => {
       await app.page.goto(`/members/view?id=${profile.currentId()}`).catch(() => undefined);
-      const text = await app.page.locator("body").innerText();
-      expect(text).toContain("You are offline. This action needs a connection.");
-      expect(text).not.toContain(fullName);
+      // The page starts as online and shows the notice a moment later, so wait for it.
+      const body = app.page.locator("body");
+      await expect(body).toContainText("You are offline. This action needs a connection.", { useInnerText: true });
+      await expect(body).not.toContainText(fullName, { useInnerText: true });
       await context.setOffline(false);
     });
   });

@@ -1,4 +1,6 @@
 version: 2
+# Routine version updates are off (owner's choice, 2026-12-26): "open-pull-requests-limit: 0" in every block.
+# Packages are updated by hand. To turn updates back on, set the limits to 5; the rules below then apply again.
 # Major versions are skipped everywhere: they can break the app, so they are raised by hand, one at a time.
 # "update-types" filters version updates only, so Dependabot security updates still open pull requests.
 updates:
@@ -6,7 +8,7 @@ updates:
     directory: /apps/web
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     ignore:
       # Raise "@types/node" together with the Node 24 runtime (CLAUDE.md).
       - dependency-name: "*"
@@ -19,7 +21,7 @@ updates:
     directory: /tests/e2e
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     ignore:
       # Raise "@types/node" together with the Node 24 runtime (CLAUDE.md).
       - dependency-name: "*"
@@ -32,7 +34,7 @@ updates:
     directories: [/tests/security, /tests/performance]
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     ignore:
       # Raise "@types/node" together with the Node 24 runtime (CLAUDE.md).
       - dependency-name: "*"
@@ -45,7 +47,7 @@ updates:
     directory: /apps/api
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     ignore:
       # Stay on the .NET 10.0.x line (see CLAUDE.md) and on Apache-2.0 FluentAssertions 7.x.
       # dotnet-ef and Serilog.AspNetCore / Serilog.Settings.Configuration track the .NET major (11.x needs .NET 11).
@@ -59,6 +61,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     ignore:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
@@ -68,6 +71,7 @@ updates:
     directory: /infra/docker
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     ignore:
       # .NET 10, Node 24 LTS (CLAUDE.md) and Python 3.13 (apps/analytics) are pinned; move them deliberately.
       - dependency-name: "*"
@@ -80,6 +84,7 @@ updates:
     directory: /infra/docker
     schedule:
       interval: weekly
+    open-pull-requests-limit: 0
     ignore:
       # PostgreSQL stays on 17 until it is moved deliberately.
       - dependency-name: "*"

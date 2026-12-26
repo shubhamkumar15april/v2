@@ -23,7 +23,10 @@ export type Handler = (context: Context) => Promise<unknown>;
 export interface Route {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
-  access: "public" | "session" | readonly Role[];
+  /** "api-key" is for a program with a key and nobody else. */
+  access: "public" | "session" | "api-key" | readonly Role[];
+  /** Part of the public API, for keys with this scope (null: any key). Internal when left out. */
+  publicApi?: { scope: string | null };
   handler: Handler;
 }
 

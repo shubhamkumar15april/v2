@@ -1,10 +1,10 @@
 // Retention and privacy-export API for the privacy module: the only place its screens learn URLs and response shapes.
 // Types come from the generated contract (packages/api-contract/openapi.json), never hand-written.
 import type { components } from "@/generated/api-schema";
+import { toQueryString } from "@/shared/api/query";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
-export type RetentionCandidate = components["schemas"]["RetentionDueDto"];
-type RetentionDuePage = components["schemas"]["RetentionDuePageDto"];
+export type RetentionDuePage = components["schemas"]["RetentionDuePageDto"];
 type RetentionWipe = components["schemas"]["RetentionWipeDto"];
 export type PrivacyExport = components["schemas"]["PrivacyExportDto"];
 
@@ -15,9 +15,10 @@ export interface OwnerStepUp {
   recoveryCode?: string;
 }
 
-export async function listRetentionDue(apiFetch: ApiFetch): Promise<RetentionCandidate[]> {
-  const { data } = await apiFetch<RetentionDuePage>("/api/v1/retention/due");
-  return data.items;
+/** One page of members whose health records are due for erasure, by member code. */
+export async function listRetentionDue(apiFetch: ApiFetch, cursor: string | null): Promise<RetentionDuePage> {
+  const { data } = await apiFetch<RetentionDuePage>(`/api/v1/retention/due${toQueryString({ cursor })}`);
+  return data;
 }
 
 export async function confirmRetentionDelete(

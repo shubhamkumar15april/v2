@@ -1,12 +1,13 @@
 import { branch } from "./branches";
 import { owners } from "../domain/access";
-import { audit } from "../services/audit";
+import { audit, auditMany } from "../services/audit";
 import { created, identify, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
 import { hash, id, token } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { conflict, invalid, missing } from "../api/problem";
-import { json, string } from "../api/input";
+import { json, limit, queryKeys, string } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { csvDownload } from "../api/csv";
 import { throttle } from "./identity/credentials";
 import { verifyOwnerStepUp } from "./identity/mfa";
@@ -37,19 +38,22 @@ async function retain(context: Context) {
     `,
       [b.id, gymDay(b.timeZone), memberIds],
     );
-    for (const result of records) {
-      await insert(context.db, "privacy_action_tombstones", {
-        id: id("tmb"),
-        branch_id: b.id,
-        target_type: "member",
-        target_id: result.member_id,
-        action_type: "retention_wipe_assessments",
-        effective_at: new Date(),
-        reason_code: "retention_3y_policy",
-        created_by: a.userId,
-        created_at: new Date(),
-      });
-      await audit(context, "retention.assessments_deleted", "member", result.member_id, { wipedCount: result.count });
+    // One statement each for the tombstones and the audit rows, however many members were wiped (AR-05).
+    if (records.length > 0) {
+      const now = new Date();
+      await context.db.rows(
+        `INSERT INTO forge.privacy_action_tombstones
+           (id,branch_id,target_type,target_id,action_type,effective_at,reason_code,created_by,created_at)
+         SELECT t.id,$1,'member',t.member_id,'retention_wipe_assessments',$2,'retention_3y_policy',$3,$2
+         FROM unnest($4::text[],$5::text[]) AS t(id,member_id)`,
+        [b.id, now, a.userId, records.map(() => id("tmb")), records.map((r) => r.member_id)],
+      );
+      await auditMany(
+        context,
+        "retention.assessments_deleted",
+        "member",
+        records.map((r) => ({ entityId: r.member_id, metadata: { wipedCount: r.count } })),
+      );
     }
     return { wipedAssessmentCount: records.reduce((sum, result) => sum + result.count, 0) };
   });
@@ -61,15 +65,24 @@ export const privacyRoutes: Route[] = [
     path: "/retention/due",
     access: owners,
     async handler(context) {
+      queryKeys(context, ["cursor", "limit"]);
       const b = await branch(context);
-      const items = await context.db.rows(
+      const pageSize = limit(context, 100, 200);
+      const filter = JSON.stringify(["retention-due"]);
+      const after = decodeKeysetCursor<{ memberCode: string; memberId: string }>(context, filter);
+      const rows = await context.db.rows<{ memberCode: string; memberId: string }>(
         `
       SELECT member_id AS "memberId",member_code AS "memberCode",display_name AS "displayName",last_end AS "lastMembershipEndDate",
-        assessment_count AS "assessmentCount",legal_hold AS "hasLegalHold" FROM forge.retention_candidates($1,$2) ORDER BY member_code,member_id LIMIT 500
+        assessment_count AS "assessmentCount",legal_hold AS "hasLegalHold" FROM forge.retention_candidates($1,$2)
+      WHERE $3::text IS NULL OR (member_code,member_id) > ($3::text,$4::text)
+      ORDER BY member_code,member_id LIMIT $5
     `,
-        [b.id, gymDay(b.timeZone)],
+        [b.id, gymDay(b.timeZone), after?.memberCode ?? null, after?.memberId ?? null, pageSize + 1],
       );
-      return { items };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+        memberCode: row.memberCode,
+        memberId: row.memberId,
+      }));
     },
   },
   {
@@ -152,15 +165,25 @@ export const privacyRoutes: Route[] = [
     path: "/admin/reconciliation-incidents",
     access: owners,
     async handler(context) {
-      const items = await context.db.rows(
+      queryKeys(context, ["cursor", "limit"]);
+      const pageSize = limit(context, 100, 200);
+      const filter = JSON.stringify(["reconciliation-incidents"]);
+      const after = decodeKeysetCursor<{ detectedAt: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ detectedAt: Date; id: string }>(
         `
       SELECT id,detected_at AS "detectedAt",category,entity_type AS "entityType",entity_id AS "entityId",
         details::text AS "detailsJson",status,resolution_note AS "resolutionNote"
-      FROM forge.reconciliation_incidents WHERE branch_id=$1 ORDER BY detected_at DESC,id LIMIT 500
+      FROM forge.reconciliation_incidents WHERE branch_id=$1
+        AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',detected_at) < $2::timestamptz
+          OR (date_trunc('milliseconds',detected_at) = $2::timestamptz AND id > $3::text))
+      ORDER BY date_trunc('milliseconds',detected_at) DESC,id LIMIT $4
     `,
-        [identify(context).branchId],
+        [identify(context).branchId, after?.detectedAt ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+        detectedAt: row.detectedAt.toISOString(),
+        id: row.id,
+      }));
     },
   },
   {
@@ -168,7 +191,16 @@ export const privacyRoutes: Route[] = [
     path: "/admin/reconciliation-incidents/run",
     access: owners,
     async handler(context) {
-      return context.db.one('SELECT forge.reconcile_ledgers($1) AS "detectedCount"', [identify(context).branchId]);
+      const { branchId } = identify(context);
+      await throttle(context, "reconciliation-run", branchId, 10, "global");
+      return context.db.transaction(async () => {
+        const result = await context.db.one<{ detectedCount: number }>(
+          'SELECT forge.reconcile_ledgers($1) AS "detectedCount"',
+          [branchId],
+        );
+        await audit(context, "reconciliation.run", "branch", branchId, { detectedCount: result?.detectedCount ?? 0 });
+        return result;
+      });
     },
   },
   {

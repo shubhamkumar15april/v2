@@ -1,9 +1,11 @@
-import { suspendedMemberIds, suspendedProblem } from "../services/suspensions";
-import { branch } from "./branches";
+import { suspendedMemberIds, suspendedProblem, suspensionsReady } from "../services/suspensions";
+import { branch, type Branch } from "./branches";
 import { desk, management, owners } from "../domain/access";
 import { branchLocalToUtc, formatBranchLocalDateTime, gymDay, parseDeviceLocalPunchAt } from "../domain/dates";
 import { identify, type Context, type Route } from "../api/context";
-import { choice, day, integer, json, limit, optional, queryKeys, string } from "../api/input";
+import { choice, day, integer, json, jsonOrEmpty, limit, optional, queryKeys, string } from "../api/input";
+import { branchClosedProblem } from "../api/closed-branch";
+import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
 import { id } from "../platform/crypto";
 import {
@@ -20,12 +22,14 @@ import {
   maskApiKey,
   normalizeIdmsBaseUrl,
   type IdmsConnectionConfig,
+  type IdmsDeviceRecord,
 } from "../platform/biometric-idms";
 import { assertStrongConnectorSecret, redactUpstreamMessage } from "../platform/outbound-security";
 import { classifyBiometricPunch } from "../platform/biometric-punches";
 import { insert } from "../platform/postgres";
-import { audit } from "../services/audit";
+import { audit, type AuditActor } from "../services/audit";
 import { throttle } from "./identity/credentials";
+import { verifyOwnerStepUp } from "./identity/mfa";
 import { member, memberAccess } from "./members";
 import { reconcileMember } from "./memberships";
 
@@ -62,8 +66,10 @@ interface DeviceRow {
 
 const DATETIME_LOCAL_SPACE = /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}(:\d{2})?$/;
 
-async function loadActiveConnector(context: Context): Promise<{ row: ConnectorRow; config: IdmsConnectionConfig }> {
-  const { branchId } = identify(context);
+async function loadActiveConnector(
+  context: Context,
+  branchId = identify(context).branchId,
+): Promise<{ row: ConnectorRow; config: IdmsConnectionConfig }> {
   const row = await context.db.one<ConnectorRow>(
     `SELECT branch_id, provider, base_url, api_key_ciphertext, api_key_mask, allow_lan_http,
        enabled, last_tested_at, last_error, version, updated_at
@@ -137,6 +143,8 @@ async function upsertBiometricConnector(context: Context) {
   const rawApiKey = optional(input.apiKey, "apiKey", 300);
 
   const validatedApiKey = rawApiKey ? assertStrongConnectorSecret(rawApiKey, 12, "Biometric gateway API key") : null;
+  // This connector opens doors: pointing it at another gateway needs the same Owner re-check as the payment one.
+  await verifyOwnerStepUp(context, input, "biometric.connector.update");
 
   return context.db.transaction(async () => {
     const existing = await context.db.one<ConnectorRow>(
@@ -163,6 +171,10 @@ async function upsertBiometricConnector(context: Context) {
          api_key_mask = excluded.api_key_mask,
          allow_lan_http = excluded.allow_lan_http,
          enabled = excluded.enabled,
+         -- A new address or key has not been tested yet.
+         last_tested_at = CASE WHEN biometric_connectors.base_url = excluded.base_url
+           AND biometric_connectors.api_key_ciphertext = excluded.api_key_ciphertext
+           THEN biometric_connectors.last_tested_at END,
          last_error = NULL,
          version = biometric_connectors.version + 1,
          updated_by = excluded.updated_by,
@@ -181,23 +193,65 @@ async function upsertBiometricConnector(context: Context) {
   });
 }
 
+interface DeviceUpsert {
+  vendor: number | null;
+  serial: string;
+  name: string;
+  ip: string | null;
+  status: string;
+  users: number;
+  faces: number;
+  fingers: number;
+  connected: string | null;
+  log: string | null;
+}
+
+/** One gateway device as the upsert columns, or null when it has no serial. */
+function deviceUpsertRow(dev: IdmsDeviceRecord): DeviceUpsert | null {
+  const serial = typeof dev.SerialNumber === "string" ? dev.SerialNumber.trim().slice(0, 128) : "";
+  if (!serial) return null;
+  return {
+    vendor: typeof dev.DeviceID === "number" ? dev.DeviceID : null,
+    serial,
+    name: (typeof dev.DeviceName === "string" && dev.DeviceName.trim() ? dev.DeviceName.trim() : serial).slice(0, 200),
+    ip: typeof dev.DeviceIP === "string" ? dev.DeviceIP.slice(0, 64) : null,
+    status: typeof dev.Status === "string" ? dev.Status.slice(0, 32) : "Unknown",
+    users: Number.isFinite(dev.UserCount) ? dev.UserCount : 0,
+    faces: Number.isFinite(dev.FaceCount) ? dev.FaceCount : 0,
+    fingers: Number.isFinite(dev.FingerCount) ? dev.FingerCount : 0,
+    connected: typeof dev.LastConnected === "string" ? dev.LastConnected.slice(0, 64) : null,
+    log: typeof dev.LastLog === "string" ? dev.LastLog.slice(0, 64) : null,
+  };
+}
+
 async function syncDevices(context: Context) {
   const actor = identify(context);
+  await throttle(context, "bio-devices-sync", actor.branchId, 10, "global");
   const { config } = await loadActiveConnector(context);
   const serialFilter = optional(context.query.get("serial"), "serial", 128);
 
   try {
     const { message, devices } = await idmsGetDeviceList(config, serialFilter);
     const now = new Date();
+    // One statement for the whole gateway list (architecture review AR-04), as in .NET BiometricStore.UpsertDevicesAsync:
+    // a repeated serial keeps its last entry, because one INSERT … ON CONFLICT cannot update the same row twice.
+    const bySerial = new Map<string, DeviceUpsert>();
+    for (const dev of devices) {
+      const row = deviceUpsertRow(dev);
+      if (!row) continue;
+      bySerial.delete(row.serial);
+      bySerial.set(row.serial, row);
+    }
+    const rows = [...bySerial.values()];
     await context.db.transaction(async () => {
-      for (const dev of devices) {
-        const serial = typeof dev.SerialNumber === "string" ? dev.SerialNumber.trim().slice(0, 128) : "";
-        if (!serial) continue;
+      if (rows.length > 0) {
         await context.db.rows(
           `INSERT INTO forge.biometric_devices
              (id, branch_id, vendor_device_id, serial_number, device_name, device_ip, status,
               user_count, face_count, finger_count, last_connected_at, last_log_at, last_synced_at, version, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, $13)
+           SELECT k.id, $1, k.vendor, k.serial, k.name, k.ip, k.status, k.users, k.faces, k.fingers, k.connected, k.log, $13, 1, $13
+           FROM unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::int[], $9::int[], $10::int[], $11::text[], $12::text[])
+             AS k(id, vendor, serial, name, ip, status, users, faces, fingers, connected, log)
            ON CONFLICT (branch_id, serial_number) DO UPDATE SET
              vendor_device_id = excluded.vendor_device_id,
              device_name = excluded.device_name,
@@ -211,21 +265,18 @@ async function syncDevices(context: Context) {
              last_synced_at = excluded.last_synced_at,
              version = biometric_devices.version + 1`,
           [
-            id("bdev"),
             actor.branchId,
-            typeof dev.DeviceID === "number" ? dev.DeviceID : null,
-            serial,
-            (typeof dev.DeviceName === "string" && dev.DeviceName.trim() ? dev.DeviceName.trim() : serial).slice(
-              0,
-              200,
-            ),
-            typeof dev.DeviceIP === "string" ? dev.DeviceIP.slice(0, 64) : null,
-            typeof dev.Status === "string" ? dev.Status.slice(0, 32) : "Unknown",
-            Number.isFinite(dev.UserCount) ? dev.UserCount : 0,
-            Number.isFinite(dev.FaceCount) ? dev.FaceCount : 0,
-            Number.isFinite(dev.FingerCount) ? dev.FingerCount : 0,
-            typeof dev.LastConnected === "string" ? dev.LastConnected.slice(0, 64) : null,
-            typeof dev.LastLog === "string" ? dev.LastLog.slice(0, 64) : null,
+            rows.map(() => id("bdev")),
+            rows.map((r) => r.vendor),
+            rows.map((r) => r.serial),
+            rows.map((r) => r.name),
+            rows.map((r) => r.ip),
+            rows.map((r) => r.status),
+            rows.map((r) => r.users),
+            rows.map((r) => r.faces),
+            rows.map((r) => r.fingers),
+            rows.map((r) => r.connected),
+            rows.map((r) => r.log),
             now,
           ],
         );
@@ -347,6 +398,10 @@ interface MappingRow {
 
 async function computeMemberBiometricState(context: Context, branchId: string, timeZone: string, memberId: string) {
   const today = gymDay(timeZone);
+  const suspended = (await suspensionsReady(context))
+    ? `EXISTS (SELECT 1 FROM forge.member_suspensions sp
+         WHERE sp.branch_id = $1 AND sp.member_id = m.id AND sp.lifted_at IS NULL)`
+    : "false";
   const row = await context.db.one<{
     id: string;
     memberCode: string;
@@ -364,8 +419,7 @@ async function computeMemberBiometricState(context: Context, branchId: string, t
        m.last_name AS "lastName",
        m.status,
        forge.member_access_status($1, m.id, $3) AS "accessStatus",
-       EXISTS (SELECT 1 FROM forge.member_suspensions sp
-         WHERE sp.branch_id = $1 AND sp.member_id = m.id AND sp.lifted_at IS NULL) AS suspended,
+       ${suspended} AS suspended,
        ms.start_date::text AS "startDate",
        ms.end_date::text AS "endDate"
      FROM forge.members m
@@ -555,13 +609,23 @@ export async function deleteBiometricMappingsBestEffort(
   }
 }
 
+const mappingSyncStatuses = ["pending", "synced", "failed", "suspended", "revoked"] as const;
+
+/** Latest change first, one signed keyset page at a time. */
 async function listMemberMappings(context: Context) {
-  queryKeys(context, ["serial", "memberId"]);
+  queryKeys(context, ["serial", "memberId", "status", "q", "cursor", "limit"]);
   const b = await branch(context);
   const serial = optional(context.query.get("serial"), "serial", 128);
   const memberId = optional(context.query.get("memberId"), "memberId", 64);
+  const rawStatus = context.query.get("status");
+  const status = rawStatus ? choice(rawStatus, "status", mappingSyncStatuses) : null;
+  const q = ilikePattern(context.query.get("q"));
+  const pageSize = limit(context, 50);
+  const filter = JSON.stringify(["biometric-mappings", serial, memberId, status, q]);
+  const after = decodeKeysetCursor<{ updatedAt: string; id: string }>(context, filter);
   const today = gymDay(b.timeZone);
-  const items = await context.db.rows<MappingRow>(
+  // Sorted by milliseconds, the precision of the cursor: bulk updates give many rows the same microsecond timestamp.
+  const rows = await context.db.rows<MappingRow>(
     `SELECT mp.id,
        mp.member_id AS "memberId",
        m.member_code AS "memberCode",
@@ -585,10 +649,18 @@ async function listMemberMappings(context: Context) {
      WHERE mp.branch_id = $1
        AND ($3::text IS NULL OR mp.device_serial = $3)
        AND ($4::text IS NULL OR mp.member_id = $4)
-     ORDER BY mp.updated_at DESC, mp.id`,
-    [b.id, today, serial, memberId],
+       AND ($5::text IS NULL OR mp.sync_status = $5)
+       AND ($6::text IS NULL OR (m.first_name || ' ' || m.last_name || ' ' || m.member_code || ' ' || mp.external_user_id) ILIKE $6)
+       AND ($7::timestamptz IS NULL OR date_trunc('milliseconds', mp.updated_at) < $7::timestamptz
+         OR (date_trunc('milliseconds', mp.updated_at) = $7::timestamptz AND mp.id > $8::text))
+     ORDER BY date_trunc('milliseconds', mp.updated_at) DESC, mp.id
+     LIMIT $9`,
+    [b.id, today, serial, memberId, status, q, after?.updatedAt ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { items };
+  return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+    updatedAt: row.updatedAt.toISOString(),
+    id: row.id,
+  }));
 }
 
 async function enrollMemberMapping(context: Context) {
@@ -760,13 +832,15 @@ async function lookupDeviceUsers(context: Context) {
 }
 
 async function listPunches(context: Context) {
-  queryKeys(context, ["status", "serial", "limit"]);
+  queryKeys(context, ["status", "serial", "cursor", "limit"]);
   const b = await branch(context);
   const status = optional(context.query.get("status"), "status", 32);
   const serial = optional(context.query.get("serial"), "serial", 128);
   const pageSize = limit(context, 100);
+  const filter = JSON.stringify(["biometric-punches", status, serial]);
+  const after = decodeKeysetCursor<{ punchAt: string; createdAt: string; id: string }>(context, filter);
 
-  const items = await context.db.rows<{
+  const rows = await context.db.rows<{
     id: string;
     deviceSerial: string;
     deviceName: string | null;
@@ -808,18 +882,24 @@ async function listPunches(context: Context) {
      WHERE p.branch_id = $1
        AND ($2::text IS NULL OR $2 = 'all' OR ($2 = 'needs_review' AND p.ingest_status IN ('unmapped','clock_skew_review','rejected_policy','revoked_device')) OR p.ingest_status = $2)
        AND ($3::text IS NULL OR p.device_serial = $3)
-     ORDER BY p.punch_at DESC, p.created_at DESC, p.id DESC
-     LIMIT $4`,
-    [b.id, status, serial, pageSize],
+       AND ($4::timestamptz IS NULL
+         OR (date_trunc('milliseconds', p.punch_at), date_trunc('milliseconds', p.created_at), p.id) < ($4::timestamptz, $5::timestamptz, $6::text))
+     ORDER BY date_trunc('milliseconds', p.punch_at) DESC, date_trunc('milliseconds', p.created_at) DESC, p.id DESC
+     LIMIT $7`,
+    [b.id, status, serial, after?.punchAt ?? null, after?.createdAt ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { items };
+  return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+    punchAt: row.punchAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    id: row.id,
+  }));
 }
 
 async function ingestPunches(context: Context) {
   const actor = identify(context);
   const b = await branch(context);
   await throttle(context, "bio-punches-ingest", b.id, 10, "global");
-  const input = await json(context).catch(() => ({}) as Record<string, unknown>);
+  const input = await jsonOrEmpty(context);
   const today = gymDay(b.timeZone);
   const fromDate = input.fromDate ? day(input.fromDate, "fromDate") : today;
   const toDate = input.toDate ? day(input.toDate, "toDate") : today;
@@ -829,7 +909,36 @@ async function ingestPunches(context: Context) {
   const maxSkewMinutes = input.maxSkewMinutes == null ? 5 : integer(input.maxSkewMinutes, "maxSkewMinutes", 1, 1440);
 
   if (serial) await verifyBranchDevice(context, serial);
-  const { config } = await loadActiveConnector(context);
+  return fetchPunches(
+    context,
+    b,
+    { fromDate, toDate, serial, externalUserId, maxSkewMinutes },
+    { actor, recordedBy: actor.userId, auditEmpty: true },
+  );
+}
+
+interface PunchWindow {
+  fromDate: string;
+  toDate: string;
+  serial?: string | null;
+  externalUserId?: string | null;
+  maxSkewMinutes: number;
+}
+
+/** The gateway and the user behind a punch, separated by a character neither can hold. */
+const punchKey = (...parts: string[]) => parts.join("\u0000");
+
+/**
+ * Fetches and stores one branch's punches: the desk's button and the scheduled job (scheduled-jobs.ts) share it.
+ * `auditEmpty: false` writes no audit row when nothing was new.
+ */
+export async function fetchPunches(
+  context: Context,
+  b: Pick<Branch, "id" | "timeZone">,
+  { fromDate, toDate, serial, externalUserId, maxSkewMinutes }: PunchWindow,
+  { actor, recordedBy, auditEmpty }: { actor: AuditActor; recordedBy: string; auditEmpty: boolean },
+) {
+  const { config } = await loadActiveConnector(context, b.id);
   const res = await idmsGetPunchData(config, {
     fromDate,
     toDate,
@@ -839,6 +948,46 @@ async function ingestPunches(context: Context) {
 
   const serverNow = new Date();
   const sortedPunches = [...res.punches].sort((left, right) => left.PunchTime.localeCompare(right.PunchTime));
+  const usable = sortedPunches
+    .map((raw) => ({
+      raw,
+      devSerial: String(raw.DeviceID ?? "")
+        .trim()
+        .slice(0, 128),
+      extUser: String(raw.UserID ?? "")
+        .trim()
+        .slice(0, 128),
+      rawTime: String(raw.PunchTime ?? "")
+        .trim()
+        .slice(0, 64),
+    }))
+    .filter((p) => p.devSerial && p.extUser && p.rawTime);
+
+  // The gateway returns whole days, so a repeated fetch is mostly punches already stored: one indexed read drops them,
+  // instead of a few statements for each. The unique index below still decides when two runs overlap.
+  const stored = new Set(
+    usable.length
+      ? (
+          await context.db.rows<{ s: string; u: string; t: string }>(
+            `SELECT e.device_serial AS s, e.external_user_id AS u, e.punch_time_raw AS t
+             FROM unnest($2::text[], $3::text[], $4::text[]) AS k(s, u, t)
+             JOIN forge.biometric_punch_events e
+               ON e.branch_id=$1 AND e.device_serial=k.s AND e.external_user_id=k.u AND e.punch_time_raw=k.t`,
+            [b.id, usable.map((p) => p.devSerial), usable.map((p) => p.extUser), usable.map((p) => p.rawTime)],
+          )
+        ).map((row) => punchKey(row.s, row.u, row.t))
+      : [],
+  );
+  const punches = usable.filter((p) => !stored.has(punchKey(p.devSerial, p.extUser, p.rawTime)));
+  const counts = {
+    fetched: sortedPunches.length,
+    inserted: 0,
+    replayedSkipped: usable.length - punches.length,
+    admitted: 0,
+    needsReview: 0,
+    cooldownDuplicates: 0,
+  };
+  if (punches.length === 0 && !auditEmpty) return { message: res.message, fromDate, toDate, ...counts };
 
   const summary = await context.db.transaction(async () => {
     // One ingest per branch at a time, so two runs cannot both admit a member inside the duplicate window.
@@ -855,32 +1004,8 @@ async function ingestPunches(context: Context) {
     );
     const revokedSet = new Set(deviceRows.filter((d) => Boolean(d.revoked_at)).map((d) => d.serial_number));
 
-    const counts = {
-      fetched: sortedPunches.length,
-      inserted: 0,
-      replayedSkipped: 0,
-      admitted: 0,
-      needsReview: 0,
-      cooldownDuplicates: 0,
-    };
-
-    const punches = sortedPunches
-      .map((raw) => ({
-        raw,
-        devSerial: String(raw.DeviceID ?? "")
-          .trim()
-          .slice(0, 128),
-        extUser: String(raw.UserID ?? "")
-          .trim()
-          .slice(0, 128),
-        rawTime: String(raw.PunchTime ?? "")
-          .trim()
-          .slice(0, 64),
-      }))
-      .filter((p) => p.devSerial && p.extUser && p.rawTime);
-
     // One query for every (device, user) pair in the batch instead of one per punch.
-    const mappingKey = (serial: string, user: string) => `${serial}\u0000${user}`;
+    const mappingKey = (serial: string, user: string) => punchKey(serial, user);
     const pairs = [...new Map(punches.map((p) => [mappingKey(p.devSerial, p.extUser), p])).values()];
     const mappingRows = pairs.length
       ? await context.db.rows<{ deviceSerial: string; externalUserId: string; memberId: string; memberStatus: string }>(
@@ -929,7 +1054,7 @@ async function ingestPunches(context: Context) {
         const accessKey = `${mapped.memberId}|${punchDay}`;
         let cachedAccess = accessByMemberDay.get(accessKey);
         if (cachedAccess === undefined) {
-          cachedAccess = await memberAccess(context, mapped.memberId, punchDay);
+          cachedAccess = await memberAccess(context, mapped.memberId, punchDay, b.id);
           accessByMemberDay.set(accessKey, cachedAccess);
         }
         accessStatus = suspended.has(mapped.memberId) ? "suspended" : cachedAccess;
@@ -994,7 +1119,7 @@ async function ingestPunches(context: Context) {
           checked_in_at: decision.punchAt,
           source: "biometric",
           override_reason: null,
-          recorded_by: actor.userId,
+          recorded_by: recordedBy,
           created_at: new Date(),
         });
         await context.db.rows("UPDATE forge.biometric_punch_events SET attendance_id=$2 WHERE id=$1", [
@@ -1009,7 +1134,7 @@ async function ingestPunches(context: Context) {
       }
     }
 
-    await audit(context, "biometric.punches_ingested", "branch", b.id, counts);
+    await audit(context, "biometric.punches_ingested", "branch", b.id, counts, actor);
     return counts;
   });
 
@@ -1022,6 +1147,7 @@ async function resolvePunch(context: Context) {
   const punchId = string(context.params.id, "id", 64);
   const input = await json(context);
   const action = choice(input.action, "action", ["assign_and_admit", "admit_override", "dismiss"]);
+  if (action !== "dismiss" && actor.branchClosed) throw branchClosedProblem();
   const overrideReason = optional(input.reason, "reason", 300);
   const targetMemberId = optional(input.memberId, "memberId", 64);
 

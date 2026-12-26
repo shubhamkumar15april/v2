@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const scenario = process.argv[2];
-const scenarios = ["smoke", "load", "stress", "spike", "soak"];
+const scenarios = ["smoke", "load", "stress", "spike", "soak", "mixed"];
 if (!scenarios.includes(scenario)) {
   console.error(`usage: node scripts/run-k6.mjs ${scenarios.join("|")} [extra k6 args]`);
   process.exit(2);

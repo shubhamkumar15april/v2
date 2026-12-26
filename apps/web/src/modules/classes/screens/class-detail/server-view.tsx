@@ -4,19 +4,24 @@ import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { useApiRead } from "@/shared/api/use-api-read";
+import { listTrainers } from "@/modules/catalog";
 import { MemberCombobox } from "@/modules/members";
 import { type ClassDeliveryMode } from "../../lib/class-delivery";
+import { BookedCard, isSeat } from "./booked-card";
 import { ClassDeliveryCard } from "./shared";
 import {
   bookClass,
   cancelBooking,
   cancelClass,
   getClass,
-  listClassBookings,
+  markAttendance,
   updateClass,
+  type AttendanceMark,
   type Booking,
   type GymClass,
 } from "../../api/classes";
@@ -38,13 +43,21 @@ export function ServerClassDetailView({ id }: { id: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const editMode = useEditMode();
+
+  // Only for changing the class, so the page still opens with one request.
+  const trainers = useApiRead(
+    editMode.on && isDesk ? "class/trainers" : null,
+    (api) => listTrainers(api),
+    "Could not load trainers.",
+  );
 
   const refresh = useCallback(async () => {
     try {
-      const [c, b] = await Promise.all([getClass(apiFetch, id), listClassBookings(apiFetch, id)]);
+      const c = await getClass(apiFetch, id);
       setCls(c.item);
       setEtag(c.etag);
-      setBookings(b);
+      setBookings(c.item.bookings);
     } catch {
       // ignore
     }
@@ -53,12 +66,12 @@ export function ServerClassDetailView({ id }: { id: string }) {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    Promise.all([getClass(apiFetch, id), listClassBookings(apiFetch, id)])
-      .then(([c, b]) => {
+    getClass(apiFetch, id)
+      .then((c) => {
         if (!active) return;
         setCls(c.item);
         setEtag(c.etag);
-        setBookings(b);
+        setBookings(c.item.bookings);
         setLoadError(null);
       })
       .catch((err) => {
@@ -73,7 +86,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
 
   if (!cls) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Class details" backHref="/classes" />
         {loadError ? (
           <p
@@ -91,7 +104,9 @@ export function ServerClassDetailView({ id }: { id: string }) {
     );
   }
 
-  const booked = bookings.filter((b) => b.status === "booked");
+  const booked = bookings.flatMap((b) =>
+    isSeat(b.status) ? [{ id: b.id, name: bookingMember(b), status: b.status }] : [],
+  );
   const waitlisted = bookings
     .filter((b) => b.status === "waitlisted")
     .sort((a, b) => (a.waitlistSeq ?? 0) - (b.waitlistSeq ?? 0));
@@ -124,10 +139,20 @@ export function ServerClassDetailView({ id }: { id: string }) {
     }
   };
 
+  const handleMark = async (marks: AttendanceMark[]) => {
+    setFeedback(null);
+    try {
+      await markAttendance(apiFetch, cls.id, etag ?? cls.version, marks);
+      await refresh();
+    } catch (err) {
+      setFeedback(err instanceof ApiProblemError ? err.message : "Attendance was not saved.");
+    }
+  };
+
   const handleCancelClass = async () => {
     setCancelConfirmOpen(false);
     try {
-      await cancelClass(apiFetch, cls.id);
+      await cancelClass(apiFetch, cls.id, etag ?? cls.version);
       setFeedback("Class and all linked bookings cancelled.");
       await refresh();
     } catch (err) {
@@ -139,15 +164,16 @@ export function ServerClassDetailView({ id }: { id: string }) {
     deliveryMode: ClassDeliveryMode;
     meetingUrl: string | null;
     location: string | null;
+    trainerId?: string;
   }): Promise<string | null> => {
     setFeedback(null);
     try {
       await updateClass(apiFetch, cls.id, etag ?? cls.version, next);
-      setFeedback("Class format and meeting link updated.");
+      setFeedback("Class updated.");
       await refresh();
       return null;
     } catch (err) {
-      return err instanceof ApiProblemError ? err.message : "Failed to update class format.";
+      return err instanceof ApiProblemError ? err.message : "Failed to update the class.";
     }
   };
 
@@ -157,15 +183,17 @@ export function ServerClassDetailView({ id }: { id: string }) {
         title={cls.name}
         subtitle={`${formatDateTime(cls.startsAt)} · Capacity ${booked.length}/${cls.capacity}`}
         backHref="/classes"
-
+        status={
+          <StatusBadge
+            tone={cls.status === "cancelled" ? "danger" : "scheduled"}
+            label={cls.status === "cancelled" ? "Cancelled" : "Scheduled"}
+          />
+        }
         actions={
-          <div className="flex items-center gap-2">
-            <StatusBadge
-              tone={cls.status === "cancelled" ? "danger" : "scheduled"}
-              label={cls.status === "cancelled" ? "Cancelled" : "Scheduled"}
-            />
-            {isDesk && cls.status === "scheduled" ? (
-              <Button type="button" variant="danger" onClick={() => setCancelConfirmOpen(true)}>
+          <div className="flex flex-wrap items-center gap-2">
+            {isDesk && cls.status === "scheduled" ? <EditModeSwitch mode={editMode} /> : null}
+            {isDesk && cls.status === "scheduled" && editMode.on ? (
+              <Button type="button" variant="dangerOutline" onClick={() => setCancelConfirmOpen(true)}>
                 Cancel class
               </Button>
             ) : null}
@@ -183,9 +211,17 @@ export function ServerClassDetailView({ id }: { id: string }) {
       ) : null}
 
       <ClassDeliveryCard
+        key={editMode.on ? "edit" : "read"}
+        mode={editMode}
         deliveryMode={cls.deliveryMode ?? "in_person"}
         meetingUrl={cls.meetingUrl ?? null}
         location={cls.location ?? null}
+        trainer={{
+          id: cls.trainerId ?? null,
+          name: trainers.data?.find((t) => t.id === cls.trainerId)?.name,
+          options: trainers.data,
+          error: trainers.error,
+        }}
         scheduled={isDesk && cls.status === "scheduled"}
         onSave={isDesk ? handleUpdateDelivery : undefined}
       />
@@ -209,29 +245,20 @@ export function ServerClassDetailView({ id }: { id: string }) {
         </Card>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card>
-          <CardTitle>Booked ({booked.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-sm">
-            {booked.map((b) => (
-              <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
-                <span>{bookingMember(b)}</span>
-                {isDesk ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleCancelBooking(b.id)}
-                    className="text-xs font-medium text-[var(--color-danger-text)] hover:underline"
-                  >
-                    Cancel
-                  </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Card>
+      <div className="grid gap-6 @3xl:grid-cols-3">
+        <BookedCard
+          seats={booked}
+          startsAt={cls.startsAt}
+          canEdit={isDesk && cls.status === "scheduled"}
+          onCancel={handleCancelBooking}
+          onMark={handleMark}
+        />
 
         <Card>
-          <CardTitle>FIFO Waitlist ({waitlisted.length})</CardTitle>
+          <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
+          {waitlisted.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+          ) : null}
           <ul className="mt-3 space-y-2 text-sm">
             {waitlisted.map((b) => (
               <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
@@ -245,7 +272,10 @@ export function ServerClassDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Skipped log ({skipped.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-xs">
+          {skipped.length === 0 ? (
+            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody was skipped.</p>
+          ) : null}
+          <ul className="mt-3 space-y-2 text-sm">
             {skipped.map((b) => (
               <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
                 <strong>{bookingMember(b)}</strong>: {b.skipReason}

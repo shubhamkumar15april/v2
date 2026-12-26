@@ -161,20 +161,67 @@ public sealed class PipelineParityTests(ApiDatabase database) : IAsyncLifetime
         await ProblemAsync(await _client.SendAsync(request), 403, "password-change-required", "You must change your temporary password before using Forge.");
     }
 
+    [Fact]
+    public async Task Write_for_a_branch_that_is_no_longer_active_is_refused()
+    {
+        var (token, _, _) = await database.CreateSessionAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/probe/desk").WithSessionAndCsrf(token).Json("""{"name":"Ada"}""");
+        request.Headers.Add("X-Forge-Branch", "br_other_tab");
+        await ProblemAsync(await _client.SendAsync(request), 409, "branch-changed", "Your active branch was changed in another tab. Reload this page before saving.");
+    }
+
+    [Fact]
+    public async Task Write_for_the_active_branch_or_without_the_header_runs()
+    {
+        var (token, _, branchId) = await database.CreateSessionAsync();
+        foreach (var header in new[] { branchId, null, " " })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/probe/desk").WithSessionAndCsrf(token).Json("""{"name":"Ada"}""");
+            if (header is not null)
+            {
+                request.Headers.Add("X-Forge-Branch", header);
+            }
+
+            (await _client.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        using var read = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe/session").WithSession(token);
+        read.Headers.Add("X-Forge-Branch", branchId);
+        (await _client.SendAsync(read)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Read_for_a_branch_that_is_no_longer_active_is_refused()
+    {
+        var (token, _, _) = await database.CreateSessionAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/probe/session").WithSession(token);
+        request.Headers.Add("X-Forge-Branch", "br_other_tab");
+        await ProblemAsync(await _client.SendAsync(request), 409, "branch-changed", "Your active branch has changed. Reload this page.");
+    }
+
     [Theory]
     [InlineData("{not json", "text/plain", 415, "unsupported-media-type", "Request Content-Type must be application/json.")]
+    [InlineData("""{"name":"ok"}""", "text/plain; charset=application/json", 415, "unsupported-media-type", "Request Content-Type must be application/json.")]
+    [InlineData("""{"name":"ok"}""", null, 415, "unsupported-media-type", "Request Content-Type must be application/json.")]
+    [InlineData("", null, 422, "validation-error", "A JSON body is required.")]
+    [InlineData("""{"name":"ok"}""", "application/json; charset=utf-8", 200, null, null)]
     [InlineData("{not json", "application/json", 400, "validation-error", "Malformed JSON body.")]
     [InlineData("""{"__proto__":{"x":1},"name":"a"}""", "application/json", 400, "validation-error", "Malformed JSON body.")]
     [InlineData("[1,2]", "application/json", 422, "validation-error", "Expected a JSON object.")]
     [InlineData("   ", "application/json", 422, "validation-error", "A JSON body is required.")]
     [InlineData("""{"name":"   "}""", "application/json", 422, "validation-error", "name is required and must be at most 200 characters.")]
     [InlineData("""{"name":"ok","unexpected":true}""", "application/json", 200, null, null)]
-    public async Task Json_input_rules_match_input_ts(string body, string contentType, int status, string? code, string? detail)
+    public async Task Json_input_rules_match_input_ts(string body, string? contentType, int status, string? code, string? detail)
     {
         var (token, _, _) = await database.CreateSessionAsync();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/probe/desk").WithSessionAndCsrf(token);
         request.Content = new StringContent(body);
-        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+        request.Content.Headers.ContentType = null;
+        if (contentType is not null)
+        {
+            request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+        }
+
         var response = await _client.SendAsync(request);
         if (code is null)
         {

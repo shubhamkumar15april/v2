@@ -31,15 +31,15 @@ internal static class Ledgers
         return rows.Count == unique.Count ? rows : throw Problem.Missing("Invoice not found.");
     }
 
-    /// <summary><c>amountRows()</c>: up to 100 <c>{invoiceId, amountMinor ≥ 1}</c> rows; required means at least one.</summary>
-    public static List<AllocationRequest> AmountRows(JsonElement? raw, bool required)
+    /// <summary><c>amountRows()</c>: up to 100 <c>{invoiceId, amountMinor ≥ 1}</c> rows; omitted means none.</summary>
+    public static List<AllocationRequest> AmountRows(JsonElement? raw)
     {
-        if (Input.IsNullish(raw) && !required)
+        if (Input.IsNullish(raw))
         {
             return [];
         }
 
-        if (raw is not { ValueKind: JsonValueKind.Array } array || array.GetArrayLength() > 100 || (required && array.GetArrayLength() == 0))
+        if (raw is not { ValueKind: JsonValueKind.Array } array || array.GetArrayLength() > 100)
         {
             throw Problem.Invalid("At least one positive allocation is required.");
         }
@@ -55,11 +55,10 @@ internal static class Ledgers
 
     /// <summary>
     /// <c>checkAllocation()</c>: every request targets a payable invoice of the payment's member and currency, stays within
-    /// the payment's available credit and the invoice's outstanding balance. Initial (recording) failures are 422; later
-    /// allocations are 409 with a code. Returns the credit left.
+    /// the payment and the invoice's outstanding balance. Returns the credit left.
     /// </summary>
     public static long CheckAllocation(
-        IReadOnlyList<LockedInvoice> invoices, IReadOnlyList<AllocationRequest> requests, string memberId, string currency, long available, bool initial)
+        IReadOnlyList<LockedInvoice> invoices, IReadOnlyList<AllocationRequest> requests, string memberId, string currency, long available)
     {
         var byId = invoices.ToDictionary(i => i.Id, StringComparer.Ordinal);
         var totals = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -75,16 +74,12 @@ internal static class Ledgers
             remaining -= request.AmountMinor;
             if (remaining < 0)
             {
-                throw initial
-                    ? Problem.Invalid("Allocation exceeds remaining payment.")
-                    : Problem.Conflict("Requested allocation exceeds unallocated payment credit.", "insufficient-unallocated");
+                throw Problem.Invalid("Allocation exceeds remaining payment.");
             }
 
             if (batched > invoice.TotalMinor - invoice.AllocatedMinor)
             {
-                throw initial
-                    ? Problem.Invalid("Allocation exceeds invoice outstanding balance.")
-                    : Problem.Conflict("Allocation exceeds invoice outstanding balance.", "over-allocation");
+                throw Problem.Invalid("Allocation exceeds invoice outstanding balance.");
             }
 
             totals[invoice.Id] = batched;
@@ -100,7 +95,7 @@ internal static class Ledgers
 
 /// <summary>
 /// Payment operations of billing.ts: keyset list, detail, record (auto-allocating oldest-due invoices first unless
-/// allocations are given), allocate credit, and refunds that may deallocate. Every write needs an <c>Idempotency-Key</c>.
+/// allocations are given), and refunds that may deallocate. Every write needs an <c>Idempotency-Key</c>.
 /// </summary>
 public sealed partial class Payments(
     ICurrentSession currentSession,
@@ -111,6 +106,8 @@ public sealed partial class Payments(
     IIdempotencyService idempotency,
     IAuditWriter audit,
     IOwnerStepUp stepUp,
+    IOnlinePaymentCloser onlinePayments,
+    ProviderRefunds providerRefunds,
     IClock clock)
 {
     private static readonly string[] Methods = ["cash", "card_manual", "bank_transfer", "upi_manual", "other"];
@@ -141,9 +138,10 @@ public sealed partial class Payments(
         var p = await store.PaymentAsync(actor.BranchId, paymentId, cancellationToken).ConfigureAwait(false) ?? throw Problem.Missing("Payment not found.");
         var allocations = await store.PaymentAllocationsAsync(p.Id, cancellationToken).ConfigureAwait(false);
         var refunds = await store.PaymentRefundsAsync(p.Id, cancellationToken).ConfigureAwait(false);
+        var (requests, canRefundOnline) = await providerRefunds.OfPaymentAsync(actor.BranchId, p, cancellationToken).ConfigureAwait(false);
         return new PaymentDetail(
             p.Id, p.MemberId, p.MemberCode, p.MemberName, p.AmountMinor, p.NetAllocatedMinor, p.RefundedMinor, p.UnallocatedMinor, p.Currency, p.Method,
-            p.ReceivedAt, p.ExternalReference, allocations, refunds, PaymentDisclaimer.Text);
+            p.ReceivedAt, p.ExternalReference, allocations, refunds, PaymentDisclaimer.For(p.Method), requests, canRefundOnline);
     }
 
     /// <summary><c>POST /payments</c>.</summary>
@@ -167,7 +165,7 @@ public sealed partial class Payments(
             ? JsTimestamp.Parse(Input.Instant(Input.Get(input, "receivedAt"), "receivedAt"))
             : clock.GetCurrentInstant();
         var externalReference = Input.Optional(Input.Get(input, "externalReference"), "externalReference", 128);
-        var explicitRows = Ledgers.AmountRows(Input.Get(input, "allocations"), required: false);
+        var explicitRows = Ledgers.AmountRows(Input.Get(input, "allocations"));
         if (receivedAt > clock.GetCurrentInstant() + FutureReceiptTolerance)
         {
             throw Problem.Invalid("receivedAt cannot be in the future.");
@@ -178,7 +176,8 @@ public sealed partial class Payments(
             throw Problem.Invalid("Payment currency must match the branch currency.");
         }
 
-        return await idempotency.ExecuteAsync(
+        IReadOnlyCollection<string> paidInvoiceIds = [];
+        var response = await idempotency.ExecuteAsync(
                 idempotencyKey,
                 "POST",
                 path,
@@ -200,7 +199,7 @@ public sealed partial class Payments(
                     var requests = new List<AllocationRequest>(explicitRows);
                     if (explicitRows.Count > 0)
                     {
-                        remaining = Ledgers.CheckAllocation(invoices, explicitRows, memberId, currency, remaining, initial: true);
+                        remaining = Ledgers.CheckAllocation(invoices, explicitRows, memberId, currency, remaining);
                     }
                     else
                     {
@@ -234,41 +233,18 @@ public sealed partial class Payments(
                             cancellationToken: ct)
                         .ConfigureAwait(false);
                     var payment = new RecordedPayment(paymentId, memberId, amountMinor, amountMinor - remaining, remaining, currency, method);
+                    paidInvoiceIds = [.. allocations.Select(a => a.InvoiceId)];
                     return new IdempotentResponse(201, new PaymentRecorded(payment, allocations), $"/payments/{paymentId}");
                 },
                 cancellationToken)
             .ConfigureAwait(false);
-    }
-
-    /// <summary><c>POST /payments/{id}/allocate</c>: spends unallocated credit on invoices.</summary>
-    public async Task<IdempotentResponse> AllocateAsync(string paymentId, JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
-    {
-        var actor = currentSession.Require();
-        Input.RequireObject(input);
-        var requests = Ledgers.AmountRows(Input.Get(input, "allocations"), required: true);
-        return await idempotency.ExecuteAsync(
-                idempotencyKey,
-                "POST",
-                path,
-                input,
-                async ct =>
-                {
-                    var payment = await LockPaymentAsync(actor.BranchId, paymentId, ct).ConfigureAwait(false);
-                    var invoices = await Ledgers.LockInvoicesAsync(store, actor.BranchId, requests.Select(r => r.InvoiceId), ct).ConfigureAwait(false);
-                    var ledger = await store.LedgerAsync(payment.Id, ct).ConfigureAwait(false);
-                    var available = payment.AmountMinor - ledger.Allocated - ledger.Refunded;
-                    var remaining = Ledgers.CheckAllocation(invoices, requests, payment.MemberId, payment.Currency, available, initial: false);
-                    await store.InsertAllocationsAsync(actor.BranchId, payment.Id, Ledgers.Rows(requests, refund: false), null, null, actor.UserId, ct)
-                        .ConfigureAwait(false);
-                    return new IdempotentResponse(200, new PaymentAllocated(payment.Id, remaining));
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
+        await onlinePayments.StopSettledAsync(paidInvoiceIds, cancellationToken).ConfigureAwait(false);
+        return response;
     }
 
     /// <summary>
     /// <c>POST /payments/{id}/refunds</c> (owners): refunds up to the unrefunded amount; any part beyond unallocated
-    /// credit must be deallocated from invoices in the same request.
+    /// credit must be deallocated from invoices in the same request. <c>throughProvider</c> has Razorpay send the money back.
     /// </summary>
     public async Task<IdempotentResponse> RefundAsync(string paymentId, JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
     {
@@ -276,65 +252,40 @@ public sealed partial class Payments(
         Input.RequireObject(input);
         var amountMinor = Input.WholeNumber(Input.Get(input, "amountMinor"), "amountMinor", 1);
         var reason = Input.RequiredString(Input.Get(input, "reason"), "reason", 300);
-        var deallocations = Ledgers.AmountRows(Input.Get(input, "deallocations"), required: false);
+        var deallocations = Ledgers.AmountRows(Input.Get(input, "deallocations"));
 
         // Money leaves the business: the Owner re-authenticates (password, plus MFA when enrolled).
         await stepUp.VerifyAsync(input, "payment.refund", cancellationToken).ConfigureAwait(false);
+        var payload = OwnerStepUpFields.Without(input);
+        var refund = new RefundInput(amountMinor, reason, deallocations);
+        if (Input.Get(input, "throughProvider") is { ValueKind: JsonValueKind.True })
+        {
+            return await providerRefunds.RequestAsync(
+                new AuditActor(actor.UserId, actor.Role, actor.BranchId), paymentId, refund, idempotencyKey, path, payload, cancellationToken).ConfigureAwait(false);
+        }
+
         return await idempotency.ExecuteAsync(
                 idempotencyKey,
                 "POST",
                 path,
-                OwnerStepUpFields.Without(input),
+                payload,
                 async ct =>
                 {
-                    var payment = await LockPaymentAsync(actor.BranchId, paymentId, ct).ConfigureAwait(false);
-                    await Ledgers.LockInvoicesAsync(store, actor.BranchId, deallocations.Select(d => d.InvoiceId), ct).ConfigureAwait(false);
-                    var ledger = await store.LedgerAsync(payment.Id, ct).ConfigureAwait(false);
-                    var original = payment.AmountMinor;
-                    if (amountMinor > original - ledger.Refunded)
-                    {
-                        throw Problem.Conflict("Refund exceeds remaining refundable amount.", "refund-exceeds-payment");
-                    }
-
-                    var credit = original - ledger.Allocated - ledger.Refunded;
-                    var required = amountMinor > credit ? amountMinor - credit : 0;
-                    var deallocated = deallocations.Sum(d => d.AmountMinor);
-                    if (required != deallocated)
-                    {
-                        throw Problem.Invalid("Deallocation sum must equal the portion of the refund exceeding unallocated credit.");
-                    }
-
-                    var byInvoice = new Dictionary<string, long>(ledger.AllocationByInvoice, StringComparer.Ordinal);
-                    foreach (var item in deallocations)
-                    {
-                        var balance = byInvoice.GetValueOrDefault(item.InvoiceId) - item.AmountMinor;
-                        if (balance < 0)
-                        {
-                            throw Problem.Invalid("Deallocation exceeds the net amount allocated to an invoice from this payment.");
-                        }
-
-                        byInvoice[item.InvoiceId] = balance;
-                    }
-
-                    var refund = new RefundRecord(ForgeId.New("ref"), payment.Id, amountMinor, reason);
-                    await store.InsertRefundAsync(actor.BranchId, refund, actor.UserId, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
-                    var negative = Ledgers.Rows(deallocations, refund: true);
-                    await store.InsertAllocationsAsync(actor.BranchId, payment.Id, negative, refund.Id, reason, actor.UserId, ct).ConfigureAwait(false);
+                    var payment = await RefundLedger.LockPaymentAsync(store, actor.BranchId, paymentId, ct).ConfigureAwait(false);
+                    await providerRefunds.RefuseWhilePendingAsync(payment.Id, ct).ConfigureAwait(false);
+                    var left = await RefundLedger.CheckAsync(store, actor.BranchId, payment, refund, ct).ConfigureAwait(false);
+                    var (recorded, negative) = await RefundLedger.WriteAsync(
+                        store, actor.BranchId, actor.UserId, payment, refund, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                     await audit.WriteAsync(
-                            "payment.refunded", "refund", refund.Id, new Dictionary<string, object?> { ["paymentId"] = payment.Id, ["amountMinor"] = amountMinor },
+                            "payment.refunded", "refund", recorded.Id, new Dictionary<string, object?> { ["paymentId"] = payment.Id, ["amountMinor"] = amountMinor },
                             cancellationToken: ct)
                         .ConfigureAwait(false);
                     return new IdempotentResponse(
-                        201,
-                        new PaymentRefunded(refund, negative, original - ledger.Refunded - amountMinor, credit + deallocated - amountMinor),
-                        $"/payments/{payment.Id}");
+                        201, new PaymentRefunded(recorded, negative, left.RemainingRefundableMinor, left.UnallocatedMinor), $"/payments/{payment.Id}");
                 },
                 cancellationToken)
             .ConfigureAwait(false);
     }
-
-    private async Task<LockedPayment> LockPaymentAsync(string branchId, string paymentId, CancellationToken ct) =>
-        await store.LockPaymentAsync(branchId, paymentId, ct).ConfigureAwait(false) ?? throw Problem.Missing("Payment not found.");
 
     [GeneratedRegex("^[A-Z]{3}$")]
     private static partial Regex CurrencyPattern();

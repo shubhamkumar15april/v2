@@ -6,6 +6,14 @@ import { BasePage } from "./base.page";
 export class AttendancePage extends BasePage {
   protected readonly path = "/attendance";
 
+  async openDevices(): Promise<void> {
+    await this.open("/devices");
+  }
+
+  async expectNotConnected(): Promise<void> {
+    await expect(this.text("Not connected", true)).toBeVisible();
+  }
+
   memberResult(name: string): Locator {
     return this.page.getByRole("button", { name: new RegExp(name, "i") }).first();
   }

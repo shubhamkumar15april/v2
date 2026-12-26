@@ -43,7 +43,7 @@ export function AlertPreferencesCard() {
           setSaved("Alert settings saved.");
         }}
       >
-        <fieldset className="grid gap-2 sm:grid-cols-2">
+        <fieldset className="grid gap-2 @xl:grid-cols-2">
           <legend className="sr-only">Alerts to show</legend>
           {ALERT_KINDS.map((kind) => (
             <label

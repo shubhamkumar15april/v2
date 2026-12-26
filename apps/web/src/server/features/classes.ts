@@ -1,15 +1,16 @@
 import { openSuspension, suspendedProblem } from "../services/suspensions";
 import { branch, type Branch } from "./branches";
 import { desk, management } from "../domain/access";
-import { limit, queryKeys, choice, day, instant, integer, json, optional, string } from "../api/input";
+import { limit, queryKeys, choice, day, instant, integer, json, object, optional, string } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { conflict, invalid, missing, Problem } from "../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
+import { occupancy } from "./frontdesk";
 import { member, memberAccess } from "./members";
 import { reconcileMember } from "./memberships";
 
@@ -36,6 +37,22 @@ async function gymClass(context: Context, classId = context.params.id, lock = fa
   );
   if (!result) missing("Class not found.");
   return result;
+}
+
+/** Bookings and waitlist in queue order, at most 500; a member sees only their own. */
+async function classBookings(context: Context, classId: string) {
+  const a = identify(context);
+  return context.db.rows(
+    `
+      SELECT b.id,b.branch_id AS "branchId",b.class_id AS "classId",b.member_id AS "memberId",b.status,b.waitlist_seq AS "waitlistSeq",
+        b.skip_reason AS "skipReason",b.late_cancel AS "lateCancel",b.created_by AS "createdBy",b.created_at AS "createdAt",b.cancelled_at AS "cancelledAt",
+        m.member_code AS "memberCode",CASE WHEN m.id IS NULL THEN NULL ELSE trim(m.first_name||' '||m.last_name) END AS "memberName"
+      FROM forge.bookings b LEFT JOIN forge.members m ON m.id=b.member_id AND m.branch_id=b.branch_id
+      WHERE b.branch_id=$1 AND b.class_id=$2 AND (NOT $3::bool OR b.member_id=$4)
+      ORDER BY coalesce(b.waitlist_seq,0),b.created_at,b.id LIMIT 500
+    `,
+    [a.branchId, classId, a.role === "member", a.memberId],
+  );
 }
 
 /** Validates the delivery mode and meeting URL (exported for the .NET parity vectors). */
@@ -66,12 +83,99 @@ export function delivery(mode: unknown, url: unknown, location: unknown) {
   return { ...result, meetingUrl: parsed.href };
 }
 
+/** Bookings that hold a seat: marking who came must not free the seat or hide the booking (WF-35). */
+export const seatStatuses = "('booked','attended','no_show')";
+
+/**
+ * PATCH /classes/{id} with `attendance`: who came to the class (WF-35). Only the listed bookings change, so two people
+ * can mark the same class; `booked` takes a mark back. Open once the class starts.
+ */
+async function markAttendance(context: Context, c: Class, raw: unknown) {
+  const a = identify(context);
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 500) invalid("attendance must list 1 to 500 bookings.");
+  const marks = new Map<string, string>();
+  for (const value of raw) {
+    const row = object(value);
+    marks.set(
+      string(row.bookingId, "bookingId", 64),
+      choice(row.status, "status", ["attended", "no_show", "booked"] as const),
+    );
+  }
+  if (c.status !== "scheduled") conflict("Class is cancelled.");
+  if (c.startsAt > new Date()) conflict("Attendance can be marked once the class has started.");
+  const changed = await context.db.rows(
+    `
+      UPDATE forge.bookings b SET status=mark.status FROM unnest($3::text[],$4::text[]) mark(id,status)
+      WHERE b.id=mark.id AND b.class_id=$1 AND b.branch_id=$2 AND b.status IN ${seatStatuses} RETURNING b.id
+    `,
+    [c.id, a.branchId, [...marks.keys()], [...marks.values()]],
+  );
+  if (changed.length !== marks.size) missing("Booking not found.");
+  const count = (status: string) => [...marks.values()].filter((s) => s === status).length;
+  await audit(context, "class.attendance_marked", "class", c.id, {
+    attended: count("attended"),
+    noShow: count("no_show"),
+    cleared: count("booked"),
+  });
+  etag(context, c.version);
+  return {
+    id: c.id,
+    name: c.name,
+    trainerId: c.trainerId,
+    startsAt: c.startsAt.toISOString(),
+    endsAt: c.endsAt.toISOString(),
+    capacity: c.capacity,
+    status: c.status,
+    version: c.version,
+    deliveryMode: c.deliveryMode,
+    meetingUrl: c.meetingUrl,
+    location: c.location,
+  };
+}
+
+/** PATCH /classes/{id} with `status: "cancelled"`: only the status changes, and every open booking is cancelled with it. */
+async function cancelClass(context: Context, c: Class) {
+  const a = identify(context);
+  const cancelled = await context.db.one<{ version: number }>(
+    "UPDATE forge.classes SET status='cancelled',version=version+1 WHERE id=$1 AND status<>'cancelled' RETURNING version",
+    [c.id],
+  );
+  const affected = await context.db.rows<{ member_id: string }>(
+    `
+      UPDATE forge.bookings SET status='cancelled',cancelled_at=now() WHERE class_id=$1 AND branch_id=$2
+        AND status IN ('booked','waitlisted') RETURNING member_id
+    `,
+    [c.id, a.branchId],
+  );
+  await audit(context, "class.cancelled", "class", c.id, { affectedCount: affected.length });
+  const version = cancelled?.version ?? c.version;
+  etag(context, version);
+  return {
+    id: c.id,
+    name: c.name,
+    trainerId: c.trainerId,
+    startsAt: c.startsAt.toISOString(),
+    endsAt: c.endsAt.toISOString(),
+    capacity: c.capacity,
+    status: "cancelled",
+    version,
+    deliveryMode: c.deliveryMode,
+    meetingUrl: c.meetingUrl,
+    location: c.location,
+  };
+}
+
 async function writeClass(context: Context, isUpdate: boolean) {
   const a = identify(context);
   const input = await json(context);
   return context.db.transaction(async () => {
     const existing = isUpdate ? await gymClass(context, context.params.id, true) : undefined;
     if (existing) matchVersion(context, existing.version);
+    if (existing && input.status != null) {
+      choice(input.status, "status", ["cancelled"]);
+      return cancelClass(context, existing);
+    }
+    if (existing && input.attendance != null) return markAttendance(context, existing, input.attendance);
     const name = input.name == null && existing ? existing.name : string(input.name, "name");
     const trainerId =
       input.trainerId == null ? (existing?.trainerId ?? null) : optional(input.trainerId, "trainerId", 64);
@@ -107,7 +211,7 @@ async function writeClass(context: Context, isUpdate: boolean) {
         capacity < existing.capacity &&
         (await context.db.one(
           `
-        SELECT 1 FROM forge.bookings WHERE class_id=$1 AND status='booked' HAVING count(*)>$2
+        SELECT 1 FROM forge.bookings WHERE class_id=$1 AND status IN ${seatStatuses} HAVING count(*)>$2
       `,
           [existing.id, capacity],
         ))
@@ -134,7 +238,7 @@ async function writeClass(context: Context, isUpdate: boolean) {
       // fills them, so re-saving a class also repairs a waitlist left behind while seats were free.
       if (result.status === "scheduled" && Date.parse(startsAt) > Date.now()) {
         const booked = await context.db.one<{ count: number }>(
-          "SELECT count(*)::int AS count FROM forge.bookings WHERE class_id=$1 AND status='booked'",
+          `SELECT count(*)::int AS count FROM forge.bookings WHERE class_id=$1 AND status IN ${seatStatuses}`,
           [existing.id],
         );
         await promoteWaitlist(
@@ -168,11 +272,14 @@ async function writeClass(context: Context, isUpdate: boolean) {
   });
 }
 
-async function checkIn(context: Context, override: boolean) {
+/** A desk check-in. With an `overrideReason` (Management only) it lets in a member without an active membership. */
+async function checkIn(context: Context) {
   const a = identify(context);
   const input = await json(context);
+  const override = input.overrideReason != null;
+  if (override && !(management as readonly string[]).includes(a.role)) forbidden();
   const memberId = string(input.memberId, "memberId", 64);
-  const reason = override ? string(input.reason, "reason", 300) : null;
+  const reason = override ? string(input.overrideReason, "reason", 300) : null;
   if (!override && input.source != null && input.source !== "desk") invalid("Standard check-in source must be 'desk'.");
   const b = await branch(context);
   const now = new Date();
@@ -266,7 +373,8 @@ async function createBooking(context: Context) {
     const existing = await context.db.one(
       `
       SELECT id,class_id AS "classId",member_id AS "memberId",status,waitlist_seq AS "waitlistPosition"
-      FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3 AND status IN ('booked','waitlisted')
+      FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3
+        AND status IN ('booked','waitlisted','attended','no_show')
     `,
       [b.id, c.id, m.id],
     );
@@ -283,7 +391,7 @@ async function createBooking(context: Context) {
       invalid("Member does not hold an active or scheduled membership covering the class date.");
     const counts = await context.db.one<{ booked: number; sequence: number }>(
       `
-      SELECT count(*) FILTER (WHERE status='booked')::int AS booked,coalesce(max(waitlist_seq),0) AS sequence
+      SELECT count(*) FILTER (WHERE status IN ${seatStatuses})::int AS booked,coalesce(max(waitlist_seq),0) AS sequence
       FROM forge.bookings WHERE class_id=$1 AND branch_id=$2
     `,
       [c.id, b.id],
@@ -305,7 +413,7 @@ async function createBooking(context: Context) {
     await audit(context, "booking.created", "booking", bookingId, { status });
     return {
       status: 201,
-      location: `/classes/${c.id}/bookings`,
+      location: `/classes/${c.id}`,
       body: { id: bookingId, classId: c.id, memberId: m.id, status, waitlistPosition },
     };
   });
@@ -389,8 +497,7 @@ async function cancelBooking(context: Context) {
 const dateFilter = (value: string | null, key: string) => (value ? day(value, key) : null);
 
 export const classRoutes: Route[] = [
-  { method: "POST", path: "/check-ins", access: desk, handler: (context) => checkIn(context, false) },
-  { method: "POST", path: "/check-ins/overrides", access: management, handler: (context) => checkIn(context, true) },
+  { method: "POST", path: "/check-ins", access: desk, handler: checkIn },
   {
     method: "GET",
     path: "/attendance",
@@ -432,10 +539,12 @@ export const classRoutes: Route[] = [
           pageSize + 1,
         ],
       );
-      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+      const page = finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
         checkedInAt: row.checkedInAt,
         id: row.id,
       }));
+      // Who is in the gym now comes with the first page; "load more" does not repeat it.
+      return { ...page, occupancy: cursor ? null : await occupancy(context, await branch(context)) };
     },
   },
   {
@@ -457,12 +566,12 @@ export const classRoutes: Route[] = [
       SELECT c.id,c.name,c.trainer_id AS "trainerId",c.starts_at AS "startsAt",c.ends_at AS "endsAt",c.capacity,
         c.status,c.version,c.delivery_mode AS "deliveryMode",
         CASE WHEN $7::bool AND NOT EXISTS (
-          SELECT 1 FROM forge.bookings bk WHERE bk.branch_id=c.branch_id AND bk.class_id=c.id AND bk.member_id=$8 AND bk.status='booked'
+          SELECT 1 FROM forge.bookings bk WHERE bk.branch_id=c.branch_id AND bk.class_id=c.id AND bk.member_id=$8 AND bk.status IN ${seatStatuses}
         ) THEN NULL ELSE c.meeting_url END AS "meetingUrl",
         c.location,
         bookings.booked AS "bookedCount",bookings.waitlisted AS "waitlistCount"
       FROM forge.classes c CROSS JOIN LATERAL (
-        SELECT count(*) FILTER(WHERE status='booked')::int AS booked,
+        SELECT count(*) FILTER(WHERE status IN ${seatStatuses})::int AS booked,
           count(*) FILTER(WHERE status='waitlisted')::int AS waitlisted FROM forge.bookings WHERE class_id=c.id
       ) bookings
       WHERE c.branch_id=$1 AND (NOT $2::bool OR c.trainer_id=$3) AND ($4::text IS NULL OR c.trainer_id=$4)
@@ -500,64 +609,19 @@ export const classRoutes: Route[] = [
       if (a.role === "member") {
         const booked = a.memberId
           ? await context.db.one(
-              "SELECT 1 FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3 AND status='booked' LIMIT 1",
+              `SELECT 1 FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3
+                 AND status IN ${seatStatuses} LIMIT 1`,
               [a.branchId, c.id, a.memberId],
             )
           : null;
         if (!booked) c.meetingUrl = null;
       }
       etag(context, c.version);
-      return c;
+      return { ...c, bookings: await classBookings(context, c.id) };
     },
   },
   { method: "POST", path: "/classes", access: desk, handler: (context) => writeClass(context, false) },
   { method: "PATCH", path: "/classes/{id}", access: desk, handler: (context) => writeClass(context, true) },
-  {
-    method: "POST",
-    path: "/classes/{id}/cancel",
-    access: desk,
-    async handler(context) {
-      const a = identify(context);
-      return context.db.transaction(async () => {
-        const c = await gymClass(context, context.params.id, true);
-        await context.db.rows(
-          "UPDATE forge.classes SET status='cancelled',version=version+1 WHERE id=$1 AND status<>'cancelled'",
-          [c.id],
-        );
-        const affected = await context.db.rows<{ member_id: string }>(
-          `
-        UPDATE forge.bookings SET status='cancelled',cancelled_at=now() WHERE class_id=$1 AND branch_id=$2
-          AND status IN ('booked','waitlisted') RETURNING member_id
-      `,
-          [c.id, a.branchId],
-        );
-        await audit(context, "class.cancelled", "class", c.id, { affectedCount: affected.length });
-        return { id: c.id, status: "cancelled", affectedMemberIds: [...new Set(affected.map((row) => row.member_id))] };
-      });
-    },
-  },
-  {
-    method: "GET",
-    path: "/classes/{id}/bookings",
-    access: "session",
-    async handler(context) {
-      const a = identify(context);
-      const c = await gymClass(context);
-      if (a.role === "trainer" && (!a.trainerId || c.trainerId !== a.trainerId)) missing("Class not found.");
-      const items = await context.db.rows(
-        `
-      SELECT b.id,b.branch_id AS "branchId",b.class_id AS "classId",b.member_id AS "memberId",b.status,b.waitlist_seq AS "waitlistSeq",
-        b.skip_reason AS "skipReason",b.late_cancel AS "lateCancel",b.created_by AS "createdBy",b.created_at AS "createdAt",b.cancelled_at AS "cancelledAt",
-        m.member_code AS "memberCode",CASE WHEN m.id IS NULL THEN NULL ELSE trim(m.first_name||' '||m.last_name) END AS "memberName"
-      FROM forge.bookings b LEFT JOIN forge.members m ON m.id=b.member_id AND m.branch_id=b.branch_id
-      WHERE b.branch_id=$1 AND b.class_id=$2 AND (NOT $3::bool OR b.member_id=$4)
-      ORDER BY coalesce(b.waitlist_seq,0),b.created_at,b.id LIMIT 500
-    `,
-        [a.branchId, c.id, a.role === "member", a.memberId],
-      );
-      return { items };
-    },
-  },
   { method: "POST", path: "/bookings", access: desk, handler: createBooking },
   { method: "POST", path: "/bookings/{id}/cancel", access: desk, handler: cancelBooking },
 ];

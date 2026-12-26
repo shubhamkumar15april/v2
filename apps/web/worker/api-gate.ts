@@ -13,13 +13,14 @@ export const API_PREFIX = "/api/v1";
 const MAX_BODY_BYTES = 262_144;
 const TOKEN = /^[\w-]{43}$/;
 const BAD_PARAMETER = /[\0\r\n<>'"\;]/;
+/** A program with an API key: no cookies and no CSRF token. The API checks the key and which operations it may use. */
+const API_KEY = /^Bearer\s+frg_key_[\w-]{43}$/i;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Operations reachable without a session; tests/unit/worker/api-gate.test.ts keeps it equal to the BFF's public routes. */
 export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   "GET /health",
   "GET /session",
-  "GET /setup/status",
   "POST /setup",
   "POST /auth/login",
   "POST /auth/mfa/challenge",
@@ -124,7 +125,9 @@ export function apiGate(request: Request, env: GateEnv): Response | null {
   const isSignatureWebhook = isPublic && operation.template.startsWith("/webhooks/");
   const unsafe = !SAFE_METHODS.has(method);
 
-  if (unsafe && !isSignatureWebhook) {
+  const hasApiKey = API_KEY.test(request.headers.get("authorization")?.trim() ?? "");
+
+  if (unsafe && !isSignatureWebhook && !hasApiKey) {
     const origin = request.headers.get("origin");
     const csrfCookie = cookie(request, "forge_csrf");
     const token = request.headers.get("x-csrf-token") ?? "";
@@ -144,7 +147,7 @@ export function apiGate(request: Request, env: GateEnv): Response | null {
     }
   }
 
-  if (!isPublic && !TOKEN.test(cookie(request, "forge_session") ?? "")) {
+  if (!isPublic && !hasApiKey && !TOKEN.test(cookie(request, "forge_session") ?? "")) {
     return problem(401, "unauthenticated", "Sign in to continue.", pathname);
   }
 

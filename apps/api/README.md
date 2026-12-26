@@ -56,4 +56,22 @@ dotnet test --solution Forge.slnx                 # PostgreSQL 17 suites need Do
 dotnet format Forge.slnx --verify-no-changes
 ```
 
-Porting a module: see "Porting a BFF module to .NET" in the root [CLAUDE.md](../../CLAUDE.md). Status: [docs/migration/tracker.md](../../docs/migration/tracker.md).
+- New EF migration (only for tables .NET owns): `dotnet tool run dotnet-ef migrations add <Name> -p src/BuildingBlocks/Forge.Infrastructure -s src/Host/Forge.Tools -o Persistence/Migrations`. For `dotnet ef`, `-c` means `--context`; use `--configuration`.
+- Images, from the repo root: `docker build -f infra/docker/Dockerfile.dotnet --target api|worker|tools .`
+- Parity vectors, from the repo root, after changing BFF crypto, date or JSON code:
+
+```sh
+node --no-warnings --experimental-transform-types --conditions=react-server --import ./apps/api/tests/vectors/register.mjs apps/api/tests/vectors/generate-vectors.mjs
+```
+
+## Module flags
+
+`Forge:Migration:Modules:<Name>`. All 18 are listed in `appsettings.json` (tested) and only Health is on, so the API serves 1 of 166 contract operations by default. The other 165, by module: Identity 22 (accounts, MFA and API keys included), Operations 18, Biometrics 15, Billing 14 (reconciliation, cash desk and sales included), Organization 14, Members 12, Portal 11, Classes 9, Leads 9, Catalog 8, Integrations 7 (Pay now through Razorpay included), Memberships 7, Privacy 5, Reports 3, Imports 2, Workspaces 1, and Media 8 (Bunny Stream; only in .NET, marked `x-forge-backend: dotnet` in the contract, and the BFF answers 404). The remaining 158, `/health` included, are in both backends, and both stay (owner's decision, 2026-12-25).
+
+## Porting a BFF module to .NET
+
+1. Create `src/Modules/Forge.Modules.<Name>/` (Domain/, Application/, Infrastructure/, Endpoints/, `<Name>Module.cs` implementing `IForgeModule`, with services in `AddServices`). Add it to `Forge.slnx` and `ModuleRegistry.BuiltIn`.
+2. Follow [data-flow.md](../../docs/architecture/data-flow.md) (reference: `Forge.Modules.Operations`): `Endpoints/` → one use case per operation in `Application/` → store in `Infrastructure/` using `ISqlExecutor` with the BFF SQL verbatim. Port behavior from the TypeScript feature file and SQL (the source of truth), including messages, validation order and status codes. Use `.WithForgeAccess(...)` for access and `IUnitOfWork` + `IAuditWriter`/`IIdempotencyService` for writes; give responses real schemas in the contract.
+3. Restate the module's Vitest behavior in xUnit; parity and contract tests must pass, and so must the browser suites through the .NET front door.
+4. Move the web screens' calls into `modules/<m>/api/` (lowers the `check-data-flow` baseline). Enable `Forge:Migration:Modules:<Name>`. Unported operations keep going to the BFF through YARP (`Forge:LegacyBff:BaseUrl`).
+5. Update [docs/migration/tracker.md](../../docs/migration/tracker.md).

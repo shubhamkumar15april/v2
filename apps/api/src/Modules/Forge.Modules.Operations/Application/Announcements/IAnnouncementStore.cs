@@ -6,17 +6,10 @@ namespace Forge.Modules.Operations.Application.Announcements;
 public interface IAnnouncementStore
 {
     /// <summary>Announcements the role may see in the branch, newest first (management sees all, including drafts).</summary>
-    Task<IReadOnlyList<AnnouncementItem>> ListVisibleAsync(string branchId, string role, int limit, CancellationToken cancellationToken);
-
-    /// <summary>Locks and returns the announcement for an edit, or null when it is not in the branch.</summary>
-    Task<AnnouncementForUpdate?> LockAsync(string id, string branchId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AnnouncementItem>> ListVisibleAsync(string branchId, string role, AnnouncementCursor? after, int take, CancellationToken cancellationToken);
 
     Task InsertAsync(NewAnnouncement announcement, CancellationToken cancellationToken);
-
-    Task UpdateAsync(string id, string title, string body, Instant? expiresAt, CancellationToken cancellationToken);
 }
-
-public sealed record AnnouncementForUpdate(string Id, string Title, string Body, Instant? ExpiresAt, int Version, Instant PublishAt);
 
 public sealed record NewAnnouncement(
     string Id,

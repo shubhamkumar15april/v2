@@ -7,6 +7,8 @@ import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import { formatDateTime, formatMoneyMinor } from "@/shared/lib/format";
+import { printDocument } from "@/shared/lib/print-document";
+import { PAYMENT_METHOD_LABELS } from "../lib/payment-methods";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 
 export interface GeneratedInvoiceLine {
@@ -41,14 +43,6 @@ export interface GeneratedInvoiceDocument {
   issuedAt: string;
 }
 
-export const PAYMENT_METHOD_LABELS: Record<string, string> = {
-  upi_manual: "UPI",
-  cash: "Cash",
-  card_manual: "Card (POS)",
-  bank_transfer: "Bank Transfer",
-  other: "Other",
-};
-
 export function PaidInvoiceReceiptCard({
   doc,
   onBack,
@@ -69,7 +63,7 @@ export function PaidInvoiceReceiptCard({
   const remainingDue = doc.outstandingMinor ?? Math.max(0, invoiceTotal - allocatedTotal);
 
   return (
-    <Card className="forge-receipt-print space-y-5 border-2 border-[var(--color-success)]/45 bg-[var(--color-bg-surface)]">
+    <Card className="forge-receipt-print space-y-4 border-2 border-[var(--color-success)]/45 bg-[var(--color-bg-surface)]">
       {/* Header Banner */}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
         <div className="flex items-start gap-3">
@@ -93,9 +87,15 @@ export function PaidInvoiceReceiptCard({
         </div>
 
         <div className="no-print flex flex-wrap gap-2">
-          <Button type="button" size="sm" onClick={() => window.print()}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() =>
+              printDocument(doc.invoiceNumber ? `Invoice ${doc.invoiceNumber}` : `Receipt ${doc.receiptNumber}`)
+            }
+          >
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Print Invoice &amp; Receipt</span>
+            <span>Print or save PDF</span>
           </Button>
           {doc.invoiceId ? (
             <Button asChild size="sm" variant="secondary">
@@ -111,7 +111,7 @@ export function PaidInvoiceReceiptCard({
       </div>
 
       {/* Member + Payment Meta */}
-      <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid gap-3 text-sm @xl:grid-cols-2 @3xl:grid-cols-4">
         <div>
           <dt className="text-xs text-[var(--color-text-secondary)]">Billed To</dt>
           <dd className="font-semibold text-[var(--color-text-primary)]">
@@ -149,22 +149,20 @@ export function PaidInvoiceReceiptCard({
       {/* Itemized Invoice Lines */}
       {doc.lines && doc.lines.length > 0 ? (
         <div className="overflow-x-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/60">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-[var(--color-border)] text-[var(--color-text-secondary)]">
+          <table className="data-table data-table-flush">
+            <thead>
               <tr>
-                <th className="px-3.5 py-2 font-medium">Description</th>
-                <th className="px-3 py-2 text-right font-medium">Qty</th>
-                <th className="px-3.5 py-2 text-right font-medium">Amount</th>
+                <th>Description</th>
+                <th className="text-right">Qty</th>
+                <th className="text-right">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
+            <tbody>
               {doc.lines.map((line) => (
                 <tr key={line.id}>
-                  <td className="px-3.5 py-2 font-medium text-[var(--color-text-primary)]">{line.description}</td>
-                  <td className="tabular-nums px-3 py-2 text-right text-[var(--color-text-secondary)]">
-                    {line.quantity}
-                  </td>
-                  <td className="tabular-nums px-3.5 py-2 text-right font-semibold text-[var(--color-text-primary)]">
+                  <td className="font-medium text-[var(--color-text-primary)]">{line.description}</td>
+                  <td className="tabular-nums text-right text-[var(--color-text-secondary)]">{line.quantity}</td>
+                  <td className="tabular-nums text-right font-semibold text-[var(--color-text-primary)]">
                     {formatMoneyMinor(line.amountMinor, doc.currency)}
                   </td>
                 </tr>
@@ -205,7 +203,7 @@ export function PaidInvoiceReceiptCard({
           <div className="flex flex-wrap gap-2">
             {doc.memberId ? (
               <Button asChild size="sm" variant="secondary">
-                <Link href={`/members/view?id=${doc.memberId}`}>View member profile →</Link>
+                <Link href={`/members/view?id=${doc.memberId}`}>View member profile</Link>
               </Button>
             ) : null}
             {primaryActionLabel && onPrimaryAction ? (

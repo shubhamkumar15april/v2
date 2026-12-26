@@ -8,7 +8,7 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { getForgeMode } from "@/shared/config/mode";
-import { answerMfaChallenge, getSetupStatus, login } from "../api/auth";
+import { answerMfaChallenge, isServerSetUp, login } from "../api/auth";
 
 function resolvePostLoginPath(role: string, mustChange: boolean): string {
   if (mustChange) return "/my-account";
@@ -42,11 +42,9 @@ export default function LoginScreen() {
   useEffect(() => {
     if (mode !== "server") return;
     let active = true;
-    void getSetupStatus()
-      .then((status) => {
-        if (active && status.initialized === false) {
-          setSetupRequired(true);
-        }
+    void isServerSetUp()
+      .then((ready) => {
+        if (active && !ready) setSetupRequired(true);
       })
       .catch(() => {});
     return () => {
@@ -154,7 +152,7 @@ export default function LoginScreen() {
         </div>
       ) : null}
 
-      <Card className="space-y-5 p-6">
+      <Card className="space-y-4 p-6">
         {mfaChallengeToken ? <CardTitle>Two-factor verification</CardTitle> : null}
 
         {!mfaChallengeToken ? (
@@ -176,7 +174,7 @@ export default function LoginScreen() {
                     placeholder="name@company.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   />
                 </div>
 
@@ -196,7 +194,7 @@ export default function LoginScreen() {
                       placeholder="Enter your password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="min-h-11 w-full rounded-lg border border-[var(--color-border)] py-2 pr-11 pl-3 text-sm"
+                      className="field w-full pr-11 pl-3"
                     />
                     <button
                       type="button"
@@ -214,7 +212,7 @@ export default function LoginScreen() {
                 </div>
               </>
             ) : (
-              <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 text-xs text-[var(--color-text-secondary)]">
+              <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4 text-xs text-[var(--color-text-secondary)]">
                 Running in local Demo Mode with fictional gym data. No sign-in credentials are required.
               </p>
             )}
@@ -222,7 +220,7 @@ export default function LoginScreen() {
             {error ? (
               <p
                 role="alert"
-                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
               >
                 {error}
               </p>
@@ -257,7 +255,7 @@ export default function LoginScreen() {
                   value={mfaCode}
                   onChange={(e) => setMfaCode(e.target.value)}
                   placeholder="123456"
-                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 font-mono text-sm tracking-widest"
+                  className="field w-full tracking-widest"
                 />
               </div>
             ) : (
@@ -275,7 +273,7 @@ export default function LoginScreen() {
                   value={recoveryCode}
                   onChange={(e) => setRecoveryCode(e.target.value)}
                   placeholder="ABCD-1234"
-                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 py-2 font-mono text-sm"
+                  className="field w-full"
                 />
               </div>
             )}
@@ -283,7 +281,7 @@ export default function LoginScreen() {
             {error ? (
               <p
                 role="alert"
-                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
               >
                 {error}
               </p>
@@ -333,7 +331,7 @@ export default function LoginScreen() {
             </button>
 
             {showForgotHelp ? (
-              <div className="mt-2 space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3.5 text-xs text-[var(--color-text-secondary)]">
+              <div className="mt-2 space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4 text-xs text-[var(--color-text-secondary)]">
                 <p className="flex items-center gap-1.5 font-semibold text-[var(--color-text-primary)]">
                   <KeyRound className="h-3.5 w-3.5 text-[var(--color-accent-text)]" aria-hidden="true" />
                   <span>Password recovery</span>

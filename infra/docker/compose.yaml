@@ -31,6 +31,13 @@ x-dotnet-env: &dotnet-env
   Forge__Observability__Environment: ${FORGE_ENVIRONMENT:-production}
   Forge__Observability__TraceSampleRatio: ${FORGE_TRACE_SAMPLE_RATIO:-0.2}
 
+x-python-telemetry: &python-telemetry
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+  OTEL_TRACES_SAMPLER: parentbased_traceidratio
+  OTEL_TRACES_SAMPLER_ARG: ${FORGE_TRACE_SAMPLE_RATIO:-0.2}
+  FORGE_ENVIRONMENT: ${FORGE_ENVIRONMENT:-production}
+
 services:
   nginx:
     image: nginx:1.28-alpine
@@ -74,45 +81,52 @@ services:
     networks: [edge, egress]
     restart: unless-stopped
 
-  # Python analytics service (apps/analytics). Internal only: no published port, no CORS; the web BFF calls it.
+  # Python analytics (apps/analytics): the reports, the rollup every FORGE_ANALYTICS_SCHEDULE_SECONDS and the monthly
+  # workbooks, in one process. Internal only: no published port, no CORS; both backends call it.
   analytics:
     build:
       context: ../..
       dockerfile: infra/docker/Dockerfile.analytics
     image: forge-analytics:local
     profiles: [analytics]
-    command: ["serve", "--port", "8090"]
+    command: ["run", "--port", "8090"]
     environment:
       FORGE_ANALYTICS_DATABASE_URL: ${FORGE_ANALYTICS_DATABASE_URL:-}
+      FORGE_ROLLUP_DATABASE_URL: ${FORGE_ROLLUP_DATABASE_URL:-}
       FORGE_ANALYTICS_TOKEN: ${FORGE_ANALYTICS_TOKEN:-}
+      FORGE_ANALYTICS_SCHEDULE_SECONDS: ${FORGE_ANALYTICS_SCHEDULE_SECONDS:-900}
+      FORGE_ANALYTICS_LOOKBACK_DAYS: ${FORGE_ANALYTICS_LOOKBACK_DAYS:-2}
       FORGE_ANALYTICS_MAX_STALENESS_SECONDS: ${FORGE_ANALYTICS_MAX_STALENESS_SECONDS:-3600}
+      <<: *python-telemetry
     read_only: true
-    tmpfs: [/tmp, /data/reports]
+    tmpfs: [/tmp]
+    volumes:
+      - analytics-reports:/data/reports
     mem_limit: 384m
     cpus: 0.5
     networks: [egress]
     restart: unless-stopped
 
-  # Rollup loop (every FORGE_ANALYTICS_SCHEDULE_SECONDS) and monthly workbook exports.
-  analytics-jobs:
-    image: forge-analytics:local
-    profiles: [analytics]
-    command: ["schedule"]
+  # Grafana with its stores, for metrics, traces and logs on this host (profile `grafana`). Set
+  # OTEL_EXPORTER_OTLP_ENDPOINT=http://grafana:4318 to use it; production can use Grafana Cloud instead. The page answers
+  # on this computer only, read-only without a login.
+  grafana:
+    image: grafana/otel-lgtm:0.44.0
+    profiles: [grafana]
+    ports:
+      - "127.0.0.1:${FORGE_GRAFANA_PORT:-3300}:3000"
     environment:
-      FORGE_ROLLUP_DATABASE_URL: ${FORGE_ROLLUP_DATABASE_URL:-}
-      FORGE_ANALYTICS_DATABASE_URL: ${FORGE_ANALYTICS_DATABASE_URL:-}
-      FORGE_ANALYTICS_SCHEDULE_SECONDS: ${FORGE_ANALYTICS_SCHEDULE_SECONDS:-900}
-      FORGE_ANALYTICS_LOOKBACK_DAYS: ${FORGE_ANALYTICS_LOOKBACK_DAYS:-2}
-    healthcheck:
-      disable: true
-    read_only: true
-    tmpfs: [/tmp]
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_SECURITY_ADMIN_PASSWORD: ${FORGE_GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      PROMETHEUS_UID: prometheus
+      PROMETHEUS_EXTRA_ARGS: --storage.tsdb.retention.time=15d
     volumes:
-      - analytics-reports:/data/reports
-    mem_limit: 256m
-    cpus: 0.5
-    depends_on:
-      - analytics
+      - ../observability/provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/forge.yaml:ro
+      - ../observability/dashboards:/etc/forge/dashboards:ro
+      - ../observability/alerts/forge-alerts.json:/otel-lgtm/grafana/conf/provisioning/alerting/forge.json:ro
+      - grafana-data:/data
+    mem_limit: 1536m
     networks: [egress]
     restart: unless-stopped
 
@@ -125,6 +139,29 @@ services:
     environment:
       <<: *dotnet-env
       Forge__LegacyBff__BaseUrl: http://web:3000
+      # Which backend answers each module: true = this API, false = the Next.js BFF behind it. Both stay installed.
+      Forge__Migration__Modules__Health: ${FORGE_MODULE_HEALTH:-true}
+      Forge__Migration__Modules__Catalog: ${FORGE_MODULE_CATALOG:-false}
+      Forge__Migration__Modules__Classes: ${FORGE_MODULE_CLASSES:-false}
+      Forge__Migration__Modules__Leads: ${FORGE_MODULE_LEADS:-false}
+      Forge__Migration__Modules__Portal: ${FORGE_MODULE_PORTAL:-false}
+      Forge__Migration__Modules__Workspaces: ${FORGE_MODULE_WORKSPACES:-false}
+      Forge__Migration__Modules__Biometrics: ${FORGE_MODULE_BIOMETRICS:-false}
+      Forge__Migration__Modules__Integrations: ${FORGE_MODULE_INTEGRATIONS:-false}
+      Forge__Migration__Modules__Media: ${FORGE_MODULE_MEDIA:-false}
+      Forge__Migration__Modules__Operations: ${FORGE_MODULE_OPERATIONS:-false}
+      Forge__Migration__Modules__Reports: ${FORGE_MODULE_REPORTS:-false}
+      Forge__Migration__Modules__Memberships: ${FORGE_MODULE_MEMBERSHIPS:-false}
+      Forge__Migration__Modules__Billing: ${FORGE_MODULE_BILLING:-false}
+      Forge__Migration__Modules__Identity: ${FORGE_MODULE_IDENTITY:-false}
+      Forge__Migration__Modules__Organization: ${FORGE_MODULE_ORGANIZATION:-false}
+      Forge__Migration__Modules__Members: ${FORGE_MODULE_MEMBERS:-false}
+      Forge__Migration__Modules__Privacy: ${FORGE_MODULE_PRIVACY:-false}
+      Forge__Migration__Modules__Imports: ${FORGE_MODULE_IMPORTS:-false}
+      # Python analytics: the same settings as the web BFF. The token turns on the Excel download, the switch the rollups.
+      Forge__Analytics__Insights: ${FORGE_ANALYTICS_INSIGHTS:-off}
+      Forge__Analytics__Url: ${FORGE_ANALYTICS_URL:-http://analytics:8090}
+      Forge__Analytics__Token: ${FORGE_ANALYTICS_TOKEN:-}
       # Only nginx (on the edge network) may set X-Forwarded-*.
       Forge__Http__KnownNetworks__0: 172.30.10.0/24
       Forge__Mfa__Keys__mfa-v1: ${FORGE_MFA_KEY_V1:-}
@@ -196,3 +233,4 @@ networks:
 volumes:
   pgdata: {}
   analytics-reports: {}
+  grafana-data: {}

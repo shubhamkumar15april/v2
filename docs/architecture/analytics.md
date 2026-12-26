@@ -6,16 +6,19 @@ Decision: [ADR 0009](../adr/0009-python-analytics.md). Code and folder map: [`ap
 
 ```
 ledgers (payments, refunds, expenses, attendance, members, memberships, classes, bookings)
-   │  forge-analytics rollup   (forge_rollup role; every 15 min; only dirty days; plain SQL, no functions)
+   │  rollup loop              (forge_rollup role; every 15 min; only dirty days; plain SQL, no functions)
    ▼
 analytics_daily · analytics_daily_payment_methods · analytics_hourly_checkins · analytics_rollup_state
-   │  forge-analytics serve    (forge_analytics role; read-only; ≤ 366 rows per branch-year)
+   │  HTTP service             (forge_analytics role; read-only; ≤ 366 rows per branch-year)
    ▼
 polars / DuckDB in-process → JSON (cached per rollup version) · xlsx (cached on disk)
    │  bearer token + X-Forge-Role / X-Forge-Branch, internal network only, no CORS
    ▼
-BFF /api/v1/insights/summary  (FORGE_ANALYTICS_INSIGHTS=on; any failure → the existing SQL)
+BFF and .NET /api/v1/insights/summary and /api/v1/reports/monthly_accounts  (FORGE_ANALYTICS_INSIGHTS=on, Forge:Analytics:Insights=on; any failure → the existing SQL)
+BFF and .NET /api/v1/reports/monthly_accounts?format=xlsx           (address and token set; no SQL version, so no button without it)
 ```
+
+The loop and the service are one process, `forge-analytics run`, in one container. The two still use their own database logins.
 
 ## Tables (migration `20261221090000_analytics_rollups.sql`)
 
@@ -29,6 +32,7 @@ BFF /api/v1/insights/summary  (FORGE_ANALYTICS_INSIGHTS=on; any failure → the 
 `day` is the branch's local gym day (`branches.time_zone`), the same rule the BFF uses: payments by `received_at`, refunds, members and renewals by `created_at`, expenses by `expense_date`, check-ins by `gym_day`, and classes by `starts_at`.
 
 Indexes:
+
 - BRIN `(created_at)` on `payments` and `attendance`, both append-only for the app role, with `autosummarize`.
 - A partial `(branch_id, created_at) WHERE previous_membership_id IS NOT NULL` on `memberships`, for renewals.
 
@@ -50,6 +54,7 @@ Each branch runs in its own transaction, under `pg_try_advisory_xact_lock`, so a
    - the days of backdated payments, expenses and check-ins whose rows were *created* since then, found through the BRIN indexes.
 
    The first run backfills every day that has data.
+
 2. **Upsert** of `analytics_daily` for those days. Each source is read with a per-day `LATERAL` range scan on its existing `(branch_id, <time>)` index, so a run reads only the dirty days' rows however long the history is. The method and hourly rows for those days are deleted and re-inserted.
 3. **Snapshots**: active members (the `member_access_status` rule, including `graceDays`) and memberships ending that day are written only for days inside the look-back, or during a backfill. Later runs keep a past day's snapshot.
 4. The watermark moves to the transaction start, so rows committed during a run are seen by the next one.
@@ -128,12 +133,16 @@ The upsert's renewal read uses the new partial index: `Bitmap Index Scan on "IX_
   | Hourly (`FORGE_ANALYTICS_SCHEDULE_SECONDS=3600`; raise `FORGE_ANALYTICS_MAX_STALENESS_SECONDS` to e.g. 7200) | ~2.4 s | |
 
   A quiet branch with few report views is cheaper on the hourly schedule. The bigger gain is the reports the rollups make cheap: two-year monthly trends, method shares, the check-in heatmap and owner cross-branch totals. On the ledgers, each of those would scan the full history on every view.
+
 - Python's resource use is fixed: one process, DuckDB at 1 thread and 256 MB, and compose limits of 384 MB and 0.5 CPU. It never pulls ledger rows.
 
 ## Operating it
 
-- `docker compose --profile analytics up -d analytics analytics-jobs` starts the service and the scheduler. There is no published port; the web container calls `http://analytics:8090`.
-- Set the same long random `FORGE_ANALYTICS_TOKEN` on web and analytics (the service refuses to start without one). Set the role passwords once with `forge-analytics set-role-passwords`, then the two database URLs.
-- Turn on with `FORGE_ANALYTICS_INSIGHTS=on` on web. To roll back, set it to `off`: the SQL path is unchanged.
+- `docker compose -f infra/docker/compose.yaml --profile analytics up -d analytics` starts the service and its rollups. There is no published port; the web and API containers call `http://analytics:8090`.
+- It reports to the same Grafana as the API and worker when `OTEL_EXPORTER_OTLP_ENDPOINT` is set ([observability](../../infra/observability/README.md)).
+- Set the same long random `FORGE_ANALYTICS_TOKEN` on web, API and analytics (the service refuses to start without one). Set the role passwords once with `forge-analytics set-role-passwords`, then the two database URLs.
+- Turn on with `FORGE_ANALYTICS_INSIGHTS=on` on web (`Forge__Analytics__Insights=on` on the API). To roll back, set it to `off`: the SQL path is unchanged.
 - `forge-analytics rollup --branch <id> --rebuild-from YYYY-MM-DD` recomputes history, for example after a data import or a correction.
-- Production on Cloudflare Workers cannot reach the private service yet (ADR 0006 tunnel, or the .NET Reports module next to it). Keep the flag off there until it can.
+- Production on Cloudflare Workers reaches the service through a Cloudflare Tunnel with an access policy: [analytics-production.md](../runbooks/analytics-production.md) (prepared, not deployed). Keep the flag off there until that is done.
+- **Excel.** Only Accounts by month has it. The workbook holds sums, never a name or a single payment, which is all this service may read (ADR 0009). The app checks that the answer is a workbook of at most 5 MB, and records the download in the audit log like a CSV (`report.exported`, `format: xlsx`).
+- **The owner's comparison of branches** reads `analytics_daily` straight from the database when every branch's is under 90 minutes old ([all-branches-view.md](all-branches-view.md) §4). It does not go through this service.

@@ -1,2 +1,2 @@
-// /members/new: Add member, the one member-creation flow (see screens/join/add-member-flow.tsx).
-export { default } from "./join/add-member-flow";
+// /members/new: Enroll and pay, the one member-creation flow (see screens/join/enroll-pay-flow.tsx).
+export { default } from "./join/enroll-pay-flow";

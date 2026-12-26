@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\..\..\..\packages\api-contract\openapi.json" Link="contract\openapi.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\..\packages\api-contract\branch-isolation.json" Link="contract\branch-isolation.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\..\..\..\infra\supabase\pending\drop_plpgsql_functions.sql" Link="Plpgsql\drop_plpgsql_functions.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

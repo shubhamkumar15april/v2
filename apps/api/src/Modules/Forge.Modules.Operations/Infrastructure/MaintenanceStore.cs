@@ -10,7 +10,9 @@ internal sealed class MaintenanceStore(ISqlExecutor sql) : IMaintenanceStore
 {
     private const string ListSql = """
         SELECT id,asset_id AS "assetId",description,due_on AS "dueOn",status,assignee_user_id AS "assigneeUserId",
-          status<>'done' AND due_on<$2 AS overdue,version FROM forge.maintenance_tasks WHERE branch_id=$1 ORDER BY due_on,id LIMIT $3
+          status<>'done' AND due_on<$2 AS overdue,version FROM forge.maintenance_tasks
+        WHERE branch_id=$1 AND ($3::bool IS NULL OR (status='done', due_on, id) > ($3::bool, $4::date, $5::text))
+        ORDER BY status='done',due_on,id LIMIT $6
         """;
 
     private const string AssignableSql = """
@@ -28,10 +30,11 @@ internal sealed class MaintenanceStore(ISqlExecutor sql) : IMaintenanceStore
           completed_at=CASE WHEN $2::text='done' THEN coalesce(completed_at,now()) END WHERE id=$1
         """;
 
-    public Task<IReadOnlyList<MaintenanceTaskItem>> ListAsync(string branchId, string today, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<MaintenanceTaskItem>> ListAsync(
+        string branchId, string today, MaintenanceCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             ListSql,
-            [branchId, today, limit],
+            [branchId, today, after?.Done, after?.DueOn, after?.Id, take],
             row => new MaintenanceTaskItem(
                 row.GetString(0), row.GetString(1), row.GetString(2), LocalDatePattern.Iso.Format(row.GetFieldValue<LocalDate>(3)),
                 row.GetString(4), row.IsDBNull(5) ? null : row.GetString(5), row.GetBoolean(6), row.GetInt32(7)),

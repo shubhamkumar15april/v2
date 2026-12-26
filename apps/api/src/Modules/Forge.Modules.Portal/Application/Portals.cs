@@ -8,20 +8,26 @@ using NodaTime;
 
 namespace Forge.Modules.Portal.Application;
 
-/// <summary>The member self-service portal (<c>/portal/member*</c>) and the trainer portal (<c>/portal/trainer</c>).</summary>
+/// <summary>The member self-service portal and the trainer portal, both read from <c>GET /portal</c>.</summary>
 public sealed class Portals(
     ICurrentSession currentSession,
     HealthMembers healthMembers,
     IBranchDirectory branches,
     IMemberAccessStatusReader accessStatuses,
     IPortalStore store,
+    IRequestThrottle throttle,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IClock clock)
 {
     public sealed record Export(string FileName, IReadOnlyList<IReadOnlyList<object?>> Rows);
 
-    public async Task<MemberPortal> MemberAsync(CancellationToken cancellationToken)
+    public async Task<PortalHome> HomeAsync(CancellationToken cancellationToken) =>
+        currentSession.Require().Role == Roles.Trainer
+            ? new PortalHome(null, await TrainerAsync(cancellationToken).ConfigureAwait(false))
+            : new PortalHome(await MemberAsync(cancellationToken).ConfigureAwait(false), null);
+
+    private async Task<MemberPortal> MemberAsync(CancellationToken cancellationToken)
     {
         var m = await healthMembers.OwnAsync(lockRow: false, cancellationToken).ConfigureAwait(false);
         var b = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
@@ -45,6 +51,7 @@ public sealed class Portals(
 
     public async Task<Export> ExportAsync(CancellationToken cancellationToken)
     {
+        await throttle.HitAsync("portal-export", currentSession.Require().UserId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);
         var m = await healthMembers.OwnAsync(lockRow: false, cancellationToken).ConfigureAwait(false);
         await audit.WriteAsync("portal.member_exported", "member", m.Id, cancellationToken: cancellationToken).ConfigureAwait(false);
         return new Export(
@@ -84,7 +91,7 @@ public sealed class Portals(
             .ConfigureAwait(false);
     }
 
-    public async Task<TrainerPortal> TrainerAsync(CancellationToken cancellationToken)
+    private async Task<TrainerPortal> TrainerAsync(CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
         if (session.Role != Roles.Trainer || string.IsNullOrEmpty(session.TrainerId))

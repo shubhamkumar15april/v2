@@ -40,6 +40,16 @@ public readonly partial record struct Money
 
     public bool IsNegative => MinorUnits < 0;
 
+    /// <summary>Decimals of a currency's minor unit (ISO 4217), as the browser's Intl gives them: 2 for INR, 0 for JPY, 3 for KWD.</summary>
+    public static int MinorUnitDigits(string currency) => currency switch
+    {
+        "BIF" or "CLP" or "DJF" or "GNF" or "ISK" or "JPY" or "KMF" or "KRW" or "PYG" or "RWF" or "UGX" or "UYI" or "VND" or "VUV"
+            or "XAF" or "XOF" or "XPF" => 0,
+        "BHD" or "IQD" or "JOD" or "KWD" or "LYD" or "OMR" or "TND" => 3,
+        "CLF" or "UYW" => 4,
+        _ => 2,
+    };
+
     private void EnsureSameCurrency(Money other)
     {
         if (!string.Equals(Currency, other.Currency, StringComparison.Ordinal))

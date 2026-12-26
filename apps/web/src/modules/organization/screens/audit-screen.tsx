@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
@@ -10,8 +11,8 @@ import { useCustomization } from "@/shared/customization/preferences";
 import { isDemoMode } from "@/shared/config/mode";
 import { cn } from "@/shared/lib/utils";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { zonedTimestamp } from "@/shared/lib/zoned-time";
 import { listAuditEvents, type AuditEvent } from "../api/settings";
+import { formatDateTime } from "@/shared/lib/format";
 
 type AuditRow = AuditEvent;
 
@@ -117,7 +118,7 @@ export default function AuditScreen() {
             sectionKey="audit"
             title="Audit log"
             columns={[
-              { id: "actor", label: "Actor role" },
+              { id: "actor", label: "Who" },
               { id: "entity", label: "Entity reference" },
               { id: "metadata", label: "Metadata JSON" },
             ]}
@@ -132,6 +133,7 @@ export default function AuditScreen() {
               { value: "invoice", label: "invoice" },
               { value: "attendance", label: "attendance" },
               { value: "booking", label: "booking" },
+              { value: "health_record", label: "health data views" },
             ]}
             onApplyFilter={(f) => setManualEntityFilter(f === "all" ? "" : f)}
           />
@@ -151,11 +153,7 @@ export default function AuditScreen() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <label className="inline-flex items-center gap-2 text-xs font-medium">
             <span>Entity filter:</span>
-            <select
-              value={entityFilter}
-              onChange={(e) => setManualEntityFilter(e.target.value)}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
-            >
+            <select value={entityFilter} onChange={(e) => setManualEntityFilter(e.target.value)} className="field">
               <option value="">All entities</option>
               <option value="branch">branch</option>
               <option value="user">user</option>
@@ -166,6 +164,7 @@ export default function AuditScreen() {
               <option value="invoice">invoice</option>
               <option value="attendance">attendance</option>
               <option value="booking">booking</option>
+              <option value="health_record">health data views</option>
             </select>
           </label>
           <input
@@ -174,19 +173,19 @@ export default function AuditScreen() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search action, entity ID, metadata…"
-            className="min-h-11 w-64 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
+            className="field w-64"
           />
         </div>
 
         <div tabIndex={0} role="region" aria-label="Audit log table" className="overflow-x-auto">
-          <table className="w-full text-left text-xs sm:text-sm">
+          <table className="data-table">
             <thead>
-              <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                <th className="py-2 pr-3">Occurred</th>
-                {!audView.hiddenColumns.includes("actor") ? <th className="py-2 pr-3">Actor Role</th> : null}
-                <th className="py-2 pr-3">Action</th>
-                {!audView.hiddenColumns.includes("entity") ? <th className="py-2 pr-3">Entity</th> : null}
-                {!audView.hiddenColumns.includes("metadata") ? <th className="py-2">Metadata</th> : null}
+              <tr>
+                <th>Occurred</th>
+                {!audView.hiddenColumns.includes("actor") ? <th>Who</th> : null}
+                <th>Action</th>
+                {!audView.hiddenColumns.includes("entity") ? <th>Entity</th> : null}
+                {!audView.hiddenColumns.includes("metadata") ? <th>Metadata</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -201,26 +200,37 @@ export default function AuditScreen() {
                         audView.hiddenColumns.includes("metadata"),
                       ].filter(Boolean).length
                     }
-                    className="py-6 text-center text-xs text-[var(--color-text-secondary)]"
+                    className="text-center text-[var(--color-text-secondary)]"
                   >
                     No audit entries match the selected filter.
                   </td>
                 </tr>
               ) : (
                 items.map((row) => {
-                  const pad = audView.density === "compact" ? "py-1.5" : "py-2.5";
+                  const pad = audView.density === "compact" ? "py-1.5" : "";
                   return (
-                    <tr key={row.id} className="border-b border-[var(--color-border)]">
-                      <td className={cn("pr-3 font-mono text-xs whitespace-nowrap", pad)}>
-                        {zonedTimestamp(row.occurredAt, timeZone)}
-                      </td>
+                    <tr key={row.id}>
+                      <td className={cn("whitespace-nowrap", pad)}>{formatDateTime(row.occurredAt, timeZone)}</td>
                       {!audView.hiddenColumns.includes("actor") ? (
-                        <td className={cn("pr-3 capitalize", pad)}>{row.actorRole}</td>
+                        <td className={pad}>
+                          {row.actorName ? <p>{row.actorName}</p> : null}
+                          <p
+                            className={cn("capitalize", row.actorName && "text-xs text-[var(--color-text-secondary)]")}
+                          >
+                            {row.actorRole}
+                          </p>
+                        </td>
                       ) : null}
-                      <td className={cn("pr-3 font-mono text-xs", pad)}>{row.action}</td>
+                      <td className={pad}>{row.action}</td>
                       {!audView.hiddenColumns.includes("entity") ? (
-                        <td className={cn("pr-3", pad)}>
-                          {row.entityType}:{row.entityId.slice(0, 10)}
+                        <td className={pad}>
+                          {row.entityType === "health_record" ? (
+                            <Link href={`/members/view?id=${encodeURIComponent(row.entityId)}`} className="underline">
+                              Member&apos;s health data
+                            </Link>
+                          ) : (
+                            `${row.entityType}:${row.entityId.slice(0, 10)}`
+                          )}
                         </td>
                       ) : null}
                       {!audView.hiddenColumns.includes("metadata") ? (

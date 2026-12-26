@@ -8,6 +8,8 @@ public sealed record ProviderItem(
     string Provider,
     string? EndpointUrl,
     string? SecretMask,
+    string? KeyId,
+    string? KeySecretMask,
     JsonElement Config,
     bool Enabled,
     string? LastVerifiedAt,
@@ -15,11 +17,21 @@ public sealed record ProviderItem(
     int Version,
     string UpdatedAt);
 
-public sealed record ProviderList(IReadOnlyList<ProviderItem> Items);
+/// <summary>
+/// <c>GET /integrations/providers</c>: the connectors with the first page of reminder messages and of payment callbacks.
+/// Asked with <c>remindersCursor</c> or <c>eventsCursor</c> it continues that list; the parts not asked for are empty.
+/// </summary>
+public sealed record ProviderList(
+    IReadOnlyList<ProviderItem> Items,
+    IReadOnlyList<ReminderItem> Reminders,
+    IReadOnlyList<WebhookItem> PaymentEvents,
+    string? NextRemindersCursor,
+    string? NextEventsCursor);
+
+/// <summary>Keyset of both lists: newest first (created or received), then id.</summary>
+public sealed record NewestFirstCursor(string At, string Id);
 
 public sealed record ProviderSaved(ProviderItem Item);
-
-public sealed record MessagingConsent(bool SmsOptIn, bool WhatsappOptIn, bool EmailOptIn, string UpdatedSource, string? UpdatedAt);
 
 public sealed record MessagingConsentUpdated(string MemberId, bool SmsOptIn, bool WhatsappOptIn, bool EmailOptIn, string UpdatedSource);
 
@@ -40,13 +52,11 @@ public sealed record ReminderItem(
     string CreatedAt,
     string? SentAt);
 
-public sealed record ReminderList(IReadOnlyList<ReminderItem> Items);
-
 public sealed record ReminderQueued(string Id, string Status, bool OptedIn, string Recipient);
 
 public sealed record ReminderDeduplicated(bool Deduplicated, string? IdempotencyKey);
 
-public sealed record ReminderDispatch(int Processed, int Sent, int Retried, int Failed);
+public sealed record ReminderDispatch(int Processed, int Sent, int Retried, int Failed, int Skipped);
 
 /// <summary>A replayed webhook event (already ingested).</summary>
 public sealed record WebhookDuplicate(bool Accepted, bool Duplicate, string ExternalEventId);
@@ -68,20 +78,18 @@ public sealed record WebhookItem(
     string ReceivedAt,
     string? ProcessedAt);
 
-public sealed record WebhookList(IReadOnlyList<WebhookItem> Items);
-
-public sealed record AccountingExport(string FileName, IReadOnlyList<IReadOnlyList<object?>> Rows);
-
 // Store rows.
 public sealed record ProviderRow(
     string Category, string Provider, string? EndpointUrl, string? SecretMask, string ConfigJson, bool Enabled,
-    Instant? LastVerifiedAt, string? LastError, int Version, Instant UpdatedAt);
+    Instant? LastVerifiedAt, string? LastError, int Version, Instant UpdatedAt, string? ApiKeyId, string? ApiKeyMask);
 
-public sealed record ProviderSecretRow(string Provider, string? EndpointUrl, string? SecretCiphertext, string? SecretMask, bool Enabled, int Version);
+public sealed record ProviderSecretRow(
+    string Provider, string? EndpointUrl, string? SecretCiphertext, string? SecretMask, bool Enabled, int Version, string? ApiKeyId,
+    string? ApiKeyCiphertext, string? ApiKeyMask);
 
 public sealed record ProviderWrite(
     string BranchId, string Category, string Provider, string? EndpointUrl, string? SecretCiphertext, string? SecretMask,
-    string ConfigJson, bool Enabled, int Version, string UpdatedBy);
+    string ConfigJson, bool Enabled, int Version, string UpdatedBy, string? ApiKeyId, string? ApiKeyCiphertext, string? ApiKeyMask, bool KeysVerified);
 
 public sealed record ConsentRow(bool SmsOptIn, bool WhatsappOptIn, bool EmailOptIn, string UpdatedSource, Instant UpdatedAt);
 
@@ -97,8 +105,6 @@ public sealed record WebhookEventWrite(
 
 public sealed record WebhookInvoice(string Id, string MemberId, long TotalMinor, long AllocatedMinor, string Currency, string Status);
 
-public sealed record JournalEntry(string EntryDate, string EntryType, string Reference, string Party, string AmountMinor, string Currency, string MethodOrCategory);
-
 public interface IIntegrationStore
 {
     Task<IReadOnlyList<ProviderRow>> ProvidersAsync(string branchId, CancellationToken cancellationToken);
@@ -113,14 +119,20 @@ public interface IIntegrationStore
 
     Task UpsertConsentAsync(string branchId, string memberId, bool sms, bool whatsapp, bool email, string source, string userId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<ReminderItem>> RemindersAsync(string branchId, string? status, string? channel, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<ReminderItem>> RemindersAsync(string branchId, NewestFirstCursor? after, int take, CancellationToken cancellationToken);
 
     Task<bool> InsertReminderAsync(ReminderWrite write, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, CancellationToken cancellationToken);
+    /// <summary>Marks due reminders of members who opted out after queueing; returns how many.</summary>
+    Task<int> SkipOptedOutRemindersAsync(string branchId, CancellationToken cancellationToken);
+
+    Task ProviderFailedAsync(string branchId, string category, string reason, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, int? maxAgeHours, CancellationToken cancellationToken);
 
     /// <summary>Branches with an enabled messaging gateway and at least one due reminder (the background job's work list).</summary>
-    Task<IReadOnlyList<string>> BranchesWithDueRemindersAsync(CancellationToken cancellationToken);
+    /// <remarks>Only branches inside their own sending hours (messaging config <c>sendFrom</c>/<c>sendTo</c>, branch time).</remarks>
+    Task<IReadOnlyList<string>> BranchesWithDueRemindersAsync(int maxAgeHours, CancellationToken cancellationToken);
 
     Task MarkReminderSentAsync(string id, int attempt, string deliveryId, CancellationToken cancellationToken);
 
@@ -141,7 +153,5 @@ public interface IIntegrationStore
 
     Task FinishWebhookEventAsync(string id, string? invoiceId, string? paymentId, string status, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<WebhookItem>> WebhooksAsync(string branchId, string? status, int limit, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<JournalEntry>> JournalAsync(string branchId, string fromDay, string toDay, string timeZone, CancellationToken cancellationToken);
+    Task<IReadOnlyList<WebhookItem>> WebhooksAsync(string branchId, NewestFirstCursor? after, int take, CancellationToken cancellationToken);
 }

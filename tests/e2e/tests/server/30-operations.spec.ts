@@ -64,13 +64,15 @@ test.describe("Operations journey", { tag: ["@server", "@regression"] }, () => {
       await app.memberImport.applyValidRows(csv.expectedValid);
     });
 
-    await test.step("retention, reconciliation and the AC-098 non-medical notice", async () => {
+    await test.step("retention, reconciliation, and health pages kept to trainers and members", async () => {
       await app.retention.open();
       await app.reconciliation.open();
       await app.reconciliation.runCheck();
+      // Workout and assessment pages hold health data, which the API serves only to Trainers and Members, so an
+      // Owner is turned away. Their AC-098 non-medical notice is checked in apps/web health-notice.test.tsx.
       for (const path of data.routes("health-notice")) {
         await app.route(path).open();
-        await expect(app.page.getByText(/non-medical.*do not constitute professional medical advice/i)).toBeVisible();
+        await expect(app.page.getByRole("heading", { name: "You don't have access to this page" })).toBeVisible();
       }
     });
   });

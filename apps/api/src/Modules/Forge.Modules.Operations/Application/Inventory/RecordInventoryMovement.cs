@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Modules.Operations.Application.Expenses;
 using Forge.Modules.Operations.Domain;
+using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -10,12 +12,15 @@ namespace Forge.Modules.Operations.Application.Inventory;
 
 /// <summary>
 /// <c>POST /inventory/{id}/movements</c> (management): appends a stock movement under the item's row lock.
-/// Stock may never go negative (409 <c>negative-stock</c>).
+/// Stock may never go negative (409 <c>negative-stock</c>). What a delivery cost (<c>cost</c>, WF-51) is recorded with it, as an
+/// expense in the same transaction.
 /// </summary>
 public sealed class RecordInventoryMovement(
     ICurrentSession currentSession,
     IUnitOfWork unitOfWork,
     IInventoryStore store,
+    IExpenseStore expenses,
+    IBranchDirectory branches,
     IAuditWriter audit,
     IIdempotencyService idempotency,
     IClock clock)
@@ -46,10 +51,18 @@ public sealed class RecordInventoryMovement(
             throw Problem.Invalid("Inventory movement delta must be nonzero.");
         }
 
+        var rawCost = Input.Get(input, "cost");
+        JsonElement? cost = Input.IsNullish(rawCost) ? null : Input.RequireObject(rawCost!.Value);
+        if (cost is not null && delta < 0)
+        {
+            throw Problem.Invalid("Only stock coming in can have a cost.");
+        }
+
         return unitOfWork.InTransactionAsync(
             async ct =>
             {
-                var reorderThreshold = await store.LockItemAsync(itemId, session.BranchId, ct).ConfigureAwait(false)
+                var branch = cost is null ? null : await branches.CurrentAsync(ct).ConfigureAwait(false);
+                var item = await store.LockItemAsync(itemId, session.BranchId, ct).ConfigureAwait(false)
                     ?? throw Problem.Missing("Inventory item not found.");
                 var onHand = await store.StockAsync(itemId, session.BranchId, ct).ConfigureAwait(false) + delta;
                 if (onHand < 0)
@@ -71,7 +84,25 @@ public sealed class RecordInventoryMovement(
                 await audit.WriteAsync(
                     "inventory.movement", "inventory_item", itemId, new Dictionary<string, object?> { ["delta"] = delta, ["onHand"] = onHand }, cancellationToken: ct)
                     .ConfigureAwait(false);
-                return new InventoryMovementCreated(movementId, itemId, onHand, OperationsRules.StockStatus(onHand, reorderThreshold));
+                string? expenseId = null;
+                if (cost is { } paid && branch is not null)
+                {
+                    expenseId = ForgeId.New("exp");
+                    var amountMinor = Input.WholeNumber(Input.Get(paid, "amountMinor"), "amountMinor", 1);
+                    var supplier = Input.Optional(Input.Get(paid, "supplier"), "supplier") ?? item.Supplier;
+                    var reference = Input.Optional(Input.Get(paid, "reference"), "reference", 128);
+                    var now = clock.GetCurrentInstant();
+                    await expenses.InsertAsync(
+                        new NewExpense(
+                            expenseId, branch.Id, "Stock purchase", amountMinor, branch.Currency, GymCalendar.GymDay(branch.TimeZone, now), supplier, reference,
+                            null, null, session.UserId, now),
+                        ct).ConfigureAwait(false);
+                    await audit.WriteAsync(
+                        "expense.created", "expense", expenseId, new Dictionary<string, object?> { ["movementId"] = movementId }, cancellationToken: ct)
+                        .ConfigureAwait(false);
+                }
+
+                return new InventoryMovementCreated(movementId, expenseId, itemId, onHand, OperationsRules.StockStatus(onHand, item.ReorderThreshold));
             },
             cancellationToken);
     }

@@ -104,8 +104,16 @@ def owner_branch_totals(daily: pl.DataFrame, branches: Iterable[BranchInfo]) -> 
     }
 
 
-def monthly_trends(daily: pl.DataFrame) -> list[dict[str, object]]:
-    """Month-by-month trend for one branch: cash, expenses, check-ins, members and class fill."""
+def monthly_trends(daily: pl.DataFrame, methods: pl.DataFrame) -> list[dict[str, object]]:
+    """Month-by-month trend for one branch: cash (also by payment method), expenses, check-ins, members, class fill."""
+    by_method: dict[str, list[dict[str, object]]] = {}
+    split = (
+        methods.group_by(pl.col("day").dt.strftime("%Y-%m").alias("month"), "method")
+        .agg(pl.col("amount_minor").sum())
+        .sort("month", "method")
+    )
+    for month, method, amount in split.iter_rows():
+        by_method.setdefault(month, []).append({"method": method, "amountMinor": _int(amount)})
     con = _duck()
     con.register("daily", daily.to_arrow())
     frame = con.sql(
@@ -124,6 +132,7 @@ def monthly_trends(daily: pl.DataFrame) -> list[dict[str, object]]:
         {
             "month": r["month"],
             "grossPaymentsMinor": _int(r["gross"]),
+            "paymentMethods": by_method.get(r["month"], []),
             "refundsMinor": _int(r["refunds"]),
             "netCashCollectedMinor": _int(r["gross"]) - _int(r["refunds"]),
             "netExpensesMinor": _int(r["expenses"]),

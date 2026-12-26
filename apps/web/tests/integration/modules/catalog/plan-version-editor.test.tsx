@@ -18,6 +18,19 @@ afterEach(cleanup);
 describe("readPlanVersionDraft", () => {
   const fields = { price: "3500.50", durationDays: "30", maxFreezeDays: "0", effectiveFrom: "2026-12-23" };
 
+  it("accepts as many decimals as the plan's currency has (P-2)", () => {
+    expect(readPlanVersionDraft({ ...fields, price: "35.555" }, current)).toEqual({
+      error: "Enter the price as a number with at most two decimals.",
+    });
+    const yen = { ...current, currency: "JPY", priceMinor: 3000 };
+    expect(readPlanVersionDraft({ ...fields, price: "3500.5" }, yen)).toEqual({
+      error: "Enter the price as a whole number.",
+    });
+    expect(readPlanVersionDraft({ ...fields, price: "3500" }, yen)).toMatchObject({ draft: { priceMinor: 3500 } });
+    const dinar = { ...current, currency: "KWD", priceMinor: 3000 };
+    expect(readPlanVersionDraft({ ...fields, price: "3.125" }, dinar)).toMatchObject({ draft: { priceMinor: 3125 } });
+  });
+
   it("turns the typed price into minor units and freeze days of 0 into no freeze", () => {
     expect(readPlanVersionDraft(fields, current)).toEqual({
       draft: {

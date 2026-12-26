@@ -6,13 +6,13 @@ namespace Forge.Modules.Leads.Application.Leads;
 
 /// <summary>
 /// <c>writeLead()</c> field rules. Validation order: firstName, lastName, phone (normalized against the branch's
-/// default calling code), email, source, followUpOn. Omitted or null fields keep the current value on update.
+/// default calling code), email, source, followUpOn, details. Omitted or null fields keep the current value on update.
 /// </summary>
 internal static class LeadInput
 {
-    public sealed record Values(string FirstName, string LastName, string Phone, string? Email, string Source, string? FollowUpOn);
+    public sealed record Values(string FirstName, string LastName, string Phone, string? Email, string Source, string? FollowUpOn, PersonDetails? Details);
 
-    public static Values Read(JsonElement input, LeadRecord? current, string defaultCountryCode)
+    public static Values Read(JsonElement input, LeadRecord? current, string defaultCountryCode, string today)
     {
         var firstName = Input.Get(input, "firstName");
         var lastName = Input.Get(input, "lastName");
@@ -35,6 +35,7 @@ internal static class LeadInput
             normalized,
             Input.IsNullish(email) ? current?.Email : Input.Optional(email, "email", 256),
             Input.IsNullish(source) ? current?.Source ?? "walk_in" : Input.Optional(source, "source", 64) ?? "walk_in",
-            Input.IsNullish(followUpOn) ? current?.FollowUpOn : Input.IsTruthy(followUpOn) ? Input.Day(followUpOn, "followUpOn") : null);
+            Input.IsNullish(followUpOn) ? current?.FollowUpOn : Input.IsTruthy(followUpOn) ? Input.Day(followUpOn, "followUpOn") : null,
+            PersonDetails.Read(Input.Get(input, "details"), today, defaultCountryCode));
     }
 }

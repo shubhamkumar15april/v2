@@ -54,7 +54,7 @@ public sealed class ObservabilityTests
         };
         listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) =>
         {
-            var job = Tag(tags, "job");
+            var job = Tag(tags, ForgeTelemetry.JobLabel);
             if (job != "test-job")
             {
                 return;
@@ -71,7 +71,7 @@ public sealed class ObservabilityTests
         });
         listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) =>
         {
-            if (instrument.Name == "forge.job.duration" && Tag(tags, "job") == "test-job")
+            if (instrument.Name == "forge.job.duration" && Tag(tags, ForgeTelemetry.JobLabel) == "test-job")
             {
                 durations.Add(value);
             }

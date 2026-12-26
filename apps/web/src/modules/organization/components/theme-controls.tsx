@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown, CircleHelp, LayoutGrid, RotateCcw, Users } from "lucide-react";
+import React, { useState, useSyncExternalStore } from "react";
+import { Check, CircleHelp, LayoutGrid, Monitor, Moon, RotateCcw, Sun, Users } from "lucide-react";
+import { Card, CardTitle } from "@/shared/ui/card";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import {
   ACCENT_PRESET_TOKENS,
@@ -14,14 +15,13 @@ import {
   createDefaultThemeAppearance,
   defaultThemeColor,
   DEFAULT_GLASS_TRANSPARENCY,
-  normalizeThemeColor,
-  THEME_COLOR_DEFINITIONS,
-  THEME_COLOR_GROUPS,
+  type ResolvedForgeTheme,
   type ThemeAppearance,
   type ThemeColor,
 } from "@/shared/theme/appearance";
 import { useTheme, type ForgeThemeMode } from "@/shared/theme/theme-context";
 import { cn } from "@/shared/lib/utils";
+import { ThemeColorGroups } from "./theme-color-groups";
 
 const REDUCED_TRANSPARENCY = "(prefers-reduced-transparency: reduce)";
 
@@ -35,102 +35,80 @@ function readReducedTransparency() {
   return window.matchMedia(REDUCED_TRANSPARENCY).matches;
 }
 
-function ThemeColorField({
-  color,
-  value,
-  customized,
-  onChange,
-}: {
-  color: ThemeColor;
-  value: string;
-  customized: boolean;
-  onChange: (next: string | undefined) => void;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const [invalid, setInvalid] = useState(false);
-  const [label] = THEME_COLOR_DEFINITIONS[color];
-  const fieldId = `theme-color-${color}`;
+const blockTitle = "mb-2 text-sm font-semibold";
 
+const MODES: readonly {
+  value: ForgeThemeMode;
+  label: string;
+  icon: typeof Sun;
+  sketch: readonly ResolvedForgeTheme[];
+}[] = [
+  { value: "light", label: "Studio Light", icon: Sun, sketch: ["light"] },
+  { value: "dark", label: "Obsidian Dark", icon: Moon, sketch: ["dark"] },
+  { value: "system", label: "System Preference", icon: Monitor, sketch: ["light", "dark"] },
+];
+
+/** A card's title, one line about it, and what sits at its right. */
+export function CardHeading({
+  title,
+  text,
+  status,
+  children,
+}: {
+  title: string;
+  text: string;
+  status?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
   return (
-    <div className="min-w-0 space-y-1.5">
-      <label htmlFor={fieldId} className="text-xs font-medium">
-        {label}
-      </label>
-      <div className="flex items-center gap-1.5">
-        <input
-          aria-label={`Pick ${label.toLowerCase()} color`}
-          type="color"
-          value={value.toLowerCase()}
-          onChange={(event) => {
-            setDraft(null);
-            setInvalid(false);
-            onChange(event.target.value);
-          }}
-          className="h-10 w-10 shrink-0 cursor-pointer rounded-lg border border-[var(--color-border-strong)] p-0.5"
-        />
-        <input
-          id={fieldId}
-          type="text"
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? `${fieldId}-error` : undefined}
-          value={draft ?? value}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setInvalid(false);
-          }}
-          onBlur={() => {
-            if (draft === null) return;
-            const hex = normalizeThemeColor(draft.trim());
-            if (!hex) {
-              setInvalid(true);
-              return;
-            }
-            setDraft(null);
-            if (hex !== value) onChange(hex);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              event.currentTarget.blur();
-            }
-            if (event.key === "Escape") {
-              setDraft(null);
-              setInvalid(false);
-            }
-          }}
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={7}
-          className="h-10 w-full min-w-0 rounded-lg border border-[var(--color-border)] px-2 font-mono text-xs"
-        />
-        <button
-          type="button"
-          title={`Reset ${label.toLowerCase()}`}
-          aria-label={`Reset ${label.toLowerCase()}`}
-          disabled={!customized && draft === null}
-          onClick={() => {
-            setDraft(null);
-            setInvalid(false);
-            if (customized) onChange(undefined);
-          }}
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-25 disabled:hover:bg-transparent"
-        >
-          <RotateCcw className="size-3.5" aria-hidden="true" />
-        </button>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <CardTitle>{title}</CardTitle>
+          {status}
+        </div>
+        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{text}</p>
       </div>
-      {invalid ? (
-        <p id={`${fieldId}-error`} className="text-xs text-[var(--color-danger-text)]">
-          Enter a hex color like #5B4FD6.
-        </p>
-      ) : null}
+      {children}
     </div>
+  );
+}
+
+/** The app in miniature, in a mode's own colours; "system" shows half of each. */
+function ModeSketch({ modes, preset }: { modes: readonly ResolvedForgeTheme[]; preset: AccentPreset }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex h-16 overflow-hidden rounded-lg border border-[var(--color-border)] @3xl:h-20"
+    >
+      {modes.map((mode) => {
+        const color = (key: ThemeColor) => ACCENT_PRESET_TOKENS[preset][mode][key] ?? defaultThemeColor(key, mode);
+        return (
+          <span key={mode} className="flex min-w-0 flex-1" style={{ backgroundColor: color("bg-canvas") }}>
+            <span
+              className="w-1/4 border-r"
+              style={{ backgroundColor: color("bg-sidebar"), borderColor: color("border") }}
+            />
+            <span className="flex min-w-0 flex-1 flex-col gap-1.5 p-2">
+              <span className="h-1.5 w-1/2 rounded-full" style={{ backgroundColor: color("text-primary") }} />
+              <span
+                className="flex flex-1 items-end rounded border p-1"
+                style={{ backgroundColor: color("bg-surface"), borderColor: color("border") }}
+              >
+                <span className="h-2 w-2/5 rounded-sm" style={{ backgroundColor: color("accent") }} />
+              </span>
+            </span>
+          </span>
+        );
+      })}
+    </span>
   );
 }
 
 function ThemePreview() {
   return (
     <figure aria-hidden="true" className="min-w-0">
-      <figcaption className="mb-2 text-xs font-semibold">Live preview</figcaption>
+      <figcaption className={blockTitle}>Live preview</figcaption>
       <div className="grid min-h-36 grid-cols-[42px_minmax(0,1fr)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-canvas)] [background-image:var(--glass-backdrop)]">
         <div className="glass-navigation flex flex-col items-center gap-3 border-r border-[var(--color-border)] py-3 text-[var(--color-text-secondary)]">
           <span className="grid size-7 place-items-center rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
@@ -168,7 +146,8 @@ function blendHex(foregroundHex: string, backgroundHex: string, alpha: number): 
   return `#${channels.join("").toUpperCase()}`;
 }
 
-export function ThemeControls() {
+/** Color mode, accent, transparency and single colors. `status` sits beside the title (whose settings these are). */
+export function ThemeControls({ status }: { status?: React.ReactNode }) {
   const { mode, resolved, setMode } = useTheme();
   const { prefs, updatePrefs } = useCustomization();
   const [resetEpoch, setResetEpoch] = useState(0);
@@ -212,163 +191,163 @@ export function ThemeControls() {
     }));
 
   return (
-    <section
-      aria-labelledby="theme-controls-heading"
-      className="space-y-4 rounded-2xl border border-[var(--color-border)] p-3 sm:p-4"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h3 id="theme-controls-heading" className="text-sm font-semibold">
-            Theme
-          </h3>
-          <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-            Changes apply immediately and are saved separately for light and dark mode.
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={!canReset}
-          onClick={() => {
-            setResetEpoch((n) => n + 1);
-            updateAppearance(() => createDefaultThemeAppearance()[resolved]);
-          }}
-          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <RotateCcw className="size-3.5" aria-hidden="true" />
-          Reset {resolved} customizations
-        </button>
-      </div>
+    <>
+      <Card className="space-y-6">
+        <CardHeading
+          title="Theme"
+          text="Changes apply at once. Light and dark keep their own transparency and colors."
+          status={status}
+        />
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="pref-theme" className="mb-1.5 block text-xs font-semibold">
-              Color mode
-            </label>
-            <select
-              id="pref-theme"
-              value={mode}
-              onChange={(event) => setMode(event.target.value as ForgeThemeMode)}
-              className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-            >
-              <option value="dark">Obsidian Dark</option>
-              <option value="light">Studio Light</option>
-              <option value="system">System Preference</option>
-            </select>
-          </div>
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-              <label htmlFor="glass-transparency">Glass transparency</label>
-              <span className="tabular-nums" aria-hidden="true">
-                {transparency}%
-              </span>
-            </div>
-            <input
-              id="glass-transparency"
-              type="range"
-              min={0}
-              max={100}
-              value={transparency}
-              aria-valuetext={`${transparency}%`}
-              aria-describedby={prefersSolid ? "glass-system-preference" : undefined}
-              onChange={(event) => {
-                const transparency = event.currentTarget.valueAsNumber;
-                updateAppearance((current) => ({ ...current, transparency }));
-              }}
-              className="my-1 h-5 w-full cursor-pointer accent-[var(--color-accent)]"
-            />
-            <div aria-hidden="true" className="flex justify-between text-[11px] text-[var(--color-text-secondary)]">
-              <span>Solid</span>
-              <span>More transparent</span>
-            </div>
-            {prefersSolid ? (
-              <p id="glass-system-preference" className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                Your system defaults to solid surfaces. Use the slider to choose a Forge setting.
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <ThemePreview />
-      </div>
-
-      <div>
-        <p className="mb-2 text-xs font-semibold">Accent presets</p>
-        <div className="flex flex-wrap gap-2">
-          {(Object.keys(ACCENT_PRESET_TOKENS) as AccentPreset[]).map((key) => {
-            const preset = ACCENT_PRESET_TOKENS[key];
-            const active = prefs.accentPreset === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => updatePrefs((prev) => ({ ...prev, accentPreset: key }))}
+        <fieldset>
+          <legend className={blockTitle}>Color mode</legend>
+          <div className="grid gap-3 @xl:grid-cols-3">
+            {MODES.map((option) => (
+              <label
+                key={option.value}
                 className={cn(
-                  "inline-flex min-h-9 items-center gap-2 rounded-lg border px-2.5 text-xs font-medium transition-colors",
-                  active
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]"
-                    : "border-[var(--color-border)] bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-hover)]",
+                  "relative cursor-pointer rounded-xl border p-2.5 transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-[var(--color-accent-text)]",
+                  mode === option.value
+                    ? "border-[var(--color-accent-text)] bg-[var(--color-accent-soft)]"
+                    : "border-[var(--color-border)] hover:border-[var(--color-border-strong)]",
                 )}
               >
-                <span
-                  aria-hidden="true"
-                  className="size-3.5 rounded-full border border-[var(--color-border-strong)]"
-                  style={{ backgroundColor: preset.swatch }}
+                <input
+                  type="radio"
+                  name="color-mode"
+                  value={option.value}
+                  checked={mode === option.value}
+                  onChange={() => setMode(option.value)}
+                  className="sr-only"
                 />
-                {preset.label.split(" ")[0]}
-                {active ? <Check className="size-3 text-[var(--color-accent-text)]" aria-hidden="true" /> : null}
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
-          Presets set the base accent in both modes. Custom colors take priority.
-        </p>
-      </div>
+                <ModeSketch modes={option.sketch} preset={prefs.accentPreset} />
+                <span className="mt-2 flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
+                  <option.icon className="size-4 text-[var(--color-text-secondary)]" aria-hidden="true" />
+                  <span className="flex-1">{option.label}</span>
+                  {mode === option.value ? (
+                    <Check className="size-4 text-[var(--color-accent-text)]" aria-hidden="true" />
+                  ) : null}
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
 
-      <div className="space-y-2">
-        <p className="text-xs font-semibold first-letter:uppercase">{resolved} mode colors</p>
+        <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+          <div className="min-w-0 space-y-6">
+            <div>
+              <p className={blockTitle}>Accent color</p>
+              <div className="grid gap-2 @md:grid-cols-2">
+                {(Object.keys(ACCENT_PRESET_TOKENS) as AccentPreset[]).map((key) => {
+                  const preset = ACCENT_PRESET_TOKENS[key];
+                  const active = prefs.accentPreset === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => updatePrefs((prev) => ({ ...prev, accentPreset: key }))}
+                      className={cn(
+                        "flex min-h-11 items-center gap-2.5 rounded-xl border px-3 text-left text-sm font-medium text-[var(--color-text-primary)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent-text)]",
+                        active
+                          ? "border-[var(--color-accent-text)] bg-[var(--color-accent-soft)]"
+                          : "border-[var(--color-border)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)]",
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="size-5 shrink-0 rounded-full"
+                        style={{ backgroundColor: preset.swatch }}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{preset.label}</span>
+                      {active ? (
+                        <Check className="size-4 shrink-0 text-[var(--color-accent-text)]" aria-hidden="true" />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
+                Used in both modes. A custom color below takes priority.
+              </p>
+            </div>
+            <div>
+              <div className="flex items-center justify-between gap-2 text-sm font-semibold">
+                <label htmlFor="glass-transparency">Glass transparency</label>
+                <span className="tabular-nums" aria-hidden="true">
+                  {transparency}%
+                </span>
+              </div>
+              <input
+                id="glass-transparency"
+                type="range"
+                min={0}
+                max={100}
+                value={transparency}
+                aria-valuetext={`${transparency}%`}
+                aria-describedby={prefersSolid ? "glass-system-preference" : undefined}
+                onChange={(event) => {
+                  const transparency = event.currentTarget.valueAsNumber;
+                  updateAppearance((current) => ({ ...current, transparency }));
+                }}
+                className="my-1 h-6 w-full cursor-pointer accent-[var(--color-accent-text)]"
+              />
+              <div aria-hidden="true" className="flex justify-between text-xs text-[var(--color-text-secondary)]">
+                <span>Solid</span>
+                <span>More transparent</span>
+              </div>
+              {prefersSolid ? (
+                <p id="glass-system-preference" className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                  Your system defaults to solid surfaces. Use the slider to choose a Forge setting.
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <ThemePreview />
+        </div>
+      </Card>
+
+      <Card className="space-y-4">
+        <CardHeading
+          title={resolved === "dark" ? "Dark mode colors" : "Light mode colors"}
+          text="Optional. Choose a group to change single colors; the other mode is not touched."
+        >
+          <button
+            type="button"
+            disabled={!canReset}
+            onClick={() => {
+              setResetEpoch((n) => n + 1);
+              updateAppearance(() => createDefaultThemeAppearance()[resolved]);
+            }}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-40 disabled:hover:bg-transparent"
+          >
+            <RotateCcw className="size-3.5" aria-hidden="true" />
+            Reset {resolved} customizations
+          </button>
+        </CardHeading>
         {lowContrast ? (
           <p
             role="status"
-            className="rounded-lg bg-[var(--color-warning-bg)] p-2 text-xs text-[var(--color-warning-text)]"
+            className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning-text)]"
           >
             Some text and background combinations may be difficult to read.
           </p>
         ) : null}
-        {THEME_COLOR_GROUPS.map(({ label, colors }) => (
-          <details
-            key={label}
-            className="group rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/45"
-          >
-            <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 text-xs font-medium [&::-webkit-details-marker]:hidden">
-              {label}
-              <ChevronDown
-                className="size-4 text-[var(--color-text-secondary)] group-open:rotate-180"
-                aria-hidden="true"
-              />
-            </summary>
-            <div className="grid gap-3 border-t border-[var(--color-border)] p-3 sm:grid-cols-2 xl:grid-cols-3">
-              {(Object.keys(colors) as ThemeColor[]).map((key) => (
-                <ThemeColorField
-                  key={`${resolved}-${key}-${resetEpoch}`}
-                  color={key}
-                  value={getColor(key)}
-                  customized={appearance.colors[key] !== undefined}
-                  onChange={(value) =>
-                    updateAppearance((current) => {
-                      const colors = { ...current.colors };
-                      if (value) colors[key] = value;
-                      else delete colors[key];
-                      return { ...current, colors };
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </details>
-        ))}
-      </div>
-    </section>
+        <ThemeColorGroups
+          mode={resolved}
+          custom={appearance.colors}
+          getColor={getColor}
+          resetEpoch={resetEpoch}
+          onChange={(key, value) =>
+            updateAppearance((current) => {
+              const colors = { ...current.colors };
+              if (value) colors[key] = value;
+              else delete colors[key];
+              return { ...current, colors };
+            })
+          }
+        />
+      </Card>
+    </>
   );
 }

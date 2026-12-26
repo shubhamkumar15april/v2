@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -161,6 +162,34 @@ describe("M5 Phase 1 TimeWatch iDMS platform client", () => {
       Executed: "false",
       TransferToDevice: "TW-SN-001",
     });
+  });
+
+  // F-13: the URL check sees names only, so every call also resolves the name before the API key is sent.
+  it.each([
+    ["loopback", ["127.0.0.1"], false],
+    ["LAN without the override", ["192.168.1.66"], false],
+    ["cloud metadata, even with the override", ["169.254.169.254"], true],
+    ["loopback, even with the override", ["127.0.0.1"], true],
+    ["one internal address among public ones", ["93.184.216.34", "10.0.0.5"], false],
+    ["IPv6 loopback", ["::1"], false],
+  ])("refuses a public name that resolves to %s", async (_label, addresses, allowLanHttp) => {
+    const records = addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 }));
+    vi.mocked(lookup).mockResolvedValueOnce(records as never);
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as typeof fetch;
+
+    await expect(
+      idmsGetDeviceList({ baseUrl: "https://idms.forgegym.example", apiKey: "key", allowLanHttp }),
+    ).rejects.toMatchObject({ status: 422, code: "ssrf-blocked" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reaches a name that resolves to a LAN address when the override is on", async () => {
+    vi.mocked(lookup).mockResolvedValueOnce([{ address: "192.168.1.66", family: 4 }] as never);
+    globalThis.fetch = vi.fn(async () => Response.json({ Success: true, Message: "OK", Data: [] })) as typeof fetch;
+
+    const cfg = { baseUrl: "https://idms.forgegym.example", apiKey: "key", allowLanHttp: true };
+    await expect(idmsGetDeviceList(cfg)).resolves.toEqual({ message: "OK", devices: [] });
   });
 
   it("surfaces 502/422 Problem errors when gateway is unreachable or rejects API key", async () => {

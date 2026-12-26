@@ -57,13 +57,18 @@ public static class DependencyInjection
         services.AddSingleton<ForgeCookies>();
         services.AddSingleton<ClientAddressResolver>();
         services.AddSingleton<BurstThrottle>();
+        services.AddSingleton<SessionFailureGuard>();
         services.AddSingleton<CsrfProtector>();
         services.AddSingleton<AccessTokenService>();
         services.AddSingleton<SupabaseAuthBridge>();
         services.AddScoped<SessionAuthenticator>();
-        services.AddScoped<ICurrentSession, HttpCurrentSession>();
+        services.AddScoped<ApiKeyAuthenticator>();
+        services.AddScoped<HttpCurrentSession>();
+        services.AddScoped<ICurrentSession>(sp => sp.GetRequiredService<HttpCurrentSession>());
+        services.AddScoped<ISystemSession>(sp => sp.GetRequiredService<HttpCurrentSession>());
         services.AddScoped<IRequestThrottle, RequestThrottle>();
         services.AddScoped<IPasswordVerifier, SupabasePasswordVerifier>();
+        services.AddScoped<IRecheckGuard, RecheckGuard>();
         services.AddScoped<IOwnerStepUp, OwnerStepUp>();
         services.AddHttpClient(SupabaseAuthBridge.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(8));
         services.AddScoped<IAuthIdentityEraser, SupabaseIdentityEraser>();
@@ -74,6 +79,7 @@ public static class DependencyInjection
         services.AddForgeOutboundHttp();
         services.AddSingleton<IdmsClient>();
         services.AddSingleton<IProviderConnectivity, ProviderConnectivity>();
+        services.AddSingleton<IPaymentGateway, RazorpayGateway>();
         services.AddSingleton<IBiometricGateway, BiometricGateway>();
         services.AddScoped<IMemberBiometricSync, MemberBiometricSync>();
 
@@ -82,6 +88,7 @@ public static class DependencyInjection
 
         services.AddScoped<IAuditWriter, AuditWriter>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
+        services.AddScoped<IPersonDetailsStore, PersonDetailsStore>();
         services.AddScoped<MaintenanceJob>();
         services.AddScoped<RecurringTaskJob>();
         services.AddScoped<Forge.Application.Jobs.IMaintenanceTask, ExpiryCleanupTask>();

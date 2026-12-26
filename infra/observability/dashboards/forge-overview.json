@@ -22,7 +22,7 @@
       {
         "name": "service",
         "type": "custom",
-        "query": "forge-api,forge-worker",
+        "query": "forge-api,forge-worker,forge-analytics",
         "current": {
           "text": "All",
           "value": "$__all"
@@ -212,7 +212,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (job, outcome) (increase(forge_job_runs_total[1h]))",
+          "expr": "sum by (job_name, outcome) (increase(forge_job_runs_total[1h]))",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -243,7 +243,38 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(time() - max(forge_job_last_success_unixtime{job=\"forge-maintenance\"})) / 60",
+          "expr": "(time() - max(last_over_time(forge_job_last_success_unixtime_seconds{job_name=\"forge-maintenance\"}[1d]))) / 60",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Minutes since the last analytics rollup",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "m"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(time() - max(last_over_time(forge_job_last_success_unixtime_seconds{job_name=\"analytics-rollup\"}[1d]))) / 60",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"

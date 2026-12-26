@@ -26,10 +26,12 @@
 infra/supabase/.temp
 infra/supabase/.branches
 
-# Not needed to build
+# Not needed to build. The web type check covers every .ts file it finds, and apps/web/tests imports from tests/.
 tests
+apps/web/tests
 .git
 .github
+.claude
 .vs
 .idea
 .vscode
@@ -38,6 +40,7 @@ docs
 # Python (apps/analytics)
 **/.venv
 **/__pycache__
+**/*.egg-info
 **/.pytest_cache
 **/.ruff_cache
 apps/analytics/reports

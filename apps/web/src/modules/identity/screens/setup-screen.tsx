@@ -8,7 +8,7 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { completeSetup, getSetupStatus } from "../api/auth";
+import { completeSetup, isServerSetUp } from "../api/auth";
 import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function SetupScreen() {
@@ -34,9 +34,9 @@ export default function SetupScreen() {
   useEffect(() => {
     if (demo) return;
     let active = true;
-    void getSetupStatus()
-      .then((status) => {
-        if (active) setInitialized(Boolean(status.initialized));
+    void isServerSetUp()
+      .then((ready) => {
+        if (active) setInitialized(ready);
       })
       .catch(() => {
         if (active) setStatusError("Unable to check server setup status. Verify the Forge server is running.");
@@ -77,7 +77,7 @@ export default function SetupScreen() {
   if (demo) {
     return (
       <div className="mx-auto w-full max-w-xl">
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <CardTitle>First-run setup</CardTitle>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Initial setup only applies when running against a live Forge API in Server Mode.
@@ -98,7 +98,7 @@ export default function SetupScreen() {
       />
 
       {statusError ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <p role="alert" className="text-sm font-medium text-[var(--color-danger-text)]">
             {statusError}
           </p>
@@ -111,7 +111,7 @@ export default function SetupScreen() {
           <p className="text-sm text-[var(--color-text-secondary)]">Checking deployment initialization status...</p>
         </Card>
       ) : initialized ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <CardTitle>Forge is already initialized</CardTitle>
           <p className="text-sm text-[var(--color-text-secondary)]">
             First-run setup has already completed for this deployment.
@@ -133,7 +133,7 @@ export default function SetupScreen() {
                 required
                 value={setupToken}
                 onChange={(e) => setSetupToken(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm font-mono"
+                className="field w-full"
               />
             </div>
 
@@ -148,7 +148,7 @@ export default function SetupScreen() {
                   required
                   value={branchName}
                   onChange={(e) => setBranchName(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -161,7 +161,7 @@ export default function SetupScreen() {
                   required
                   value={timeZone}
                   onChange={(e) => setTimeZone(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
             </div>
@@ -177,7 +177,7 @@ export default function SetupScreen() {
                   maxLength={3}
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 font-mono text-sm uppercase"
+                  className="field w-full uppercase"
                 />
               </div>
               <div>
@@ -189,7 +189,7 @@ export default function SetupScreen() {
                   required
                   value={defaultCountryCode}
                   onChange={(e) => setDefaultCountryCode(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -200,7 +200,7 @@ export default function SetupScreen() {
                   id="branch-fy"
                   value={fyStartMonth}
                   onChange={(e) => setFyStartMonth(Number(e.target.value))}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 >
                   {[
                     "January",
@@ -235,7 +235,7 @@ export default function SetupScreen() {
                   required
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -249,7 +249,7 @@ export default function SetupScreen() {
                   required
                   value={ownerEmail}
                   onChange={(e) => setOwnerEmail(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 />
               </div>
             </div>
@@ -266,7 +266,7 @@ export default function SetupScreen() {
                   required
                   value={ownerPassword}
                   onChange={(e) => setOwnerPassword(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] py-2 pr-16 pl-3 text-sm"
+                  className="field w-full pr-16 pl-3"
                 />
                 <button
                   type="button"
@@ -281,7 +281,7 @@ export default function SetupScreen() {
             {error ? (
               <p
                 role="alert"
-                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-xs font-medium text-[var(--color-danger-text)]"
+                className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
               >
                 {error}
               </p>

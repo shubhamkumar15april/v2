@@ -8,7 +8,16 @@ import { conflict, forbidden, invalid, missing, Problem } from "../../api/proble
 import { hash, id, safeEqual, secret } from "../../platform/crypto";
 import { authClient, passwordClient } from "../../platform/supabase-auth";
 import { audit } from "../../services/audit";
-import { badLogin, providerPassword, throttle } from "./credentials";
+import {
+  badLogin,
+  clearFailedRechecks,
+  providerPassword,
+  providerUnavailable,
+  recordFailedLogin,
+  recordFailedRecheck,
+  refuseWhileLocked,
+  throttle,
+} from "./credentials";
 import { issue, type User } from "./session";
 
 const base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -69,8 +78,22 @@ function checkTotp(envelope: string, userId: string, input: unknown): { ok: bool
   return { ok: false, matchedStep: null };
 }
 
+/** The `mfa` part of GET /session: whether MFA is on and how many recovery codes are left. */
+export function mfaStatus(context: Context, userId: string) {
+  return context.db.one<{ mfaEnabled: boolean; verifiedAt: Date | null; remainingRecoveryCodes: number }>(
+    `
+      SELECT u.mfa_enabled AS "mfaEnabled", c.verified_at AS "verifiedAt",
+        (SELECT count(*)::int FROM forge.mfa_recovery_codes r WHERE r.user_id=u.id AND used_at IS NULL) AS "remainingRecoveryCodes"
+      FROM forge.users u LEFT JOIN forge.mfa_credentials c ON c.user_id=u.id WHERE u.id=$1
+    `,
+    [userId],
+  );
+}
+
 async function setupMfa(context: Context) {
   const session = identify(context);
+  // Otherwise an open, unattended session could enrol a stranger's authenticator and shut the owner of the account out.
+  await verifyStepUp(context, await json(context), "mfa.setup");
   return context.db.transaction(async () => {
     const user = await context.db.one<User>("SELECT * FROM forge.users WHERE id=$1 FOR UPDATE", [session.userId]);
     if (!user) missing();
@@ -139,13 +162,16 @@ async function completeChallenge(context: Context) {
   if (provider.error || !provider.data) badLogin();
   const claims = provider.data.claims;
   if (typeof claims.session_id !== "string") badLogin();
-  return context.db.transaction(async () => {
+  // A wrong code is an outcome, not an exception, inside the transaction: throwing there would roll back its record.
+  let rejected = null as { id: string; challenge_id: string } | null;
+  const completed = await context.db.transaction(async () => {
     const account = await context.db.one<User & { challenge_id: string; secret_base32: string }>(
       `
       SELECT u.*, c.id AS challenge_id, mc.secret_base32 FROM forge.users u
       JOIN forge.mfa_challenges c ON c.user_id=u.id JOIN forge.mfa_credentials mc ON mc.user_id=u.id
       WHERE c.token_hash=$1 AND c.auth_session_id=$2 AND u.auth_user_id=$3 AND u.status='active'
         AND u.mfa_enabled AND NOT u.auth_change_pending AND mc.verified_at IS NOT NULL
+        AND (u.locked_until IS NULL OR u.locked_until <= now())
         AND c.consumed_at IS NULL AND c.expires_at > now() FOR UPDATE OF u, c, mc
     `,
       [challengeToken, claims.session_id, claims.sub],
@@ -161,20 +187,14 @@ async function completeChallenge(context: Context) {
         [account.id, hash(recovery.toUpperCase())],
       );
       if (!consumed) {
-        if (challengeAttempts >= 5)
-          await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE id=$1", [
-            account.challenge_id,
-          ]);
-        badLogin();
+        rejected = account;
+        return null;
       }
     } else {
       const totp = checkTotp(account.secret_base32, account.id, body.code);
       if (!totp.ok || totp.matchedStep === null) {
-        if (challengeAttempts >= 5)
-          await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE id=$1", [
-            account.challenge_id,
-          ]);
-        badLogin();
+        rejected = account;
+        return null;
       }
       const replayed = await context.db.one<{ id: string }>(
         `
@@ -191,7 +211,10 @@ async function completeChallenge(context: Context) {
       matchedStep = totp.matchedStep;
     }
     await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE id=$1", [account.challenge_id]);
-    await context.db.rows("UPDATE forge.users SET last_login_at=now() WHERE id=$1", [account.id]);
+    await context.db.rows(
+      "UPDATE forge.users SET last_login_at=now(),failed_login_count=0,locked_until=NULL WHERE id=$1",
+      [account.id],
+    );
     const issued = await issue(context, account, claims.session_id as string);
     const branch = await context.db.one<{ branch_id: string }>(
       "SELECT branch_id FROM forge.user_branches WHERE user_id=$1 ORDER BY branch_id LIMIT 1",
@@ -209,6 +232,19 @@ async function completeChallenge(context: Context) {
     }
     return issued;
   });
+  if (completed) return completed;
+  if (rejected) await recordMfaFailure(context, rejected, challengeAttempts);
+  badLogin();
+}
+
+/** A wrong code counts toward the same account lock as a wrong password; the fifth attempt also ends the challenge. */
+async function recordMfaFailure(context: Context, account: { id: string; challenge_id: string }, attempts: number) {
+  await context.db.transaction(async () => {
+    await recordFailedLogin(context, account.id);
+    if (attempts >= 5) {
+      await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE id=$1", [account.challenge_id]);
+    }
+  });
 }
 
 /** Step-up credentials never take part in idempotency fingerprints or logs. */
@@ -217,11 +253,21 @@ export function withoutStepUpSecrets(input: Data): Data {
   return Object.fromEntries(Object.entries(input).filter(([key]) => !stepUpFields.includes(key)));
 }
 
+/** `verifyStepUp` for actions only an Owner may take. */
 export async function verifyOwnerStepUp(context: Context, input: Data, scopeAction: string): Promise<void> {
-  const actor = identify(context);
-  if (actor.role !== "owner") {
+  if (identify(context).role !== "owner") {
     forbidden("Owner privileges and step-up verification are required.");
   }
+  await verifyStepUp(context, input, scopeAction);
+}
+
+/**
+ * The signed-in person re-enters their own password, plus an authenticator or recovery code when MFA is on, before a
+ * sensitive action. A wrong answer counts toward the account lock (`recordFailedRecheck`).
+ */
+export async function verifyStepUp(context: Context, input: Data, scopeAction: string): Promise<void> {
+  const actor = identify(context);
+  const owner = actor.role === "owner";
   await throttle(context, "owner-stepup", actor.userId, 10, "global");
   const currentPassword = input.currentPassword;
   if (
@@ -230,8 +276,13 @@ export async function verifyOwnerStepUp(context: Context, input: Data, scopeActi
     currentPassword.length > 256 ||
     currentPassword.includes("\0")
   ) {
-    throw new Problem(403, "step-up-required", "Enter your current Owner password to authorize this sensitive action.");
+    throw new Problem(
+      403,
+      "step-up-required",
+      `Enter your current ${owner ? "Owner " : ""}password to authorize this sensitive action.`,
+    );
   }
+  await refuseWhileLocked(context, actor.userId);
   const credentialCheck = passwordClient();
   let authRes: Awaited<ReturnType<typeof credentialCheck.signInWithPassword>>;
   try {
@@ -244,17 +295,16 @@ export async function verifyOwnerStepUp(context: Context, input: Data, scopeActi
   } finally {
     await credentialCheck.signOut({ scope: "local" }).catch(() => undefined);
   }
-  if (authRes.error) {
-    if (authRes.error.status && authRes.error.status >= 500) {
-      throw new Problem(503, "auth-unavailable", "Supabase Auth is temporarily unavailable.");
-    }
-    throw new Problem(403, "invalid-credentials", "Owner password verification failed.");
+  if (authRes.error && providerUnavailable(authRes.error)) {
+    throw new Problem(503, "auth-unavailable", "Supabase Auth is temporarily unavailable.");
   }
-  if (authRes.data.user?.id !== actor.authUserId) {
-    throw new Problem(403, "invalid-credentials", "Owner password verification failed.");
+  if (authRes.error || authRes.data.user?.id !== actor.authUserId) {
+    await recordFailedRecheck(context, actor, scopeAction, "password");
+    throw new Problem(403, "invalid-credentials", `${owner ? "Owner password" : "Password"} verification failed.`);
   }
 
-  await context.db.transaction(async () => {
+  // A wrong code is returned, not thrown, so that the attempt can be counted after this transaction.
+  const wrongCode = await context.db.transaction(async (): Promise<string | null> => {
     const account = await context.db.one<{ id: string; mfa_enabled: boolean }>(
       "SELECT id, mfa_enabled FROM forge.users WHERE id=$1 FOR UPDATE",
       [actor.userId],
@@ -285,7 +335,7 @@ export async function verifyOwnerStepUp(context: Context, input: Data, scopeActi
           [actor.userId, hash(recovery.toUpperCase())],
         );
         if (!consumed) {
-          throw new Problem(403, "invalid-credentials", "Invalid MFA recovery code.");
+          return "Invalid MFA recovery code.";
         }
         recoveryUsed = true;
       } else {
@@ -297,7 +347,7 @@ export async function verifyOwnerStepUp(context: Context, input: Data, scopeActi
           ? checkTotp(credential.secret_base32, actor.userId, totpInput)
           : { ok: false, matchedStep: null };
         if (!totp.ok || totp.matchedStep === null) {
-          throw new Problem(403, "invalid-credentials", "Invalid authenticator code.");
+          return "Invalid authenticator code.";
         }
         const replayed = await context.db.one<{ id: string }>(
           `
@@ -323,8 +373,14 @@ export async function verifyOwnerStepUp(context: Context, input: Data, scopeActi
         matchedStep !== null ? { totpStep: String(matchedStep) } : {},
       );
     }
+    await clearFailedRechecks(context, actor.userId);
     await audit(context, "auth.step_up_verified", "user", actor.userId, { scopeAction });
+    return null;
   });
+  if (wrongCode) {
+    await recordFailedRecheck(context, actor, scopeAction, "code");
+    throw new Problem(403, "invalid-credentials", wrongCode);
+  }
 }
 
 async function resetMfa(context: Context) {
@@ -358,22 +414,6 @@ async function resetMfa(context: Context) {
 }
 
 export const mfaRoutes: Route[] = [
-  {
-    method: "GET",
-    path: "/auth/mfa/status",
-    access: "session",
-    async handler(context) {
-      const s = identify(context);
-      return context.db.one(
-        `
-      SELECT u.mfa_enabled AS "mfaEnabled", c.verified_at AS "verifiedAt",
-        (SELECT count(*)::int FROM forge.mfa_recovery_codes r WHERE r.user_id=u.id AND used_at IS NULL) AS "remainingRecoveryCodes"
-      FROM forge.users u LEFT JOIN forge.mfa_credentials c ON c.user_id=u.id WHERE u.id=$1
-    `,
-        [s.userId],
-      );
-    },
-  },
   { method: "POST", path: "/auth/mfa/setup", access: management, handler: setupMfa },
   { method: "POST", path: "/auth/mfa/verify", access: management, handler: verifyMfa },
   { method: "POST", path: "/auth/mfa/challenge", access: "public", handler: completeChallenge },

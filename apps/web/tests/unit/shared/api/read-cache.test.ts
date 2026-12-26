@@ -70,7 +70,7 @@ describe("read cache", () => {
   });
 
   it("never caches session, sign-in, setup or health reads", () => {
-    for (const path of ["/api/v1/session", "/api/v1/auth/mfa", "/api/v1/setup/status", "/api/v1/health", "/other"]) {
+    for (const path of ["/api/v1/session", "/api/v1/auth/mfa", "/api/v1/health", "/other"]) {
       expect(isCacheablePath(path), path).toBe(false);
     }
     for (const path of ["/api/v1/members?q=a", "/api/v1/sessions-report", "/api/v1/setups", "/api/v1/classes/c_1"]) {

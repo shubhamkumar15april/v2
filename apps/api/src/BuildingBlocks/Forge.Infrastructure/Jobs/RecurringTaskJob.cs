@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Forge.Application.Jobs;
+using Forge.Infrastructure.Capacity;
 using Forge.Infrastructure.Observability;
 using Forge.Infrastructure.Persistence;
 using Hangfire;
@@ -11,9 +12,10 @@ namespace Forge.Infrastructure.Jobs;
 /// <summary>
 /// Hangfire entry point for every module <see cref="IRecurringTask"/>: resolves the task by id in a fresh scope and
 /// runs it under a session advisory lock (<c>forge-job:&lt;id&gt;</c>), recording the outcome in the job metrics.
+/// Skipped while writes are paused (capacity lock), as the API refuses writes then.
 /// A failed run is not retried by Hangfire: the next scheduled run picks the work up again.
 /// </summary>
-public sealed class RecurringTaskJob(ForgeDataSources dataSources, IServiceScopeFactory scopes, ILogger<RecurringTaskJob> logger)
+public sealed class RecurringTaskJob(ForgeDataSources dataSources, IServiceScopeFactory scopes, CapacityMonitor capacity, ILogger<RecurringTaskJob> logger)
 {
     public static string LockKey(string taskId) => $"forge-job:{taskId}";
 
@@ -22,6 +24,13 @@ public sealed class RecurringTaskJob(ForgeDataSources dataSources, IServiceScope
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
         var stopwatch = Stopwatch.StartNew();
+        if (capacity.Current.Level == CapacityLevel.Locked)
+        {
+            logger.LogWarning("Skipping {JobId}: writes are paused", taskId);
+            ForgeTelemetry.RecordJob(taskId, "skipped", stopwatch.Elapsed, DateTimeOffset.UtcNow);
+            return;
+        }
+
         await using var connection = await dataSources.Jobs.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (var lockCommand = connection.CreateCommand())
         {

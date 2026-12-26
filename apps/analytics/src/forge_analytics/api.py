@@ -141,7 +141,9 @@ def create_app(
         status = fresh(branches)
         months = results.get_or_compute(
             ("monthly", branches, a, b, status.version),
-            lambda: analysis.monthly_trends(repository.daily(branches, a, b)),
+            lambda: analysis.monthly_trends(
+                repository.daily(branches, a, b), repository.payment_methods(branches, a, b)
+            ),
         )
         return ok(
             {
@@ -231,7 +233,11 @@ def create_app(
 
 
 def production_app() -> FastAPI:  # pragma: no cover - wiring only, used by uvicorn --factory
+    from . import telemetry
     from .db import PostgresRepository, read_pool
 
     settings = Settings.from_env()
-    return create_app(settings, PostgresRepository(read_pool(settings.read_url, settings.pool_max)))
+    app = create_app(settings, PostgresRepository(read_pool(settings.read_url, settings.pool_max)))
+    if telemetry.export_configured():
+        telemetry.instrument(app)
+    return app

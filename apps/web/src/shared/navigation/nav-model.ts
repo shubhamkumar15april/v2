@@ -11,6 +11,7 @@ import {
   NAV_GROUPS,
   NAV_GROUP_LABELS,
   RELATED_SETS,
+  RELATED_VIEWS,
   PRIMARY_NAV,
   SETTINGS_NAV,
   type NavGroupName,
@@ -210,7 +211,7 @@ export interface RelatedPage {
   label: string;
 }
 
-/** Finds the nav entry for a related-page href: a primary item, or an entry of a secondary menu. */
+/** Finds the entry for a related-page href: a primary item, an entry of a secondary menu, or a view of a page. */
 function relatedEntry(href: string, audience: NavAudience): RelatedPage | null {
   const primary = PRIMARY_NAV.find((item) => item.href === href);
   if (primary) return isPrimaryVisible(primary, audience) ? { href, label: primary.label } : null;
@@ -220,24 +221,81 @@ function relatedEntry(href: string, audience: NavAudience): RelatedPage | null {
       if (item) return isSecondaryVisible(item, owner.href, audience) ? { href, label: item.label } : null;
     }
   }
-  return null;
+  const view = RELATED_VIEWS.find((entry) => entry.href === href);
+  return view && isSecondaryVisible(view, "", audience) ? { href, label: view.label } : null;
 }
 
 /**
  * The other pages of the workflows `page` belongs to (`RELATED_SETS`) that this audience can open, in set order,
- * each once. `page` is a route, or `/members?tab=…` for a Members tab.
+ * each once. Pages of the module's own secondary menu are left out: they are already beside the content. `page` is a
+ * route, or `/members?tab=…` for a Members tab.
  */
 export function relatedPages(page: string, audience: NavAudience): RelatedPage[] {
   const seen = new Set<string>([page]);
   const result: RelatedPage[] = [];
+  const owner = ownerOf(parseHref(page).path);
+  const beside = owner?.secondary
+    ? [owner.href, ...owner.secondary.sections.flatMap((s) => s.items.map((i) => i.href))]
+    : [];
   for (const set of RELATED_SETS) {
     if (!set.pages.includes(page)) continue;
     for (const href of set.pages) {
-      if (seen.has(href)) continue;
+      if (seen.has(href) || beside.includes(href)) continue;
       seen.add(href);
       const entry = relatedEntry(href, audience);
       if (entry) result.push(entry);
     }
   }
   return result;
+}
+
+/** The page each audience starts from: the gym desk, or the portal for trainers and members. */
+export function homePage(audience: NavAudience): RelatedPage | null {
+  for (const id of ["overview", "portal"]) {
+    const item = PRIMARY_NAV.find((entry) => entry.id === id);
+    if (item && isPrimaryVisible(item, audience)) return { href: item.href, label: item.label };
+  }
+  return null;
+}
+
+export interface TrailItem {
+  label: string;
+  /** Absent on the current page (the last item). */
+  href?: string;
+}
+
+/**
+ * Where a page sits, from the home page down to itself ("Gym desk › Members › Asha Rao"). Every page gets one, so
+ * every page has a way back; only the home page itself has none. A screen that knows more than the menus do passes
+ * `breadcrumbs` (it then only gains the home page in front) or `backHref` for a parent that is not a menu entry.
+ */
+export function pageTrail(
+  page: {
+    title: string;
+    pathname: string;
+    backHref?: string;
+    backLabel?: string;
+    breadcrumbs?: readonly TrailItem[];
+  },
+  audience: NavAudience,
+): TrailItem[] {
+  const home = homePage(audience);
+  if (home && page.pathname === home.href) return [];
+  const parents: TrailItem[] = [];
+  const add = (href: string, label: string) => {
+    if (!parents.some((item) => item.href === href)) parents.push({ href, label });
+  };
+  if (home) add(home.href, home.label);
+  if (page.breadcrumbs && page.breadcrumbs.length > 0) {
+    for (const item of page.breadcrumbs.slice(0, -1)) {
+      if (item.href) add(item.href, item.label);
+      else parents.push(item);
+    }
+    return [...parents, page.breadcrumbs[page.breadcrumbs.length - 1]!];
+  }
+  const owner = ownerOf(page.pathname);
+  const isOwnerPage = owner?.href === page.pathname && page.backHref !== owner.href;
+  if (owner && !isOwnerPage && canSeePath(owner.href, audience)) add(owner.href, owner.label);
+  if (page.backHref) add(page.backHref, page.backLabel ?? backLabelFor(page.backHref));
+  return parents.length > 0 ? [...parents, { label: page.title }] : [];
 }

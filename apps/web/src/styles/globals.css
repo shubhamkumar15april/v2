@@ -2,110 +2,176 @@
 
 @theme {
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: "Inter", system-ui, -apple-system, sans-serif;
 }
 
 :root {
-  --color-bg-canvas: #eef0fa;
-  --color-backdrop-primary: #b8adff;
-  --color-backdrop-secondary: #a5e5ff;
+  --color-bg-canvas: #f3f4f8;
+  --color-backdrop-primary: #cfdcfb;
+  --color-backdrop-secondary: #e0eafc;
   --color-bg-sidebar: #ffffff;
   --color-bg-surface: #ffffff;
-  --color-bg-subtle: #eeedf6;
-  --color-bg-hover: #e5e3f2;
-  --color-border: #dddded;
-  --color-border-strong: #c9c7dc;
-  --color-scrim: #151226;
-  --color-text-primary: #14131e;
-  --color-text-secondary: #535268;
-  --color-accent: #5b4fd6;
-  --color-accent-hover: #4a3ec4;
+  --color-bg-subtle: #f1f3f7;
+  --color-bg-hover: #e8ecf2;
+  --color-border: #e3e7ee;
+  --color-border-strong: #ccd3de;
+  --color-scrim: #0f172a;
+  --color-text-primary: #0f172a;
+  --color-text-secondary: #5b6679;
+  --color-accent: #0f172a;
+  --color-accent-hover: #1e293b;
   --color-accent-ink: #ffffff;
-  --color-accent-text: #4b3ec4;
-  --color-accent-tint: #5b4fd6;
-  --color-chart: #5b4fd6;
-  --color-success: #15803d;
-  --color-success-bg: #ecfdf5;
+  --color-accent-text: #2563eb;
+  --color-accent-tint: #2563eb;
+  --color-chart: #2563eb;
+  --color-success: #15935a;
+  --color-success-bg: #e7f7ee;
   --color-success-text: #047857;
-  --color-warning: #b45309;
-  --color-warning-bg: #fffbeb;
-  --color-warning-text: #b45309;
-  --color-danger: #b91c1c;
-  --color-danger-bg: #fef2f2;
+  --color-warning: #d97706;
+  --color-warning-bg: #fef4e2;
+  --color-warning-text: #a34a07;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fdecec;
   --color-danger-text: #b91c1c;
   --color-danger-solid: #dc2626;
   --color-danger-ink: #ffffff;
-  --color-info: #1d4ed8;
-  --color-info-bg: #eff6ff;
+  --color-info: #2563eb;
+  --color-info-bg: #eaf1fe;
   --color-info-text: #1d4ed8;
-  --glass-transparency: 56%;
-  --accent-tint-opacity: 12%;
-  --backdrop-primary-strength: 64%;
-  --backdrop-secondary-strength: 72%;
+  /* Quiet text drawn straight on the page gradient, which is darker than any card (page headers). */
+  --color-text-on-canvas: color-mix(in srgb, var(--color-text-primary) 72%, var(--color-text-secondary));
+  --glass-transparency: 20%;
+  --accent-tint-opacity: 10%;
+  --backdrop-primary-strength: 60%;
+  --backdrop-secondary-strength: 60%;
   --glass-filter: blur(20px) saturate(135%);
   --glass-sheen: color-mix(in srgb, white 65%, transparent);
-  --glass-shadow: 0 8px 26px color-mix(in srgb, var(--color-scrim) 7%, transparent);
+  --glass-shadow:
+    0 1px 2px color-mix(in srgb, var(--color-scrim) 4%, transparent),
+    0 4px 16px color-mix(in srgb, var(--color-scrim) 4%, transparent);
   --color-accent-soft: color-mix(in srgb, var(--color-accent-tint) var(--accent-tint-opacity), transparent);
   --glass-backdrop:
     radial-gradient(
-      ellipse at 18% 0%,
+      ellipse 60% 420px at 50% 0%,
       color-mix(in srgb, var(--color-backdrop-primary) var(--backdrop-primary-strength), transparent),
-      transparent 57%
+      transparent 100%
     ),
     radial-gradient(
-      ellipse at 96% 24%,
+      ellipse 45% 520px at 100% 0%,
       color-mix(in srgb, var(--color-backdrop-secondary) var(--backdrop-secondary-strength), transparent),
-      transparent 57%
-    ),
-    radial-gradient(
-      ellipse at 58% 100%,
-      color-mix(in srgb, var(--color-backdrop-primary) 34%, transparent),
-      transparent 58%
+      transparent 100%
     );
 }
 
 html.dark {
-  --color-bg-canvas: #10111c;
-  --color-backdrop-primary: #6754d0;
-  --color-backdrop-secondary: #257589;
-  --color-bg-sidebar: #161726;
-  --color-bg-surface: #1b1c2b;
-  --color-bg-subtle: #242538;
-  --color-bg-hover: #303148;
-  --color-border: #37394e;
-  --color-border-strong: #50526b;
-  --color-scrim: #090912;
-  --color-text-primary: #f4f4f8;
-  --color-text-secondary: #acadc4;
-  --color-accent: #d9cfff;
-  --color-accent-hover: #e6dfff;
-  --color-accent-ink: #171422;
-  --color-accent-text: #c5b9ff;
-  --color-accent-tint: #7c6fd6;
-  --color-chart: #d9cfff;
+  --color-bg-canvas: #070b14;
+  --color-backdrop-primary: #1d4b9e;
+  --color-backdrop-secondary: #12305f;
+  --color-bg-sidebar: #121720;
+  --color-bg-surface: #11161f;
+  --color-bg-subtle: #1a212d;
+  --color-bg-hover: #232c3a;
+  --color-border: #262f3d;
+  --color-border-strong: #3b4657;
+  --color-scrim: #02040a;
+  --color-text-primary: #f1f5f9;
+  --color-text-secondary: #9ba7b9;
+  --color-accent: #f8fafc;
+  --color-accent-hover: #dfe5ee;
+  --color-accent-ink: #0f172a;
+  --color-accent-text: #7db0ff;
+  --color-accent-tint: #3b82f6;
+  --color-chart: #3b82f6;
   --color-success: #34d399;
-  --color-success-bg: #19332f;
+  --color-success-bg: #0f2a22;
   --color-success-text: #6ee7b7;
   --color-warning: #fbbf24;
-  --color-warning-bg: #352c24;
+  --color-warning-bg: #2e2414;
   --color-warning-text: #fcd34d;
   --color-danger: #f87171;
-  --color-danger-bg: #35242f;
+  --color-danger-bg: #331a20;
   --color-danger-text: #fca5a5;
   --color-danger-solid: #dc2626;
   --color-danger-ink: #ffffff;
   --color-info: #93c5fd;
-  --color-info-bg: #252640;
-  --color-info-text: #d9cfff;
-  --glass-transparency: 56%;
-  --accent-tint-opacity: 24%;
+  --color-info-bg: #13233f;
+  --color-info-text: #a9cbff;
+  --glass-transparency: 20%;
+  --accent-tint-opacity: 20%;
   --backdrop-primary-strength: 54%;
-  --backdrop-secondary-strength: 42%;
-  --glass-sheen: color-mix(in srgb, white 13%, transparent);
+  --backdrop-secondary-strength: 45%;
+  --glass-sheen: color-mix(in srgb, white 6%, transparent);
   --glass-shadow: 0 8px 26px color-mix(in srgb, var(--color-scrim) 34%, transparent);
 }
 
 @layer components {
+  /* Every text box, list and text area. `field-sm` is for one in a toolbar or a table row. */
+  .field {
+    min-height: 2.75rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 0.5rem;
+    background-color: var(--color-bg-surface);
+    padding-inline: 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-text-primary);
+  }
+
+  textarea.field {
+    padding-block: 0.625rem;
+  }
+
+  /* Every table. Inside a card its rows start at the card's text; `data-table-flush` runs them to the card's edges. */
+  .data-table {
+    width: 100%;
+    text-align: left;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .data-table :is(th, td) {
+    padding: 0.75rem 1rem 0.75rem 0;
+  }
+
+  .data-table :is(th, td):last-child {
+    padding-right: 0;
+  }
+
+  .data-table thead th {
+    padding-block: 0.625rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    font-weight: 500;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+  }
+
+  .data-table tr {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .data-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  .data-table tbody tr:hover {
+    background-color: color-mix(in srgb, var(--color-bg-subtle) 50%, transparent);
+  }
+
+  .data-table-flush :is(th, td):first-child {
+    padding-left: 1.25rem;
+  }
+
+  .data-table-flush :is(th, td):last-child {
+    padding-right: 1.25rem;
+  }
+
+  @media (min-width: 40rem) {
+    .field-sm {
+      min-height: 2.5rem;
+    }
+  }
+
   .glass-panel,
   .glass-navigation,
   .glass-popover {
@@ -170,7 +236,7 @@ html.dark {
   h3,
   .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.025em;
+    letter-spacing: -0.02em;
   }
 
   input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
@@ -236,6 +302,15 @@ html.dark {
   height: 6px;
 }
 
+/* A row that scrolls sideways without a bar (the Glass Bar). */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
 *::-webkit-scrollbar-track {
   background: transparent;
 }
@@ -249,11 +324,83 @@ html.dark {
   background-color: var(--color-text-secondary);
 }
 
+/* Amounts are typed: no steppers, which are easy to press by accident and cover the end of the number. */
+input[type="number"] {
+  appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
 @media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  /* The dark theme would make the page margins black. */
+  html {
+    color-scheme: light !important;
+    background: #ffffff !important;
+  }
+
   aside,
   header,
+  nav,
   .no-print {
     display: none !important;
+  }
+
+  /* Printable documents (invoice, receipt, report): flat, black on white, lines kept whole across pages. */
+  .invoice-document,
+  .forge-receipt-print,
+  .print-document {
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  .invoice-document *,
+  .forge-receipt-print *,
+  .print-document * {
+    color: #111827 !important;
+    border-color: #d1d5db !important;
+  }
+
+  .forge-receipt-print div,
+  .print-document div {
+    overflow: visible !important;
+    background: transparent !important;
+  }
+
+  /* Status badges: an outline, readable whatever theme is on screen. */
+  .invoice-document span,
+  .forge-receipt-print span,
+  .print-document span {
+    background: transparent !important;
+  }
+
+  .print-document table {
+    font-size: 9pt;
+  }
+
+  .print-document thead {
+    display: table-header-group;
+  }
+
+  .invoice-document tr,
+  .forge-receipt-print tr,
+  .print-document tr,
+  .invoice-document .upi-payment-qr {
+    break-inside: avoid;
+  }
+
+  .invoice-document .upi-payment-qr {
+    background: #ffffff !important;
   }
 
   body,

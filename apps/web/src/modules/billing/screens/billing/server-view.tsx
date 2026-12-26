@@ -1,47 +1,31 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Download, FileText, Search } from "lucide-react";
+import { CreditCard, Download, FileText, HandCoins, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
-import type { DemoPayment } from "@/demo/types";
 import { formatMoneyMinor, formatStatus, formatDate } from "@/shared/lib/format";
-import { ApiProblemError, useSession } from "@/shared/auth/session-context";
+import { useSession } from "@/shared/auth/session-context";
 import { getBranchOverview } from "@/shared/api/branch-overview";
+import { useApiPages, useApiRead, type ApiRead } from "@/shared/api/use-api-read";
+import { useBranchProfile } from "@/shared/lib/use-branch-profile";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
-import { MemberCombobox } from "@/modules/members";
 import { cn } from "@/shared/lib/utils";
-import { InvoiceTab, PAYMENT_METHOD_LABELS } from "./shared";
-import {
-  listInvoices,
-  listPayments,
-  recordPayment,
-  type InvoiceRow as ServerInvoiceRow,
-  type PaymentRow as ServerPaymentRow,
-} from "../../api/ledger";
+import type { InvoiceTab } from "./shared";
+import { PAYMENT_METHOD_LABELS } from "../../lib/payment-methods";
+import { listInvoices, listPayments } from "../../api/ledger";
+import { SegmentedControl } from "@/shared/ui/segmented-control";
 
 export function ServerBillingView() {
-  const { user, authenticated, apiFetch } = useSession();
+  const { user } = useSession();
   const isManagement = user?.role === "owner" || user?.role === "manager";
   const { getSectionView } = useCustomization();
   const bilView = getSectionView("billing");
-  const [invoices, setInvoices] = useState<ServerInvoiceRow[]>([]);
-  const [nextInvCursor, setNextInvCursor] = useState<string | null>(null);
-  const [loadingMoreInv, setLoadingMoreInv] = useState(false);
-  const [payments, setPayments] = useState<ServerPaymentRow[]>([]);
-  const [nextPayCursor, setNextPayCursor] = useState<string | null>(null);
-  const [loadingMorePay, setLoadingMorePay] = useState(false);
-  const [currency, setCurrency] = useState("INR");
-  const [branchOutstandingMinor, setBranchOutstandingMinor] = useState<number | null>(null);
-  const [memberId, setMemberId] = useState("");
-  const [amountRupees, setAmountRupees] = useState("1000");
-  const [method, setMethod] = useState<DemoPayment["method"]>("upi_manual");
-  const [extRef, setExtRef] = useState("");
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [manualTab, setManualTab] = useState<InvoiceTab | null>(null);
   const tab: InvoiceTab =
     manualTab ??
@@ -54,110 +38,25 @@ export function ServerBillingView() {
     return () => clearTimeout(timer);
   }, [searchInv]);
 
-  const loadBilling = useCallback(async () => {
-    try {
-      const [i, p, ov] = await Promise.all([
-        listInvoices(apiFetch, { limit: bilView.pageSize, status: tab, q: debouncedSearchInv }),
-        listPayments(apiFetch, { limit: bilView.pageSize }),
-        getBranchOverview(apiFetch),
-      ]);
-      setInvoices(i.items);
-      setNextInvCursor(i.nextCursor ?? null);
-      setPayments(p.items);
-      setNextPayCursor(p.nextCursor ?? null);
-      setCurrency(ov.currency);
-      if (typeof ov.outstandingMinor === "number") setBranchOutstandingMinor(ov.outstandingMinor);
-    } catch {
-      // ignore
-    }
-  }, [apiFetch, bilView.pageSize, debouncedSearchInv, tab]);
+  // Three independent reads. Switching the tab or searching reads invoices only; totals and payments stay.
+  const invoiceRead = useApiPages(
+    `billing/invoices/${tab}/${bilView.pageSize}/${debouncedSearchInv}`,
+    (api, cursor) => listInvoices(api, { limit: bilView.pageSize, status: tab, q: debouncedSearchInv, cursor }),
+    "Could not load the invoices.",
+    { keepPrevious: true },
+  );
+  const paymentRead = useApiPages(
+    `billing/payments/${bilView.pageSize}`,
+    (api, cursor) => listPayments(api, { limit: bilView.pageSize, cursor }),
+    "Could not load the payments.",
+  );
+  const totals = useApiRead("billing/totals", getBranchOverview, "Could not load the outstanding balance.");
+  const invoices = invoiceRead.items;
+  const payments = paymentRead.items;
+  const profile = useBranchProfile();
+  const currency = totals.data?.currency ?? profile.currency;
 
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    Promise.all([
-      listInvoices(apiFetch, { limit: bilView.pageSize, status: tab, q: debouncedSearchInv }),
-      listPayments(apiFetch, { limit: bilView.pageSize }),
-      getBranchOverview(apiFetch),
-    ])
-      .then(([i, p, ov]) => {
-        if (!active) return;
-        setInvoices(i.items);
-        setNextInvCursor(i.nextCursor ?? null);
-        setPayments(p.items);
-        setNextPayCursor(p.nextCursor ?? null);
-        setCurrency(ov.currency);
-        if (typeof ov.outstandingMinor === "number") setBranchOutstandingMinor(ov.outstandingMinor);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, bilView.pageSize, debouncedSearchInv, tab]);
-
-  const loadMoreInvoices = async () => {
-    if (!nextInvCursor || loadingMoreInv) return;
-    setLoadingMoreInv(true);
-    try {
-      const data = await listInvoices(apiFetch, {
-        limit: bilView.pageSize,
-        status: tab,
-        cursor: nextInvCursor,
-        q: debouncedSearchInv,
-      });
-      setInvoices((prev) => [...prev, ...data.items]);
-      setNextInvCursor(data.nextCursor ?? null);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingMoreInv(false);
-    }
-  };
-
-  const loadMorePayments = async () => {
-    if (!nextPayCursor || loadingMorePay) return;
-    setLoadingMorePay(true);
-    try {
-      const data = await listPayments(apiFetch, { limit: bilView.pageSize, cursor: nextPayCursor });
-      setPayments((prev) => [...prev, ...data.items]);
-      setNextPayCursor(data.nextCursor ?? null);
-    } catch {
-      // ignore
-    } finally {
-      setLoadingMorePay(false);
-    }
-  };
-
-  const handleRecordPayment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    if (!memberId) {
-      setFeedback("Select a member from the search list first.");
-      return;
-    }
-    const amountMinor = Math.round(Number(amountRupees) * 100);
-    try {
-      const data = await recordPayment(apiFetch, {
-        memberId,
-        amountMinor,
-        currency,
-        method,
-        receivedAt: null,
-        externalReference: extRef.trim() || null,
-        allocations: null,
-      });
-      setExtRef("");
-      setFeedback(
-        `Recorded payment (${formatMoneyMinor(data.payment.amountMinor, data.payment.currency)}). Unallocated credit: ${formatMoneyMinor(data.payment.unallocatedMinor, data.payment.currency)}.`,
-      );
-      await loadBilling();
-    } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Payment failed.");
-    }
-  };
-
-  const outstandingInvoices = invoices.filter((i) => i.status !== "void" && i.outstandingMinor > 0);
-  const outstandingMinor = branchOutstandingMinor ?? outstandingInvoices.reduce((s, i) => s + i.outstandingMinor, 0);
+  const outstandingMinor = totals.data?.outstandingMinor ?? 0;
   const paymentsReceivedMinor = payments.reduce((s, p) => s + (p.amountMinor - p.refundedMinor), 0);
   const totalBilledMinor = Math.max(
     outstandingMinor + paymentsReceivedMinor,
@@ -179,7 +78,7 @@ export function ServerBillingView() {
     <div className="space-y-6">
       <PageHeader
         title="Payments & invoices"
-        subtitle="Track what is owed and reconcile payments received. Recorded manually. Not verified by a bank or payment provider."
+        subtitle="Track what is owed and the payments received. Online payments are confirmed by Razorpay; the rest are recorded by the desk."
         actions={
           <div className="flex flex-wrap gap-2">
             <ViewCustomizer
@@ -199,12 +98,26 @@ export function ServerBillingView() {
             />
             {isManagement ? (
               <Button asChild variant="secondary">
+                <Link href="/billing/pay-now">
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
+                  <span>Pay now setup</span>
+                </Link>
+              </Button>
+            ) : null}
+            {isManagement ? (
+              <Button asChild variant="secondary">
                 <Link href="/reports">
                   <Download className="h-4 w-4" aria-hidden="true" />
                   <span>Export invoices</span>
                 </Link>
               </Button>
             ) : null}
+            <Button asChild>
+              <Link href="/enroll/payment">
+                <HandCoins className="h-4 w-4" aria-hidden="true" />
+                <span>Collect payment</span>
+              </Link>
+            </Button>
           </div>
         }
       />
@@ -212,64 +125,41 @@ export function ServerBillingView() {
       {/* Unified 3-column KPI strip */}
       <section
         aria-label="Billing summary"
-        className="glass-panel grid grid-cols-1 divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)] sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+        className="glass-panel grid grid-cols-1 divide-y divide-[var(--color-border)] rounded-2xl border border-[var(--color-border)] @xl:grid-cols-3 @xl:divide-x @xl:divide-y-0"
       >
-        <div className="p-5">
-          <p className="text-xs font-medium text-[var(--color-text-secondary)]">Outstanding balance</p>
-          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
-            {formatMoneyMinor(outstandingMinor, currency)}
-          </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            {outstandingInvoices.length} unpaid invoices
-          </p>
-        </div>
-        <div className="p-5">
-          <p className="text-xs font-medium text-[var(--color-text-secondary)]">Payments received</p>
-          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
-            {formatMoneyMinor(paymentsReceivedMinor, currency)}
-          </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            {nextPayCursor ? "Payments loaded below (newest first)" : "All recorded payments"}
-          </p>
-        </div>
-        <div className="p-5">
-          <p className="text-xs font-medium text-[var(--color-text-secondary)]">Collection rate</p>
-          <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
-            {collectionPct}%
-          </p>
-          <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-            {formatMoneyMinor(paymentsReceivedMinor, currency)} received of{" "}
-            {formatMoneyMinor(totalBilledMinor, currency)} billed{nextPayCursor ? " (payments loaded below)" : ""}
-          </p>
-        </div>
+        <Kpi
+          label="Outstanding balance"
+          reads={[totals]}
+          value={formatMoneyMinor(outstandingMinor, currency)}
+          detail={`${totals.data?.openInvoicesCount ?? 0} unpaid invoices`}
+        />
+        <Kpi
+          label="Payments received"
+          reads={[paymentRead]}
+          value={formatMoneyMinor(paymentsReceivedMinor, currency)}
+          detail={paymentRead.hasMore ? "Payments loaded below (newest first)" : "All recorded payments"}
+        />
+        <Kpi
+          label="Collection rate"
+          reads={[totals, paymentRead, invoiceRead]}
+          value={`${collectionPct}%`}
+          detail={`${formatMoneyMinor(paymentsReceivedMinor, currency)} received of ${formatMoneyMinor(totalBilledMinor, currency)} billed${paymentRead.hasMore ? " (payments loaded below)" : ""}`}
+        />
       </section>
 
       {/* Invoices Card */}
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-1 text-xs font-medium">
-            {(
-              [
-                { id: "outstanding", label: "Outstanding" },
-                { id: "paid", label: "Paid" },
-                { id: "all", label: "All invoices" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setManualTab(opt.id)}
-                className={cn(
-                  "min-h-9 rounded-md px-3 py-1.5 transition-colors",
-                  tab === opt.id
-                    ? "bg-[var(--color-bg-surface)] font-semibold text-[var(--color-text-primary)] shadow-xs"
-                    : "text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]",
-                )}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="Invoices shown"
+            value={tab}
+            options={[
+              { value: "outstanding", label: "Outstanding" },
+              { value: "paid", label: "Paid" },
+              { value: "all", label: "All invoices" },
+            ]}
+            onChange={setManualTab}
+          />
 
           <div className="relative w-full sm:w-64">
             <Search
@@ -282,242 +172,194 @@ export function ServerBillingView() {
               value={searchInv}
               onChange={(e) => setSearchInv(e.target.value)}
               placeholder="Search invoices by member"
-              className="min-h-11 w-full rounded-lg border border-[var(--color-border)] py-1.5 pr-3 pl-8 text-xs"
+              className="field field-sm w-full pr-3 pl-8"
             />
           </div>
         </div>
 
-        <div tabIndex={0} role="region" aria-label="Invoices table" className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                <th className="py-2.5 pr-4 font-medium">Invoice</th>
-                <th className="py-2.5 pr-4 font-medium">Member</th>
-                {!bilView.hiddenColumns.includes("issueDate") ? (
-                  <th className="py-2.5 pr-4 font-medium">Issue date</th>
-                ) : null}
-                {!bilView.hiddenColumns.includes("status") ? <th className="py-2.5 pr-4 font-medium">Status</th> : null}
-                {!bilView.hiddenColumns.includes("amount") ? (
-                  <th className="py-2.5 pr-4 text-right font-medium">Amount</th>
-                ) : null}
-                <th className="relative py-2.5 text-right font-medium">
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {filteredInvoices.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={
-                      6 -
-                      [
-                        bilView.hiddenColumns.includes("issueDate"),
-                        bilView.hiddenColumns.includes("status"),
-                        bilView.hiddenColumns.includes("amount"),
-                      ].filter(Boolean).length
-                    }
-                    className="py-6 text-center text-xs text-[var(--color-text-secondary)]"
-                  >
-                    No invoices match this filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredInvoices.map((inv) => {
-                  const memberName = inv.memberName
-                    ? inv.memberCode
-                      ? `${inv.memberName} (${inv.memberCode})`
-                      : inv.memberName
-                    : inv.memberId;
-                  const cellPad = bilView.density === "compact" ? "py-1.5" : "py-3";
-                  return (
-                    <tr key={inv.id} className="hover:bg-[var(--color-bg-subtle)]/50">
-                      <td className={cn("pr-4", cellPad)}>
-                        <span className="inline-flex items-center gap-2 font-mono text-xs font-semibold text-[var(--color-text-primary)]">
-                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
-                            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                          </span>
-                          {inv.number}
-                        </span>
-                      </td>
-                      <td className={cn("pr-4 font-medium text-[var(--color-text-primary)]", cellPad)}>{memberName}</td>
-                      {!bilView.hiddenColumns.includes("issueDate") ? (
-                        <td className={cn("tabular-nums pr-4 text-xs text-[var(--color-text-secondary)]", cellPad)}>
-                          {formatDate(inv.issueDate)}
-                        </td>
-                      ) : null}
-                      {!bilView.hiddenColumns.includes("status") ? (
-                        <td className={cn("pr-4", cellPad)}>
-                          <StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor)} />
-                        </td>
-                      ) : null}
-                      {!bilView.hiddenColumns.includes("amount") ? (
-                        <td
-                          className={cn(
-                            "tabular-nums pr-4 text-right font-semibold text-[var(--color-text-primary)]",
-                            cellPad,
-                          )}
-                        >
-                          {formatMoneyMinor(
-                            inv.outstandingMinor > 0 ? inv.outstandingMinor : inv.totalMinor,
-                            inv.currency,
-                          )}
-                        </td>
-                      ) : null}
-                      <td className={cn("text-right", cellPad)}>
-                        <Link
-                          href={`/billing/invoices/view?id=${inv.id}`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
-                        >
-                          <span>View invoice</span>
-                          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-                        </Link>
+        <ReadSection read={invoiceRead} label="invoices" placeholderClassName="min-h-64">
+          {() => (
+            <div tabIndex={0} role="region" aria-label="Invoices table" className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Invoice</th>
+                    <th>Member</th>
+                    {!bilView.hiddenColumns.includes("issueDate") ? <th>Issue date</th> : null}
+                    {!bilView.hiddenColumns.includes("status") ? <th>Status</th> : null}
+                    {!bilView.hiddenColumns.includes("amount") ? <th className="text-right">Amount</th> : null}
+                    <th className="relative text-right">
+                      <span className="sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredInvoices.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={
+                          6 -
+                          [
+                            bilView.hiddenColumns.includes("issueDate"),
+                            bilView.hiddenColumns.includes("status"),
+                            bilView.hiddenColumns.includes("amount"),
+                          ].filter(Boolean).length
+                        }
+                        className="text-center text-[var(--color-text-secondary)]"
+                      >
+                        No invoices match this filter.
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                  ) : (
+                    filteredInvoices.map((inv) => {
+                      const memberName = inv.memberName
+                        ? inv.memberCode
+                          ? `${inv.memberName} (${inv.memberCode})`
+                          : inv.memberName
+                        : inv.memberId;
+                      const cellPad = bilView.density === "compact" ? "py-1.5" : "";
+                      return (
+                        <tr key={inv.id}>
+                          <td className={cellPad}>
+                            <span className="inline-flex items-center gap-2 tabular-nums text-xs font-semibold text-[var(--color-text-primary)]">
+                              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]">
+                                <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                              </span>
+                              {inv.number}
+                            </span>
+                          </td>
+                          <td className={cn("font-medium text-[var(--color-text-primary)]", cellPad)}>{memberName}</td>
+                          {!bilView.hiddenColumns.includes("issueDate") ? (
+                            <td className={cn("tabular-nums text-[var(--color-text-secondary)]", cellPad)}>
+                              {formatDate(inv.issueDate)}
+                            </td>
+                          ) : null}
+                          {!bilView.hiddenColumns.includes("status") ? (
+                            <td className={cellPad}>
+                              <StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor)} />
+                            </td>
+                          ) : null}
+                          {!bilView.hiddenColumns.includes("amount") ? (
+                            <td
+                              className={cn(
+                                "tabular-nums text-right font-semibold text-[var(--color-text-primary)]",
+                                cellPad,
+                              )}
+                            >
+                              {formatMoneyMinor(
+                                inv.outstandingMinor > 0 ? inv.outstandingMinor : inv.totalMinor,
+                                inv.currency,
+                              )}
+                            </td>
+                          ) : null}
+                          <td className={cn("text-right", cellPad)}>
+                            <Link
+                              href={`/billing/invoices/view?id=${inv.id}`}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--color-accent-text)] hover:underline"
+                            >
+                              View invoice
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </ReadSection>
 
-        {nextInvCursor ? (
-          <div className="flex justify-center border-t border-[var(--color-border)] pt-3">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              loading={loadingMoreInv}
-              onClick={() => void loadMoreInvoices()}
-            >
-              Load more invoices
-            </Button>
-          </div>
-        ) : null}
+        <LoadMore read={invoiceRead} label="Load more invoices" />
       </Card>
 
-      {/* Record Manual Payment + Payments Log */}
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="space-y-4 lg:col-span-3">
-          <div>
-            <CardTitle>Record manual payment</CardTitle>
-            <p className="mt-1 text-xs font-medium text-[var(--color-warning-text)]">
-              Recorded manually. Not verified by a bank or payment provider.
-            </p>
-          </div>
+      <Card className="space-y-4">
+        <CardTitle>Payments{paymentRead.data ? ` (${payments.length})` : ""}</CardTitle>
+        <ReadSection read={paymentRead} label="payments">
+          {() =>
+            payments.length === 0 ? (
+              <p className="py-4 text-xs text-[var(--color-text-secondary)]">No payments recorded yet.</p>
+            ) : (
+              <ul className="divide-y divide-[var(--color-border)] text-sm">
+                {payments.map((pay) => {
+                  const memberName = pay.memberName
+                    ? pay.memberCode
+                      ? `${pay.memberName} (${pay.memberCode})`
+                      : pay.memberName
+                    : `${pay.id.slice(0, 12)}...`;
+                  return (
+                    <li key={pay.id} className="flex items-center justify-between gap-2 py-2.5">
+                      <div className="min-w-0">
+                        <Link
+                          href={`/billing/payments/view?id=${pay.id}`}
+                          className="block truncate font-semibold text-[var(--color-accent-text)] hover:underline"
+                        >
+                          {memberName}
+                        </Link>
+                        <p className="truncate text-xs text-[var(--color-text-secondary)]">
+                          {PAYMENT_METHOD_LABELS[pay.method] ?? formatStatus(pay.method)} ·{" "}
+                          {pay.externalReference ?? "No ref"}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right text-xs">
+                        <p className="tabular-nums font-semibold">{formatMoneyMinor(pay.amountMinor, pay.currency)}</p>
+                        {pay.unallocatedMinor > 0 ? (
+                          <p className="tabular-nums text-[var(--color-text-secondary)]">
+                            {formatMoneyMinor(pay.unallocatedMinor, pay.currency)} in advance
+                          </p>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          }
+        </ReadSection>
+        <LoadMore read={paymentRead} label="Load more payments" />
+      </Card>
+    </div>
+  );
+}
 
-          <form onSubmit={handleRecordPayment} className="grid gap-3 sm:grid-cols-2">
-            <MemberCombobox
-              id="bil-payment-member"
-              label="Member"
-              required
-              value={memberId}
-              onChange={(nextId) => setMemberId(nextId)}
-              placeholder="Search member by name, code, or phone…"
-              className="sm:col-span-2"
-            />
-
-            <input
-              aria-label={`Amount in ${currency}`}
-              type="number"
-              min="1"
-              step="0.01"
-              required
-              value={amountRupees}
-              onChange={(e) => setAmountRupees(e.target.value)}
-              placeholder={`Amount (${currency})`}
-              className="min-h-11 w-full min-w-0 rounded-lg border border-[var(--color-border)] px-3 text-sm"
-            />
-
-            <select
-              aria-label="Payment method"
-              value={method}
-              onChange={(e) => setMethod(e.target.value as DemoPayment["method"])}
-              className="min-h-11 w-full min-w-0 rounded-lg border border-[var(--color-border)] px-3 text-sm"
+/** A figure that says when it is loading or missing: "₹0 outstanding" must never mean "not loaded". */
+function Kpi({
+  label,
+  reads,
+  value,
+  detail,
+}: {
+  label: string;
+  reads: Pick<ApiRead<unknown>, "data" | "loading" | "error" | "reload">[];
+  value: string;
+  detail: string;
+}) {
+  const missing = reads.filter((read) => read.data === null);
+  const failed = reads.filter((read) => read.error !== null);
+  return (
+    <div className="p-5" aria-busy={missing.some((read) => read.loading)}>
+      <p className="text-xs font-medium text-[var(--color-text-secondary)]">{label}</p>
+      <p className="font-display tabular-nums mt-2 text-2xl font-bold text-[var(--color-text-primary)]">
+        {missing.length === 0 ? value : "—"}
+      </p>
+      <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+        {failed.length > 0 ? (
+          <>
+            {missing.length === 0 ? "Could not refresh." : "Could not load."}{" "}
+            <button
+              type="button"
+              className="font-semibold text-[var(--color-accent-text)] underline"
+              onClick={() => failed.forEach((read) => void read.reload())}
             >
-              <option value="cash">Cash</option>
-              <option value="upi_manual">UPI (manual)</option>
-              <option value="card_manual">Card (manual)</option>
-              <option value="bank_transfer">Bank transfer</option>
-              <option value="other">Other</option>
-            </select>
-
-            <div className="flex min-w-0 gap-2">
-              <input
-                aria-label="External reference"
-                value={extRef}
-                onChange={(e) => setExtRef(e.target.value)}
-                placeholder="Ref (optional)"
-                className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] px-3 text-sm"
-              />
-              <Button type="submit" className="shrink-0">
-                Record
-              </Button>
-            </div>
-          </form>
-
-          {feedback ? (
-            <p
-              role="status"
-              className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5 text-xs"
-            >
-              {feedback}
-            </p>
-          ) : null}
-        </Card>
-
-        <Card className="space-y-3 lg:col-span-2">
-          <CardTitle>Manual Payments ({payments.length})</CardTitle>
-          {payments.length === 0 ? (
-            <p className="py-4 text-xs text-[var(--color-text-secondary)]">No manual payments recorded yet.</p>
-          ) : (
-            <ul className="divide-y divide-[var(--color-border)] text-sm">
-              {payments.map((pay) => {
-                const memberName = pay.memberName
-                  ? pay.memberCode
-                    ? `${pay.memberName} (${pay.memberCode})`
-                    : pay.memberName
-                  : `${pay.id.slice(0, 12)}...`;
-                return (
-                  <li key={pay.id} className="flex items-center justify-between gap-2 py-2.5">
-                    <div className="min-w-0">
-                      <Link
-                        href={`/billing/payments/view?id=${pay.id}`}
-                        className="block truncate font-semibold text-[var(--color-accent-text)] hover:underline"
-                      >
-                        {memberName}
-                      </Link>
-                      <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                        {PAYMENT_METHOD_LABELS[pay.method] ?? formatStatus(pay.method)} ·{" "}
-                        {pay.externalReference ?? "No ref"}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right text-xs">
-                      <p className="tabular-nums font-semibold">{formatMoneyMinor(pay.amountMinor, pay.currency)}</p>
-                      <p className="tabular-nums text-[var(--color-text-secondary)]">
-                        Unalloc: {formatMoneyMinor(pay.unallocatedMinor, pay.currency)}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {nextPayCursor ? (
-            <div className="flex justify-center border-t border-[var(--color-border)] pt-3">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={loadingMorePay}
-                onClick={() => void loadMorePayments()}
-              >
-                Load more payments
-              </Button>
-            </div>
-          ) : null}
-        </Card>
-      </div>
+              Try again<span className="sr-only">: {label}</span>
+            </button>
+          </>
+        ) : missing.length > 0 ? (
+          "Loading…"
+        ) : (
+          detail
+        )}
+      </p>
     </div>
   );
 }

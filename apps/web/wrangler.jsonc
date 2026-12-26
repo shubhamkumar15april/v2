@@ -9,6 +9,14 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS",
   },
+  // Limits Cloudflare keeps per client address and location (worker/rate-limit.ts). `namespace_id` is any positive
+  // integer not used by another Worker in the account. At most 30 sign-in attempts and 1200 API calls a minute.
+  "ratelimits": [
+    { "name": "FORGE_AUTH_LIMITER", "namespace_id": "48101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "FORGE_API_LIMITER", "namespace_id": "48102", "simple": { "limit": 1200, "period": 60 } },
+  ],
+  // worker/scheduled.ts: send due messages and fetch door punches. A run with nothing to do costs one query.
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": {
     "enabled": true,
   },

@@ -54,7 +54,7 @@ describe("POST /portal/member/deletion-request (F-10)", () => {
     audit.mockClear();
     const { response, inserts } = await requestDeletion(null);
     expect(response.status).toBe(201);
-    expect(response.headers.get("Location")).toBe("/api/v1/portal/member");
+    expect(response.headers.get("Location")).toBe("/api/v1/portal");
     expect(inserts).toHaveLength(1);
     expect(audit).toHaveBeenCalledTimes(1);
   });

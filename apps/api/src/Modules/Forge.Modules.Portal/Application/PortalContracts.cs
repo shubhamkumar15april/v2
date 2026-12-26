@@ -18,15 +18,14 @@ public sealed record WorkoutVersionPublished(string Id, int VersionNo, bool Publ
 // Health consent and assessments.
 public sealed record ConsentItem(string Id, string Purpose, string EvidenceNote, string GrantedAt, string? WithdrawnAt);
 
-public sealed record Consents(IReadOnlyList<ConsentItem> Items);
-
 public sealed record ConsentGranted(string Id, string MemberId, string Purpose, string GrantedAt);
 
 public sealed record ConsentWithdrawn(string Id, string WithdrawnAt);
 
 public sealed record AssessmentItem(string Id, string AssessedOn, string AssessorUserId, string MeasuresJson, string? Notes, string? ConsentId);
 
-public sealed record Assessments(bool HasActiveConsent, string Disclaimer, IReadOnlyList<AssessmentItem> Items);
+/// <summary><c>GET /members/{id}/assessments</c>: the assessments and the consent records that allow them.</summary>
+public sealed record Assessments(bool HasActiveConsent, string Disclaimer, IReadOnlyList<AssessmentItem> Items, IReadOnlyList<ConsentItem> Consents);
 
 public sealed record AssessmentCreated(string Id, string AssessedOn, string Disclaimer);
 
@@ -35,7 +34,11 @@ public sealed record PortalMember(
     string Id, string MemberCode, string FirstName, string LastName, string? Phone, string? Email, string AccessStatus, string Currency);
 
 public sealed record PortalMembership(
-    string Id, string Status, string StartDate, string EndDate, string PlanName, int VersionNo, long PriceMinor, string Currency, string? CancelEffectiveDate);
+    string Id, string Status, string StartDate, string EndDate, string PlanName, int VersionNo, long PriceMinor, string Currency, string? CancelEffectiveDate,
+    bool AutoRenew, PortalFreeze? Freeze);
+
+/// <summary>A membership's freeze: running (<c>active</c>) or planned for later (<c>scheduled</c>).</summary>
+public sealed record PortalFreeze(string Status, string StartDate, string PlannedResumeDate);
 
 public sealed record PortalInvoice(string Id, string Number, string Status, long TotalMinor, string Currency, long OutstandingMinor);
 
@@ -154,3 +157,6 @@ public interface IPortalStore
 
     Task<IReadOnlyList<TrainerAnnouncement>> TrainerAnnouncementsAsync(string branchId, CancellationToken cancellationToken);
 }
+
+/// <summary><c>GET /portal</c>: a trainer gets the trainer half, a member the member half; the other is null.</summary>
+public sealed record PortalHome(MemberPortal? Member, TrainerPortal? Trainer);

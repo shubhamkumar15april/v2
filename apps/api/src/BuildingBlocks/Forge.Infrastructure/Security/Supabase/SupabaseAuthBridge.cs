@@ -33,7 +33,6 @@ public sealed class SupabaseAuthBridge(
 {
     public const string HttpClientName = "supabase-auth";
     private static readonly Duration ExpiryMargin = Duration.FromSeconds(90);
-    private static readonly TimeSpan CookieMaxAge = TimeSpan.FromDays(400);
     private static readonly TimeSpan JwksTtl = TimeSpan.FromMinutes(10);
     // Instance state: the bridge is a singleton per host, so caches are per host and never shared across tests.
     private readonly ConcurrentDictionary<string, Lazy<Task<Outcome>>> _inFlight = new(StringComparer.Ordinal);
@@ -69,7 +68,7 @@ public sealed class SupabaseAuthBridge(
 
         foreach (var (cookieName, value) in outcome.CookiesToSet)
         {
-            cookies.Write(context, cookieName, value, value.Length == 0 ? TimeSpan.Zero : CookieMaxAge);
+            cookies.Write(context, cookieName, value, value.Length == 0 ? TimeSpan.Zero : cookies.AuthCookieMaxAge);
         }
 
         return outcome.Claims;

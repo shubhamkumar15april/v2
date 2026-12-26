@@ -3,7 +3,9 @@ namespace Forge.Modules.Billing.Application.Ledger;
 /// <summary>Shown on every payment: Forge records payments by hand and never verifies them.</summary>
 public static class PaymentDisclaimer
 {
-    public const string Text = "Recorded manually. Not verified by a bank or payment provider.";
+    /// <summary>Only payments that came from Razorpay itself were confirmed by anyone but the desk.</summary>
+    public static string For(string method) =>
+        method == "razorpay" ? "Confirmed by Razorpay." : "Recorded manually. Not verified by a bank or payment provider.";
 }
 
 /// <summary>An invoice row of <c>GET /invoices</c>.</summary>
@@ -47,7 +49,22 @@ public sealed record InvoiceDetail(
     string Currency,
     int Version,
     string? VoidReason,
-    IReadOnlyList<InvoiceLineItem> Lines);
+    IReadOnlyList<InvoiceLineItem> Lines,
+    InvoiceDiscount? Discount,
+    IReadOnlyList<InvoicePaymentItem> Payments,
+    WaitingOnlinePayment? OnlinePayment);
+
+/// <summary>A payment link somebody can still pay on this invoice; the desk picks it up again.</summary>
+public sealed record WaitingOnlinePayment(string Id, long AmountMinor, string ExpiresAt);
+
+/// <summary>
+/// The discount given when the membership on this invoice was sold (WF-22); the line already carries the discounted
+/// price.
+/// </summary>
+public sealed record InvoiceDiscount(long ListPriceMinor, long DiscountMinor, string? Reason);
+
+/// <summary>A payment applied to an invoice: its net allocation to the invoice (refunds and reallocations deducted).</summary>
+public sealed record InvoicePaymentItem(string PaymentId, string ReceivedAt, string Method, string? ExternalReference, long AllocatedMinor);
 
 /// <summary><c>POST /invoices/{id}/void</c>.</summary>
 public sealed record InvoiceVoided(string Id, string Number, string Status, string VoidReason);
@@ -105,16 +122,15 @@ public sealed record PaymentDetail(
     string? ExternalReference,
     IReadOnlyList<PaymentAllocationItem> Allocations,
     IReadOnlyList<PaymentRefundItem> Refunds,
-    string Disclaimer);
+    string Disclaimer,
+    IReadOnlyList<PaymentRefundRequestItem> RefundRequests,
+    bool CanRefundOnline);
 
 /// <summary>The payment part of the 201 body of <c>POST /payments</c>.</summary>
 public sealed record RecordedPayment(string Id, string MemberId, long AmountMinor, long NetAllocatedMinor, long UnallocatedMinor, string Currency, string Method);
 
 /// <summary><c>POST /payments</c>.</summary>
 public sealed record PaymentRecorded(RecordedPayment Payment, IReadOnlyList<AllocationRow> Allocations);
-
-/// <summary><c>POST /payments/{id}/allocate</c>.</summary>
-public sealed record PaymentAllocated(string PaymentId, long UnallocatedMinor);
 
 /// <summary>The refund part of <c>POST /payments/{id}/refunds</c>.</summary>
 public sealed record RefundRecord(string Id, string PaymentId, long AmountMinor, string Reason);
@@ -123,7 +139,7 @@ public sealed record RefundRecord(string Id, string PaymentId, long AmountMinor,
 public sealed record PaymentRefunded(RefundRecord Refund, IReadOnlyList<AllocationRow> NegativeAllocations, long RemainingRefundableMinor, long UnallocatedMinor);
 
 /// <summary>A payment locked for a ledger write.</summary>
-public sealed record LockedPayment(string Id, string MemberId, long AmountMinor, string Currency);
+public sealed record LockedPayment(string Id, string MemberId, long AmountMinor, string Currency, string Method, string? ExternalReference);
 
 /// <summary>Net allocations per invoice and refunds of one payment (<c>ledgers()</c>).</summary>
 public sealed record PaymentLedger(IReadOnlyDictionary<string, long> AllocationByInvoice, long Allocated, long Refunded);
@@ -148,8 +164,14 @@ public interface ILedgerStore
 
     Task<IReadOnlyList<InvoiceLineItem>> InvoiceLinesAsync(string invoiceId, CancellationToken cancellationToken);
 
-    /// <summary>How many of <paramref name="planVersionIds"/> belong to plans of the branch.</summary>
-    Task<int> BranchPlanVersionCountAsync(string branchId, IReadOnlyList<string> planVersionIds, CancellationToken cancellationToken);
+    /// <summary>Payments applied to the invoice, oldest first, with each payment's net allocation.</summary>
+    Task<IReadOnlyList<InvoicePaymentItem>> InvoicePaymentsAsync(string branchId, string invoiceId, CancellationToken cancellationToken);
+
+    /// <summary>The WF-22 discount of the membership the invoice sold, from its created/renewed event; null when none.</summary>
+    Task<InvoiceDiscount?> InvoiceDiscountAsync(string branchId, string invoiceId, CancellationToken cancellationToken);
+
+    /// <summary><c>waitingOnlinePayment()</c>.</summary>
+    Task<WaitingOnlinePayment?> WaitingOnlinePaymentAsync(string branchId, string invoiceId, CancellationToken cancellationToken);
 
     /// <summary><c>lockInvoices()</c>: locks the invoices in id order and returns them by due date with net allocations.</summary>
     Task<IReadOnlyList<LockedInvoice>> LockInvoicesAsync(string branchId, IReadOnlyList<string> invoiceIds, CancellationToken cancellationToken);

@@ -13,6 +13,7 @@ public sealed class IdentityRulesTests
         Roles.Owners.Should().Equal("owner");
         Roles.Management.Should().Equal("owner", "manager");
         Roles.Desk.Should().Equal("owner", "manager", "reception");
+        Roles.Payers.Should().Equal("owner", "manager", "reception", "member");
         Roles.Staff.Should().Equal("owner", "manager", "reception", "trainer");
     }
 

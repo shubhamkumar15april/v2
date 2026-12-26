@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Settings → Integrations: the legacy BFF has no Media routes, so GET /media/library answers 404. The panel shows a
-// plain "not available" notice (no error, no settings form, no "Not configured" status).
+// Classes: the legacy BFF has no Media routes, so GET /media/library answers 404. There is nothing to set up then, so
+// the panel shows nothing at all (no error, no settings form, no "Not configured" status).
 import React from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProblemError } from "@/shared/api/client";
 
@@ -20,17 +20,14 @@ import { MediaLibraryPanel } from "@/modules/media/components/media-library-pane
 afterEach(() => cleanup());
 
 describe("MediaLibraryPanel", () => {
-  it("shows a notice instead of an error when the server has no media routes", async () => {
+  it("shows nothing when the server has no media routes", async () => {
     answer = async () => {
       throw new ApiProblemError(404, { status: 404, title: "Not Found", detail: "API operation could not be found." });
     };
-    render(<MediaLibraryPanel />);
-    expect(screen.queryByLabelText("Library ID")).toBeNull();
-    expect(await screen.findByText("The video library is not available on this server yet.")).toBeTruthy();
-    expect(screen.getByText("Not available")).toBeTruthy();
-    expect(screen.queryByText("Not configured")).toBeNull();
-    expect(screen.queryByText("API operation could not be found.")).toBeNull();
-    expect(screen.queryByLabelText("Library ID")).toBeNull();
+    const { container } = render(<MediaLibraryPanel />);
+    await act(async () => {});
+    expect(apiFetch).toHaveBeenCalled();
+    expect(container.innerHTML).toBe("");
   });
 
   it("shows the settings form once the library loads", async () => {

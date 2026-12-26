@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Reports.Application.Exports;
@@ -109,8 +110,89 @@ internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
                 FROM forge.expenses WHERE branch_id=$1 AND expense_date BETWEEN $2 AND $3 ORDER BY expense_date,id
                 """,
                 period),
+            "monthly_accounts" => (MonthlyAccounts(q), q.Rollup is { } rollup
+                ? [q.From, q.To, JsonSerializer.Serialize(rollup.Facts, JsonSerializerOptions.Web)]
+                : [q.From, q.To, b.Id, b.TimeZone]),
+            "day_book" => (DayBook(q), [.. period, b.TimeZone]),
             _ => throw new ArgumentOutOfRangeException(nameof(q), q.Name, "Unknown report."),
         };
+    }
+
+    /// <summary>A minor-unit expression: major units with the currency's decimals for CSV, whole minor units for JSON.</summary>
+    private static string Money(ReportQuery q, string expression)
+    {
+        if (!q.Csv)
+        {
+            return $"({expression})::bigint";
+        }
+
+        var digits = Forge.SharedKernel.Common.Money.MinorUnitDigits(q.Branch.Currency);
+        var divisor = (int)Math.Pow(10, digits);
+        return FormattableString.Invariant($"round(({expression})::numeric/{divisor},{digits})");
+    }
+
+    /// <summary>account-reports.ts <c>monthlyAccounts()</c>: the rollups' facts when the query has them, else the ledgers.</summary>
+    private static string MonthlyAccounts(ReportQuery q)
+    {
+        static string InWindow(string column) =>
+            $"{column} >= ($1::date::timestamp AT TIME ZONE $4) AND {column} < (($2::date+1)::timestamp AT TIME ZONE $4)";
+        static string Method(string method) => $"coalesce(sum(amount) FILTER (WHERE kind='payment' AND method='{method}'),0)";
+        var facts = q.Rollup is not null
+            ? "SELECT month,kind,method,amount FROM jsonb_to_recordset($3::jsonb) AS f(month text,kind text,method text,amount numeric)"
+            : $"""
+              SELECT to_char(received_at AT TIME ZONE $4,'YYYY-MM') AS month,'payment' AS kind,method::text AS method,sum(amount_minor) AS amount
+                FROM forge.payments WHERE branch_id=$3 AND {InWindow("received_at")} GROUP BY 1,3
+              UNION ALL SELECT to_char(created_at AT TIME ZONE $4,'YYYY-MM'),'refund',NULL,sum(amount_minor)
+                FROM forge.refunds WHERE branch_id=$3 AND {InWindow("created_at")} GROUP BY 1
+              UNION ALL SELECT to_char(expense_date,'YYYY-MM'),'expense',NULL,sum(amount_minor)
+                FROM forge.expenses WHERE branch_id=$3 AND expense_date BETWEEN $1::date AND $2::date GROUP BY 1
+              """;
+        return $"""
+            WITH facts AS ({facts}),
+            months AS (SELECT to_char(m,'YYYY-MM') AS month
+              FROM generate_series(date_trunc('month',$1::date::timestamp),$2::date::timestamp,interval '1 month') m),
+            totals AS (SELECT month,{Method("cash")} AS cash,{Method("upi_manual")} AS upi,{Method("card_manual")} AS card,
+              {Method("bank_transfer")} AS bank,{Method("razorpay")} AS online,
+              coalesce(sum(amount) FILTER (WHERE kind='payment'),0) AS received,
+              coalesce(sum(amount) FILTER (WHERE kind='refund'),0) AS refunds,
+              coalesce(sum(amount) FILTER (WHERE kind='expense'),0) AS expenses
+              FROM months LEFT JOIN facts USING (month) GROUP BY month)
+            SELECT month,{Money(q, "cash")},{Money(q, "upi")},{Money(q, "card")},{Money(q, "bank")},{Money(q, "online")},
+              {Money(q, "received-cash-upi-card-bank-online")},{Money(q, "received")},{Money(q, "refunds")},{Money(q, "expenses")},
+              {Money(q, "received-refunds-expenses")}
+            FROM totals ORDER BY month
+            """;
+    }
+
+    /// <summary>account-reports.ts <c>dayBook()</c>: one row per payment, refund and expense.</summary>
+    private static string DayBook(ReportQuery q)
+    {
+        const string methodName =
+            """
+            CASE p.method WHEN 'cash' THEN 'Cash' WHEN 'upi_manual' THEN 'UPI' WHEN 'card_manual' THEN 'Card'
+              WHEN 'bank_transfer' THEN 'Bank transfer' WHEN 'razorpay' THEN 'Online (Razorpay)' ELSE 'Other' END
+            """;
+        const string invoiceNumbers =
+            """
+            (SELECT string_agg(DISTINCT i.number,' ' ORDER BY i.number) FROM forge.payment_allocations a
+              JOIN forge.invoices i ON i.id=a.invoice_id WHERE a.payment_id=p.id)
+            """;
+        var none = Money(q, "NULL::bigint");
+        return $"""
+            SELECT to_char(p.received_at AT TIME ZONE $4,'YYYY-MM-DD'),'Payment',{methodName},{invoiceNumbers},
+              p.external_reference::text,m.member_code::text,NULL::text,{Money(q, "p.amount_minor")},{none},p.id
+              FROM forge.payments p LEFT JOIN forge.members m ON m.id=p.member_id AND m.branch_id=p.branch_id
+              WHERE p.branch_id=$1 AND p.received_at {Between("p.received_at")}
+            UNION ALL SELECT to_char(r.created_at AT TIME ZONE $4,'YYYY-MM-DD'),'Refund',{methodName},{invoiceNumbers},
+              p.external_reference,m.member_code,r.reason,{none},{Money(q, "r.amount_minor")},r.id
+              FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id AND p.branch_id=r.branch_id
+              LEFT JOIN forge.members m ON m.id=p.member_id AND m.branch_id=p.branch_id
+              WHERE r.branch_id=$1 AND r.created_at {Between("r.created_at")}
+            UNION ALL SELECT e.expense_date::text,CASE WHEN e.reverses_expense_id IS NULL THEN 'Expense' ELSE 'Expense reversal' END,
+              e.category,NULL,e.reference,e.supplier,e.reversal_reason,{none},{Money(q, "e.amount_minor")},e.id
+              FROM forge.expenses e WHERE e.branch_id=$1 AND e.expense_date BETWEEN $2 AND $3
+            ORDER BY 1,2,10
+            """;
     }
 
     /// <summary>One row as JSON-ready values: dates as YYYY-MM-DD, timestamps as millisecond ISO, integers as long.</summary>
@@ -127,6 +209,8 @@ internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
                 short value => (int)value,
                 int value => value,
                 long value => value,
+                // Only CSV amounts in major units have decimals; sums of bigint come back as numeric without any.
+                decimal value when value.Scale > 0 => value,
                 decimal value => (long)value,
                 double value => (long)value,
                 var value => value,

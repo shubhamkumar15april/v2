@@ -77,6 +77,7 @@ public sealed class Sessions(
     SessionIssuer issuer,
     ICurrentSession currentSession,
     IRequestThrottle throttle,
+    IRecheckGuard recheck,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IClock clock)
@@ -85,17 +86,18 @@ public sealed class Sessions(
     public const string DefaultPoliciesJson =
         """{"maxFreezeDays":30,"graceDays":0,"duplicateCheckInMinutes":60,"renewalWindowDays":14,"bookingWindowDays":14}""";
 
-    public async Task<SetupStatus> SetupStatusAsync(CancellationToken ct) =>
-        new(await store.AnyBranchAsync(ct).ConfigureAwait(false));
-
     /// <summary><c>GET /session</c> (also refreshes the CSRF cookie).</summary>
-    public SessionState Current()
+    public async Task<SessionState> CurrentAsync(CancellationToken ct)
     {
         var csrf = web.RefreshCsrf(rotate: false);
         var s = currentSession.Session;
+        // A signed-in user proves the first branch exists, so only a signed-out visitor costs that query.
+        var initialized = s is not null || await store.AnyBranchAsync(ct).ConfigureAwait(false);
+        var mfa = s is null ? null : await store.MfaStatusAsync(s.UserId, ct).ConfigureAwait(false);
         return new SessionState(
-            s is not null, s is null ? null : SessionIssuer.UserOf(s.UserId, s.DisplayName, s.Role), s?.BranchId, s?.BranchName,
-            s is null ? null : JsTimestamp.Format(s.ExpiresAt), csrf, s?.MustChangePassword ?? false);
+            initialized, s is not null, s is null ? null : SessionIssuer.UserOf(s.UserId, s.DisplayName, s.Role), s?.BranchId, s?.BranchName,
+            s?.BranchCurrency, s?.BranchTimeZone, s?.BranchClosed ?? false,
+            s is null ? null : JsTimestamp.Format(s.ExpiresAt), csrf, s?.MustChangePassword ?? false, mfa);
     }
 
     /// <summary><c>POST /setup</c>: the first branch and Owner, with a one-time setup token.</summary>
@@ -230,7 +232,15 @@ public sealed class Sessions(
                         throw Credentials.BadLogin();
                     }
 
-                    await store.ResetFailuresAsync(current.Id, tx).ConfigureAwait(false);
+                    RefuseExpiredTemporaryPassword(current);
+
+                    // With MFA on, the password is only half of the sign-in: the counter resets when the challenge succeeds,
+                    // so wrong codes keep counting toward the account lock across new challenges.
+                    if (!current.MfaEnabled)
+                    {
+                        await store.ResetFailuresAsync(current.Id, tx).ConfigureAwait(false);
+                    }
+
                     if (web.PresentedToken is { Length: > 0 } previous)
                     {
                         await store.RevokeSessionAsync(secrets.Hash(previous), "login_rotation", tx).ConfigureAwait(false);
@@ -252,11 +262,29 @@ public sealed class Sessions(
             .ConfigureAwait(false);
     }
 
+    /// <summary>Call only once the password proved right: before that, the answer would tell a stranger the account exists.</summary>
+    private void RefuseExpiredTemporaryPassword(UserRecord? user)
+    {
+        if (user is { MustChangePassword: true, TemporaryPasswordExpiresAt: { } deadline } && deadline <= clock.GetCurrentInstant())
+        {
+            throw new ForgeProblemException(
+                403, ProblemCodes.TemporaryPasswordExpired, "This temporary password has expired. Ask your gym to reset your password.");
+        }
+    }
+
     /// <summary><c>POST /auth/logout</c>.</summary>
     public async Task<LoggedOut> LogoutAsync(CancellationToken ct)
     {
         var session = currentSession.Require();
-        await store.RevokeSessionAsync(session.Id, "logout", ct).ConfigureAwait(false);
+        await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    await store.RevokeSessionAsync(session.Id, "logout", tx).ConfigureAwait(false);
+                    await audit.WriteAsync("auth.logout", "user", session.UserId, cancellationToken: tx).ConfigureAwait(false);
+                    return true;
+                },
+                ct)
+            .ConfigureAwait(false);
         await provider.SignOutAsync(everywhere: false, ct).ConfigureAwait(false);
         web.ClearSessionCookie();
         return new LoggedOut(web.RefreshCsrf(rotate: true));
@@ -270,7 +298,7 @@ public sealed class Sessions(
     public async Task<PasswordChanged> ChangePasswordAsync(JsonElement body, CancellationToken ct)
     {
         var user = currentSession.Require();
-        await throttle.HitAsync("change-password", user.UserId, 10, ThrottleScope.Ip, ct).ConfigureAwait(false);
+        await throttle.HitAsync("change-password", user.UserId, 10, ThrottleScope.Global, ct).ConfigureAwait(false);
         Input.RequireObject(body);
         var newPassword = PasswordPolicy.Validate(Credentials.Text(body, "newPassword"));
         var currentPassword = Credentials.Text(body, "currentPassword");
@@ -279,9 +307,16 @@ public sealed class Sessions(
             throw Problem.Invalid("Enter the current password.");
         }
 
+        await recheck.RefuseWhileLockedAsync(user.UserId, ct).ConfigureAwait(false);
         var (outcome, authUserId) = await provider.CheckPasswordAsync(user.Email, currentPassword, ct).ConfigureAwait(false);
+        if (outcome is not (ProviderOutcome.Ok or ProviderOutcome.Rejected))
+        {
+            throw Credentials.Unavailable();
+        }
+
         if (outcome != ProviderOutcome.Ok || !string.Equals(authUserId, user.AuthUserId?.ToString(), StringComparison.OrdinalIgnoreCase))
         {
+            await recheck.RecordFailureAsync(user, "password.change", "password", ct).ConfigureAwait(false);
             throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Current password is incorrect.");
         }
 
@@ -289,11 +324,13 @@ public sealed class Sessions(
         await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
-                    await store.LockUserAsync(user.UserId, tx).ConfigureAwait(false);
+                    var locked = await store.LockUserAsync(user.UserId, tx).ConfigureAwait(false);
                     if (!await store.SessionActiveAsync(user.Id, tx).ConfigureAwait(false))
                     {
                         throw Problem.Unauthenticated();
                     }
+
+                    RefuseExpiredTemporaryPassword(locked);
 
                     await store.BeginSelfChangeAsync(user.UserId, operation, tx).ConfigureAwait(false);
                     return true;

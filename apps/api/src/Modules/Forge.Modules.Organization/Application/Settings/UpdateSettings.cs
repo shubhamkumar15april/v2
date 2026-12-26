@@ -8,14 +8,17 @@ using Forge.SharedKernel.Problems;
 namespace Forge.Modules.Organization.Application.Settings;
 
 /// <summary>
-/// PATCH /settings (owners, If-Match on the branch version): branch fields, then policies (numeric limits checked),
-/// then workspace preferences, one audit row, and the settings as they now stand.
+/// PATCH /settings (owners, If-Match on the branch version): branch fields, the invoice profile, then policies (numeric limits checked),
+/// then workspace preferences, one audit row, and the settings as they now stand. A new UPI ID or payee name takes the
+/// Owner's own password first: they decide who receives the desk's QR payments.
 /// </summary>
 public sealed class UpdateSettings(
     ICurrentSession currentSession,
     IOrganizationStore store,
+    BranchEditor editor,
     SettingsReader reader,
     IUnitOfWork unitOfWork,
+    IOwnerStepUp stepUp,
     IAuditWriter audit)
 {
     public async Task<BranchSettings> ExecuteAsync(QueryValues query, string? ifMatch, JsonElement body, CancellationToken cancellationToken)
@@ -23,25 +26,14 @@ public sealed class UpdateSettings(
         ArgumentNullException.ThrowIfNull(query);
         var actor = currentSession.Require();
         Input.RequireObject(body);
+        var payeeConfirmed = await ConfirmPayeeChangeAsync(actor.BranchId, ifMatch, body, cancellationToken).ConfigureAwait(false);
         return await unitOfWork.InTransactionAsync(
             async ct =>
             {
                 var branch = await store.BranchAsync(actor.BranchId, forUpdate: true, ct).ConfigureAwait(false)
                     ?? throw Problem.Missing("Branch not found.");
                 EntityVersion.Match(ifMatch, branch.Version);
-                var next = BranchInput.Read(body, branch);
-                if (next.Currency != branch.Currency && await store.HasFinancialRecordsAsync(branch.Id, ct).ConfigureAwait(false))
-                {
-                    throw Problem.Conflict("Currency cannot change after invoices or payments are recorded.", "currency-locked");
-                }
-
-                var changedFields = new List<string>();
-                if (next.Name != branch.Name) changedFields.Add("name");
-                if (next.TimeZone != branch.TimeZone) changedFields.Add("timeZone");
-                if (next.Currency != branch.Currency) changedFields.Add("currency");
-                if (next.DefaultCountryCode != branch.DefaultCountryCode) changedFields.Add("defaultCountryCode");
-                if (next.FinancialYearStartMonth != branch.FinancialYearStartMonth) changedFields.Add("financialYearStartMonth");
-                await store.UpdateBranchAsync(branch.Id, next, ct).ConfigureAwait(false);
+                var changedFields = await editor.SaveAsync(branch, body, payeeConfirmed, ct).ConfigureAwait(false);
                 if (Present(body, "policiesJson") is { } policies)
                 {
                     var raw = Input.JsonObjectString(policies, "policiesJson");
@@ -74,6 +66,29 @@ public sealed class UpdateSettings(
                 return await reader.ReadAsync(branch.Id, ct).ConfigureAwait(false);
             },
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <c>confirmPayeeChange()</c> (admin.ts): the password check runs before the save's transaction, after the same checks
+    /// in the same order. True when a payee change was confirmed.
+    /// </summary>
+    private async Task<bool> ConfirmPayeeChangeAsync(string branchId, string? ifMatch, JsonElement body, CancellationToken cancellationToken)
+    {
+        if (Present(body, "upiVpa") is null && Present(body, "upiPayeeName") is null)
+        {
+            return false;
+        }
+
+        var branch = await store.BranchAsync(branchId, forUpdate: false, cancellationToken).ConfigureAwait(false)
+            ?? throw Problem.Missing("Branch not found.");
+        EntityVersion.Match(ifMatch, branch.Version);
+        if (!await editor.ChangesPayeeAsync(branch, body, cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        await stepUp.VerifyAsync(body, "branch.payment_payee", cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static JsonElement? Present(JsonElement body, string property) =>

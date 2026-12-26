@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const replaceMock = vi.fn();
 let pathname = "/settings";
@@ -83,5 +83,16 @@ describe("Settings navigation (demo, owner)", () => {
     await renderHub("team");
     expect(replaceMock).toHaveBeenCalledWith("/accounts");
     expect(screen.getByText("Opening Staff accounts…")).toBeInTheDocument();
+  }, 15_000);
+
+  it("lets the demo Owner save the UPI ID the payment QR needs", async () => {
+    await renderHub("branch");
+    const upiId = screen.getByLabelText<HTMLInputElement>("UPI ID (VPA)");
+    expect(upiId).toBeDisabled();
+    fireEvent.click(screen.getAllByRole("switch", { name: "Edit mode" })[0]!);
+    expect(upiId).toBeEnabled();
+    fireEvent.change(upiId, { target: { value: "forgegym@okaxis" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save invoice & UPI details" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Invoice and UPI details saved.");
   }, 15_000);
 });

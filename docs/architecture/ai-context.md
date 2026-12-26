@@ -1,6 +1,6 @@
 # Context-loading guide for future sessions
 
-Prioritized list of what to load, and how to find things cheaply.
+Prioritized list of what to load, and how to find things cheaply. Sizes of everything: [project-size.md](project-size.md).
 
 ## 1. Most critical modules (break these, break Forge)
 
@@ -14,7 +14,7 @@ Prioritized list of what to load, and how to find things cheaply.
 
 ## 2. Most frequently referenced code
 
-`apps/web/src/server/api/context.ts`, `apps/web/src/server/api/problem.ts`, `apps/web/src/server/api/input.ts`, `apps/web/src/server/domain/access.ts`, `apps/web/src/server/services/audit.ts`, `components/ui/*`, `components/layout/page-header.tsx`, `lib/auth/session-context.tsx`, `demo/demo-store.tsx`.
+`apps/web/src/server/api/context.ts`, `apps/web/src/server/api/problem.ts`, `apps/web/src/server/api/input.ts`, `apps/web/src/server/domain/access.ts`, `apps/web/src/server/services/audit.ts`, `apps/web/src/shared/ui/*`, `shared/layout/page-header.tsx`, `shared/auth/session-context.tsx`, `demo/demo-store.tsx`.
 
 ## 3. Files worth loading first (cheap, high value)
 
@@ -31,20 +31,31 @@ Prioritized list of what to load, and how to find things cheaply.
 
 | File | Instead |
 | --- | --- |
-| `apps/web/src/generated/api-schema.d.ts` (4.9k, generated) | grep the path or schema name |
-| `packages/api-contract/openapi.json` (5.1k) | `grep -n '"/members/{id}"' packages/api-contract/openapi.json` then read ~60 lines |
-| `docs/product/spec.md` (2.8k) | grep by requirement ID (`FR-PAY-02`, `AC-113`, `D-25`) |
-| Large components (`app-shell.tsx` 1.6k, `settings-hub.tsx` 1.5k, `modules/members/screens/members-screen.tsx` 1.4k, `demo-store.tsx` 1.3k, `members/screens/member-detail/server-view.tsx` 1.3k, `command-center.tsx` 1.3k) | grep for the function/section, read a range |
-| `apps/web/node_modules`, `.next*`, `.open-next`, `test-results` | never, except `node_modules/next/dist/docs/` for Next 16 API questions |
+| `apps/web/src/generated/api-schema.d.ts` (280 KB, generated) | grep the path or schema name |
+| `packages/api-contract/openapi.json` (459 KB) | print one operation or one schema (commands in §5) |
+| `docs/migration/tracker.md` (104 KB), `docs/audit/*` (150 KB), `docs/architecture/{api-review,security,navigation-review}.md` (40–58 KB each) | `grep -n '^#' <file>`, then read one section; in the audit files grep the finding ID (`F-32`) |
+| `docs/archive/`, `docs/product/design-reference/`, lock files, `apps/api/tests/vectors/parity-vectors.json` | skip unless the task is about them |
+| `docs/product/spec.md` (241 KB) | grep by requirement ID (`FR-PAY-02`, `AC-113`, `D-25`) |
+| Large source files (`server/features/biometrics.ts` 1.4k lines, `server/features/members.ts` 0.9k, `modules/accounts/screens/accounts-screen.tsx` 0.9k, `demo/demo-fixtures.ts` 0.8k) | grep for the function/section, read a range |
+| `node_modules`, `.next*`, `.open-next`, `apps/api/**/bin`, `apps/api/**/obj`, `tests/*/reports` | never, except `node_modules/next/dist/docs/` for Next 16 API questions |
 
 ## 5. Retrieval strategy
 
+- **Read one operation of the contract** (under 1 KB instead of 459 KB):
+
+  ```sh
+  node -p "JSON.stringify(require('./packages/api-contract/openapi.json').paths['/api/v1/members/{id}'].get,null,1)"
+  ```
+
+- **Read one schema:** the same with `.components.schemas['<Name>']`.
+- **List operations by word:** `node -p "Object.entries(require('./packages/api-contract/openapi.json').paths).flatMap(([p,o])=>Object.keys(o).map(m=>m+' '+p)).filter(x=>x.includes('invoice')).join('\n')"`.
+- **Run tests cheaply:** one file with `npx vitest run <file>` in `apps/web`, and only the end of the output for whole suites.
 - **Find an endpoint's implementation:** `grep -rn 'path: "/payments/{id}/refunds"' apps/web/src/server/features` → read the handler above the routes array.
 - **List all endpoints of a domain:** `grep -oE 'method: "[A-Z]+", path: "[^"]+", access: [a-zA-Z"]+' apps/web/src/server/features/<file>.ts`.
 - **Find which page calls an endpoint:** `grep -rn "apiFetch(.*/renewals" apps/web/src/modules`.
 - **Find a table's schema:** `grep -nE "(CREATE|ALTER) TABLE (IF NOT EXISTS )?(forge\.)?<name>\b" infra/supabase/migrations/*.sql` — migrations mostly set `search_path TO forge` and omit the prefix; later migrations alter earlier ones, so check all hits.
 - **Find a DB routine:** `grep -n "FUNCTION forge.<name>" infra/supabase/migrations/*.sql` — use the latest `CREATE OR REPLACE`.
-- **Understand a business rule:** grep its ID in `FORGE_SPEC.md`, then grep the ID or table in `apps/web/src/server` and tests.
+- **Understand a business rule:** grep its ID in `docs/product/spec.md`, then grep the ID or table in `apps/web/src/server` and tests.
 - **Security behavior:** `apps/web/tests/unit/server/api/security-hardening.test.ts` and `apps/web/tests/integration/server/security-penetration.test.ts` document expected behavior compactly.
 - **Use subagents (Explore) for wide sweeps** such as "all places that write to `payments`", and keep only conclusions in context.
-- **Demo parity:** a UI change in server mode usually needs the same change in `demo/demo-store.tsx`; grep the action name there.
+- **Demo parity:** a UI change in server mode usually needs the same change in the demo store (`demo/demo-store/use-demo-*.ts`); grep the action name there.

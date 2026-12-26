@@ -43,26 +43,8 @@ internal static class CatalogEndpoints
                 http.Response.SetVersion(trainer.Version);
                 return TypedResults.Ok(trainer);
             })
-            .Describe("UpdateTrainer", "Edit a trainer or change their status (requires If-Match).", ForgeAccess.Management);
+            .Describe("UpdateTrainer", "Change a trainer's name, specialty or contact details (requires If-Match).", ForgeAccess.Management);
 
-        api.MapGet("/trainers/{id}/availability", async (string id, ListTrainerAvailability useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ListTrainerAvailability", "List a trainer's availability windows.", ForgeAccess.Staff);
-
-        api.MapPost("/trainers/{id}/availability", async (string id, HttpRequest request, AddTrainerAvailability useCase, CancellationToken ct) =>
-            {
-                var window = await useCase.ExecuteAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct)
-                    .ConfigureAwait(false);
-                return TypedResults.Created($"{ApiPaths.Prefix}/trainers/{id}/availability", window);
-            })
-            .Describe("CreateTrainerAvailability", "Add an availability window.", ForgeAccess.Management);
-
-        api.MapDelete("/trainers/{id}/availability/{availabilityId}", async (string id, string availabilityId, RemoveTrainerAvailability useCase, CancellationToken ct) =>
-            {
-                await useCase.ExecuteAsync(id, availabilityId, ct).ConfigureAwait(false);
-                return TypedResults.NoContent();
-            })
-            .Describe("DeleteTrainerAvailability", "Remove an availability window.", ForgeAccess.Management);
     }
 
     private static void MapPlans(RouteGroupBuilder api)
@@ -71,20 +53,12 @@ internal static class CatalogEndpoints
                 TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .Describe("ListPlans", "List plans with their price versions.", ForgeAccess.Desk);
 
-        api.MapGet("/plans/{id}", async (string id, HttpResponse response, GetPlan useCase, CancellationToken ct) =>
-            {
-                var plan = await useCase.ExecuteAsync(id, ct).ConfigureAwait(false);
-                response.SetVersion(plan.Version);
-                return TypedResults.Ok(plan);
-            })
-            .Describe("GetPlan", "Get a plan with every price version.", ForgeAccess.Desk);
-
         api.MapPost("/plans", async (HttpContext http, CreatePlan useCase, CancellationToken ct) =>
             {
                 var plan = await useCase.ExecuteAsync(await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false), ct)
                     .ConfigureAwait(false);
                 http.Response.SetVersion(plan.Version);
-                return TypedResults.Created($"{ApiPaths.Prefix}/plans/{plan.Id}", plan);
+                return TypedResults.Created($"{ApiPaths.Prefix}/plans", plan);
             })
             .Describe("CreatePlan", "Create a plan with its first price version.", ForgeAccess.Owners);
 
@@ -95,19 +69,15 @@ internal static class CatalogEndpoints
                 http.Response.SetVersion(plan.Version);
                 return TypedResults.Ok(plan);
             })
-            .Describe("UpdatePlan", "Rename a plan or change its description (requires If-Match).", ForgeAccess.Owners);
+            .Describe("UpdatePlan", "Rename a plan, change its description, or archive it (requires If-Match).", ForgeAccess.Owners);
 
         api.MapPost("/plans/{id}/versions", async (string id, HttpRequest request, AddPlanVersion useCase, CancellationToken ct) =>
             {
                 var version = await useCase.ExecuteAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct)
                     .ConfigureAwait(false);
-                return TypedResults.Created($"{ApiPaths.Prefix}/plans/{version.PlanId}", version);
+                return TypedResults.Created($"{ApiPaths.Prefix}/plans", version);
             })
             .Describe("CreatePlanVersion", "Add a new price version to a plan.", ForgeAccess.Owners);
-
-        api.MapPost("/plans/{id}/archive", async (string id, ArchivePlan useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(id, ct).ConfigureAwait(false)))
-            .Describe("ArchivePlan", "Archive a plan so it can no longer be sold.", ForgeAccess.Owners);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

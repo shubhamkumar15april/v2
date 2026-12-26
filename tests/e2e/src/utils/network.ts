@@ -24,12 +24,22 @@ export class ApiWriteRecorder {
   }
 }
 
-/** Waits for a successful `/api/v1/me/preferences` call with the given method. */
-export function preferencesResponse(page: Page, method: "GET" | "PUT" | "DELETE") {
+/** Waits for the app's single start-up read, which carries the saved preferences. */
+export function appStartResponse(page: Page) {
+  return page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/v1/session" &&
+      response.url().includes("include=") &&
+      response.status() === 200,
+  );
+}
+
+/** Waits for the user's own preferences to be saved. */
+export function preferencesSaved(page: Page) {
   return page.waitForResponse(
     (response) =>
       response.url().includes("/api/v1/me/preferences") &&
-      response.request().method() === method &&
+      response.request().method() === "PUT" &&
       response.status() === 200,
   );
 }

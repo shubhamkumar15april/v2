@@ -13,11 +13,15 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { SessionProvider } from "@/shared/auth/session-context";
-import { DemoStoreProvider } from "@/demo/demo-store";
+import { DemoStoreProvider, useDemoStore } from "@/demo/demo-store";
+import type { Role } from "@/demo/types";
 import { ThemeProvider } from "@/shared/theme/theme-context";
 import { CustomizationProvider } from "@/shared/customization/preferences";
-import { MemberAddWorkspace } from "@/modules/members/components/member-add-workspace";
+import EnrollPayScreen from "@/modules/members/screens/join/enroll-pay-flow";
 import MembersPage from "@/modules/members/screens/members-screen";
+
+/** The Member step starts with a search; this opens the form for someone who is not there yet. */
+const addNewMember = () => fireEvent.click(screen.getByRole("button", { name: "Add new member" }));
 
 describe("Members Workspace Hub & Live Duplicate Check", () => {
   const originalEnv = process.env.NEXT_PUBLIC_FORGE_MODE;
@@ -46,44 +50,98 @@ describe("Members Workspace Hub & Live Duplicate Check", () => {
     process.env.NEXT_PUBLIC_FORGE_MODE = originalEnv;
   });
 
-  it("displays typed member name immediately in the bottom duplicate check and flags matching existing members", () => {
+  it("shows existing members who look like the person being typed", () => {
     render(
       <SessionProvider>
         <DemoStoreProvider>
-          <MemberAddWorkspace />
+          <EnrollPayScreen />
         </DemoStoreProvider>
       </SessionProvider>,
     );
 
-    // The duplicate panel stays hidden until something typed matches an existing member.
-    expect(screen.queryByText("Live duplication check")).not.toBeInTheDocument();
+    addNewMember();
+    // The panel stays hidden until something typed matches an existing member.
+    expect(screen.queryByText("Already a member?")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText(/^First name/), {
       target: { value: "Rohan" },
     });
 
-    expect(screen.getByText("Live duplication check")).toBeInTheDocument();
-
-    expect(screen.getByText(/Draft name:/i)).toBeInTheDocument();
-    expect(screen.getByText("Rohan", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.getByText("Already a member?")).toBeInTheDocument();
     expect(screen.getByText("Rohan Deshmukh")).toBeInTheDocument();
     expect(screen.getByText("Matching name")).toBeInTheDocument();
-  });
+
+    // Picking one replaces the form with that person.
+    fireEvent.click(screen.getAllByRole("button", { name: "Enroll this member" })[0]!);
+    expect(screen.queryByLabelText(/^First name/)).not.toBeInTheDocument();
+    expect(screen.getByText("Name").nextElementSibling).toHaveTextContent("Rohan Deshmukh");
+    // An existing member is already saved, so there is nothing to save without a plan.
+    expect(screen.queryByRole("button", { name: "Save member only" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Choose someone else" }));
+    expect(screen.getByLabelText("Search name or mobile number")).toHaveFocus();
+  }, 15_000);
+
+  it("leaves contact details out of a trainer's member list, search and quick view", () => {
+    const asRole = (role: Role) => {
+      const Switch = () => {
+        const { setActiveRole } = useDemoStore();
+        return (
+          <button type="button" onClick={() => setActiveRole(role)}>
+            Become {role}
+          </button>
+        );
+      };
+      const view = render(
+        <SessionProvider>
+          <ThemeProvider>
+            <DemoStoreProvider>
+              <CustomizationProvider>
+                <Switch />
+                <MembersPage />
+              </CustomizationProvider>
+            </DemoStoreProvider>
+          </ThemeProvider>
+        </SessionProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: `Become ${role}` }));
+      return view;
+    };
+
+    asRole("reception");
+    expect(screen.getByLabelText("Search members")).toHaveAttribute(
+      "placeholder",
+      expect.stringContaining("phone, email"),
+    );
+    const table = screen.getByRole("region", { name: "Members table" });
+    expect(table.textContent).toMatch(/\+91/);
+    cleanup();
+
+    asRole("trainer");
+    expect(screen.getByLabelText("Search members")).toHaveAttribute(
+      "placeholder",
+      "Search name or code (e.g. M-000001)...",
+    );
+    const trainerTable = screen.getByRole("region", { name: "Members table" });
+    expect(trainerTable.textContent).not.toMatch(/\+91|No phone/);
+    expect(within(trainerTable).getAllByRole("link").length).toBeGreaterThan(0);
+    // Renders the whole directory twice (about 2 s alone), which passes 5 s when the full suite keeps the machine busy.
+  }, 20_000);
 
   it("requires a mobile number and email before creating a member", () => {
     render(
       <SessionProvider>
         <DemoStoreProvider>
-          <MemberAddWorkspace />
+          <EnrollPayScreen />
         </DemoStoreProvider>
       </SessionProvider>,
     );
 
+    addNewMember();
     expect(screen.getByLabelText(/^Mobile number/)).toBeRequired();
     expect(screen.getByLabelText(/^Email/)).toBeRequired();
     fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: "Neha" } });
     fireEvent.change(screen.getByLabelText(/^Last name/), { target: { value: "Iyer" } });
-    fireEvent.submit(screen.getByRole("button", { name: "Create member" }).closest("form")!);
+    fireEvent.submit(screen.getByRole("button", { name: "Continue to Plan" }).closest("form")!);
     expect(screen.getByRole("alert")).toHaveTextContent("Mobile number and email are required.");
   });
 
@@ -101,76 +159,51 @@ describe("Members Workspace Hub & Live Duplicate Check", () => {
     );
 
     const rail = screen.getByRole("navigation", { name: "Members menu" });
-    expect(screen.getByLabelText("Filter member tools")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Collapse members menu" })).toHaveAttribute("aria-expanded", "true");
     expect(within(rail).getByRole("link", { name: "Directory" })).toHaveAttribute("aria-current", "page");
-    expect(within(rail).getByRole("link", { name: "Add member" })).toHaveAttribute("href", "/members/new");
-    // One flow adds and enrolls members: no separate join-flow entry competes with Add member.
-    expect(within(rail).queryByRole("link", { name: "Enroll & collect" })).not.toBeInTheDocument();
-    expect(within(rail).getByRole("link", { name: "Inactive members" })).toHaveAttribute("href", "/members/inactive");
-    expect(within(rail).getByRole("link", { name: "Member balance" })).toBeInTheDocument();
-    expect(within(rail).getByRole("link", { name: /^Needs attention/ })).toBeInTheDocument();
-    expect(within(rail).getByRole("group", { name: "Quick actions" })).toBeInTheDocument();
+    // Enroll and pay is a button, never a destination of the menu.
+    expect(within(rail).queryByRole("link", { name: "Enroll and pay" })).not.toBeInTheDocument();
+    expect(within(rail).getByRole("link", { name: "Member accounts" })).toBeInTheDocument();
+    expect(within(rail).getByRole("link", { name: /^Issues/ })).toBeInTheDocument();
+    // Inactive members are a group in the status dropdown, not a menu entry or a second view.
+    expect(within(rail).queryByRole("link", { name: "Inactive members" })).not.toBeInTheDocument();
+    const inactive = within(screen.getByLabelText("Filter by status")).getByRole("group", { name: "Inactive members" });
+    expect(
+      within(inactive)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["All inactive members", "Plan expired", "Frozen", "No plan", "Not visiting", "Left the gym"]);
+    expect(within(rail).getByRole("link", { name: "Membership plans" })).toHaveAttribute("href", "/plans");
     // Pages owned by other modules are reached from the primary sidebar, not duplicated here.
-    for (const other of ["Payments & invoices", "Attendance", "Renewals", "Membership plans", "Complaints"]) {
+    for (const other of ["Payments & invoices", "Attendance", "Renewals", "Complaints"]) {
       expect(within(rail).queryByText(other)).not.toBeInTheDocument();
     }
-    // The rail is the only place these shortcuts appear (no duplicate tile grid).
-    expect(within(rail).getAllByRole("link", { name: "Add member" })).toHaveLength(1);
+    // Enroll and pay is a button, never a destination of the menu.
+    expect(within(rail).queryByRole("link", { name: "Enroll and pay" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Rohan Deshmukh" }).length).toBeGreaterThanOrEqual(1);
   }, 15_000);
 
-  it("offers Create & enroll on Add member and hands the new member to enrollment", () => {
-    const onCreated = vi.fn();
+  it("finds a member with one search, and carries the search into the form when nobody is found", () => {
     render(
       <SessionProvider>
         <DemoStoreProvider>
-          <MemberAddWorkspace onCreated={onCreated} />
+          <EnrollPayScreen />
         </DemoStoreProvider>
       </SessionProvider>,
     );
-    fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: "Neha" } });
-    fireEvent.change(screen.getByLabelText(/^Last name/), { target: { value: "Iyer" } });
-    fireEvent.change(screen.getByLabelText(/^Mobile number/), { target: { value: "+919812300088" } });
-    fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: "neha@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create & enroll" }));
-    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ displayName: "Neha Iyer" }), "enroll");
-  });
+    const search = screen.getByLabelText("Search name or mobile number");
+    fireEvent.change(search, { target: { value: "rohan" } });
+    const found = screen.getByRole("list", { name: "People found" });
+    fireEvent.click(within(found).getByRole("button", { name: /Rohan Deshmukh/ }));
+    expect(screen.getByText("Name").nextElementSibling).toHaveTextContent("Rohan Deshmukh");
+    fireEvent.click(screen.getByRole("button", { name: "Choose someone else" }));
 
-  it("adds a lead from the Add member form in Server Mode", () => {
-    process.env.NEXT_PUBLIC_FORGE_MODE = "server";
-    render(
-      <SessionProvider>
-        <DemoStoreProvider>
-          <MemberAddWorkspace initialKind="lead" />
-        </DemoStoreProvider>
-      </SessionProvider>,
-    );
-    expect(screen.getByRole("button", { name: "Lead (enquiry)" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Lead details")).toBeInTheDocument();
-    expect(screen.getByLabelText("Source")).toBeInTheDocument();
-    expect(screen.getByLabelText("Follow-up date")).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Email/)).not.toBeRequired();
-    expect(screen.getByRole("button", { name: "Save lead" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Create & enroll" })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "Member" }));
-    expect(screen.getByText("Member details")).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Email/)).toBeRequired();
-    expect(screen.getByRole("button", { name: "Create & enroll" })).toBeInTheDocument();
-    expect(screen.queryByLabelText("Source")).not.toBeInTheDocument();
-  });
-
-  it("hides the lead switch in Demo Mode, where leads are server only", () => {
-    render(
-      <SessionProvider>
-        <DemoStoreProvider>
-          <MemberAddWorkspace initialKind="lead" />
-        </DemoStoreProvider>
-      </SessionProvider>,
-    );
-    expect(screen.queryByRole("button", { name: "Lead (enquiry)" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create & enroll" })).toBeInTheDocument();
+    const again = screen.getByLabelText("Search name or mobile number");
+    fireEvent.change(again, { target: { value: "Zubin Qazi" } });
+    expect(screen.getByText("Nobody found. Add them as a new member.")).toBeInTheDocument();
+    fireEvent.keyDown(again, { key: "Enter" });
+    expect(screen.getByLabelText(/^First name/)).toHaveValue("Zubin");
+    expect(screen.getByLabelText(/^First name/)).toHaveFocus();
+    expect(screen.getByLabelText(/^Last name/)).toHaveValue("Qazi");
   });
 
   it("keeps DemoStoreProvider empty and skips demo sessionStorage writes in Server Mode", () => {
@@ -179,7 +212,7 @@ describe("Members Workspace Hub & Live Duplicate Check", () => {
     render(
       <SessionProvider>
         <DemoStoreProvider>
-          <MemberAddWorkspace />
+          <EnrollPayScreen />
         </DemoStoreProvider>
       </SessionProvider>,
     );

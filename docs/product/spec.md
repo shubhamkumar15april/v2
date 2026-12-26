@@ -638,7 +638,7 @@ The canonical endpoint inventory and request rules live in **Part 2 section 8**.
 - Cursor-paginate all collections (default 25, max 100); reject unknown query parameters with `400`.
 - Require `Idempotency-Key` on money, enrollment, renewal, booking, conversion, and import apply commands.
 - Require `If-Match` (ETag) on `PATCH` resource updates; return `412 Precondition Failed` on stale versions (AC-125).
-- Use explicit command endpoints (`POST /.../freeze`, `/void`, `/cancel`) rather than ambiguous boolean toggles.
+- Use explicit command endpoints for actions that write ledger rows, need an idempotency key or belong to a different role (`/void`, `/refunds`, `/renew`). A state change of one record is a named field of its `PATCH` or `PUT` (`freeze`, `stage`, `status`, `suspended`), never an unnamed toggle (owner decision, 2026-12-23).
 
 ### A21. Product analytics and reporting
 
@@ -1171,7 +1171,7 @@ Status legend: **APPROVED** (signed off by Owner in Appendix A), **PROPOSED** (r
 | D-17 | Tax | Not calculated in MVP; entered prices are final. Deferred pending owner jurisdiction review. | OPEN |
 | D-18 | Price changes | Editing a plan price creates a new immutable `plan_version` applying only to new enrollments and renewals. | OPEN |
 | D-19 | Trial memberships | None in MVP. Leads may book a trial class, not a membership. | OPEN |
-| D-20 | Session timeout | Idle timeout 30 minutes; absolute lifetime 12 hours. Configurable via settings/env. | OPEN |
+| D-20 | Session timeout | Idle timeout 30 minutes; absolute lifetime 12 hours. Configurable via settings/env. | APPROVED |
 | D-21 | Password policy | Minimum 12 characters; no forced character-class rules; breached-password check where available. | OPEN |
 | D-22 | Login lockout | 5 failed attempts within 15 minutes locks the account for 15 minutes; audited. | OPEN |
 | D-23 | Owner protection | At least one active Owner must always exist, enforced transactionally. | PROPOSED |
@@ -1411,7 +1411,7 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 - **FR-FRZ-01** Freeze requires `start_date` (today or later), `planned_resume_date`, and `reason`; must respect `plan_version.freeze_allowed`, `max_freeze_days`, and `D-04` (30-day length cap and 2 freezes per rolling 365 days).
 - **FR-FRZ-02** Manual resume or daily auto-resume recalculates `end_date` via section 6.4 and writes both old and new end dates to `membership_events`.
 - **FR-FRZ-03** A membership cannot be frozen if it is `scheduled`, has a scheduled cancellation, or if **any** later non-cancelled membership exists for the member. At most one open/scheduled freeze exists per membership.
-- **FR-CAN-01** Immediate or scheduled cancellation records the effective date; never issues automatic refunds (`FR-PAY-04`).
+- **FR-CAN-01** Immediate or scheduled cancellation records the effective date and a required reason (1–300 characters, kept on the `membership.cancel` audit event; owner decision 2026-12-24); only Owners and Managers may cancel; never issues automatic refunds (`FR-PAY-04`).
 - **FR-CAN-02** Scheduled cancellation keeps the membership `active` until `cancel_effective_date`, blocking renewal, freeze, and bookings starting after `cancel_effective_date`. On `cancel_effective_date`, the daily job marks it `cancelled`, trims `end_date`, and cancels future bookings; audited.
 
 #### 7.7 Check-in
@@ -1442,7 +1442,7 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 - **FR-PAY-02** Overpayments remain as `unallocated_minor` credit visible on the member profile.
 - **FR-PAY-03** Payment recording requires `Idempotency-Key`; duplicate submissions return the original payment.
 - **FR-PAY-04** Refunds are Owner-only (`D-14`), linked to a payment, require a reason, cannot exceed `payment.amount_minor - refunded_minor`, and atomically write negative `payment_allocations` rows whenever refunding allocated funds, restoring invoice outstanding balances and status (`AC-123`).
-- **FR-PAY-05** Payment and refund UI clearly states: `"Recorded manually. Not verified by a bank or payment provider."`
+- **FR-PAY-05** Payment and refund UI clearly states: `"Recorded manually. Not verified by a bank or payment provider."` A payment confirmed by Razorpay (Pay now, 2026-12-23) says `"Confirmed by Razorpay."` instead.
 - **FR-PAY-06** Payments, allocations, and refunds are immutable (DB-enforced). Mistakes are corrected by an Owner refund (with allocation reversal) plus a new correct payment.
 
 #### 7.10 Leads (M3)
@@ -1480,7 +1480,7 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 
 - **FR-INS-01** Insights page displays section 4.1 metrics with period selectors (today, 7 days, 30 days, custom).
 - **FR-INS-02** Every chart and table displays period, unit, source, and limitations.
-- **FR-RPT-01** Reports for membership status, renewals, invoices & balances, payments & refunds, attendance, class bookings, and expenses, each filterable and exportable.
+- **FR-RPT-01** Reports for membership status, renewals, invoices & balances, payments & refunds, attendance, class bookings, expenses, accounts by month and the day book, each filterable and exportable.
 - **FR-RPT-02** Exports strictly match caller permissions, branch scope, and active filters, noting applied filters in filename and header row.
 - **FR-RPT-03** Every export containing personal data (member self-export in M2, reports in M3) writes an audit event with actor, filters, row count, and timestamp.
 
@@ -1524,9 +1524,8 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 
 **Health, setup, and session**
 - `GET /api/v1/health` *(unauthenticated)*
-- `GET /api/v1/setup/status` *(unauthenticated; returns `{ "initialized": boolean }`)*
 - `POST /api/v1/setup` *(once only; requires `setupToken`)*
-- `GET /api/v1/session` *(also issues/refreshes the HttpOnly antiforgery cookie and returns the request token as `csrfToken`)*
+- `GET /api/v1/session` *(also issues/refreshes the HttpOnly antiforgery cookie and returns the request token as `csrfToken`; `initialized` says whether setup has run; `mfa` is the signed-in user's MFA status)*
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/logout`
 - `POST /api/v1/auth/change-password`
@@ -1539,9 +1538,8 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 **Accounts and sessions**
 - `GET /api/v1/users`
 - `POST /api/v1/users`
-- `PATCH /api/v1/users/{id}`
-- `PUT /api/v1/users/{id}/status` (`{ "status": "active" | "disabled" }`; disabling revokes the account's sessions)
-- `POST /api/v1/users/{id}/reset-password`
+- `PATCH /api/v1/users/{id}` (`displayName`, `role`, `status`: `"active"` or `"disabled"`; disabling revokes the account's sessions; requires `If-Match`; a role change also needs `currentPassword`)
+- `POST /api/v1/users/{id}/reset-password` *(needs `currentPassword`)*
 - `GET /api/v1/users/{id}/sessions` *(Owner only)*
 - `POST /api/v1/users/{id}/sessions/{sessionId}/revoke` *(Owner only)*
 
@@ -1549,7 +1547,8 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 - `GET /api/v1/members?q=&status=&trainerId=&renewalDue=&cursor=&limit=`
 - `POST /api/v1/members`
 - `GET /api/v1/members/{id}`
-- `PATCH /api/v1/members/{id}`
+- `PATCH /api/v1/members/{id}` *(`trainerId` assigns the trainer; requires `If-Match`)*
+- `PUT /api/v1/members/{id}/suspension` *(Owner or Manager; `suspended: true` with a reason, or `false`)*
 - `GET /api/v1/members/{id}/history`
 - `GET /api/v1/members/{id}/export` *(Owner only; Members use `/api/v1/portal/member/export`)*
 - `GET /api/v1/members/deletion-requests` *(Owner only)*
@@ -1558,27 +1557,20 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 **Trainers (M2)**
 - `GET /api/v1/trainers`
 - `POST /api/v1/trainers`
-- `PATCH /api/v1/trainers/{id}`
-- `GET /api/v1/trainers/{id}/availability`
-- `POST /api/v1/trainers/{id}/availability`
-- `DELETE /api/v1/trainers/{id}/availability/{availabilityId}`
-- `POST /api/v1/members/{id}/trainer` *(assignment)*
+- `GET /api/v1/trainers/{id}` *(includes the availability windows)*
 
 **Plans and memberships**
-- `GET /api/v1/plans`, `POST /api/v1/plans`, `PATCH /api/v1/plans/{id}`
-- `POST /api/v1/plans/{id}/versions`, `POST /api/v1/plans/{id}/archive`
+- `GET /api/v1/plans`, `POST /api/v1/plans`, `PATCH /api/v1/plans/{id}` *(`active: false` archives; requires `If-Match`)*
+- `POST /api/v1/plans/{id}/versions`
 - `POST /api/v1/enrollments` *(atomic; requires `Idempotency-Key`)*
 - `POST /api/v1/memberships/{id}/renew` *(requires `Idempotency-Key`)*
-- `POST /api/v1/memberships/{id}/freeze` *(requires `startDate`, `plannedResumeDate`, `reason`)*
-- `POST /api/v1/memberships/{id}/resume`
-- `POST /api/v1/memberships/{id}/freezes/{freezeId}/cancel` *(cancels a `scheduled` freeze before start)*
+- `PATCH /api/v1/memberships/{id}` *(one of `freeze`: `startDate`, `plannedResumeDate`, `reason`, or `null` to resume; or `autoRenew`)*
 - `POST /api/v1/memberships/{id}/cancel`
 - `GET /api/v1/renewals?window=&cursor=` *(M3)*
 - `POST /api/v1/memberships/{id}/follow-ups` *(M3)*
 
 **Invoices and payments**
 - `GET /api/v1/invoices?status=&memberId=&from=&to=&cursor=`
-- `POST /api/v1/invoices`
 - `GET /api/v1/invoices/{id}`
 - `POST /api/v1/invoices/{id}/void`
 - `GET /api/v1/payments?memberId=&from=&to=&cursor=`
@@ -1586,39 +1578,37 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 - `POST /api/v1/payments/{id}/refunds` *(Owner only; includes explicit `deallocations` when refunding allocated funds; requires `Idempotency-Key`)*
 
 **Attendance**
-- `POST /api/v1/check-ins`
-- `POST /api/v1/check-ins/overrides` *(Owner or Manager; requires reason)*
+- `POST /api/v1/check-ins` *(with `overrideReason`: Owner or Manager only)*
 - `GET /api/v1/attendance?from=&to=&source=&memberId=&cursor=`
 
 **Classes and bookings**
 - `GET /api/v1/classes?from=&to=&trainerId=&cursor=`
-- `POST /api/v1/classes`, `PATCH /api/v1/classes/{id}`, `POST /api/v1/classes/{id}/cancel`
-- `GET /api/v1/classes/{id}/bookings`
+- `POST /api/v1/classes`, `PATCH /api/v1/classes/{id}` *(`status: "cancelled"` cancels; requires `If-Match`)*
+- `GET /api/v1/classes/{id}` *(includes the bookings)*
 - `POST /api/v1/bookings` *(staff only through M4; requires `Idempotency-Key`)*
 - `POST /api/v1/bookings/{id}/cancel`
 
 **Leads (M3)**
 - `GET /api/v1/leads?stage=&source=&ownerId=&followUpDue=&cursor=`
-- `POST /api/v1/leads`, `PATCH /api/v1/leads/{id}`
-- `POST /api/v1/leads/{id}/stage`, `POST /api/v1/leads/{id}/activities`
+- `POST /api/v1/leads`, `PATCH /api/v1/leads/{id}` *(`stage` moves the lead; requires `If-Match`)*
+- `POST /api/v1/leads/{id}/activities`
 - `POST /api/v1/leads/{id}/convert` *(requires `Idempotency-Key`)*
 
 **Workouts, consent, and assessments (M3)**
 - `GET /api/v1/members/{id}/workout-plans`, `POST /api/v1/members/{id}/workout-plans`
 - `POST /api/v1/workout-plans/{id}/versions`, `POST /api/v1/workout-plans/{id}/versions/{versionId}/publish`
 - `POST /api/v1/members/{id}/consents`, `POST /api/v1/consents/{id}/withdraw`
-- `GET /api/v1/members/{id}/assessments`, `POST /api/v1/members/{id}/assessments`
+- `GET /api/v1/members/{id}/assessments` *(includes the consents)*, `POST /api/v1/members/{id}/assessments`
 
 **Expenses, inventory, assets, announcements (M3)**
 - `GET /api/v1/expenses`, `POST /api/v1/expenses`, `POST /api/v1/expenses/{id}/void` *(writes reversal row)*
 - `GET /api/v1/inventory`, `POST /api/v1/inventory`, `POST /api/v1/inventory/{id}/movements`
 - `GET /api/v1/assets`, `POST /api/v1/assets`, `PATCH /api/v1/assets/{id}`
 - `GET /api/v1/maintenance`, `POST /api/v1/maintenance`, `PATCH /api/v1/maintenance/{id}`
-- `GET /api/v1/announcements`, `POST /api/v1/announcements`, `PATCH /api/v1/announcements/{id}`
+- `GET /api/v1/announcements`, `POST /api/v1/announcements`
 
 **Insights, reports, import, audit, retention, reconciliation**
-- `GET /api/v1/insights/summary?period=` *(M3)*
-- `GET /api/v1/insights/attention-list` *(M3)*
+- `GET /api/v1/insights/summary?period=` *(M3; includes the attention list)*
 - `GET /api/v1/reports/{name}?from=&to=&format=json|csv` *(M3)*
 - `POST /api/v1/imports/members/preview`, `POST /api/v1/imports/{id}/apply` *(M3; requires `Idempotency-Key`)*
 - `GET /api/v1/audit?from=&to=&actor=&entity=&cursor=` *(Owner only)*
@@ -1626,10 +1616,9 @@ Each requirement maps to one or more acceptance tests in Appendix B.
 - `GET /api/v1/admin/reconciliation-incidents`, `POST /api/v1/admin/reconciliation-incidents/{id}/resolve` *(M3; Owner only)*
 
 **Portals (M3)**
-- `GET /api/v1/portal/member` *(signed-in Member)*
+- `GET /api/v1/portal` *(signed-in Member or Trainer; each receives only its own half, `member` or `trainer`)*
 - `GET /api/v1/portal/member/export` *(signed-in Member; audited)*
 - `POST /api/v1/portal/member/deletion-request` *(signed-in Member; `D-29`)*
-- `GET /api/v1/portal/trainer` *(signed-in Trainer)*
 
 #### 8.3 Complete command and response contract
 
@@ -1676,16 +1665,15 @@ The following fields are required unless marked optional. Server-generated field
 | `POST /auth/login` | `{ "email": string, "password": string }` | `200`: `{ "user": { "id", "displayName", "role", "permissions" }, "csrfToken": string, "expiresAt": instant }`; generic failure message for unknown email/incorrect password/locked account. |
 | `POST /setup` | `{ "setupToken": string, "branch": { "name", "timeZone", "currency", "defaultCountryCode", "financialYearStartMonth" }, "owner": { "displayName", "email", "password" } }` | `201`: `{ "branch": { "id", "name" }, "owner": { "id", "email" } }`; token is single-use and never echoed. |
 | `POST /members` | `{ "firstName": string, "lastName": string, "phone": string|null, "email": string|null, "notes": string|null, "legacyReference": string|null, "allowDuplicatePhone": boolean, "duplicatePhoneReason": string|null }` | `201`: member projection with `id`, `memberCode`, normalized contact values, derived `accessStatus`, `version`; duplicate override is Owner-only and reason-required. |
-| `PATCH /members/{id}` | Only editable member profile fields; `If-Match` required. `status`, `branchId`, `memberCode`, `version`, and derived status are forbidden. | `200`: updated member projection and new ETag. |
+| `PATCH /members/{id}` | Only editable member profile fields and `trainerId`; `If-Match` required. `status`, `branchId`, `memberCode`, `version`, and derived status are forbidden. | `200`: updated member projection and new ETag. |
 | `POST /plans/{id}/versions` | `{ "durationDays": integer, "priceMinor": integer, "currency": ISO-4217, "freezeAllowed": boolean, "maxFreezeDays": integer, "effectiveFrom": date }` | `201`: immutable plan-version snapshot; server assigns `versionNo`. |
 | `POST /enrollments` | `{ "member": { member-create fields }, "planVersionId": string, "startDate": date, "trainerId": string|null }` | `201`: `{ "member": memberProjection, "membership": membershipProjection, "invoice": invoiceProjection }`; all three are created atomically. |
 | `POST /memberships/{id}/renew` | `{ "planVersionId": string, "startDate": date|null }`; null/omitted start uses the rule in 10.2. | `201`: `{ "membership": membershipProjection, "invoice": invoiceProjection }`; one renewal per previous membership. |
-| `POST /memberships/{id}/freeze` | `{ "startDate": date, "plannedResumeDate": date, "reason": string }` | `201`: freeze projection; no state change to membership until effective start date unless start is today. |
-| `POST /memberships/{id}/resume` | `{ "reason": string|null }`; manual resume date is the current branch gym day. | `200`: membership and freeze projections with new end date. |
+| `PATCH /memberships/{id}` | Exactly one of `{ "freeze": { "startDate": date, "plannedResumeDate": date, "reason": string } }`, `{ "freeze": null }` (resume; the date is the current branch gym day) or `{ "autoRenew": boolean }`. | `200`: `{ id, status, endDate, autoRenew, freeze }`; a freeze changes the membership's state only from its start date. |
 | `POST /payments` | `{ "memberId": string, "amountMinor": positive integer, "currency": ISO-4217, "method": enum, "receivedAt": instant|null, "externalReference": string|null, "allocations": [{ "invoiceId": string, "amountMinor": positive integer }] }`; allocations may be omitted for oldest-due-first allocation. | `201`: payment, allocation summary, `unallocatedMinor`, and affected invoice projections. |
 | `POST /payments/{id}/refunds` | `{ "amountMinor": positive integer, "reason": non-empty string, "deallocations": [{ "invoiceId": string, "amountMinor": positive integer }] }`; Owner only. | `201`: refund projection, negative allocation entries, updated affected invoices, remaining refundable amount, and unallocated amount. |
 | `POST /check-ins` | `{ "memberId": string, "source": "desk" }` | `201`: attendance projection plus member access/balance warning; no client-supplied `gymDay`, operator, or override. |
-| `POST /check-ins/overrides` | `{ "memberId": string, "reason": non-empty string }` | `201`: attendance projection with server-set `source="manual_override"`; Owner/Manager only. |
+| `POST /check-ins` (override) | `{ "memberId": string, "overrideReason": non-empty string }` | `201`: attendance projection with server-set `source="manual_override"`; Owner/Manager only. |
 | `POST /bookings` | `{ "classId": string, "memberId": string }` | `201`: booking projection with `booked` or `waitlisted` status decided by server; no client-supplied waitlist sequence. |
 | `POST /imports/members/preview` | Multipart CSV file plus mapping configuration; maximum 5 MiB; no writes to member tables. | `200`: import preview ID, detected columns, row counts, row-level errors/warnings, and expiry. |
 | `POST /imports/{id}/apply` | `{ "confirm": true, "expectedValidRowCount": integer }`; Owner/Manager per role matrix, explicit confirmation. | `200`: created/updated/skipped counts and row-level result summary; idempotent. |
@@ -1693,7 +1681,7 @@ The following fields are required unless marked optional. Server-generated field
 ##### 8.3.4 Read projections
 
 - List endpoints return only fields needed by the corresponding screen. Detail endpoints may return a richer projection but must still apply role, assignment, consent, and branch restrictions field by field.
-- Member list projection: `id`, `memberCode`, `displayName`, masked/normalized phone according to role, derived `accessStatus`, current membership dates, trainer display name, `outstandingMinor`, currency, and `version`. Search results must not expose notes or sensitive assessments.
+- Member list projection: `id`, `memberCode`, `displayName`, masked/normalized phone according to role, derived `accessStatus`, current membership dates, trainer display name, `outstandingMinor`, currency, and `version`. Search results must not expose notes or sensitive assessments. Trainers get no phone, email or profile notes in any member read, and their search matches on name and code only (owner decision, 2026-12-23).
 - Member detail projection: profile fields, current and historical memberships, invoices/payments summary, last 10 attendance entries, upcoming bookings, trainer assignment history, and permitted activity history. Assessments/workouts are returned only through the dedicated consent/assignment-protected routes.
 - Invoice projection: `id`, `number`, `issueDate`, `dueDate`, `status`, `totalMinor`, `allocatedMinor`, `outstandingMinor`, `currency`, immutable line snapshots, and version. Values are computed server-side.
 - Payment projection: `id`, `memberId`, `amountMinor`, `refundedMinor`, `netAllocatedMinor`, `unallocatedMinor`, `currency`, `method`, `receivedAt`, and linked allocation/refund history. Never describe manual entries as provider-verified.
@@ -1763,7 +1751,8 @@ Every screen has one canonical URL, a matching heading, and survives refresh.
 | `/setup` | First-run setup (disabled after completion) | Initial only |
 | `/overview` | Staff daily dashboard | Owner, Manager, Reception |
 | `/members` | Member list and search | Owner, Manager, Reception, Trainer (assigned) |
-| `/members/new` | Add member | Owner, Manager, Reception |
+| `/members/new` | Enroll and pay: new member, existing member or lead | Owner, Manager, Reception |
+| `/leads/new` | New enquiry | Owner, Manager, Reception |
 | `/members/:id` | Member profile | Owner, Manager, Reception, Trainer (assigned R) |
 | `/members/:id/history` | Membership and event history | Owner, Manager, Reception |
 | `/members/import` | CSV import (M3) | Owner, Manager |
@@ -1823,11 +1812,11 @@ Sidebar items appear only for permitted roles (convenience only; never authoriza
 
 Ordered layout for staff (`/overview`):
 
-1. Title, gym name, current gym day, and primary **Add member** action (if permitted).
+1. Title, gym name, current gym day, and primary **Enquiry** action (if permitted).
 2. Four summary cards: check-ins today, active members, classes today, outstanding balance (labelled `"As recorded"`).
 3. Task list: renewals due, follow-ups due today, unpaid invoices > 7 days overdue, overdue maintenance tasks.
 4. Recent activity: latest payments and check-ins filtered by permission.
-5. Quick shortcuts: Check-in, Enroll, Record payment, Add lead.
+5. Quick shortcuts: Check-in, Enroll and pay, Record payment, Leads.
 
 Charts belong exclusively on `/insights`.
 
@@ -1963,11 +1952,12 @@ The rules above preserve the v1.2 scheduled-date policy while defining determini
 - Cookies: `HttpOnly`, `Secure` (non-local), `SameSite=Lax`.
 - Idle (30 min) and absolute (12 h) timeouts per `D-20` (`AC-058`, `AC-128`).
 - Bulk session revocation on password change, account disable, or role change (`AC-027`, `AC-028`, `AC-110`).
-- Owner MFA required in M4; until M4, restrict admin access to trusted networks with strong unique Owner passwords.
+- MFA is available to Owners and Managers and optional (owner decision, 2026-12-23; it was planned as required for Owners in M4). Use strong, unique Owner passwords.
 
 #### 11.2 Login protection
 
-- Account lockout per `D-22` (`AC-029`).
+- Account lockout per `D-22` (`AC-029`). Wrong passwords or codes at a re-check inside a session count too, and the one that locks the account ends that session.
+- Creating accounts, changing roles or branches, resetting a password or MFA, setting up an authenticator, refunds, and connector changes ask for the person's own password again (plus the authenticator code when MFA is on).
 - IP rate limit on `/api/v1/auth/login`: max 10 requests per IP per minute (`429 Too Many Requests`, `AC-127`).
 - Uniform responses for unknown email vs. wrong password.
 
@@ -2268,8 +2258,8 @@ All tests run against isolated synthetic fixtures on disposable PostgreSQL datab
 | AC-100 | Create maintenance task with past due date; assigned trainer updates status | Listed overdue on overview; assigned trainer can mark `in_progress`/`done` (`FR-MNT-01`) |
 | AC-101 | Trainer-only announcement with future publish and expiry | Hidden from non-trainers; visible to trainers only during active window (`FR-ANN-01`) |
 | AC-102 | Change Insights period selector | Figures and period labels update together (`FR-INS-01`) |
-| AC-103 | Member calls `/api/v1/portal/member` | Returns only signed-in member's records (`FR-PRT-01`) |
-| AC-104 | Trainer calls `/api/v1/portal/trainer` | Returns only assigned members and own schedule (`FR-PRT-02`) |
+| AC-103 | Member calls `/api/v1/portal` | Returns only signed-in member's records (`FR-PRT-01`) |
+| AC-104 | Trainer calls `/api/v1/portal` | Returns only assigned members and own schedule (`FR-PRT-02`) |
 | AC-105 | Confirm CSV import containing valid and invalid rows | Invalid rows reported with row numbers and never silently skipped (`FR-IMP-02`) |
 | AC-106 | Import CSV with `legacy_reference` and re-import same file | `legacy_reference` stored; second import creates zero duplicates (`FR-IMP-03`) |
 | AC-107 | Branch A user requests Branch B member by ID | `404` (`FR-BRN-01`) |
@@ -2377,7 +2367,7 @@ Daily full encrypted PostgreSQL backups stored off-host, 30-day retention (DEFAU
 
 - [ ] Section 5 policies and Appendix A signed
 - [ ] Gym time zone (`D-02`), currency (`D-01`), default country code (`D-34`), and FY start month (`D-16`) configured
-- [ ] Owner accounts have MFA enabled (M4)
+- [ ] Owners have been offered MFA (recommended, optional by owner decision)
 - [ ] Encrypted backup configured and isolated restore rehearsed
 - [ ] HTTPS active with valid certificate; HTTP redirects to HTTPS
 - [ ] Admin access restricted to trusted networks/devices
@@ -2420,7 +2410,7 @@ All external integrations are **disconnected by default**. Settings displays exa
 | Payment provider | Not connected | Webhook signature verification, idempotent handling, ledger reconciliation, Owner approval |
 | SMS / WhatsApp / email | Not connected | Per-purpose/channel consent, opt-out handling, templates, delivery tracking |
 | Biometric / door devices | Not connected | Approved design, revocable device credentials, replay protection, outage override |
-| Accounting export | Not connected | Format agreed with accountant; no automatic posting |
+| Accounting | Removed 2026-12-24 | Not a connector: the Accounts by month and Day book reports replace it; no automatic posting |
 
 ---
 
@@ -2539,7 +2529,7 @@ Never copy past test results, never suppress failing/skipped tests, mark unexecu
 | D-17 Tax handling | Not calculated in MVP | | | |
 | D-18 Price changes | New version for new/renewals only | | | |
 | D-19 Trial memberships | None in MVP | | | |
-| D-20 Session timeouts | 30 min idle / 12 h absolute | | | |
+| D-20 Session timeouts | 30 min idle / 12 h absolute | Default kept; no "remember me" | Owner (in chat) | 2026-12-26 |
 | D-21 Password policy | Min 12 chars, breached-list check | | | |
 | D-22 Login lockout | 5 fails / 15 min -> 15 min lock | | | |
 | D-23 Last-Owner protection | Enforced transactionally | | | |

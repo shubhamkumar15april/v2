@@ -25,7 +25,7 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
 
     await test.step("dark mode keeps its own settings", async () => {
       await settings.setColorMode("dark");
-      await expect(settings.transparency).toHaveValue("56");
+      await expect(settings.transparency).toHaveValue("20");
       await expect(settings.pageBackground).not.toHaveValue(lightBackground.hex);
       await settings.setPageBackground(darkBackground.hex);
       await expect(settings.body).toHaveCSS("background-color", darkBackground.rgb);
@@ -34,15 +34,15 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
 
     await test.step("both modes survive a reload; light reset leaves dark alone", async () => {
       await page.reload();
-      await expect(settings.colorMode).toHaveValue("dark");
+      await expect(settings.colorMode("dark")).toBeChecked();
       await expect(settings.body).toHaveCSS("background-color", darkBackground.rgb);
-      await settings.colorMode.selectOption("light");
+      await settings.setColorMode("light");
       await expect(settings.transparency).toHaveValue("0");
       await expect(settings.body).toHaveCSS("background-color", lightBackground.rgb);
       await settings.resetLightCustomizations();
-      await expect(settings.transparency).toHaveValue("56");
+      await expect(settings.transparency).toHaveValue("20");
       await expect(settings.body).not.toHaveCSS("background-color", lightBackground.rgb);
-      await settings.colorMode.selectOption("dark");
+      await settings.setColorMode("dark");
       await expect(settings.body).toHaveCSS("background-color", darkBackground.rgb);
     });
 

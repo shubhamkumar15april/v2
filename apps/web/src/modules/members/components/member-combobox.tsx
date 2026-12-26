@@ -3,6 +3,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "@/shared/auth/session-context";
 import { getMember, listMembers } from "../api/members";
+import { seesContactDetails } from "../lib/contact-details";
 import { isDemoMode } from "@/shared/config/mode";
 import { useDemoStore } from "@/demo/demo-store";
 import { RequiredMark } from "@/shared/ui/required-mark";
@@ -37,7 +38,7 @@ export function MemberCombobox({
   value,
   onChange,
   required = false,
-  placeholder = "Search by name, code (M-000001), or phone…",
+  placeholder,
   disabled = false,
   className = "",
   helperText,
@@ -50,8 +51,9 @@ export function MemberCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const demoMode = isDemoMode();
-  const { authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch, user } = useSession();
   const { state: demoState } = useDemoStore();
+  const showContact = seesContactDetails(demoMode ? demoState.activeRole : user?.role);
 
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
@@ -72,12 +74,12 @@ export function MemberCombobox({
         id: m.id,
         displayName: `${m.firstName} ${m.lastName}`.trim(),
         memberCode: m.memberCode,
-        phone: m.phone,
+        phone: showContact ? m.phone : null,
         accessStatus: null,
       }));
     }
     return null;
-  }, [localOptions, demoMode, demoState.members]);
+  }, [localOptions, demoMode, demoState.members, showContact]);
 
   // Filter local options when using localSource
   const filteredLocalOptions = useMemo(() => {
@@ -272,7 +274,10 @@ export function MemberCombobox({
         required={required && !value}
         disabled={disabled}
         value={inputValue}
-        placeholder={placeholder}
+        placeholder={
+          placeholder ??
+          (showContact ? "Search by name, code (M-000001), or phone…" : "Search by name or code (M-000001)…")
+        }
         autoComplete="off"
         onFocus={() => {
           if (disabled) return;
@@ -287,7 +292,7 @@ export function MemberCombobox({
           setActiveIndex(0);
         }}
         onKeyDown={handleKeyDown}
-        className="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-3 py-2 text-sm text-[var(--color-text)] placeholder:text-[var(--color-text-muted)] focus:border-[var(--color-accent)] focus:outline-none disabled:opacity-60"
+        className="field w-full disabled:opacity-60"
       />
 
       {helperText ? <p className="mt-1 text-xs text-[var(--color-text-muted)]">{helperText}</p> : null}

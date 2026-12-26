@@ -3,6 +3,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "../auth/session-context";
 import { isDemoMode } from "../config/mode";
+import {
+  type MyPreferences,
+  getMyPreferences,
+  resetMyPreferences,
+  saveBranchPreferences,
+  saveMyPreferences,
+} from "../api/preferences";
 import { useTheme } from "../theme/theme-context";
 import { themeColorProperty, type ThemeColor } from "../theme/appearance";
 import {
@@ -34,14 +41,6 @@ function readStoredPrefs(key: string, fallbackBase: WorkspacePreferences): Works
   }
 }
 
-interface MyPreferencesResponse {
-  branchId: string;
-  userId: string;
-  hasPersonalOverride: boolean;
-  branchPreferencesJson: string;
-  preferencesJson: string;
-}
-
 interface CustomizationContextValue {
   prefs: WorkspacePreferences;
   branchDefaults: WorkspacePreferences | null;
@@ -58,8 +57,25 @@ interface CustomizationContextValue {
 
 const CustomizationContext = createContext<CustomizationContextValue | null>(null);
 
+/** The branch defaults, and what this user sees: their own override on top, when they have one. */
+function resolveMyPreferences(data: MyPreferences): { branch: WorkspacePreferences; own: WorkspacePreferences | null } {
+  const parse = (json: string | null | undefined): unknown => JSON.parse(json || "{}") as unknown;
+  let branch = createDefaultPreferences();
+  try {
+    branch = normalizePreferences(parse(data.branchPreferencesJson));
+  } catch {
+    // Malformed JSON: the built-in defaults.
+  }
+  if (!data.hasPersonalOverride) return { branch, own: branch };
+  try {
+    return { branch, own: normalizePreferences(parse(data.preferencesJson), branch) };
+  } catch {
+    return { branch, own: null };
+  }
+}
+
 export function CustomizationProvider({ children }: { children: React.ReactNode }) {
-  const { authenticated, branchId, user, apiFetch } = useSession();
+  const { authenticated, branchId, user, apiFetch, startPreferences } = useSession();
   const { resolved: resolvedTheme } = useTheme();
   const demo = isDemoMode();
 
@@ -73,6 +89,10 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   const latestStateRef = useRef<{ key: string; prefs: WorkspacePreferences } | null>(null);
 
   const storageKey = getStorageKey(demo ? "demo" : branchId, demo ? "demo" : user?.id);
+  const startResolved = useMemo(
+    () => (!demo && authenticated && startPreferences ? resolveMyPreferences(startPreferences) : null),
+    [authenticated, demo, startPreferences],
+  );
   const branchDefaults =
     branchDefaultsState && branchDefaultsState.key === storageKey ? branchDefaultsState.prefs : null;
   const hasPersonalOverride = Boolean(
@@ -82,47 +102,21 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   useEffect(() => {
     if (demo || !authenticated || !branchId) return;
     let active = true;
-    void apiFetch<MyPreferencesResponse>("/api/v1/me/preferences")
-      .then(({ data }) => {
+    void getMyPreferences(apiFetch)
+      .then((data) => {
         if (!active) return;
-        let nextBranchBase = createDefaultPreferences();
-        try {
-          const parsedBranch = JSON.parse(data.branchPreferencesJson || "{}") as unknown;
-          nextBranchBase = normalizePreferences(parsedBranch);
-        } catch {
-          nextBranchBase = createDefaultPreferences();
-        }
-        setBranchDefaultsState({ key: storageKey, prefs: nextBranchBase });
+        const { branch, own } = resolveMyPreferences(data);
+        setBranchDefaultsState({ key: storageKey, prefs: branch });
         setHasOverrideState({ key: storageKey, val: Boolean(data.hasPersonalOverride) });
-
-        if (data.hasPersonalOverride) {
-          try {
-            const parsedPersonal = JSON.parse(data.preferencesJson || "{}") as unknown;
-            const normalizedPersonal = normalizePreferences(parsedPersonal, nextBranchBase);
-            const entry = { key: storageKey, prefs: normalizedPersonal };
-            latestStateRef.current = entry;
-            setLocalOverride(entry);
-            if (typeof window !== "undefined") {
-              try {
-                window.localStorage.setItem(storageKey, JSON.stringify(normalizedPersonal));
-              } catch {
-                // Ignore storage quota errors
-              }
-            }
-          } catch {
-            // Ignore malformed JSON
-          }
-        } else {
-          const entry = { key: storageKey, prefs: nextBranchBase };
-          latestStateRef.current = entry;
-          setLocalOverride(entry);
-          if (typeof window !== "undefined") {
-            try {
-              window.localStorage.removeItem(storageKey);
-            } catch {
-              // Ignore storage quota errors
-            }
-          }
+        if (!own) return;
+        const entry = { key: storageKey, prefs: own };
+        latestStateRef.current = entry;
+        setLocalOverride(entry);
+        try {
+          if (data.hasPersonalOverride) window.localStorage.setItem(storageKey, JSON.stringify(own));
+          else window.localStorage.removeItem(storageKey);
+        } catch {
+          // Ignore storage quota errors
         }
       })
       .catch(() => {});
@@ -143,6 +137,8 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   // Hydrate client localStorage after mount asynchronously to preserve SSR zero-mismatch
   useEffect(() => {
     if (!demo && (!authenticated || !branchId)) return;
+    // Preferences that came with the app start are newer than this browser's copy.
+    if (startResolved?.own && !branchDefaults) return;
     const base = branchDefaults ?? createDefaultPreferences();
     const timer = window.setTimeout(() => {
       const stored = readStoredPrefs(storageKey, base);
@@ -151,14 +147,14 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
       setLocalOverride(entry);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [authenticated, branchDefaults, branchId, demo, storageKey]);
+  }, [authenticated, branchDefaults, branchId, demo, startResolved, storageKey]);
 
   const effectivePrefs = useMemo(() => {
     if (localOverride && localOverride.key === storageKey) {
       return localOverride.prefs;
     }
-    return branchDefaults ?? createDefaultPreferences();
-  }, [branchDefaults, localOverride, storageKey]);
+    return startResolved?.own ?? branchDefaults ?? createDefaultPreferences();
+  }, [branchDefaults, localOverride, startResolved, storageKey]);
 
   const appearance = effectivePrefs.theme[resolvedTheme];
   const accentPreset = effectivePrefs.accentPreset;
@@ -190,10 +186,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
       syncTimerRef.current = window.setTimeout(() => {
         syncTimerRef.current = null;
         if (latestStateRef.current && latestStateRef.current.key !== expectedKey) return;
-        void apiFetch("/api/v1/me/preferences", {
-          method: "PUT",
-          body: { preferencesJson: JSON.stringify(next) },
-        })
+        void saveMyPreferences(apiFetch, JSON.stringify(next))
           .then(() => {
             setHasOverrideState({ key: expectedKey, val: true });
           })
@@ -294,7 +287,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
       }
     }
     if (!demo && authenticated && branchId) {
-      void apiFetch("/api/v1/me/preferences", { method: "DELETE" }).catch(() => {});
+      void resetMyPreferences(apiFetch).catch(() => {});
     }
   }, [apiFetch, authenticated, branchDefaults, branchId, demo, storageKey]);
 
@@ -311,10 +304,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
         brandTagline: effectivePrefs.brandTagline.trim() || "BUSINESS, IN MOTION",
       };
       const json = JSON.stringify(normalized);
-      await apiFetch("/api/v1/preferences", {
-        method: "PUT",
-        body: { preferencesJson: json },
-      });
+      await saveBranchPreferences(apiFetch, json);
       setBranchDefaultsState({ key: storageKey, prefs: normalized });
       const entry = { key: storageKey, prefs: normalized };
       latestStateRef.current = entry;

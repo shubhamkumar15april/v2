@@ -66,14 +66,10 @@ describe("Related links under the page title (demo, owner)", () => {
   it("links Attendance to the other door-access pages", async () => {
     await renderHeader("/attendance");
     const related = screen.getByRole("navigation", { name: "Related pages" });
-    expect(within(related).getByRole("link", { name: "Integrations" })).toHaveAttribute(
-      "href",
-      "/settings/integrations",
-    );
-    expect(within(related).getByRole("link", { name: "Needs attention" })).toHaveAttribute(
-      "href",
-      "/members?tab=issues",
-    );
+    // The door pages need the server, so the demo leaves them out (nav-model.test.ts covers the signed-in roles).
+    expect(within(related).queryByRole("link", { name: "Biometric devices" })).toBeNull();
+    expect(within(related).queryByRole("link", { name: "Integrations" })).toBeNull();
+    expect(within(related).getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/members?tab=issues");
   });
 
   it("uses the tab a Members page passes", async () => {

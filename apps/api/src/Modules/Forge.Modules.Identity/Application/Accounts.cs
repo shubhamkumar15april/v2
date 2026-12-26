@@ -17,11 +17,14 @@ public sealed class Accounts(
     ICurrentSession currentSession,
     IKeysetCursorCodec cursors,
     IRequestThrottle throttle,
+    IOwnerStepUp stepUp,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IClock clock)
 {
     private const string OwnersLock = "forge-active-owners";
+
+    private static readonly string[] UserStatuses = ["active", "disabled"];
 
     public async Task<UserCreated> CreateAsync(JsonElement body, CancellationToken ct)
     {
@@ -38,6 +41,7 @@ public sealed class Accounts(
 
         var memberId = Input.Optional(Input.Get(body, "memberId"), "memberId", 64);
         var trainerId = Input.Optional(Input.Get(body, "trainerId"), "trainerId", 64);
+        await stepUp.VerifyActorAsync(body, "user.create", ct).ConfigureAwait(false);
         var temporaryPassword = Credentials.TemporaryPassword(secrets);
         var branchIds = await SelectedBranchesAsync(actor, Input.Get(body, "branchIds"), allowDefault: true, ct).ConfigureAwait(false);
         await ValidateProfileLinkAsync(role, memberId, trainerId, branchIds, ct).ConfigureAwait(false);
@@ -62,12 +66,13 @@ public sealed class Accounts(
                     await store.InsertUserAsync(
                             new NewUser(userId, email, displayName, authUserId, role, true, ForgeId.New("sec"), memberId, trainerId, clock.GetCurrentInstant()), valid, tx)
                         .ConfigureAwait(false);
+                    var expiresAt = await store.StartTemporaryPasswordAsync(userId, tx).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "user.created", "user", userId,
                             new Dictionary<string, object?> { ["targetUserId"] = userId, ["role"] = role, ["branches"] = string.Join(',', valid) },
                             cancellationToken: tx)
                         .ConfigureAwait(false);
-                    return new UserCreated(new CreatedUser(userId, email, displayName, role, "active", true, 1, valid), temporaryPassword);
+                    return new UserCreated(new CreatedUser(userId, email, displayName, role, "active", true, 1, valid), temporaryPassword, Format(expiresAt));
                 },
                 ct)
             .ConfigureAwait(false);
@@ -92,6 +97,7 @@ public sealed class Accounts(
     {
         var actor = currentSession.Require();
         Input.RequireObject(body);
+        await stepUp.VerifyAsync(body, "user.branches", ct).ConfigureAwait(false);
         return await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
@@ -116,6 +122,13 @@ public sealed class Accounts(
     {
         var actor = currentSession.Require();
         Input.RequireObject(body);
+
+        // A role decides what the account can do. Renaming and disabling stay quick (disabling is an emergency action).
+        if (actor.Role == Roles.Owner && !Input.IsNullish(Input.Get(body, "role")))
+        {
+            await stepUp.VerifyAsync(body, "user.role_change", ct).ConfigureAwait(false);
+        }
+
         return await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
@@ -130,60 +143,57 @@ public sealed class Accounts(
                         throw Problem.Forbidden("Only Owners can change another user's role.");
                     }
 
-                    if (target.Role != role && target.Role == Roles.Owner)
+                    var statusInput = Input.Get(body, "status");
+                    var statusGiven = !Input.IsNullish(statusInput);
+                    var status = statusGiven ? Input.Choice(statusInput, "status", UserStatuses) : target.Status;
+                    var disabling = statusGiven && status == "disabled";
+                    if ((target.Role != role && target.Role == Roles.Owner) || disabling)
                     {
                         await LastOwnerGuardAsync(target, [], tx).ConfigureAwait(false);
                     }
 
-                    await store.UpdateProfileAsync(target.Id, displayName, role, ForgeId.New("sec"), tx).ConfigureAwait(false);
-                    if (target.Role != role)
+                    await store.UpdateProfileAsync(target.Id, displayName, role, ForgeId.New("sec"), status, statusGiven, tx).ConfigureAwait(false);
+                    if (target.Role != role || disabling)
                     {
-                        await store.RevokeUserSessionsAsync(target.Id, "role_changed", consumeChallenges: true, tx).ConfigureAwait(false);
+                        await store.RevokeUserSessionsAsync(target.Id, disabling ? "account_disabled" : "role_changed", consumeChallenges: true, tx)
+                            .ConfigureAwait(false);
                     }
 
-                    await audit.WriteAsync(
-                            "user.updated", "user", target.Id, new Dictionary<string, object?> { ["targetUserId"] = target.Id, ["role"] = role }, cancellationToken: tx)
-                        .ConfigureAwait(false);
-                    return new UserUpdated(target.Id, displayName, role, target.Status, target.Version + 1);
+                    if (!statusGiven || !Input.IsNullish(Input.Get(body, "displayName")) || !Input.IsNullish(roleInput))
+                    {
+                        await audit.WriteAsync(
+                                "user.updated", "user", target.Id, new Dictionary<string, object?> { ["targetUserId"] = target.Id, ["role"] = role }, cancellationToken: tx)
+                            .ConfigureAwait(false);
+                    }
+
+                    // WF-38/45: a trainer whose login is switched off can no longer be assigned members or classes, and the reverse.
+                    if (statusGiven && role == Roles.Trainer && target.TrainerId is not null)
+                    {
+                        await store.SetTrainerStatusAsync(target.TrainerId, disabling ? "inactive" : "active", tx).ConfigureAwait(false);
+                    }
+
+                    if (statusGiven)
+                    {
+                        await audit.WriteAsync(
+                                disabling ? "user.disabled" : "user.enabled", "user", target.Id, new Dictionary<string, object?> { ["targetUserId"] = target.Id },
+                                cancellationToken: tx)
+                            .ConfigureAwait(false);
+                    }
+
+                    return new UserUpdated(target.Id, displayName, role, status, target.Version + 1);
                 },
                 ct)
             .ConfigureAwait(false);
     }
 
-    public Task<UserStatusChanged> ChangeStatusAsync(string userId, bool enabled, CancellationToken ct)
-    {
-        var actor = currentSession.Require();
-        return unitOfWork.InTransactionAsync(
-            async tx =>
-            {
-                await store.LockAsync(OwnersLock, tx).ConfigureAwait(false);
-                var target = await AccountAsync(actor, userId, forUpdate: true, crossBranch: false, tx).ConfigureAwait(false);
-                if (!enabled)
-                {
-                    await LastOwnerGuardAsync(target, [], tx).ConfigureAwait(false);
-                }
-
-                var status = enabled ? "active" : "disabled";
-                await store.SetStatusAsync(target.Id, status, ForgeId.New("sec"), tx).ConfigureAwait(false);
-                if (!enabled)
-                {
-                    await store.RevokeUserSessionsAsync(target.Id, "account_disabled", consumeChallenges: true, tx).ConfigureAwait(false);
-                }
-
-                await audit.WriteAsync(
-                        enabled ? "user.enabled" : "user.disabled", "user", target.Id, new Dictionary<string, object?> { ["targetUserId"] = target.Id },
-                        cancellationToken: tx)
-                    .ConfigureAwait(false);
-                return new UserStatusChanged(target.Id, status);
-            },
-            ct);
-    }
-
     /// <summary>Two-phase reset: mark pending, set the provider password, then confirm the same operation still holds.</summary>
-    public async Task<UserPasswordReset> ResetPasswordAsync(string userId, CancellationToken ct)
+    public async Task<UserPasswordReset> ResetPasswordAsync(string userId, JsonElement body, CancellationToken ct)
     {
         var actor = currentSession.Require();
         await throttle.HitAsync("admin-password-reset", actor.UserId, 10, ThrottleScope.Global, ct).ConfigureAwait(false);
+
+        // The answer holds a working password for someone else's account.
+        await stepUp.VerifyActorAsync(body, "user.password_reset", ct).ConfigureAwait(false);
         var operation = ForgeId.New("pw");
         var target = await unitOfWork.InTransactionAsync(
                 async tx =>
@@ -221,14 +231,17 @@ public sealed class Accounts(
                     }
 
                     await store.CompletePasswordResetAsync(target.Id, operation, tx).ConfigureAwait(false);
+                    var expiresAt = await store.StartTemporaryPasswordAsync(target.Id, tx).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "user.password_reset", "user", target.Id, new Dictionary<string, object?> { ["targetUserId"] = target.Id }, cancellationToken: tx)
                         .ConfigureAwait(false);
-                    return new UserPasswordReset(target.Id, temporaryPassword, true);
+                    return new UserPasswordReset(target.Id, temporaryPassword, Format(expiresAt), true);
                 },
                 ct)
             .ConfigureAwait(false);
     }
+
+    private static string? Format(Instant? expiresAt) => expiresAt is { } at ? JsTimestamp.Format(at) : null;
 
     public async Task<UserSessions> SessionsAsync(string userId, CancellationToken ct)
     {

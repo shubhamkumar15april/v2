@@ -54,12 +54,24 @@ function checkJsonComplexity(root: unknown, maxDepth = 16, maxNodes = 2500): voi
   }
 }
 
-export async function json(context: Context, maxBytes = 262_144): Promise<Data> {
-  const contentType = context.request.headers.get("content-type")?.trim().toLowerCase() ?? "";
-  if (contentType && !contentType.includes("application/json")) {
-    throw new Problem(415, "unsupported-media-type", "Request Content-Type must be application/json.");
+const bodyRequired = "A JSON body is required.";
+
+/** For operations whose body is optional: an absent body is {}, but an invalid one is still refused. */
+export async function jsonOrEmpty(context: Context): Promise<Data> {
+  try {
+    return await json(context);
+  } catch (error) {
+    if (error instanceof Problem && error.message === bodyRequired) return {};
+    throw error;
   }
-  if (!context.request.body) invalid("A JSON body is required.");
+}
+
+export async function json(context: Context, maxBytes = 262_144): Promise<Data> {
+  const mediaType = (context.request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  const unsupported = () =>
+    new Problem(415, "unsupported-media-type", "Request Content-Type must be application/json.");
+  if (mediaType && mediaType !== "application/json") throw unsupported();
+  if (!context.request.body) invalid(bodyRequired);
   let raw: string;
   try {
     raw = await readBoundedText(context.request, maxBytes);
@@ -67,7 +79,9 @@ export async function json(context: Context, maxBytes = 262_144): Promise<Data> 
     if (error instanceof Problem) throw error;
     throw new Problem(400, "validation-error", "Malformed JSON body.");
   }
-  if (!raw.trim()) invalid("A JSON body is required.");
+  if (!raw.trim()) invalid(bodyRequired);
+  // An empty body keeps its own message above; a body that does not say what it is, is refused.
+  if (!mediaType) throw unsupported();
   try {
     const parsed = JSON.parse(raw, (key, value: unknown) => {
       if (["__proto__", "prototype", "constructor"].includes(key) || key.includes("\0")) {

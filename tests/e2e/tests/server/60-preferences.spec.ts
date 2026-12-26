@@ -1,4 +1,4 @@
-import { preferencesResponse } from "@utils/network";
+import { appStartResponse, preferencesSaved } from "@utils/network";
 import { expect, test } from "@fixtures";
 
 test.describe("Personal preferences", { tag: ["@server", "@customization"] }, () => {
@@ -9,7 +9,7 @@ test.describe("Personal preferences", { tag: ["@server", "@customization"] }, ()
 
     await test.step("hiding a KPI is saved on the server", async () => {
       await desk.open();
-      const saved = preferencesResponse(page, "PUT");
+      const saved = preferencesSaved(page);
       await desk.kpi("Revenue (Month)").uncheck();
       await saved;
       await desk.done();
@@ -17,7 +17,7 @@ test.describe("Personal preferences", { tag: ["@server", "@customization"] }, ()
 
     await test.step("a fresh browser state hydrates from the server", async () => {
       await page.evaluate(() => window.localStorage.clear());
-      const loaded = preferencesResponse(page, "GET");
+      const loaded = appStartResponse(page);
       await page.reload();
       await loaded;
       await desk.open();
@@ -25,11 +25,11 @@ test.describe("Personal preferences", { tag: ["@server", "@customization"] }, ()
       await desk.done();
     });
 
-    await test.step("reset UI defaults deletes them", async () => {
+    await test.step("reset UI defaults clears them", async () => {
       await app.settings.open();
-      const deleted = preferencesResponse(page, "DELETE");
+      const cleared = preferencesSaved(page);
       await app.settings.resetUiDefaults();
-      await deleted;
+      await cleared;
     });
   });
 });

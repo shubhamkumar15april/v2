@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Copy, ExternalLink, MapPin, Pencil, Video } from "lucide-react";
+import { Check, Copy, ExternalLink, MapPin, UserCheck, Video } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import type { EditMode } from "@/shared/ui/edit-mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import {
   CLASS_DELIVERY_OPTIONS,
@@ -21,24 +22,39 @@ export function ClassDeliveryCard({
   deliveryMode,
   meetingUrl,
   location,
+  trainer,
   scheduled,
+  mode,
   onSave,
 }: {
   deliveryMode: string;
   meetingUrl: string | null;
   location: string | null;
+  trainer: {
+    id: string | null;
+    /** Undefined when this viewer cannot read the name yet. */
+    name?: string;
+    /** Null while they load, or when they could not be loaded: the trainer then stays as it is. */
+    options: readonly { id: string; name: string }[] | null;
+    error?: string | null;
+  };
   scheduled: boolean;
+  /** The page's Edit mode: the trainer, format and link are open for changes while it is on. */
+  mode: EditMode;
   onSave?: (next: {
     deliveryMode: ClassDeliveryMode;
     meetingUrl: string | null;
     location: string | null;
+    /** Only when it was changed; an empty id takes the trainer off. */
+    trainerId?: string;
   }) => Promise<string | null> | string | null;
 }) {
   const normalizedMode = normalizeDeliveryMode(deliveryMode);
-  const [editing, setEditing] = useState(false);
+  const editing = mode.on && scheduled && Boolean(onSave);
   const [draftMode, setDraftMode] = useState<ClassDeliveryMode>(normalizedMode);
   const [draftUrl, setDraftUrl] = useState(meetingUrl ?? "");
   const [draftLocation, setDraftLocation] = useState(location ?? "");
+  const [draftTrainer, setDraftTrainer] = useState(trainer.id ?? "");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -64,11 +80,12 @@ export function ClassDeliveryCard({
         deliveryMode: draftMode,
         meetingUrl: requiresMeetingUrl(draftMode) ? draftUrl.trim() || null : null,
         location: allowsStudioLocation(draftMode) ? draftLocation.trim() || null : null,
+        ...(draftTrainer !== (trainer.id ?? "") ? { trainerId: draftTrainer } : {}),
       });
       if (err) {
         setFormError(err);
       } else {
-        setEditing(false);
+        mode.finish();
       }
     } finally {
       setSaving(false);
@@ -80,9 +97,13 @@ export function ClassDeliveryCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle>Session format & meeting link</CardTitle>
+            <CardTitle>Trainer, format & meeting link</CardTitle>
             <StatusBadge tone={getDeliveryBadgeTone(normalizedMode)} label={getDeliveryLabel(normalizedMode)} />
           </div>
+          <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">
+            <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Trainer: {trainer.id ? (trainer.name ?? "assigned") : "not assigned"}</span>
+          </p>
           {location ? (
             <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">
               <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -120,31 +141,43 @@ export function ClassDeliveryCard({
               </Button>
             </>
           ) : null}
-          {scheduled && onSave ? (
-            <Button
-              type="button"
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                if (!editing) {
-                  setDraftMode(normalizeDeliveryMode(deliveryMode));
-                  setDraftUrl(meetingUrl ?? "");
-                  setDraftLocation(location ?? "");
-                  setFormError(null);
-                }
-                setEditing((v) => !v);
-              }}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{editing ? "Close" : "Edit format / link"}</span>
-            </Button>
-          ) : null}
         </div>
       </div>
 
       {editing ? (
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4">
-          <div className="grid gap-3 sm:grid-cols-2">
+        <form
+          onSubmit={handleSubmit}
+          onChange={mode.markDirty}
+          className="mt-4 space-y-3 border-t border-[var(--color-border)] pt-4"
+        >
+          <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
+            <div>
+              <label htmlFor="edit-cls-trainer" className="mb-1 block text-xs font-medium">
+                Trainer
+              </label>
+              <select
+                id="edit-cls-trainer"
+                value={draftTrainer}
+                disabled={!trainer.options}
+                onChange={(e) => setDraftTrainer(e.target.value)}
+                className="field field-sm w-full"
+              >
+                <option value="">No trainer</option>
+                {trainer.id && !trainer.options?.some((t) => t.id === trainer.id) ? (
+                  <option value={trainer.id}>{trainer.name ?? "Trainer assigned"}</option>
+                ) : null}
+                {trainer.options?.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {trainer.error ? (
+                <p role="alert" className="mt-1 text-xs text-[var(--color-danger-text)]">
+                  {trainer.error}
+                </p>
+              ) : null}
+            </div>
             <div>
               <label htmlFor="edit-cls-delivery" className="mb-1 block text-xs font-medium">
                 Class format
@@ -153,7 +186,7 @@ export function ClassDeliveryCard({
                 id="edit-cls-delivery"
                 value={draftMode}
                 onChange={(e) => setDraftMode(e.target.value as ClassDeliveryMode)}
-                className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm text-[var(--color-text-primary)]"
+                className="field field-sm w-full"
               >
                 {CLASS_DELIVERY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -172,7 +205,7 @@ export function ClassDeliveryCard({
                   value={draftLocation}
                   onChange={(e) => setDraftLocation(e.target.value)}
                   placeholder="e.g. Studio A"
-                  className="min-h-10 w-full rounded-md border border-[var(--color-border)] px-3 text-sm"
+                  className="field field-sm w-full"
                 />
               </div>
             ) : null}
@@ -217,22 +250,25 @@ export function ClassDeliveryCard({
                 placeholder={
                   draftMode === "zoom" ? "https://zoom.us/j/1234567890" : "https://meet.google.com/abc-defg-hij"
                 }
-                className="min-h-10 w-full rounded-md border border-[var(--color-border)] px-3 text-sm"
+                className="field field-sm w-full"
               />
             </div>
           ) : null}
 
           {formError ? (
-            <p role="alert" className="rounded bg-[var(--color-danger-bg)] p-2 text-xs text-[var(--color-danger-text)]">
+            <p
+              role="alert"
+              className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+            >
               {formError}
             </p>
           ) : null}
 
           <div className="flex gap-2">
             <Button type="submit" size="sm" loading={saving}>
-              Save format & link
+              Save class
             </Button>
-            <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(false)}>
+            <Button type="button" size="sm" variant="secondary" onClick={mode.finish}>
               Cancel
             </Button>
           </div>

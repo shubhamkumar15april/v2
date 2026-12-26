@@ -145,6 +145,36 @@ public sealed class PrivacyTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Confirm_delete_writes_one_tombstone_and_one_audit_row_per_wiped_member()
+    {
+        // Architecture review AR-05: the tombstones are written in one statement; each member still gets its own row.
+        var owner = await OwnerAsync();
+        var members = new List<string>();
+        for (var i = 0; i < 3; i++)
+        {
+            members.Add(await SeedCandidateAsync(owner.BranchId, owner.UserId, $"B{i}", assessments: i + 1));
+        }
+
+        var ids = string.Join(",", members.Select(m => $"\"{m}\""));
+        var wiped = await SendAsync(
+            HttpMethod.Post, "/api/v1/retention/confirm-delete", owner.Token, $$"""{"memberIds":[{{ids}}],"currentPassword":"correct horse"}""");
+        wiped.Status.Should().Be(HttpStatusCode.OK);
+        wiped.Body.GetRawText().Should().Be("""{"wipedAssessmentCount":6}""");
+
+        for (var i = 0; i < members.Count; i++)
+        {
+            (await database.ScalarAsync<long>(
+                "SELECT count(*) FROM forge.privacy_action_tombstones WHERE branch_id=@b AND target_type='member' AND target_id=@m AND created_by=@u AND action_type='retention_wipe_assessments' AND reason_code='retention_3y_policy' AND effective_at=created_at",
+                null, ("b", owner.BranchId), ("m", members[i]), ("u", owner.UserId))).Should().Be(1);
+            (await database.ScalarAsync<string>(
+                "SELECT metadata->>'wipedCount' FROM forge.audit_events WHERE action='retention.assessments_deleted' AND entity_id=@m", null, ("m", members[i]))).Should().Be((i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        (await database.ScalarAsync<long>(
+            "SELECT count(DISTINCT id) FROM forge.privacy_action_tombstones WHERE id LIKE 'tmb\\_%' AND target_id = ANY(@ms)", null, ("ms", members.ToArray()))).Should().Be(3);
+    }
+
+    [Fact]
     public async Task Step_up_with_mfa_needs_a_fresh_totp_or_an_unused_recovery_code()
     {
         var owner = await OwnerAsync();

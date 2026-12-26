@@ -9,6 +9,41 @@ export class RetentionPage extends BasePage {
   }
 }
 
+export class BranchesPage extends BasePage {
+  protected readonly path = "/branches";
+
+  override async expectLoaded(): Promise<void> {
+    await expect(this.page.getByRole("heading", { level: 1, name: "Branches" })).toBeVisible();
+  }
+
+  async openComparison(): Promise<void> {
+    await this.step("open the comparison", async () => {
+      await this.page.getByRole("tab", { name: "Compare" }).click();
+      await expect(this.page).toHaveURL(/\/branches\?tab=compare$/);
+      await expect(this.page.getByRole("table")).toBeVisible();
+    });
+  }
+
+  async choosePeriod(name: string): Promise<void> {
+    await this.step(`compare ${name}`, async () => {
+      const period = this.page.getByRole("button", { name, exact: true });
+      await period.click();
+      await expect(period).toHaveAttribute("aria-pressed", "true");
+    });
+  }
+
+  /** Opens the gym desk of the first branch in the comparison. */
+  async openFirstDesk(): Promise<void> {
+    await this.step("open the first branch's gym desk", async () => {
+      await this.page
+        .getByRole("button", { name: /^Open the gym desk of/ })
+        .first()
+        .click();
+      await expect(this.page).toHaveURL(/\/overview$/);
+    });
+  }
+}
+
 export class ReconciliationPage extends BasePage {
   protected readonly path = "/admin/reconciliation";
 
@@ -28,9 +63,10 @@ export class MyAccountPage extends BasePage {
   }
 
   /** Starts Owner TOTP enrollment and checks the manual secret and otpauth URI are shown. */
-  async startTotpSetup(): Promise<void> {
+  async startTotpSetup(password: string): Promise<void> {
     await this.step("start TOTP setup", async () => {
       await expect(this.text("Two-factor authentication (TOTP)", true)).toBeVisible();
+      await this.page.getByLabel("Your current password").fill(password);
       await this.page.getByRole("button", { name: "Set up TOTP MFA" }).click();
       await expect(this.text("Manual secret (Base32):")).toBeVisible();
       await expect(this.text(/otpauth:\/\/totp\/Forge:/)).toBeVisible();

@@ -31,6 +31,14 @@ test.describe("Demo navigation", { tag: ["@demo", "@navigation"] }, () => {
     await expect(app.page).toHaveURL(/\/members\?status=active$/);
   });
 
+  test("an owner compares branches for a period and opens a gym desk", async ({ app, a11y }) => {
+    await app.branches.open();
+    await app.branches.openComparison();
+    await app.branches.choosePeriod("Last 30 days");
+    await a11y.expectNoBlockingViolations("branches comparison");
+    await app.branches.openFirstDesk();
+  });
+
   test("AC-046: an unknown route shows the 404 page with recovery links", async ({ app }) => {
     await app.notFound.open();
     await app.notFound.expectRecoveryLinks();

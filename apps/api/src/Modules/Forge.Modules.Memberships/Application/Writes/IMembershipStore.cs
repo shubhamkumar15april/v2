@@ -18,7 +18,7 @@ public sealed record RenewalRecord(MembershipSummary Membership, RecordedInvoice
 
 public sealed record FreezePolicy(bool FreezeAllowed, int MaxFreezeDays, int BranchMax);
 
-public sealed record FreezeRecord(string Id, string Status, LocalDate StartDate, int RemainingDays);
+public sealed record FreezeRecord(string Id, string Status, LocalDate StartDate, int RemainingDays, LocalDate PlannedResumeDate);
 
 public sealed record NewFreeze(
     string Id, string BranchId, string MembershipId, LocalDate StartDate, LocalDate PlannedResumeDate, int RemainingDays, string Status,
@@ -50,13 +50,22 @@ public interface IMembershipStore
 
     Task SetStatusAsync(string membershipId, string status, CancellationToken cancellationToken);
 
-    Task<FreezeRecord?> ActiveFreezeAsync(string branchId, string membershipId, CancellationToken cancellationToken);
+    /// <summary>The membership's status, end date and auto-renew flag now.</summary>
+    Task<(string Status, string EndDate, bool AutoRenew)> StandingAsync(string membershipId, CancellationToken cancellationToken);
+
+    /// <summary>The freeze running now, or else the one planned for later; row-locked.</summary>
+    Task<FreezeRecord?> OpenFreezeAsync(string branchId, string membershipId, CancellationToken cancellationToken);
+
+    /// <summary>Calls off a planned freeze.</summary>
+    Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken);
+
+    /// <summary>Brings back a member marked inactive (WF-04) who takes a plan again.</summary>
+    Task ReactivateMemberAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
     Task ResumeAsync(string membershipId, string freezeId, LocalDate resumedOn, LocalDate newEndDate, CancellationToken cancellationToken);
 
-    Task<FreezeRecord?> FreezeAsync(string branchId, string membershipId, string freezeId, CancellationToken cancellationToken);
-
-    Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken);
+    /// <summary>Cancels the member's upcoming bookings on days no live membership of theirs covers.</summary>
+    Task CancelUncoveredBookingsAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
     Task ScheduleCancelAsync(string membershipId, LocalDate effective, CancellationToken cancellationToken);
 }

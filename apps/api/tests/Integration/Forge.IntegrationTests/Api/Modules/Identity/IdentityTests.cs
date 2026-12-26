@@ -30,7 +30,11 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
             ["Forge:Supabase:SecretKey"] = "sb_secret_test",
         });
         _client = _factory.CreateApiClient();
+        await ResetSignInLimitAsync();
     }
+
+    /// <summary>Every test client shares one address, which may sign in ten times a minute.</summary>
+    private Task ResetSignInLimitAsync() => database.ExecuteAsync("DELETE FROM forge.auth_throttles");
 
     public async ValueTask DisposeAsync()
     {
@@ -43,8 +47,11 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
     public async Task Sign_in_reads_the_session_and_signs_out()
     {
         var (email, password, _) = await AccountAsync("owner");
-        var status = await SendAsync(HttpMethod.Get, "/api/v1/setup/status");
+        var status = await SendAsync(HttpMethod.Get, "/api/v1/session");
         status.Body.GetProperty("initialized").GetBoolean().Should().BeTrue();
+        status.Body.GetProperty("authenticated").GetBoolean().Should().BeFalse();
+        status.Body.GetProperty("mfa").ValueKind.Should().Be(JsonValueKind.Null);
+        status.Body.GetProperty("branchCurrency").ValueKind.Should().Be(JsonValueKind.Null);
         var setup = await SendAsync(HttpMethod.Post, "/api/v1/setup", json: """
             {"setupToken":"nope","branch":{"name":"B","timeZone":"Asia/Kolkata","defaultCountryCode":"+91","financialYearStartMonth":4},
              "owner":{"email":"o@example.com","displayName":"O","password":"Correct-Horse-Battery-9"}}
@@ -70,6 +77,8 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
 
         var session = await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: cookies);
         session.Body.GetProperty("authenticated").GetBoolean().Should().BeTrue();
+        session.Body.GetProperty("branchCurrency").GetString().Should().Be("INR");
+        session.Body.GetProperty("branchTimeZone").GetString().Should().NotBeNullOrEmpty();
         session.Body.GetProperty("user").GetProperty("role").GetString().Should().Be("owner");
         session.Body.GetProperty("csrfToken").GetString().Should().NotBeNullOrEmpty();
 
@@ -136,7 +145,9 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
         var (email, password, userId) = await AccountAsync("owner");
         var cookies = Cookies((await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: $$"""{"email":"{{email}}","password":"{{password}}"}""")).Response);
 
-        var setup = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/setup", cookies: cookies);
+        var unconfirmed = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/setup", cookies: cookies, json: "{}");
+        Code(unconfirmed.Body).Should().Be("step-up-required", "an unattended session must not enrol a stranger's authenticator");
+        var setup = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/setup", cookies: cookies, json: StepUp);
         var secret = setup.Body.GetProperty("secretBase32").GetString()!;
         setup.Body.GetProperty("otpauthUri").GetString().Should().StartWith($"otpauth://totp/Forge:{Uri.EscapeDataString(email)}?secret={secret}");
         var bad = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/verify", cookies: cookies, json: """{"code":"000000"}""");
@@ -150,7 +161,7 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
         var codes = verified.Body.GetProperty("recoveryCodes").EnumerateArray().Select(c => c.GetString()!).ToList();
         codes.Should().HaveCount(8).And.OnlyContain(c => c.Length == 23 && c[5] == '-');
         var rotated = Cookies(verified.Response);
-        (await SendAsync(HttpMethod.Get, "/api/v1/auth/mfa/status", cookies: rotated)).Body.GetProperty("remainingRecoveryCodes").GetInt32().Should().Be(8);
+        (await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: rotated)).Body.GetProperty("mfa").GetProperty("remainingRecoveryCodes").GetInt32().Should().Be(8);
         (await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: cookies)).Body.GetProperty("authenticated").GetBoolean().Should().BeFalse();
 
         var challenged = await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: $$"""{"email":"{{email}}","password":"{{password}}"}""");
@@ -180,11 +191,58 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Wrong_mfa_codes_count_toward_the_account_lock_and_survive_a_new_challenge()
+    {
+        var (email, password, userId) = await AccountAsync("owner");
+        var login = $$"""{"email":"{{email}}","password":"{{password}}"}""";
+        var cookies = Cookies((await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login)).Response);
+        var secret = (await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/setup", cookies: cookies, json: StepUp)).Body.GetProperty("secretBase32").GetString()!;
+        (await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/verify", cookies: cookies, json: $$"""{"code":"{{Totp(secret, 0)}}"}"""))
+            .Status.Should().Be(HttpStatusCode.OK);
+
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            await ResetSignInLimitAsync();
+
+            // The right password again: it must not reset the count of wrong codes.
+            var challenged = await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login);
+            var token = challenged.Body.GetProperty("mfaChallengeToken").GetString();
+            var wrong = await SendAsync(
+                HttpMethod.Post, "/api/v1/auth/mfa/challenge", cookies: Cookies(challenged.Response),
+                json: $$"""{"challengeToken":"{{token}}","recoveryCode":"AAAAA-BBBBB"}""");
+            wrong.Status.Should().Be(HttpStatusCode.Unauthorized);
+            (await database.ScalarAsync<int>("SELECT failed_login_count FROM forge.users WHERE id=@u", null, ("u", userId))).Should().Be(attempt);
+        }
+
+        await ResetSignInLimitAsync();
+        var last = await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login);
+        var lastToken = last.Body.GetProperty("mfaChallengeToken").GetString();
+        await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/challenge", cookies: Cookies(last.Response), json: $$"""{"challengeToken":"{{lastToken}}","recoveryCode":"AAAAA-BBBBB"}""");
+        (await database.ScalarAsync<bool>("SELECT locked_until > now() FROM forge.users WHERE id=@u", null, ("u", userId))).Should().BeTrue();
+
+        // Locked: the right code no longer completes the open challenge.
+        var locked = await SendAsync(
+            HttpMethod.Post, "/api/v1/auth/mfa/challenge", cookies: Cookies(last.Response), json: $$"""{"challengeToken":"{{lastToken}}","code":"{{Totp(secret, 1)}}"}""");
+        locked.Status.Should().Be(HttpStatusCode.Unauthorized);
+
+        // A completed sign-in clears the count.
+        await database.ExecuteAsync("UPDATE forge.users SET locked_until=NULL,failed_login_count=3 WHERE id=@u", ("u", userId));
+        var done = await SendAsync(
+            HttpMethod.Post, "/api/v1/auth/mfa/challenge", cookies: Cookies(last.Response), json: $$"""{"challengeToken":"{{lastToken}}","code":"{{Totp(secret, 1)}}"}""");
+        done.Status.Should().Be(HttpStatusCode.OK);
+        (await database.ScalarAsync<int>("SELECT failed_login_count FROM forge.users WHERE id=@u", null, ("u", userId))).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Accounts_are_created_listed_updated_disabled_and_reset()
     {
-        var (owner, ownerId, branch) = await database.CreateSessionAsync("owner");
+        var (owner, ownerId, branch) = await SignedInAsync("owner");
+        var unconfirmed = await SendAsync(
+            HttpMethod.Post, "/api/v1/users", token: owner, json: """{"email":"d@example.com","displayName":"Desk","role":"reception"}""");
+        Code(unconfirmed.Body).Should().Be("step-up-required");
         var create = await SendAsync(
-            HttpMethod.Post, "/api/v1/users", token: owner, json: $$"""{"email":"Desk.{{Guid.NewGuid():N}}@Example.com","displayName":"Desk","role":"reception"}""");
+            HttpMethod.Post, "/api/v1/users", token: owner,
+            json: $$"""{"email":"Desk.{{Guid.NewGuid():N}}@Example.com","displayName":"Desk","role":"reception","currentPassword":"Seeded-Password-42"}""");
         create.Status.Should().Be(HttpStatusCode.Created);
         var user = create.Body.GetProperty("user");
         var id = user.GetProperty("id").GetString()!;
@@ -192,7 +250,8 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
         user.GetProperty("email").GetString().Should().StartWith("desk.");
         user.GetProperty("branchIds").EnumerateArray().Select(b => b.GetString()).Should().Equal(branch);
         create.Body.GetProperty("temporaryPassword").GetString().Should().StartWith("Tmp!").And.HaveLength(20);
-        var duplicate = await SendAsync(HttpMethod.Post, "/api/v1/users", token: owner, json: $$"""{"email":"{{user.GetProperty("email").GetString()}}","displayName":"D","role":"reception"}""");
+        create.Body.GetProperty("temporaryPasswordExpiresAt").GetString().Should().EndWith("Z");
+        var duplicate = await SendAsync(HttpMethod.Post, "/api/v1/users", token: owner, json: $$"""{"email":"{{user.GetProperty("email").GetString()}}","displayName":"D","role":"reception","currentPassword":"Seeded-Password-42"}""");
         Detail(duplicate.Body).Should().Be("A user with this email already exists.");
 
         // Seeded rows use now() (microseconds); Forge writes millisecond timestamps, which keyset cursors rely on.
@@ -206,21 +265,51 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
 
         var missingVersion = await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"displayName":"Front desk"}""");
         missingVersion.Status.Should().Be((HttpStatusCode)428);
-        var patched = await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"displayName":"Front desk","role":"trainer"}""", ifMatch: "\"1\"");
+        var roleOnly = await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"role":"trainer"}""", ifMatch: "\"1\"");
+        Code(roleOnly.Body).Should().Be("step-up-required");
+        var patched = await SendAsync(
+            HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"displayName":"Front desk","role":"trainer","currentPassword":"Seeded-Password-42"}""", ifMatch: "\"1\"");
         patched.Body.GetProperty("role").GetString().Should().Be("trainer");
         patched.Body.GetProperty("version").GetInt32().Should().Be(2);
         patched.Response.Headers.ETag!.Tag.Should().Be("\"2\"");
 
-        (await SendAsync(HttpMethod.Put, $"/api/v1/users/{id}/status", token: owner, json: """{"status":"disabled"}""")).Body.GetProperty("status").GetString().Should().Be("disabled");
-        (await SendAsync(HttpMethod.Put, $"/api/v1/users/{id}/status", token: owner, json: """{"status":"active"}""")).Body.GetProperty("status").GetString().Should().Be("active");
-        (await SendAsync(HttpMethod.Put, $"/api/v1/users/{id}/status", token: owner, json: """{"status":"gone"}""")).Status.Should().Be(HttpStatusCode.UnprocessableEntity);
-        var lastOwner = await SendAsync(HttpMethod.Put, $"/api/v1/users/{ownerId}/status", token: owner, json: """{"status":"disabled"}""");
+        var staffSession = await database.SeedSessionForAsync(id);
+        var disabled = await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"status":"disabled"}""", ifMatch: "\"2\"");
+        disabled.Body.GetProperty("status").GetString().Should().Be("disabled");
+        disabled.Body.GetProperty("displayName").GetString().Should().Be("Front desk", "disabling alone keeps the other fields");
+        (await database.ScalarAsync<bool>("SELECT revoked_at IS NOT NULL FROM forge.sessions WHERE id=@s", null, ("s", staffSession))).Should().BeTrue();
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"status":"active"}""", ifMatch: "\"2\"")).Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"status":"active"}""", ifMatch: "\"3\"")).Body.GetProperty("status").GetString().Should().Be("active");
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/users/{id}", token: owner, json: """{"status":"gone"}""", ifMatch: "\"4\"")).Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM forge.audit_events WHERE entity_id=@u AND action IN ('user.disabled','user.enabled')", null, ("u", id))).Should().Be(2);
+        var lastOwner = await SendAsync(HttpMethod.Patch, $"/api/v1/users/{ownerId}", token: owner, json: """{"status":"disabled"}""", ifMatch: "\"1\"");
         Code(lastOwner.Body).Should().Be("last-owner");
 
-        var reset = await SendAsync(HttpMethod.Post, $"/api/v1/users/{id}/reset-password", token: owner);
+        Code((await SendAsync(HttpMethod.Put, $"/api/v1/users/{id}/branches", token: owner, json: $$"""{"branchIds":["{{branch}}"]}""", ifMatch: "\"4\"")).Body)
+            .Should().Be("step-up-required");
+        Code((await SendAsync(HttpMethod.Post, $"/api/v1/users/{id}/reset-password", token: owner, json: "{}")).Body).Should().Be("step-up-required");
+        var reset = await SendAsync(HttpMethod.Post, $"/api/v1/users/{id}/reset-password", token: owner, json: StepUp);
         var temporary = reset.Body.GetProperty("temporaryPassword").GetString()!;
         _goTrue.PasswordOf(user.GetProperty("email").GetString()!).Should().Be(temporary);
         (await database.ScalarAsync<bool>("SELECT must_change_password AND NOT auth_change_pending FROM forge.users WHERE id=@u", null, ("u", id))).Should().BeTrue();
+
+        // A temporary password works for 72 hours; after that only a reset helps, and a wrong one learns nothing.
+        var deadline = reset.Body.GetProperty("temporaryPasswordExpiresAt").GetString()!;
+        DateTimeOffset.Parse(deadline, System.Globalization.CultureInfo.InvariantCulture).Should().BeCloseTo(DateTimeOffset.UtcNow.AddHours(72), TimeSpan.FromMinutes(5));
+        var waiting = await SendAsync(HttpMethod.Get, "/api/v1/users", token: owner);
+        waiting.Body.GetProperty("items").EnumerateArray().Single(u => u.GetProperty("id").GetString() == id)
+            .GetProperty("temporaryPasswordExpiresAt").GetString().Should().Be(deadline);
+        await database.ExecuteAsync("UPDATE forge.users SET temporary_password_expires_at=now()-interval '1 second' WHERE id=@u", ("u", id));
+        var login = JsonSerializer.Serialize(new { email = user.GetProperty("email").GetString(), password = temporary });
+        var expired = await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login);
+        expired.Status.Should().Be(HttpStatusCode.Forbidden);
+        Code(expired.Body).Should().Be("temporary-password-expired");
+        Detail(expired.Body).Should().Be("This temporary password has expired. Ask your gym to reset your password.");
+        var guess = JsonSerializer.Serialize(new { email = user.GetProperty("email").GetString(), password = "not the password" });
+        Code((await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: guess)).Body).Should().Be("invalid-credentials");
+        await database.ExecuteAsync("UPDATE forge.users SET must_change_password=false WHERE id=@u", ("u", id));
+        (await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login)).Status.Should().Be(HttpStatusCode.OK, "a password of their own has no deadline");
 
         var sessions = await SendAsync(HttpMethod.Get, $"/api/v1/users/{ownerId}/sessions", token: owner);
         sessions.Body.GetProperty("items").GetArrayLength().Should().Be(1);
@@ -231,6 +320,50 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
         var forbidden = await SendAsync(HttpMethod.Post, "/api/v1/users", token: manager, json: """{"email":"m@example.com","displayName":"M","role":"owner"}""");
         Detail(forbidden.Body).Should().Be("Managers cannot create Owner or Manager accounts.");
         (await SendAsync(HttpMethod.Get, $"/api/v1/users/{ownerId}/sessions", token: manager)).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Guessing_the_password_inside_a_session_locks_the_account_and_ends_the_session()
+    {
+        var (manager, managerId, _) = await SignedInAsync("manager");
+        const string guess = """{"currentPassword":"not the password"}""";
+        for (var attempt = 1; attempt <= 4; attempt++)
+        {
+            // Both ways to try a password count together.
+            var wrong = attempt % 2 == 0
+                ? await SendAsync(HttpMethod.Post, "/api/v1/users/x/reset-password", token: manager, json: guess)
+                : await SendAsync(
+                    HttpMethod.Post, "/api/v1/auth/change-password", token: manager,
+                    json: """{"currentPassword":"not the password","newPassword":"Correct-Horse-Battery-9"}""");
+            wrong.Status.Should().Be(HttpStatusCode.Forbidden);
+            Detail(wrong.Body).Should().Be(attempt % 2 == 0 ? "Password verification failed." : "Current password is incorrect.");
+            (await database.ScalarAsync<int>("SELECT failed_login_count FROM forge.users WHERE id=@u", null, ("u", managerId))).Should().Be(attempt);
+        }
+
+        // A right answer clears the count, so honest typing mistakes never add up.
+        var right = await SendAsync(HttpMethod.Post, "/api/v1/users/x/reset-password", token: manager, json: StepUp);
+        right.Status.Should().Be(HttpStatusCode.NotFound);
+        (await database.ScalarAsync<int>("SELECT failed_login_count FROM forge.users WHERE id=@u", null, ("u", managerId))).Should().Be(0);
+
+        await database.ExecuteAsync("UPDATE forge.users SET failed_login_count=4 WHERE id=@u", ("u", managerId));
+        (await SendAsync(HttpMethod.Post, "/api/v1/users/x/reset-password", token: manager, json: guess)).Status.Should().Be(HttpStatusCode.Forbidden);
+        (await SendAsync(HttpMethod.Get, "/api/v1/users", token: manager)).Status.Should().Be(HttpStatusCode.Unauthorized, "the fifth wrong answer ends the session");
+        (await database.ScalarAsync<string>(
+            "SELECT revoke_reason FROM forge.sessions WHERE id=@s", null, ("s", AppSecret.Hash(manager)))).Should().Be("step_up_locked");
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM forge.audit_events WHERE entity_id=@u AND action='auth.step_up_failed'", null, ("u", managerId))).Should().Be(5);
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM forge.audit_events WHERE entity_id=@u AND action='auth.step_up_failed' AND metadata->>'locked'='true'", null, ("u", managerId))).Should().Be(1);
+
+        // Another open session of the locked account cannot continue the guessing, not even with the right password.
+        await database.SeedSessionForAsync(managerId, AppSecret.Hash("second-session-token-second-session-token-1"));
+        foreach (var body in new[] { guess, StepUp })
+        {
+            var locked = await SendAsync(HttpMethod.Post, "/api/v1/users/x/reset-password", token: "second-session-token-second-session-token-1", json: body);
+            locked.Status.Should().Be(HttpStatusCode.TooManyRequests);
+            Detail(locked.Body).Should().Be("Too many incorrect attempts. Try again in 15 minutes.");
+            locked.Response.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromMinutes(15));
+        }
     }
 
     [Fact]
@@ -249,6 +382,17 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
         Detail(denied.Body).Should().Be("You do not have access to the selected branch.");
         var missing = await SendAsync(HttpMethod.Post, "/api/v1/auth/switch-branch", token: desk, json: """{"branchId":"br_missing"}""");
         Detail(missing.Body).Should().Be("Branch not found.");
+    }
+
+    private const string StepUp = """{"currentPassword":"Seeded-Password-42"}""";
+
+    /// <summary>A session of a seeded user whose password (<see cref="StepUp"/>) the fake GoTrue knows.</summary>
+    private async Task<(string Token, string UserId, string BranchId)> SignedInAsync(string role)
+    {
+        var email = $"step.{Guid.NewGuid():N}@example.com";
+        var session = await database.CreateSessionAsync(role, authUserId: _goTrue.AddUser(email, "Seeded-Password-42"));
+        await database.ExecuteAsync("UPDATE forge.users SET email=@e WHERE id=@u", ("e", email), ("u", session.Item2));
+        return session;
     }
 
     /// <summary>A seeded user whose identity the fake GoTrue knows.</summary>

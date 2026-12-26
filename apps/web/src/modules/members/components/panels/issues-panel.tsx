@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, Fingerprint, ShieldAlert } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
@@ -12,27 +14,23 @@ import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { listInvoices } from "@/modules/billing";
 import { listBiometricMappings, resyncBiometricMapping } from "@/modules/biometrics";
 import { listDeletionRequests } from "../../api/members";
+import { StatusBadge } from "@/shared/ui/status-badge";
 
 /* -------------------------------------------------------------------------- */
 /* 5. HANDLE MEMBER ISSUES                                                    */
 /* -------------------------------------------------------------------------- */
 
-interface BioFailedMapping {
-  id: string;
-  memberId: string;
-  memberCode: string;
-  memberName: string;
-  deviceSerial: string;
-  syncStatus: string;
-  lastError: string | null;
-}
+const queueSize = 20;
 
-interface DeletionRequestRow {
+interface OverdueInvoice {
   id: string;
+  number: string;
   memberId: string;
-  status: string;
-  reason: string | null;
-  createdAt: string;
+  memberName: string;
+  memberCode: string;
+  outstandingMinor: number;
+  currency: string;
+  dueDate: string;
 }
 
 export function MemberIssuesPanel({
@@ -43,24 +41,8 @@ export function MemberIssuesPanel({
   onOpenAccount: (memberId: string) => void;
 }) {
   const demo = isDemoMode();
-  const { user, authenticated, branchId, apiFetch } = useSession();
+  const { user, apiFetch } = useSession();
   const { state: demoState, getInvoiceOutstandingMinor } = useDemoStore();
-
-  const [serverOverdueInvoices, setServerOverdueInvoices] = useState<
-    {
-      id: string;
-      number: string;
-      memberId: string;
-      memberName: string;
-      memberCode: string;
-      outstandingMinor: number;
-      currency: string;
-      dueDate: string;
-    }[]
-  >([]);
-  const [failedBio, setFailedBio] = useState<BioFailedMapping[]>([]);
-  const [deletionRequests, setDeletionRequests] = useState<DeletionRequestRow[]>([]);
-  const [issuesTick, setIssuesTick] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,38 +71,25 @@ export function MemberIssuesPanel({
       .filter((i) => i.outstandingMinor > 0);
   }, [demo, demoState.invoices, demoState.members, getInvoiceOutstandingMinor]);
 
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void Promise.all([
-      listInvoices(apiFetch, { status: "outstanding", limit: 20 }),
-      isManagement
-        ? listBiometricMappings(apiFetch).catch(() => [] as BioFailedMapping[])
-        : Promise.resolve([] as BioFailedMapping[]),
-      isOwner
-        ? listDeletionRequests(apiFetch, 20).catch(() => [] as DeletionRequestRow[])
-        : Promise.resolve([] as DeletionRequestRow[]),
-    ])
-      .then(([invoicePage, mappings, deletionRequests]) => {
-        if (!active) return;
-        setServerOverdueInvoices(
-          invoicePage.items
-            .filter((i) => i.outstandingMinor > 0)
-            .map((i) => ({ ...i, memberName: i.memberName ?? "", memberCode: i.memberCode ?? "" })),
-        );
-        setFailedBio(mappings.filter((mp) => mp.syncStatus === "failed"));
-        setDeletionRequests(deletionRequests.filter((r) => r.status === "pending"));
-        setError(null);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load issue queues.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, branchId, demo, isManagement, isOwner, issuesTick]);
+  // Three independent queues: one that fails says so and leaves the others usable.
+  const unpaid = useApiRead(
+    "issues/unpaid",
+    (api) => listInvoices(api, { status: "outstanding", limit: queueSize }),
+    "Could not load unpaid balances.",
+  );
+  const failedSyncs = useApiPages(
+    isManagement ? "issues/biometric-failed" : null,
+    (api, cursor) => listBiometricMappings(api, { status: "failed", limit: queueSize, cursor }),
+    "Could not load biometric sync failures.",
+  );
+  const deletions = useApiPages(
+    isOwner ? "issues/deletion-requests" : null,
+    (api, cursor) => listDeletionRequests(api, { limit: queueSize, cursor }),
+    "Could not load deletion requests.",
+  );
 
-  const overdueInvoices = demo ? demoOverdueInvoices : serverOverdueInvoices;
+  const serverUnpaid = unpaid.data?.items.filter((i) => i.outstandingMinor > 0) ?? null;
+  const openCount = demo ? demoOverdueInvoices.length : serverUnpaid?.length;
 
   const resyncMapping = async (mappingId: string) => {
     setBusyId(mappingId);
@@ -129,7 +98,7 @@ export function MemberIssuesPanel({
     try {
       await resyncBiometricMapping(apiFetch, mappingId);
       setFeedback("Biometric device sync retried.");
-      setIssuesTick((t) => t + 1);
+      void failedSyncs.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Re-sync failed.");
     } finally {
@@ -142,7 +111,7 @@ export function MemberIssuesPanel({
       {error ? (
         <p
           role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs font-medium text-[var(--color-danger-text)]"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
         >
           {error}
         </p>
@@ -150,164 +119,202 @@ export function MemberIssuesPanel({
       {feedback ? (
         <p
           role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-2.5 text-xs font-medium text-[var(--color-success-text)]"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
         >
           {feedback}
         </p>
       ) : null}
 
       {/* Queue 1: Payment & Balance Issues */}
-      <Card className="space-y-3">
+      <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-warning)]/20 text-[var(--color-warning-text)]">
-              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-            </span>
             <div>
-              <CardTitle className="text-base">Unpaid balances & fee issues</CardTitle>
+              <CardTitle>Unpaid balances & fee issues</CardTitle>
               <p className="text-xs text-[var(--color-text-secondary)]">
                 Resolve open dues with immediate fee collection or inspect member ledger notes.
               </p>
             </div>
           </div>
-          <span className="rounded-full bg-[var(--color-accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--color-accent-text)] tabular-nums">
-            {overdueInvoices.length} open
-          </span>
+          {openCount === undefined ? null : (
+            <StatusBadge tone="neutral" label={`${openCount}${unpaid.data?.nextCursor ? "+" : ""} open`} />
+          )}
         </div>
 
-        {overdueInvoices.length === 0 ? (
-          <p className="flex items-center gap-1.5 text-sm text-[var(--color-success-text)]">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            All issued member invoices are settled.
-          </p>
+        {demo ? (
+          <UnpaidList
+            invoices={demoOverdueInvoices}
+            onCollectForMember={onCollectForMember}
+            onOpenAccount={onOpenAccount}
+          />
         ) : (
-          <div className="divide-y divide-[var(--color-border)] text-sm">
-            {overdueInvoices.map((inv) => (
-              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => onOpenAccount(inv.memberId)}
-                    className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
-                  >
-                    {inv.memberName} ({inv.memberCode})
-                  </button>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {inv.memberCode} · Invoice {inv.number} · Due {formatDate(inv.dueDate)}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="tabular-nums font-semibold text-[var(--color-danger-text)]">
-                    {formatMoneyMinor(inv.outstandingMinor, inv.currency)}
-                  </span>
-                  <Button type="button" size="sm" onClick={() => onCollectForMember(inv.memberId)}>
-                    Collect fee
-                  </Button>
-                </div>
-              </div>
-            ))}
-          </div>
+          <ReadSection read={unpaid} label="unpaid balances">
+            {() => (
+              <UnpaidList
+                invoices={(serverUnpaid ?? []).map((i) => ({
+                  ...i,
+                  memberName: i.memberName ?? "",
+                  memberCode: i.memberCode ?? "",
+                }))}
+                onCollectForMember={onCollectForMember}
+                onOpenAccount={onOpenAccount}
+              />
+            )}
+          </ReadSection>
         )}
       </Card>
 
       {/* Queue 2: Biometric / Door Access Sync Failures */}
       {isManagement ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
-                <Fingerprint className="h-4 w-4" aria-hidden="true" />
-              </span>
               <div>
-                <CardTitle className="text-base">Biometric door access issues</CardTitle>
+                <CardTitle>Biometric door access issues</CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   Members with failed terminal synchronization needing retry or credential inspection.
                 </p>
               </div>
             </div>
             <Link
-              href="/settings/integrations"
+              href="/attendance/devices"
               className="text-xs font-medium text-[var(--color-accent-text)] hover:underline"
             >
-              Biometric console →
+              Biometric devices
             </Link>
           </div>
 
-          {failedBio.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">No failed biometric terminal syncs.</p>
-          ) : (
-            <div className="divide-y divide-[var(--color-border)] text-sm">
-              {failedBio.map((mp) => (
-                <div key={mp.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenAccount(mp.memberId)}
-                      className="font-semibold text-[var(--color-text-primary)] hover:underline"
-                    >
-                      {mp.memberName} ({mp.memberCode})
-                    </button>
-                    <p className="text-xs text-[var(--color-danger-text)]">
-                      Device {mp.deviceSerial} · {mp.lastError ?? "Sync failed"}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={busyId === mp.id}
-                    onClick={() => void resyncMapping(mp.id)}
-                  >
-                    {busyId === mp.id ? "Syncing..." : "Re-sync"}
-                  </Button>
+          <ReadSection read={failedSyncs} label="biometric sync failures">
+            {({ items }) =>
+              items.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">No failed biometric terminal syncs.</p>
+              ) : (
+                <div className="divide-y divide-[var(--color-border)] text-sm">
+                  {items.map((mp) => (
+                    <div key={mp.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenAccount(mp.memberId)}
+                          className="font-semibold text-[var(--color-text-primary)] hover:underline"
+                        >
+                          {mp.memberName} ({mp.memberCode})
+                        </button>
+                        <p className="text-xs text-[var(--color-danger-text)]">
+                          Device {mp.deviceSerial} · {mp.lastError ?? "Sync failed"}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        disabled={busyId === mp.id}
+                        onClick={() => void resyncMapping(mp.id)}
+                      >
+                        {busyId === mp.id ? "Syncing..." : "Re-sync"}
+                      </Button>
+                    </div>
+                  ))}
+                  <LoadMore read={failedSyncs} label="Load more sync failures" />
                 </div>
-              ))}
-            </div>
-          )}
+              )
+            }
+          </ReadSection>
         </Card>
       ) : null}
 
       {/* Queue 3: Owner Privacy / Erasure Requests */}
       {isOwner ? (
-        <Card className="space-y-3">
+        <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]">
-                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-              </span>
               <div>
-                <CardTitle className="text-base">Privacy & deletion requests</CardTitle>
+                <CardTitle>Privacy & deletion requests</CardTitle>
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   Pending member erasure requests requiring Owner review on the member profile.
                 </p>
               </div>
             </div>
             <Link href="/retention" className="text-xs font-medium text-[var(--color-accent-text)] hover:underline">
-              Retention policy →
+              Retention policy
             </Link>
           </div>
 
-          {deletionRequests.length === 0 ? (
-            <p className="text-sm text-[var(--color-text-secondary)]">No pending member deletion requests.</p>
-          ) : (
-            <div className="divide-y divide-[var(--color-border)] text-sm">
-              {deletionRequests.map((req) => (
-                <div key={req.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div>
-                    <p className="font-medium text-[var(--color-text-primary)]">{req.reason}</p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">
-                      Member ID: {req.memberId} · Requested {req.createdAt.slice(0, 10)}
-                    </p>
-                  </div>
-                  <Button asChild size="sm" variant="secondary">
-                    <Link href={`/members/view?id=${req.memberId}`}>Review & action →</Link>
-                  </Button>
+          <ReadSection read={deletions} label="deletion requests">
+            {(page) => {
+              const pending = page.items.filter((r) => r.status === "pending");
+              return pending.length === 0 ? (
+                <p className="text-sm text-[var(--color-text-secondary)]">
+                  {deletions.hasMore
+                    ? "None pending among the requests loaded so far."
+                    : "No pending member deletion requests."}
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--color-border)] text-sm">
+                  {pending.map((req) => (
+                    <div key={req.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                      <div>
+                        <p className="font-medium text-[var(--color-text-primary)]">{req.reason}</p>
+                        <p className="text-xs text-[var(--color-text-secondary)]">
+                          Member ID: {req.memberId} · Requested {formatDate(req.createdAt)}
+                        </p>
+                      </div>
+                      <Button asChild size="sm" variant="secondary">
+                        <Link href={`/members/view?id=${req.memberId}`}>Review & action</Link>
+                      </Button>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
+              );
+            }}
+          </ReadSection>
+          <LoadMore read={deletions} label="Load older requests" />
         </Card>
       ) : null}
+    </div>
+  );
+}
+
+function UnpaidList({
+  invoices,
+  onCollectForMember,
+  onOpenAccount,
+}: {
+  invoices: OverdueInvoice[];
+  onCollectForMember: (memberId: string) => void;
+  onOpenAccount: (memberId: string) => void;
+}) {
+  return invoices.length === 0 ? (
+    <p className="flex items-center gap-1.5 text-sm text-[var(--color-success-text)]">
+      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+      All issued member invoices are settled.
+    </p>
+  ) : (
+    <div className="divide-y divide-[var(--color-border)] text-sm">
+      {invoices.map((inv) => (
+        <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+          <div>
+            <button
+              type="button"
+              onClick={() => onOpenAccount(inv.memberId)}
+              className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
+            >
+              {inv.memberName} ({inv.memberCode})
+            </button>
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              {inv.memberCode} · Invoice {inv.number} · Due {formatDate(inv.dueDate)}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="tabular-nums font-semibold text-[var(--color-danger-text)]">
+              {formatMoneyMinor(inv.outstandingMinor, inv.currency)}
+            </span>
+            <Button type="button" size="sm" variant="secondary" onClick={() => onCollectForMember(inv.memberId)}>
+              Collect fee
+            </Button>
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

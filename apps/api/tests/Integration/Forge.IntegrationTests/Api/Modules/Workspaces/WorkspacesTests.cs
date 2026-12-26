@@ -1,12 +1,13 @@
 using System.Net;
 using System.Text.Json;
+using Forge.Modules.Workspaces.Application;
 
 namespace Forge.IntegrationTests.Api.Modules.Workspaces;
 
 /// <summary>
-/// Composed screen reads served by Forge.Modules.Workspaces, restating workspaces.ts: every feed runs its own endpoint
-/// with its own role rule (forbidden optional feeds are null, not "unavailable"), a required feed's error fails the
-/// response, feed headers stay on the feed, and the workspace accepts no query parameters.
+/// One request opens a page, restating page-includes.ts and workspaces.ts: every included part runs its own endpoint with
+/// its own role rule (a refused part is null, not "unavailable"), the page's own errors and headers stay as they were, and
+/// only the page's own list of names is accepted.
 /// </summary>
 [Collection(ApiCollection.Name)]
 public sealed class WorkspacesTests(ApiDatabase database) : IAsyncLifetime
@@ -36,34 +37,135 @@ public sealed class WorkspacesTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Overview_workspace_runs_each_feed_under_its_own_role_rule()
+    public void What_a_page_can_include_is_the_list_the_contract_names()
     {
-        var owner = await database.SeedSessionAsync();
-        var full = await GetAsync("/api/v1/overview/workspace", owner.RawToken);
-        full.Status.Should().Be(HttpStatusCode.OK, full.Body.ToString());
-        foreach (var key in new[] { "overview", "insights", "renewals", "openInvoices", "classes", "plans", "audit" })
+        var paths = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "contract", "openapi.json"))).RootElement.GetProperty("paths");
+        var documented = new Dictionary<string, string>();
+        foreach (var path in paths.EnumerateObject())
         {
-            full.Body.GetProperty(key).ValueKind.Should().NotBe(JsonValueKind.Null, key);
+            if (path.Value.TryGetProperty("get", out var get) && get.TryGetProperty("parameters", out var parameters)
+                && parameters.EnumerateArray().FirstOrDefault(p => p.TryGetProperty("name", out var n) && n.GetString() == "include") is { ValueKind: JsonValueKind.Object } include)
+            {
+                documented[path.Name["/api/v1".Length..]] = string.Join(',', include.GetProperty("schema").GetProperty("items").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+            }
         }
 
-        full.Body.GetProperty("unavailable").GetArrayLength().Should().Be(0);
-        full.Body.GetProperty("insights").GetProperty("period").GetString().Should().Be("30d");
-        full.Response.Headers.ETag.Should().BeNull();
-        full.Response.Headers.Location.Should().BeNull();
-
-        var reception = await database.SeedSessionAsync(new SessionSeed { Role = "reception", ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
-        var desk = await GetAsync("/api/v1/overview/workspace", reception.RawToken);
-        desk.Status.Should().Be(HttpStatusCode.OK);
-        desk.Body.GetProperty("audit").ValueKind.Should().Be(JsonValueKind.Null);
-        desk.Body.GetProperty("unavailable").GetArrayLength().Should().Be(0);
-
-        var trainer = await database.SeedSessionAsync(new SessionSeed { Role = "trainer" });
-        (await GetAsync("/api/v1/overview/workspace", trainer.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
-        (await GetAsync("/api/v1/overview/workspace?x=1", owner.RawToken)).Status.Should().Be(HttpStatusCode.BadRequest);
+        PageIncludes.ByPath.ToDictionary(p => p.Key, p => string.Join(',', p.Value.Feeds.Select(feed => feed.Key))).Should().BeEquivalentTo(documented);
     }
 
     [Fact]
-    public async Task Member_workspace_fails_with_its_required_feed_and_soft_fails_the_rest()
+    public async Task Overview_runs_each_part_under_its_own_role_rule()
+    {
+        const string page = "/api/v1/overview?include=insights,renewals,classes,audit";
+        var owner = await database.SeedSessionAsync();
+        var full = await GetAsync(page, owner.RawToken);
+        full.Status.Should().Be(HttpStatusCode.OK, full.Body.ToString());
+        full.Body.TryGetProperty("outstandingMinor", out _).Should().BeTrue("the page's own body stays where it was");
+        var included = full.Body.GetProperty("included");
+        foreach (var key in new[] { "insights", "renewals", "classes", "audit" })
+        {
+            included.GetProperty(key).ValueKind.Should().NotBe(JsonValueKind.Null, key);
+        }
+
+        included.GetProperty("unavailable").GetArrayLength().Should().Be(0);
+        included.GetProperty("insights").GetProperty("period").GetString().Should().Be("30d");
+
+        var reception = await database.SeedSessionAsync(new SessionSeed { Role = "reception", ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
+        var desk = (await GetAsync(page, reception.RawToken)).Body.GetProperty("included");
+        desk.GetProperty("audit").ValueKind.Should().Be(JsonValueKind.Null);
+        desk.GetProperty("unavailable").GetArrayLength().Should().Be(0);
+
+        var trainer = await database.SeedSessionAsync(new SessionSeed { Role = "trainer" });
+        (await GetAsync(page, trainer.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
+        foreach (var name in new[] { "alerts", "plans,alerts", "", "/plans" })
+        {
+            var refused = await GetAsync("/api/v1/overview?include=" + name, owner.RawToken);
+            refused.Status.Should().Be(HttpStatusCode.BadRequest, name);
+            refused.Body.GetProperty("detail").GetString().Should().Be("Invalid include.");
+        }
+    }
+
+    [Theory]
+    [InlineData("/session", "branches=/branches", "preferences=/me/preferences", "overview=/overview", "alerts=/alerts", "insights=/insights/summary?period=30d", "renewals=/members?renewalDue=true&limit=10", "classes=/classes")]
+    [InlineData("/members?limit=25", "trainers=/trainers", "overview=/overview")]
+    [InlineData("/attendance?limit=25", "biometrics=/integrations/biometrics", "members=/members?limit=6")]
+    [InlineData("/integrations/biometrics/punches?limit=5", "biometrics=/integrations/biometrics")]
+    [InlineData("/classes", "trainers=/trainers")]
+    [InlineData("/renewals?window=30", "inactive=/members/inactive?days=14&limit=50")]
+    [InlineData("/maintenance", "assets=/assets?limit=200", "staff=/users?limit=100")]
+    [InlineData("/shifts?from=2026-12-01T00:00:00.000Z&to=2026-12-20T00:00:00.000Z", "staff=/users?limit=100")]
+    public async Task A_page_read_answers_what_its_parts_answer_on_their_own(string page, params string[] parts)
+    {
+        var owner = await database.SeedSessionAsync();
+        var keys = string.Join(',', parts.Select(part => part[..part.IndexOf('=')]));
+        var opened = await GetAsync($"/api/v1{page}{(page.Contains('?') ? '&' : '?')}include={keys}", owner.RawToken);
+        opened.Status.Should().Be(HttpStatusCode.OK, opened.Body.ToString());
+        var included = opened.Body.GetProperty("included");
+        included.GetProperty("unavailable").GetArrayLength().Should().Be(0, opened.Body.ToString());
+        Steady(opened.Body).Should().Be(Steady((await GetAsync("/api/v1" + page, owner.RawToken)).Body), page);
+        foreach (var part in parts)
+        {
+            var (key, single) = (part[..part.IndexOf('=')], part[(part.IndexOf('=') + 1)..]);
+            var alone = await GetAsync("/api/v1" + single, owner.RawToken);
+            alone.Status.Should().Be(HttpStatusCode.OK, alone.Body.ToString());
+            Steady(included.GetProperty(key)).Should().Be(Steady(alone.Body), $"{page}: {key}");
+        }
+    }
+
+    [Fact]
+    public async Task Enroll_and_pay_opens_with_plans_and_trainers()
+    {
+        var owner = await database.SeedSessionAsync();
+        var opened = await GetAsync("/api/v1/enroll/workspace", owner.RawToken);
+        opened.Status.Should().Be(HttpStatusCode.OK, opened.Body.ToString());
+        opened.Body.GetProperty("unavailable").GetArrayLength().Should().Be(0);
+        opened.Body.GetProperty("plans").ValueKind.Should().NotBe(JsonValueKind.Null);
+        opened.Body.GetProperty("trainers").ValueKind.Should().NotBe(JsonValueKind.Null);
+        opened.Body.GetProperty("member").ValueKind.Should().Be(JsonValueKind.Null);
+        (await GetAsync("/api/v1/enroll/workspace?x=1", owner.RawToken)).Status.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    /// <summary>The body without what changes by itself between two reads.</summary>
+    private static string Steady(JsonElement body)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(body.GetRawText())!;
+        if (node is System.Text.Json.Nodes.JsonObject top)
+        {
+            top.Remove("included");
+            top.Remove("csrfToken");
+            top.Remove("generatedAt");
+            top.Remove("expiresAt");
+        }
+
+        return node.ToJsonString();
+    }
+
+    [Fact]
+    public async Task App_start_gives_a_visitor_only_the_session_and_a_role_only_its_own_parts()
+    {
+        const string start = "/api/v1/session?include=branches,preferences,overview,alerts";
+        using var anonymous = new HttpRequestMessage(HttpMethod.Get, start);
+        var response = await _client.SendAsync(anonymous);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.Contains("Set-Cookie").Should().BeTrue("the CSRF cookie belongs to the session read");
+        var visitor = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        visitor.GetProperty("authenticated").GetBoolean().Should().BeFalse();
+        visitor.TryGetProperty("included", out _).Should().BeFalse();
+
+        var trainer = await database.SeedSessionAsync(new SessionSeed { Role = "trainer" });
+        var opened = await GetAsync(start, trainer.RawToken);
+        opened.Status.Should().Be(HttpStatusCode.OK, opened.Body.ToString());
+        opened.Body.GetProperty("authenticated").GetBoolean().Should().BeTrue();
+        var included = opened.Body.GetProperty("included");
+        included.GetProperty("branches").ValueKind.Should().Be(JsonValueKind.Object);
+        included.GetProperty("overview").ValueKind.Should().Be(JsonValueKind.Null);
+        included.GetProperty("alerts").ValueKind.Should().Be(JsonValueKind.Null);
+        included.GetProperty("unavailable").GetArrayLength().Should().Be(0);
+        (await GetAsync("/api/v1/renewals?include=inactive", trainer.RawToken)).Status.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Member_read_keeps_its_ETag_and_its_errors_when_it_includes_more()
     {
         var owner = await database.SeedSessionAsync();
         var memberId = "mem_" + Guid.NewGuid().ToString("N");
@@ -74,18 +176,21 @@ public sealed class WorkspacesTests(ApiDatabase database) : IAsyncLifetime
             """,
             ("m", memberId), ("b", owner.BranchId), ("code", "W" + Random.Shared.Next(100000, 999999)));
 
-        var workspace = await GetAsync($"/api/v1/members/{memberId}/workspace", owner.RawToken);
-        workspace.Status.Should().Be(HttpStatusCode.OK, workspace.Body.ToString());
-        workspace.Body.GetProperty("member").GetProperty("id").GetString().Should().Be(memberId);
-        workspace.Body.GetProperty("trainers").ValueKind.Should().Be(JsonValueKind.Object);
-        workspace.Body.GetProperty("plans").ValueKind.Should().NotBe(JsonValueKind.Null);
-        workspace.Response.Headers.ETag.Should().BeNull();
+        const string include = "?include=trainers,plans,biometrics,biometricMappings";
+        var member = await GetAsync($"/api/v1/members/{memberId}{include}", owner.RawToken);
+        member.Status.Should().Be(HttpStatusCode.OK, member.Body.ToString());
+        member.Body.GetProperty("id").GetString().Should().Be(memberId);
+        var included = member.Body.GetProperty("included");
+        included.GetProperty("trainers").ValueKind.Should().Be(JsonValueKind.Object);
+        included.GetProperty("plans").ValueKind.Should().NotBe(JsonValueKind.Null);
+        included.GetProperty("biometricMappings").ValueKind.Should().Be(JsonValueKind.Object);
+        member.Response.Headers.ETag?.Tag.Should().Be((await GetAsync($"/api/v1/members/{memberId}", owner.RawToken)).Response.Headers.ETag?.Tag);
 
-        var missing = await GetAsync("/api/v1/members/mem_missing/workspace", owner.RawToken);
+        var missing = await GetAsync("/api/v1/members/mem_missing" + include, owner.RawToken);
         missing.Status.Should().Be(HttpStatusCode.NotFound);
         missing.Body.GetProperty("detail").GetString().Should().Be("Member not found.");
 
         var trainer = await database.SeedSessionAsync(new SessionSeed { Role = "trainer", ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
-        (await GetAsync($"/api/v1/members/{memberId}/workspace", trainer.RawToken)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await GetAsync($"/api/v1/members/{memberId}{include}", trainer.RawToken)).Status.Should().Be(HttpStatusCode.NotFound);
     }
 }

@@ -62,12 +62,7 @@ internal static class LeadEndpoints
                 http.Response.SetVersion(lead.Version);
                 return TypedResults.Ok(lead);
             })
-            .Describe("UpdateLead", "Edit a lead's contact details (requires If-Match).");
-
-        api.MapPost("/leads/{id}/stage", async (string id, HttpRequest request, MoveLead useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(id, await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct)
-                    .ConfigureAwait(false)))
-            .Describe("TransitionLeadStage", "Move a lead along the funnel.");
+            .Describe("UpdateLead", "Edit a lead's contact details, or move it along the funnel (requires If-Match).");
 
         api.MapPost("/leads/{id}/convert", async (string id, HttpContext http, ConvertLead useCase, CancellationToken ct) =>
             {

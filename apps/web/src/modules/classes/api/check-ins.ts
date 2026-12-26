@@ -10,9 +10,9 @@ export async function checkInMember(apiFetch: ApiFetch, memberId: string, source
 }
 
 export async function overrideCheckIn(apiFetch: ApiFetch, memberId: string, reason: string): Promise<CheckIn> {
-  const { data } = await apiFetch<CheckIn>("/api/v1/check-ins/overrides", {
+  const { data } = await apiFetch<CheckIn>("/api/v1/check-ins", {
     method: "POST",
-    body: { memberId, reason },
+    body: { memberId, overrideReason: reason },
   });
   return data;
 }

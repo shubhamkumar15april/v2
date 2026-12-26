@@ -54,7 +54,7 @@ export async function changeMembershipPlan(
 }
 
 export async function setAutoRenew(apiFetch: ApiFetch, membershipId: string, autoRenew: boolean): Promise<void> {
-  await apiFetch(`${membershipPath(membershipId)}/auto-renew`, { method: "PUT", body: { autoRenew } });
+  await apiFetch(membershipPath(membershipId), { method: "PATCH", body: { autoRenew } });
 }
 
 export async function runAutoRenewals(apiFetch: ApiFetch): Promise<Schemas["AutoRenewRunDto"]> {
@@ -68,13 +68,14 @@ export async function runAutoRenewals(apiFetch: ApiFetch): Promise<Schemas["Auto
 export async function freezeMembership(
   apiFetch: ApiFetch,
   membershipId: string,
-  input: Schemas["FreezeMembershipRequest"],
+  freeze: Schemas["FreezeMembershipRequest"],
 ): Promise<void> {
-  await apiFetch(`${membershipPath(membershipId)}/freeze`, { method: "POST", body: input });
+  await apiFetch(membershipPath(membershipId), { method: "PATCH", body: { freeze } });
 }
 
-export async function resumeMembership(apiFetch: ApiFetch, membershipId: string, reason: string | null): Promise<void> {
-  await apiFetch(`${membershipPath(membershipId)}/resume`, { method: "POST", body: { reason } });
+/** Ends the current freeze today (the days left are added from today), or calls off one planned for later. */
+export async function resumeMembership(apiFetch: ApiFetch, membershipId: string): Promise<void> {
+  await apiFetch(membershipPath(membershipId), { method: "PATCH", body: { freeze: null } });
 }
 
 export async function cancelMembership(

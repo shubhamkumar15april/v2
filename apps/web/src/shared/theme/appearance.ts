@@ -4,48 +4,48 @@ export const THEME_COLOR_GROUPS = [
   {
     label: "Background & glass",
     colors: {
-      "bg-canvas": ["Page background", "#EEF0FA", "#10111C"],
-      "backdrop-primary": ["Backdrop glow", "#B8ADFF", "#6754D0"],
-      "backdrop-secondary": ["Secondary glow", "#A5E5FF", "#257589"],
-      "bg-sidebar": ["Navigation", "#FFFFFF", "#161726"],
-      "bg-surface": ["Cards & dialogs", "#FFFFFF", "#1B1C2B"],
-      "bg-subtle": ["Inputs & inset surfaces", "#EEEDF6", "#242538"],
-      "bg-hover": ["Hover surface", "#E5E3F2", "#303148"],
-      border: ["Border", "#DDDDED", "#37394E"],
-      "border-strong": ["Strong border", "#C9C7DC", "#50526B"],
-      scrim: ["Dialog overlay", "#151226", "#090912"],
+      "bg-canvas": ["Page background", "#F3F4F8", "#070B14"],
+      "backdrop-primary": ["Backdrop glow", "#CFDCFB", "#1D4B9E"],
+      "backdrop-secondary": ["Secondary glow", "#E0EAFC", "#12305F"],
+      "bg-sidebar": ["Navigation", "#FFFFFF", "#121720"],
+      "bg-surface": ["Cards & dialogs", "#FFFFFF", "#11161F"],
+      "bg-subtle": ["Inputs & inset surfaces", "#F1F3F7", "#1A212D"],
+      "bg-hover": ["Hover surface", "#E8ECF2", "#232C3A"],
+      border: ["Border", "#E3E7EE", "#262F3D"],
+      "border-strong": ["Strong border", "#CCD3DE", "#3B4657"],
+      scrim: ["Dialog overlay", "#0F172A", "#02040A"],
     },
   },
   {
     label: "Text & accent",
     colors: {
-      "text-primary": ["Main text", "#14131E", "#F4F4F8"],
-      "text-secondary": ["Secondary text", "#535268", "#ACADC4"],
-      accent: ["Primary accent", "#5B4FD6", "#D9CFFF"],
-      "accent-hover": ["Primary button hover", "#4A3EC4", "#E6DFFF"],
-      "accent-ink": ["Primary button text", "#FFFFFF", "#171422"],
-      "accent-text": ["Links & accent text", "#4B3EC4", "#C5B9FF"],
-      "accent-tint": ["Selected item tint", "#5B4FD6", "#7C6FD6"],
-      chart: ["Charts", "#5B4FD6", "#D9CFFF"],
+      "text-primary": ["Main text", "#0F172A", "#F1F5F9"],
+      "text-secondary": ["Secondary text", "#5B6679", "#9BA7B9"],
+      accent: ["Primary accent", "#0F172A", "#F8FAFC"],
+      "accent-hover": ["Primary button hover", "#1E293B", "#DFE5EE"],
+      "accent-ink": ["Primary button text", "#FFFFFF", "#0F172A"],
+      "accent-text": ["Links & accent text", "#2563EB", "#7DB0FF"],
+      "accent-tint": ["Selected item tint", "#2563EB", "#3B82F6"],
+      chart: ["Charts", "#2563EB", "#3B82F6"],
     },
   },
   {
     label: "Status colors",
     colors: {
-      success: ["Success icon", "#15803D", "#34D399"],
-      "success-bg": ["Success background", "#ECFDF5", "#19332F"],
+      success: ["Success icon", "#15935A", "#34D399"],
+      "success-bg": ["Success background", "#E7F7EE", "#0F2A22"],
       "success-text": ["Success text", "#047857", "#6EE7B7"],
-      warning: ["Warning icon", "#B45309", "#FBBF24"],
-      "warning-bg": ["Warning background", "#FFFBEB", "#352C24"],
-      "warning-text": ["Warning text", "#B45309", "#FCD34D"],
-      danger: ["Error icon", "#B91C1C", "#F87171"],
-      "danger-bg": ["Error background", "#FEF2F2", "#35242F"],
+      warning: ["Warning icon", "#D97706", "#FBBF24"],
+      "warning-bg": ["Warning background", "#FEF4E2", "#2E2414"],
+      "warning-text": ["Warning text", "#A34A07", "#FCD34D"],
+      danger: ["Error icon", "#DC2626", "#F87171"],
+      "danger-bg": ["Error background", "#FDECEC", "#331A20"],
       "danger-text": ["Error text", "#B91C1C", "#FCA5A5"],
       "danger-solid": ["Destructive button", "#DC2626", "#DC2626"],
       "danger-ink": ["Destructive button text", "#FFFFFF", "#FFFFFF"],
-      info: ["Information icon", "#1D4ED8", "#93C5FD"],
-      "info-bg": ["Information background", "#EFF6FF", "#252640"],
-      "info-text": ["Information text", "#1D4ED8", "#D9CFFF"],
+      info: ["Information icon", "#2563EB", "#93C5FD"],
+      "info-bg": ["Information background", "#EAF1FE", "#13233F"],
+      "info-text": ["Information text", "#1D4ED8", "#A9CBFF"],
     },
   },
 ] as const;
@@ -68,7 +68,7 @@ export const THEME_COLOR_DEFINITIONS = Object.assign({}, ...THEME_COLOR_GROUPS.m
 >;
 
 const COLOR_KEYS = Object.keys(THEME_COLOR_DEFINITIONS) as ThemeColor[];
-export const DEFAULT_GLASS_TRANSPARENCY = 56;
+export const DEFAULT_GLASS_TRANSPARENCY = 20;
 
 export function createDefaultThemeAppearance(): ThemeAppearanceByMode {
   return {

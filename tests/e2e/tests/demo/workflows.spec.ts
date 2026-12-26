@@ -23,6 +23,15 @@ test.describe("Demo workflows", { tag: ["@demo", "@workflows"] }, () => {
     },
   );
 
+  test("Pay now shows a QR code and finishes the enrollment by itself", async ({ app, data, apiWrites }) => {
+    const member = data.get("Members", "demo-enrollee");
+    await app.enroll.open();
+    await app.enroll.enrollPayingOnline(member);
+    await app.enroll.openProfile();
+    await app.memberProfile.expectMember(`${member.firstName} ${member.lastName}`);
+    expect(apiWrites.recorded).toEqual([]);
+  });
+
   test("online classes link to Google Meet and Zoom", async ({ app, data }) => {
     const meetClass = data.get("Classes", "meet-online");
     await app.newClass.open();

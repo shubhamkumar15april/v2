@@ -11,8 +11,15 @@ import { useDemoStore } from "@/demo/demo-store";
 import { formatMoneyMinor } from "@/shared/lib/format";
 import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { getPayment, refundPayment, type PaymentDetail as ServerPaymentDetail } from "../api/ledger";
+import {
+  getPayment,
+  refundPayment,
+  refundThroughRazorpay,
+  type PaymentDetail as ServerPaymentDetail,
+} from "../api/ledger";
+import { ProviderRefundList, RefundWayChoice } from "../components/provider-refund";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
 
 function ServerPaymentDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
@@ -22,12 +29,13 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   const [reason, setReason] = useState("");
   const [ownerPassword, setOwnerPassword] = useState("");
   const [ownerTotp, setOwnerTotp] = useState("");
+  const [byHand, setByHand] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setPay(await getPayment(apiFetch, id));
+      setPay(await getPayment(apiFetch, id, { fresh: true }));
     } catch {
       // ignore
     }
@@ -53,7 +61,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
 
   if (!pay) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Payment" backHref="/billing" />
         {loadError ? (
           <p
@@ -71,8 +79,11 @@ function ServerPaymentDetailView({ id }: { id: string }) {
     );
   }
 
-  const refundMinor = Math.max(0, Math.round(Number(refundRupees || "0") * 100));
+  const refundMinor = Math.max(0, majorToMinor(refundRupees, pay.currency));
   const excessOverUnalloc = Math.max(0, refundMinor - pay.unallocatedMinor);
+  const paidOnline = pay.method === "razorpay";
+  const throughRazorpay = pay.canRefundOnline && !byHand;
+  const onItsWay = pay.refundRequests.some((request) => request.status === "pending");
   const netByInvoice = new Map<string, number>();
   for (const a of pay.allocations) {
     netByInvoice.set(a.invoiceId, (netByInvoice.get(a.invoiceId) ?? 0) + a.amountMinor);
@@ -91,7 +102,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
       <PageHeader
         title={`Payment ${pay.id.slice(0, 14)}...`}
         subtitle={pay.disclaimer}
-        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: "Payment" }]}
+        breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
       {feedback ? (
@@ -103,7 +114,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @3xl:grid-cols-2">
         <Card>
           <CardTitle>Ledger summary (append-only)</CardTitle>
           <dl className="mt-3 space-y-2 text-sm">
@@ -132,10 +143,31 @@ function ServerPaymentDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Owner refund</CardTitle>
+          <div className="mt-3 empty:hidden">
+            <ProviderRefundList requests={pay.refundRequests} currency={pay.currency} />
+          </div>
           {user?.role !== "owner" ? (
             <p className="mt-2 text-sm text-[var(--color-danger-text)]">Only Owner accounts can create refunds.</p>
+          ) : onItsWay ? (
+            <div className="mt-3 space-y-3">
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                Another refund of this payment can be made once this one is finished.
+              </p>
+              <Button type="button" variant="secondary" onClick={() => void refresh()}>
+                Check now
+              </Button>
+            </div>
           ) : (
             <div className="mt-3 space-y-3">
+              {pay.canRefundOnline ? (
+                <RefundWayChoice byHand={byHand} onChange={setByHand} />
+              ) : paidOnline ? (
+                <p className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]">
+                  This payment came through Razorpay{pay.externalReference ? ` (${pay.externalReference})` : ""}, which
+                  is not connected now. Forge records the refund but does not send the money: refund it in your Razorpay
+                  account too.
+                </p>
+              ) : null}
               <div>
                 <label htmlFor="ref-amt" className="mb-1 block text-xs font-medium">
                   Refund amount ({pay.currency})
@@ -144,10 +176,10 @@ function ServerPaymentDetailView({ id }: { id: string }) {
                   id="ref-amt"
                   type="number"
                   min="1"
-                  step="0.01"
+                  step={minorUnitStep(pay.currency)}
                   value={refundRupees}
                   onChange={(e) => setRefundRupees(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -159,7 +191,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
                   id="ref-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                  className="field w-full"
                 />
               </div>
               <OwnerStepUpFields
@@ -171,7 +203,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
               />
               <Button
                 type="button"
-                variant="danger"
+                variant="dangerOutline"
                 onClick={() => {
                   if (refundMinor <= 0) {
                     setFeedback("Enter a positive refund amount.");
@@ -200,21 +232,35 @@ function ServerPaymentDetailView({ id }: { id: string }) {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Confirm owner refund"
-        description={`Refund ${formatMoneyMinor(refundMinor, pay.currency)} on payment ${pay.id}?`}
+        description={
+          throughRazorpay
+            ? `Send ${formatMoneyMinor(refundMinor, pay.currency)} back through Razorpay? This cannot be undone.`
+            : `Refund ${formatMoneyMinor(refundMinor, pay.currency)} on payment ${pay.id}?`
+        }
         consequence={`Consumes ${formatMoneyMinor(Math.min(refundMinor, pay.unallocatedMinor), pay.currency)} unallocated credit and de-allocates ${formatMoneyMinor(excessOverUnalloc, pay.currency)} from linked invoice(s).`}
         confirmLabel={`Refund ${formatMoneyMinor(refundMinor, pay.currency)}`}
         onConfirm={async () => {
           try {
-            await refundPayment(apiFetch, pay.id, {
+            const input = {
               amountMinor: refundMinor,
               reason: reason.trim(),
               deallocations: autoDeallocs,
               ...ownerStepUp(ownerPassword, ownerTotp),
-            });
+            };
+            let done = "Refund and negative allocation rows recorded.";
+            if (throughRazorpay) {
+              const { status, failureReason } = await refundThroughRazorpay(apiFetch, pay.id, input);
+              if (status === "processed") done = "Razorpay sent the money back, and the refund is recorded.";
+              else if (status === "pending")
+                done = "Razorpay has the refund. It is recorded once the money has gone back.";
+              else done = failureReason ?? "Razorpay refused the refund.";
+            } else {
+              await refundPayment(apiFetch, pay.id, input);
+            }
             setOwnerPassword("");
             setOwnerTotp("");
             setConfirmOpen(false);
-            setFeedback("Refund and negative allocation rows recorded.");
+            setFeedback(done);
             await refresh();
           } catch (err) {
             setConfirmOpen(false);
@@ -233,6 +279,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   const pay = state.payments.find((p) => p.id === id);
   const [refundRupees, setRefundRupees] = useState("500");
   const [reason, setReason] = useState("");
+  const [byHand, setByHand] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -244,8 +291,9 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   const netAlloc = getPaymentAllocatedMinor(pay.id);
   const refunded = getPaymentRefundedMinor(pay.id);
   const unalloc = getPaymentUnallocatedMinor(pay.id);
-  const refundMinor = Math.max(0, Math.round(Number(refundRupees || "0") * 100));
+  const refundMinor = Math.max(0, majorToMinor(refundRupees, pay.currency));
   const excessOverUnalloc = Math.max(0, refundMinor - unalloc);
+  const throughRazorpay = pay.method === "razorpay" && !byHand;
 
   const paymentAllocs = state.allocations.filter((a) => a.paymentId === pay.id);
   const netByInvoice = new Map<string, number>();
@@ -267,7 +315,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
       <PageHeader
         title={`Payment ${pay.id}`}
         subtitle={`${member ? `${member.firstName} ${member.lastName}` : pay.memberId} · Demo payment — not verified by a bank`}
-        breadcrumbs={[{ label: "Billing", href: "/billing" }, { label: "Payment" }]}
+        breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
       {feedback ? (
@@ -279,7 +327,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @3xl:grid-cols-2">
         <Card>
           <CardTitle>Ledger summary (append-only)</CardTitle>
           <dl className="mt-3 space-y-2 text-sm">
@@ -312,6 +360,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
             <p className="mt-2 text-sm text-[var(--color-danger-text)]">Only Owner accounts can create refunds.</p>
           ) : (
             <div className="mt-3 space-y-3">
+              {pay.method === "razorpay" ? <RefundWayChoice byHand={byHand} onChange={setByHand} /> : null}
               <div>
                 <label htmlFor="ref-amt" className="mb-1 block text-xs font-medium">
                   Refund amount ({pay.currency})
@@ -320,10 +369,10 @@ function DemoPaymentDetailView({ id }: { id: string }) {
                   id="ref-amt"
                   type="number"
                   min="1"
-                  step="0.01"
+                  step={minorUnitStep(pay.currency)}
                   value={refundRupees}
                   onChange={(e) => setRefundRupees(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                  className="field w-full"
                 />
               </div>
               <div>
@@ -335,12 +384,12 @@ function DemoPaymentDetailView({ id }: { id: string }) {
                   id="ref-reason"
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
-                  className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                  className="field w-full"
                 />
               </div>
               <Button
                 type="button"
-                variant="danger"
+                variant="dangerOutline"
                 onClick={() => {
                   if (refundMinor <= 0) {
                     setFeedback("Enter a positive refund amount.");
@@ -375,7 +424,10 @@ function DemoPaymentDetailView({ id }: { id: string }) {
             reason,
             deallocations: autoDeallocs,
           });
-          setFeedback(res.ok ? "Refund and negative allocation rows recorded." : (res.error ?? "Refund rejected."));
+          const done = throughRazorpay
+            ? "Demo: Razorpay would send the money back. The refund is recorded."
+            : "Refund and negative allocation rows recorded.";
+          setFeedback(res.ok ? done : (res.error ?? "Refund rejected."));
           setConfirmOpen(false);
         }}
       />

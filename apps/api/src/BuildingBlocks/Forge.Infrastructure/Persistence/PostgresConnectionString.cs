@@ -9,6 +9,22 @@ namespace Forge.Infrastructure.Persistence;
 /// </summary>
 public static class PostgresConnectionString
 {
+    /// <summary>
+    /// Supabase's transaction pooler. Each transaction there may use another server connection, so nothing that belongs to
+    /// a session (<c>SET</c>, session advisory locks, <c>DISCARD ALL</c>) works.
+    /// </summary>
+    public const int TransactionPoolerPort = 6543;
+
+    /// <summary>Parses the connection of work that needs a session of its own: migrations and background jobs.</summary>
+    public static NpgsqlConnectionStringBuilder ParseSession(string value, string setting)
+    {
+        var builder = Parse(value);
+        return builder.Port != TransactionPoolerPort
+            ? builder
+            : throw new InvalidOperationException(
+                $"{setting} must not use the transaction pooler (port {TransactionPoolerPort}): use the session pooler or a direct connection (port 5432).");
+    }
+
     public static NpgsqlConnectionStringBuilder Parse(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);

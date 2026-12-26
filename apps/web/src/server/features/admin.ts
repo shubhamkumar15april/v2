@@ -1,67 +1,38 @@
 import { management, desk, owners, roles, type Role } from "../domain/access";
-import {
-  jsonObjectString,
-  queryKeys,
-  limit,
-  choice,
-  day,
-  integer,
-  json,
-  object,
-  optional,
-  string,
-  type Data,
-} from "../api/input";
-import { branch, branchProjection, type Branch, defaultPolicies } from "./branches";
+import { jsonObjectString, queryKeys, limit, choice, day, integer, json, object, optional, string } from "../api/input";
+import { branch, branchProfile } from "./branches";
+import { branchAdminRoutes, confirmPayeeChange, saveBranchFields, writeSetting } from "./branch-admin";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { gymDay } from "../domain/dates";
+import { connectorStatus } from "@/shared/lib/connector-status";
 import { id, signature, token } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { authAdmin } from "../platform/supabase-auth";
 import { normalizedEmail, provisionAccount, throttle } from "./identity/credentials";
-
-function branchInput(body: Data, fallback: Branch) {
-  const name = body.name == null ? fallback.name : string(body.name, "name", 200);
-  const timeZone = body.timeZone == null ? fallback.timeZone : string(body.timeZone, "timeZone", 100);
-  try {
-    gymDay(timeZone);
-  } catch {
-    invalid("Unknown IANA time zone.");
-  }
-  const currency = body.currency == null ? fallback.currency : string(body.currency, "currency", 3).toUpperCase();
-  if (!/^[A-Z]{3}$/.test(currency)) invalid("Currency must be a 3-letter ISO code.");
-  const defaultCountryCode =
-    body.defaultCountryCode == null
-      ? fallback.defaultCountryCode
-      : string(body.defaultCountryCode, "defaultCountryCode", 8);
-  if (!/^\+?[0-9]{1,4}$/.test(defaultCountryCode)) invalid("Invalid default country code.");
-  const financialYearStartMonth =
-    body.financialYearStartMonth == null
-      ? fallback.financialYearStartMonth
-      : integer(body.financialYearStartMonth, "financialYearStartMonth", 1, 12);
-  return { name, timeZone, currency, defaultCountryCode, financialYearStartMonth };
-}
+import { verifyOwnerStepUp, verifyStepUp } from "./identity/mfa";
+import { startTemporaryPassword, temporaryPasswordDeadline } from "./identity/temporary-password";
 
 async function settings(context: Context) {
   queryKeys(context, []);
   const b = await branch(context);
+  const profile = await branchProfile(context, b.id);
   const [prefs, bio, providers] = await Promise.all([
     context.db.rows<{ key: string; value: string }>(
       "SELECT key,value::text FROM forge.settings WHERE branch_id=$1 AND key IN ('policies','workspace_preferences')",
       [b.id],
     ),
     context.db
-      .one<{ enabled: boolean; last_error: string | null }>(
-        "SELECT enabled, last_error FROM forge.biometric_connectors WHERE branch_id=$1",
+      .one<{ enabled: boolean; last_error: string | null; last_tested_at: Date | null }>(
+        "SELECT enabled, last_error, last_tested_at FROM forge.biometric_connectors WHERE branch_id=$1",
         [b.id],
       )
       .catch(() => undefined),
     context.db
-      .rows<{ category: string; provider: string; enabled: boolean; last_error: string | null }>(
-        "SELECT category, provider, enabled, last_error FROM forge.provider_connectors WHERE branch_id=$1",
+      .rows<{ category: string; enabled: boolean; last_error: string | null; last_verified_at: Date | null }>(
+        "SELECT category, enabled, last_error, last_verified_at FROM forge.provider_connectors WHERE branch_id=$1",
         [b.id],
       )
       .catch(() => []),
@@ -70,7 +41,11 @@ async function settings(context: Context) {
   const byCat = new Map(providers.map((p) => [p.category, p]));
   const payment = byCat.get("payment");
   const messaging = byCat.get("messaging");
-  const accounting = byCat.get("accounting");
+  const onDay = (at: Date | null | undefined) => (at ? gymDay(b.timeZone, new Date(at)) : null);
+  const status = (row: (typeof providers)[number] | undefined) =>
+    connectorStatus(
+      row && { enabled: row.enabled, verifiedOn: onDay(row.last_verified_at), lastError: row.last_error },
+    );
   const bioConnected = Boolean(bio?.enabled);
   return {
     branch: {
@@ -81,31 +56,37 @@ async function settings(context: Context) {
       defaultCountryCode: b.defaultCountryCode,
       financialYearStartMonth: b.financialYearStartMonth,
       version: b.version,
+      address: profile.address,
+      upiVpa: profile.upiVpa,
+      upiPayeeName: profile.upiPayeeName,
     },
     policiesJson: prefs.find((row) => row.key === "policies")?.value ?? "{}",
     preferencesJson: prefs.find((row) => row.key === "workspace_preferences")?.value ?? "{}",
     integrations: [
       {
         name: "Payment provider",
-        status: payment?.enabled ? "Connected" : "Not connected",
+        status: status(payment),
         missing: payment?.enabled ? (payment.last_error ?? null) : "Provider credentials and webhook secret (M5)",
       },
       {
         name: "SMS / WhatsApp / email",
-        status: messaging?.enabled ? "Connected" : "Not connected",
+        status: status(messaging),
         missing: messaging?.enabled
           ? (messaging.last_error ?? null)
           : "Channel provider credentials and consent templates (M5)",
       },
       {
         name: "Biometric / door devices",
-        status: bioConnected ? "Connected" : "Not connected",
+        // The gateway is tested by every device sync, so the same day dates a success and a failure.
+        status: connectorStatus(
+          bio && {
+            enabled: bio.enabled,
+            verifiedOn: onDay(bio.last_tested_at),
+            lastError: bio.last_error,
+            failedOn: onDay(bio.last_tested_at),
+          },
+        ),
         missing: bioConnected ? (bio?.last_error ?? null) : "TimeWatch iDMS gateway configuration (M5)",
-      },
-      {
-        name: "Accounting export",
-        status: accounting?.enabled ? "Connected" : "Not connected",
-        missing: accounting?.enabled ? (accounting.last_error ?? null) : "Accountant format profile (M5)",
       },
     ],
   };
@@ -151,17 +132,14 @@ async function overview(context: Context) {
       ) AS "openInvoicesCount",
       (
         SELECT count(*)::int
-        FROM forge.members m
-        WHERE m.branch_id = $1 AND m.status <> 'anonymized' AND EXISTS (
-          SELECT 1 FROM (
-            SELECT s.id, s.end_date FROM forge.memberships s
-            WHERE s.branch_id = $1 AND s.member_id = m.id
-              AND s.status IN ('active', 'expired') AND s.cancel_effective_date IS NULL
-            ORDER BY s.end_date DESC, s.id LIMIT 1
-          ) r
-          WHERE abs(r.end_date - $2) <= coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-            AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
-        )
+        FROM (
+          SELECT DISTINCT ON (s.member_id) s.member_id, s.id, s.end_date FROM forge.memberships s
+          WHERE s.branch_id = $1 AND s.status IN ('active', 'expired') AND s.cancel_effective_date IS NULL
+          ORDER BY s.member_id, s.end_date DESC, s.id
+        ) r
+        JOIN forge.members m ON m.branch_id = $1 AND m.id = r.member_id AND m.status NOT IN ('anonymized', 'inactive')
+        WHERE abs(r.end_date - $2) <= coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+          AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
       ) AS "renewalsDueCount",
       (SELECT count(*)::int FROM forge.plans WHERE branch_id=$1 AND active=true) AS "plansCount",
       (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status <> 'done' AND due_on < $2) AS "overdueMaintenanceCount",
@@ -181,122 +159,13 @@ async function overview(context: Context) {
   };
 }
 
-async function listBranches(context: Context) {
-  const a = identify(context);
-  const items = await context.db.rows(
-    `
-    SELECT ${branchProjection}, (b.id=$1) AS "isCurrent",
-      (SELECT count(*)::int FROM forge.members m WHERE m.branch_id=b.id AND m.status='active') AS "activeMembers",
-      (SELECT count(*)::int FROM forge.user_branches ub WHERE ub.branch_id=b.id) AS "staffCount"
-    FROM forge.branches b WHERE $2::bool OR EXISTS
-      (SELECT 1 FROM forge.user_branches ub WHERE ub.branch_id=b.id AND ub.user_id=$3)
-    ORDER BY b.is_default DESC,b.created_at,b.id
-  `,
-    [a.branchId, a.role === "owner", a.userId],
-  );
-  return { currentBranchId: a.branchId, items };
-}
-
-async function writeSetting(context: Context, key: string, value: string) {
-  const a = identify(context);
-  await context.db.rows(
-    `
-    INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
-    VALUES ($1,$2,$3::jsonb,1,$4,now())
-    ON CONFLICT (branch_id,key) DO UPDATE SET value=excluded.value,version=settings.version+1,
-      updated_by=excluded.updated_by,updated_at=excluded.updated_at
-  `,
-    [a.branchId, key, value, a.userId],
-  );
-}
-
-async function createBranch(context: Context) {
-  const a = identify(context);
-  const body = await json(context);
-  string(body.name, "name", 200);
-  const data = branchInput(body, await branch(context));
-  return context.db.transaction(async () => {
-    await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-branch-names'))");
-    if (await context.db.one("SELECT 1 FROM forge.branches WHERE lower(name)=lower($1)", [data.name]))
-      conflict("A branch with this name already exists.");
-    const branchId = id("br");
-    await insert(context.db, "branches", {
-      id: branchId,
-      name: data.name,
-      time_zone: data.timeZone,
-      currency: data.currency,
-      default_country_code: data.defaultCountryCode,
-      financial_year_start_month: data.financialYearStartMonth,
-      is_default: false,
-      version: 1,
-      created_at: new Date(),
-    });
-    await context.db.rows(
-      `
-      INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
-      SELECT $1,key,value,1,$3,now() FROM forge.settings WHERE branch_id=$2 AND key IN ('policies','workspace_preferences')
-    `,
-      [branchId, a.branchId, a.userId],
-    );
-    await context.db.rows(
-      `
-      INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at)
-      VALUES ($1,'policies',$2::jsonb,1,$3,now()) ON CONFLICT DO NOTHING
-    `,
-      [branchId, JSON.stringify(defaultPolicies), a.userId],
-    );
-    const accounts = await context.db.rows(
-      `
-      INSERT INTO forge.user_branches (branch_id,user_id)
-      SELECT $1,id FROM forge.users WHERE role='owner' AND status='active' RETURNING user_id
-    `,
-      [branchId],
-    );
-    await audit(
-      context,
-      "branch.created",
-      "branch",
-      branchId,
-      { name: data.name, currency: data.currency, timeZone: data.timeZone },
-      { ...a, branchId },
-    );
-    return created(context, `/branches/${branchId}`, {
-      branch: {
-        id: branchId,
-        ...data,
-        isDefault: false,
-        activeMembers: 0,
-        staffCount: accounts.length,
-        isCurrent: false,
-      },
-    });
-  });
-}
-
 async function updateSettings(context: Context) {
   const input = await json(context);
+  const payeeConfirmed = await confirmPayeeChange(context, input);
   return context.db.transaction(async () => {
     const b = await branch(context, true);
     matchVersion(context, b.version);
-    const next = branchInput(input, b);
-    if (next.currency !== b.currency) {
-      const used = await context.db.one<{ used: boolean }>(
-        `SELECT EXISTS (SELECT 1 FROM forge.invoices WHERE branch_id=$1)
-           OR EXISTS (SELECT 1 FROM forge.payments WHERE branch_id=$1) AS used`,
-        [b.id],
-      );
-      if (used?.used) conflict("Currency cannot change after invoices or payments are recorded.", "currency-locked");
-    }
-    const changedFields: string[] = (
-      ["name", "timeZone", "currency", "defaultCountryCode", "financialYearStartMonth"] as const
-    ).filter((key) => next[key] !== b[key]);
-    await context.db.rows(
-      `
-      UPDATE forge.branches SET name=$2,time_zone=$3,currency=$4,default_country_code=$5,
-        financial_year_start_month=$6,version=version+1 WHERE id=$1
-    `,
-      [b.id, next.name, next.timeZone, next.currency, next.defaultCountryCode, next.financialYearStartMonth],
-    );
+    const changedFields = await saveBranchFields(context, b, input, payeeConfirmed);
     if (input.policiesJson != null) {
       const raw = jsonObjectString(input.policiesJson, "policiesJson");
       const proposed = object(JSON.parse(raw));
@@ -325,42 +194,35 @@ function preferenceKey(userId: string) {
   return `workspace_preferences_user:${userId}`;
 }
 
-async function getPreferences(context: Context, own: boolean) {
+async function getPreferences(context: Context) {
   queryKeys(context, []);
   const { branchId, userId } = identify(context);
   const userKey = preferenceKey(userId);
   const prefs = await context.db.rows<{ key: string; data: string }>(
     "SELECT key,value::text AS data FROM forge.settings WHERE branch_id=$1 AND key=ANY($2::text[])",
-    [branchId, own ? [workspaceKey, userKey] : [workspaceKey]],
+    [branchId, [workspaceKey, userKey]],
   );
   const branchPreferencesJson = prefs.find((row) => row.key === workspaceKey)?.data ?? "{}";
   const personal = prefs.find((row) => row.key === userKey)?.data;
-  return own
-    ? {
-        branchId,
-        userId,
-        hasPersonalOverride: personal !== undefined,
-        branchPreferencesJson,
-        preferencesJson: personal ?? branchPreferencesJson,
-      }
-    : { branchId, preferencesJson: branchPreferencesJson };
+  return {
+    branchId,
+    userId,
+    hasPersonalOverride: personal !== undefined,
+    branchPreferencesJson,
+    preferencesJson: personal ?? branchPreferencesJson,
+  };
 }
 
-async function putPreferences(context: Context, own: boolean) {
-  const { branchId, userId } = identify(context);
+/** PUT /me/preferences: saves this user's own layout; `preferencesJson: null` returns them to the branch defaults. */
+async function putPreferences(context: Context) {
+  const { userId } = identify(context);
   const { preferencesJson } = await json(context);
+  if (preferencesJson === null) return resetPreferences(context);
   const value = jsonObjectString(preferencesJson, "preferencesJson");
   return context.db.transaction(async () => {
-    await writeSetting(context, own ? preferenceKey(userId) : workspaceKey, value);
-    await audit(
-      context,
-      own ? "preferences.user_updated" : "preferences.updated",
-      own ? "user" : "branch",
-      own ? userId : branchId,
-    );
-    return own
-      ? { branchId, userId, hasPersonalOverride: true, preferencesJson: value }
-      : { branchId, preferencesJson: value };
+    await writeSetting(context, preferenceKey(userId), value);
+    await audit(context, "preferences.user_updated", "user", userId);
+    return getPreferences(context);
   });
 }
 
@@ -372,11 +234,11 @@ async function resetPreferences(context: Context) {
       preferenceKey(userId),
     ]);
     if (result) await audit(context, "preferences.user_reset", "user", userId);
-    return getPreferences(context, true);
+    return getPreferences(context);
   });
 }
 
-const userProjection = `u.id,u.email,u.display_name AS "displayName",u.role,u.status,
+const userProjection = `${temporaryPasswordDeadline} AS "temporaryPasswordExpiresAt",u.id,u.email,u.display_name AS "displayName",u.role,u.status,
   u.must_change_password AS "mustChangePassword",u.mfa_enabled AS "mfaEnabled",u.member_id AS "memberId",u.trainer_id AS "trainerId",u.version`;
 
 type Account = {
@@ -481,6 +343,7 @@ async function createUser(context: Context) {
     forbidden("Managers cannot create Owner or Manager accounts.");
   const memberId = optional(body.memberId, "memberId", 64);
   const trainerId = optional(body.trainerId, "trainerId", 64);
+  await verifyStepUp(context, body, "user.create");
   const temporaryPassword = `Tmp!${token().slice(0, 16)}`;
   const branchIds = await selectedBranches(context, body.branchIds);
   await validateProfileLink(context, role, memberId, trainerId, branchIds);
@@ -518,6 +381,7 @@ async function createUser(context: Context) {
       userId,
       validBranches,
     ]);
+    const temporaryPasswordExpiresAt = await startTemporaryPassword(context, userId);
     await audit(context, "user.created", "user", userId, {
       targetUserId: userId,
       role,
@@ -535,6 +399,7 @@ async function createUser(context: Context) {
         branchIds: validBranches,
       },
       temporaryPassword,
+      temporaryPasswordExpiresAt,
     });
   });
 }
@@ -565,6 +430,7 @@ async function listUsers(context: Context) {
 
 async function changeBranches(context: Context) {
   const body = await json(context);
+  await verifyOwnerStepUp(context, body, "user.branches");
   return context.db.transaction(async () => {
     const branchIds = await selectedBranches(context, body.branchIds, false);
     await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-active-owners'))");
@@ -604,6 +470,8 @@ async function revokeUserSessions(context: Context, userId: string, reason: stri
 async function patchUser(context: Context) {
   const a = identify(context);
   const body = await json(context);
+  // A role decides what the account can do. Renaming and disabling stay quick (disabling is an emergency action).
+  if (body.role != null && a.role === "owner") await verifyOwnerStepUp(context, body, "user.role_change");
   return context.db.transaction(async () => {
     await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-active-owners'))");
     const target = await account(context, true);
@@ -612,51 +480,45 @@ async function patchUser(context: Context) {
     const role = body.role == null ? target.role : choice(body.role, "role", roles);
     if (body.role != null && (a.userId === target.id || a.role !== "owner"))
       forbidden("Only Owners can change another user's role.");
-    if (target.role !== role && target.role === "owner") await lastOwnerGuard(context, target);
+    const statusGiven = body.status != null;
+    const status = statusGiven ? choice(body.status, "status", ["active", "disabled"] as const) : target.status;
+    const disabling = statusGiven && status === "disabled";
+    if ((target.role !== role && target.role === "owner") || disabling) await lastOwnerGuard(context, target);
+    // Setting a status (even the same one) also clears a sign-in lock, as enabling an account always has.
     await context.db.rows(
       `
-      UPDATE forge.users SET display_name=$2,role=$3,version=version+1,
-        member_id=CASE WHEN $3='member' THEN member_id END,trainer_id=CASE WHEN $3='trainer' THEN trainer_id END,
-        security_stamp=CASE WHEN role<>$3 THEN $4 ELSE security_stamp END WHERE id=$1
+      UPDATE forge.users SET display_name=$2,role=$3::text,status=$5::text,version=version+1,
+        member_id=CASE WHEN $3::text='member' THEN member_id END,trainer_id=CASE WHEN $3::text='trainer' THEN trainer_id END,
+        security_stamp=CASE WHEN role<>$3::text OR $6::bool THEN $4::text ELSE security_stamp END,
+        failed_login_count=CASE WHEN $6::bool THEN 0 ELSE failed_login_count END,
+        locked_until=CASE WHEN $6::bool THEN NULL ELSE locked_until END WHERE id=$1
     `,
-      [target.id, displayName, role, id("sec")],
+      [target.id, displayName, role, id("sec"), status, statusGiven],
     );
-    if (target.role !== role) await revokeUserSessions(context, target.id, "role_changed");
-    await audit(context, "user.updated", "user", target.id, { targetUserId: target.id, role });
+    if (target.role !== role || disabling)
+      await revokeUserSessions(context, target.id, disabling ? "account_disabled" : "role_changed");
+    if (!statusGiven || body.displayName != null || body.role != null)
+      await audit(context, "user.updated", "user", target.id, { targetUserId: target.id, role });
+    // WF-38/45: a trainer whose login is switched off can no longer be assigned members or classes, and the reverse.
+    if (statusGiven && role === "trainer" && target.trainerId)
+      await context.db.rows("UPDATE forge.trainers SET status=$2,version=version+1 WHERE id=$1 AND status<>$2", [
+        target.trainerId,
+        disabling ? "inactive" : "active",
+      ]);
+    if (statusGiven)
+      await audit(context, disabling ? "user.disabled" : "user.enabled", "user", target.id, {
+        targetUserId: target.id,
+      });
     etag(context, target.version + 1);
-    return { id: target.id, displayName, role, status: target.status, version: target.version + 1 };
-  });
-}
-
-/** PUT /users/{id}/status { status: "active" | "disabled" } (replaces POST /enable and /disable). */
-async function setStatus(context: Context) {
-  const input = await json(context);
-  const status = choice(input.status, "status", ["active", "disabled"] as const);
-  return changeStatus(context, status === "active");
-}
-
-async function changeStatus(context: Context, enabled: boolean) {
-  return context.db.transaction(async () => {
-    await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-active-owners'))");
-    const target = await account(context, true);
-    if (!enabled) await lastOwnerGuard(context, target);
-    const status = enabled ? "active" : "disabled";
-    await context.db.rows(
-      `
-      UPDATE forge.users SET status=$2,security_stamp=$3,version=version+1,
-        failed_login_count=0,locked_until=NULL WHERE id=$1
-    `,
-      [target.id, status, id("sec")],
-    );
-    if (!enabled) await revokeUserSessions(context, target.id, "account_disabled");
-    await audit(context, enabled ? "user.enabled" : "user.disabled", "user", target.id, { targetUserId: target.id });
-    return { id: target.id, status };
+    return { id: target.id, displayName, role, status, version: target.version + 1 };
   });
 }
 
 async function resetPassword(context: Context) {
   const actor = identify(context);
   await throttle(context, "admin-password-reset", actor.userId, 10, "global");
+  // The answer holds a working password for someone else's account.
+  await verifyStepUp(context, await json(context), "user.password_reset");
   const operation = id("pw");
   const target = await context.db.transaction(async () => {
     const locked = await account(context, true);
@@ -694,8 +556,9 @@ async function resetPassword(context: Context) {
     `,
       [target.id, operation],
     );
+    const temporaryPasswordExpiresAt = await startTemporaryPassword(context, target.id);
     await audit(context, "user.password_reset", "user", target.id, { targetUserId: target.id });
-    return { id: target.id, temporaryPassword, mustChangePassword: true };
+    return { id: target.id, temporaryPassword, temporaryPasswordExpiresAt, mustChangePassword: true };
   });
 }
 
@@ -744,15 +607,17 @@ async function listAudit(context: Context) {
   const cursor = decodeKeysetCursor<{ occurredAt: string; id: string }>(context, filter);
   const rows = await context.db.rows<{ occurredAt: string; id: string }>(
     `
-    SELECT id,occurred_at AS "occurredAt",actor_user_id AS "actorUserId",actor_role AS "actorRole",
-      action,entity_type AS "entityType",entity_id AS "entityId",metadata::text AS "metadataJson",request_id AS "requestId"
-    FROM forge.audit_events WHERE branch_id=$1 AND ($2::text IS NULL OR actor_user_id=$2)
+    SELECT e.id,occurred_at AS "occurredAt",actor_user_id AS "actorUserId",u.display_name AS "actorName",
+      actor_role AS "actorRole",action,entity_type AS "entityType",entity_id AS "entityId",
+      metadata::text AS "metadataJson",request_id AS "requestId"
+    FROM forge.audit_events e LEFT JOIN forge.users u ON u.id=e.actor_user_id
+    WHERE branch_id=$1 AND ($2::text IS NULL OR actor_user_id=$2)
       AND ($3::text IS NULL OR entity_type=$3)
       AND ($4::date IS NULL OR (occurred_at AT TIME ZONE $6)::date >= $4)
       AND ($5::date IS NULL OR (occurred_at AT TIME ZONE $6)::date <= $5)
       AND ($7::text IS NULL OR (action||' '||entity_type||' '||entity_id) ILIKE $7)
-      AND ($8::timestamptz IS NULL OR (occurred_at, id) < ($8::timestamptz, $9::text))
-    ORDER BY occurred_at DESC,id DESC LIMIT $10
+      AND ($8::timestamptz IS NULL OR (occurred_at, e.id) < ($8::timestamptz, $9::text))
+    ORDER BY occurred_at DESC,e.id DESC LIMIT $10
   `,
     [
       a.branchId,
@@ -771,21 +636,16 @@ async function listAudit(context: Context) {
 }
 
 export const adminRoutes: Route[] = [
+  ...branchAdminRoutes,
   { method: "GET", path: "/overview", access: desk, handler: overview },
-  { method: "GET", path: "/branches", access: "session", handler: listBranches },
-  { method: "POST", path: "/branches", access: owners, handler: createBranch },
   { method: "GET", path: "/settings", access: management, handler: settings },
   { method: "PATCH", path: "/settings", access: owners, handler: updateSettings },
-  { method: "GET", path: "/preferences", access: "session", handler: (context) => getPreferences(context, false) },
-  { method: "PUT", path: "/preferences", access: owners, handler: (context) => putPreferences(context, false) },
-  { method: "GET", path: "/me/preferences", access: "session", handler: (context) => getPreferences(context, true) },
-  { method: "PUT", path: "/me/preferences", access: "session", handler: (context) => putPreferences(context, true) },
-  { method: "DELETE", path: "/me/preferences", access: "session", handler: resetPreferences },
+  { method: "GET", path: "/me/preferences", access: "session", handler: getPreferences },
+  { method: "PUT", path: "/me/preferences", access: "session", handler: putPreferences },
   { method: "GET", path: "/users", access: management, handler: listUsers },
   { method: "POST", path: "/users", access: management, handler: createUser },
   { method: "PUT", path: "/users/{id}/branches", access: owners, handler: changeBranches },
   { method: "PATCH", path: "/users/{id}", access: management, handler: patchUser },
-  { method: "PUT", path: "/users/{id}/status", access: management, handler: setStatus },
   { method: "POST", path: "/users/{id}/reset-password", access: management, handler: resetPassword },
   { method: "GET", path: "/users/{id}/sessions", access: owners, handler: listSessions },
   { method: "POST", path: "/users/{id}/sessions/{sessionId}/revoke", access: owners, handler: revokeSession },

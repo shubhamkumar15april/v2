@@ -18,8 +18,8 @@ public sealed class AddPlanVersion(
         return unitOfWork.InTransactionAsync(
             async ct =>
             {
-                var p = await store.GetAsync(id, session.BranchId, forUpdate: true, ct).ConfigureAwait(false)
-                    ?? throw Problem.Missing(GetPlan.NotFound);
+                var p = await store.LockAsync(id, session.BranchId, ct).ConfigureAwait(false)
+                    ?? throw Problem.Missing("Plan not found.");
                 var latest = await store.LatestVersionNoAsync(p.Id, ct).ConfigureAwait(false);
                 var version = await PlanVersionInput.ReadAsync(input, p.Id, latest + 1, initial: false, branches, clock, ct).ConfigureAwait(false);
                 await store.InsertVersionAsync(version, clock.GetCurrentInstant(), ct).ConfigureAwait(false);

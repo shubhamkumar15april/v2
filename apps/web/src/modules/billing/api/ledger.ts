@@ -12,6 +12,7 @@ export type PaymentRow = components["schemas"]["PaymentListItemDto"];
 export type PaymentPage = components["schemas"]["PaymentPageDto"];
 export type PaymentDetail = components["schemas"]["PaymentDetailDto"];
 export type PaymentRecorded = components["schemas"]["PaymentRecordedDto"];
+export type ProviderRefundRequest = components["schemas"]["PaymentRefundRequestDto"];
 
 export interface InvoiceQuery {
   limit: number;
@@ -75,8 +76,12 @@ export async function listPayments(apiFetch: ApiFetch, query: PaymentQuery): Pro
   return data;
 }
 
-export async function getPayment(apiFetch: ApiFetch, id: string): Promise<PaymentDetail> {
-  const { data } = await apiFetch<PaymentDetail>(`/api/v1/payments/${encodeURIComponent(id)}`);
+export async function getPayment(
+  apiFetch: ApiFetch,
+  id: string,
+  options: { fresh?: boolean } = {},
+): Promise<PaymentDetail> {
+  const { data } = await apiFetch<PaymentDetail>(`/api/v1/payments/${encodeURIComponent(id)}`, options);
   return data;
 }
 
@@ -87,9 +92,20 @@ export async function recordPayment(apiFetch: ApiFetch, input: NewPayment): Prom
   return data;
 }
 
+/** Records a refund that was already given back by hand. */
 export async function refundPayment(apiFetch: ApiFetch, id: string, input: NewRefund): Promise<void> {
+  await sendRefund(apiFetch, id, input);
+}
+
+/** Asks Razorpay to send the money back. The answer says how far it is; Forge records it once it has gone back. */
+export async function refundThroughRazorpay(apiFetch: ApiFetch, id: string, input: NewRefund) {
+  const { data } = await sendRefund(apiFetch, id, { ...input, throughProvider: true });
+  return data as ProviderRefundRequest;
+}
+
+function sendRefund(apiFetch: ApiFetch, id: string, input: NewRefund & { throughProvider?: boolean }) {
   const path = `/api/v1/payments/${encodeURIComponent(id)}/refunds`;
-  await withWriteAttempt(`POST ${path}`, input, (idempotencyKey) =>
+  return withWriteAttempt(`POST ${path}`, input, (idempotencyKey) =>
     apiFetch(path, { method: "POST", idempotencyKey, body: input }),
   );
 }

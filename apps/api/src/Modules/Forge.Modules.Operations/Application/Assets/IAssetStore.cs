@@ -4,7 +4,7 @@ namespace Forge.Modules.Operations.Application.Assets;
 
 public interface IAssetStore
 {
-    Task<IReadOnlyList<AssetListItem>> ListAsync(string branchId, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<AssetListItem>> ListAsync(string branchId, AssetCursor? after, int take, CancellationToken cancellationToken);
 
     Task<AssetRecord?> LockAsync(string id, string branchId, CancellationToken cancellationToken);
 

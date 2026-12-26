@@ -33,6 +33,37 @@ public sealed class ForgeOptions
 
     /// <summary>Capacity thresholds: warn, then pause writes (read-only) before the database or server is overrun.</summary>
     public CapacityOptions Capacity { get; set; } = new();
+
+    public RateLimitOptions RateLimits { get; set; } = new();
+}
+
+/// <summary>
+/// <c>Forge:RateLimits</c>: requests a minute for each class of operation (<c>FORGE_RATE_LIMITS</c> in the BFF, same
+/// defaults). Authentication and webhooks count per client address, the others per session.
+/// </summary>
+public sealed class RateLimitOptions
+{
+    public int Authentication { get; set; } = 30;
+
+    public int Read { get; set; } = 180;
+
+    public int Search { get; set; } = 120;
+
+    public int Write { get; set; } = 60;
+
+    public int Payment { get; set; } = 30;
+
+    public int Export { get; set; } = 20;
+
+    public int Webhook { get; set; } = 300;
+
+    /// <summary>Units a branch may use a minute in this process, so one branch cannot take the server from the others.</summary>
+    public int Tenant { get; set; } = 6000;
+
+    /// <summary>The most any API key may send, checked before the database (the key's own limit is lower).</summary>
+    public int ApiKey { get; set; } = 600;
+
+    internal IEnumerable<int> All => [Authentication, Read, Search, Write, Payment, Export, Webhook, Tenant, ApiKey];
 }
 
 public sealed class SessionOptions

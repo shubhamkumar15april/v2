@@ -91,7 +91,7 @@ internal sealed class MembershipStore(ISqlExecutor sql) : IMembershipStore
 
     public Task<IReadOnlyList<FreezeRecord>> FreezesAsync(string branchId, string membershipId, CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            "SELECT id,status,start_date::text,remaining_days FROM forge.freezes WHERE membership_id=$1 AND branch_id=$2",
+            "SELECT id,status,start_date::text,remaining_days,planned_resume_date::text FROM forge.freezes WHERE membership_id=$1 AND branch_id=$2",
             [membershipId, branchId],
             ReadFreeze,
             cancellationToken);
@@ -112,11 +112,30 @@ internal sealed class MembershipStore(ISqlExecutor sql) : IMembershipStore
     public Task SetStatusAsync(string membershipId, string status, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("UPDATE forge.memberships SET status=$2 WHERE id=$1", [membershipId, status], cancellationToken);
 
-    public Task<FreezeRecord?> ActiveFreezeAsync(string branchId, string membershipId, CancellationToken cancellationToken) =>
+    public Task<(string Status, string EndDate, bool AutoRenew)> StandingAsync(string membershipId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
-            "SELECT id,status,start_date::text,remaining_days FROM forge.freezes WHERE branch_id=$1 AND membership_id=$2 AND status='active' FOR UPDATE",
+            "SELECT status,end_date::text,auto_renew FROM forge.memberships WHERE id=$1",
+            [membershipId],
+            row => (row.GetString(0), row.GetString(1), row.GetBoolean(2)),
+            cancellationToken);
+
+    public Task<FreezeRecord?> OpenFreezeAsync(string branchId, string membershipId, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            """
+            SELECT id,status,start_date::text,remaining_days,planned_resume_date::text FROM forge.freezes
+            WHERE branch_id=$1 AND membership_id=$2 AND status IN ('active','scheduled') ORDER BY status LIMIT 1 FOR UPDATE
+            """,
             [branchId, membershipId],
             row => (FreezeRecord?)ReadFreeze(row),
+            cancellationToken);
+
+    public Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("UPDATE forge.freezes SET status='cancelled' WHERE id=$1", [freezeId], cancellationToken);
+
+    public Task ReactivateMemberAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            "UPDATE forge.members SET status='active',version=version+1 WHERE id=$1 AND branch_id=$2 AND status='inactive'",
+            [memberId, branchId],
             cancellationToken);
 
     public async Task ResumeAsync(string membershipId, string freezeId, LocalDate resumedOn, LocalDate newEndDate, CancellationToken cancellationToken)
@@ -131,20 +150,24 @@ internal sealed class MembershipStore(ISqlExecutor sql) : IMembershipStore
             cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<FreezeRecord?> FreezeAsync(string branchId, string membershipId, string freezeId, CancellationToken cancellationToken) =>
-        sql.QuerySingleAsync(
-            "SELECT id,status,start_date::text,remaining_days FROM forge.freezes WHERE id=$1 AND membership_id=$2 AND branch_id=$3 FOR UPDATE",
-            [freezeId, membershipId, branchId],
-            row => (FreezeRecord?)ReadFreeze(row),
+    public Task CancelUncoveredBookingsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            """
+            UPDATE forge.bookings bk SET status='cancelled',cancelled_at=now()
+            FROM forge.classes c JOIN forge.branches br ON br.id=c.branch_id
+            WHERE c.id=bk.class_id AND c.branch_id=$1 AND bk.branch_id=$1 AND bk.member_id=$2
+              AND bk.status IN ('booked','waitlisted') AND c.starts_at>=now()
+              AND NOT EXISTS (SELECT 1 FROM forge.memberships o WHERE o.branch_id=$1 AND o.member_id=$2
+                AND o.status IN ('active','scheduled','frozen')
+                AND (c.starts_at AT TIME ZONE br.time_zone)::date BETWEEN o.start_date AND o.end_date)
+            """,
+            [branchId, memberId],
             cancellationToken);
-
-    public Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("UPDATE forge.freezes SET status='cancelled' WHERE id=$1", [freezeId], cancellationToken);
 
     public Task ScheduleCancelAsync(string membershipId, LocalDate effective, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("UPDATE forge.memberships SET cancel_effective_date=$2::date WHERE id=$1", [membershipId, Text(effective)], cancellationToken);
 
-    private static FreezeRecord ReadFreeze(DbDataReader row) => new(row.GetString(0), row.GetString(1), Date(row, 2), row.GetInt32(3));
+    private static FreezeRecord ReadFreeze(DbDataReader row) => new(row.GetString(0), row.GetString(1), Date(row, 2), row.GetInt32(3), Date(row, 4));
 
     private static LocalDate Date(DbDataReader row, int ordinal) => LocalDatePattern.Iso.Parse(row.GetString(ordinal)).Value;
 

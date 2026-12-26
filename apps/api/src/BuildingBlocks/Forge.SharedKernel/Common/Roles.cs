@@ -23,6 +23,9 @@ public static class Roles
     /// <summary><c>desk</c> group (owner, manager, reception).</summary>
     public static readonly IReadOnlyList<string> Desk = [Owner, Manager, Reception];
 
+    /// <summary><c>payers</c> group: the desk for anybody, a member for their own invoices only.</summary>
+    public static readonly IReadOnlyList<string> Payers = [Owner, Manager, Reception, Member];
+
     /// <summary><c>staff</c> group (owner, manager, reception, trainer).</summary>
     public static readonly IReadOnlyList<string> Staff = [Owner, Manager, Reception, Trainer];
 

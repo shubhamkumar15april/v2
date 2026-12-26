@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Serialization;
 using Forge.Api.Auth;
 using Forge.Api.Legacy;
 using Forge.Api.Modules;
@@ -86,6 +87,7 @@ public static class ForgeApiHostingExtensions
                 return Task.CompletedTask;
             });
             options.AddDocumentTransformer(OpenApiSecurityTransformer.TransformAsync);
+            options.AddDocumentTransformer(OpenApiPageIncludeTransformer.TransformAsync);
 
             // The web JSON defaults accept numbers written as strings when reading, so the generator documents numbers
             // as "integer or numeric string". Responses always carry real numbers: document them as such.
@@ -96,6 +98,21 @@ public static class ForgeApiHostingExtensions
                 {
                     schema.Type = type & ~JsonSchemaType.String;
                     schema.Pattern = null;
+                }
+
+                return Task.CompletedTask;
+            });
+
+            // A field that is left out when it has no value (a balance for a trainer) is optional, not required.
+            options.AddSchemaTransformer((schema, context, _) =>
+            {
+                foreach (var property in context.JsonTypeInfo.Properties)
+                {
+                    if (property.AttributeProvider?.GetCustomAttributes(typeof(JsonIgnoreAttribute), inherit: true) is
+                        [JsonIgnoreAttribute { Condition: JsonIgnoreCondition.WhenWritingNull }])
+                    {
+                        schema.Required?.Remove(property.Name);
+                    }
                 }
 
                 return Task.CompletedTask;

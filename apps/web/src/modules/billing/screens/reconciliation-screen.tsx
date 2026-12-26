@@ -1,58 +1,37 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { zonedTimestamp } from "@/shared/lib/zoned-time";
 import {
   listReconciliationIncidents,
   resolveReconciliationIncident,
   runReconciliationCheck,
-  type ReconciliationIncident,
 } from "../api/reconciliation";
+import { formatStatus, formatDateTime } from "@/shared/lib/format";
 
 export default function ReconciliationScreen() {
   const demo = isDemoMode();
-  const { authenticated, apiFetch } = useSession();
+  const { apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
-  const [items, setItems] = useState<ReconciliationIncident[]>([]);
+  const incidents = useApiPages(
+    "reconciliation-incidents",
+    listReconciliationIncidents,
+    "Reconciliation admin requires Owner role.",
+  );
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [runningCheck, setRunningCheck] = useState(false);
   const [resolvingSubmit, setResolvingSubmit] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    if (demo || !authenticated) return;
-    try {
-      setItems(await listReconciliationIncidents(apiFetch));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Reconciliation admin requires Owner role.");
-    }
-  }, [apiFetch, authenticated, demo]);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void listReconciliationIncidents(apiFetch)
-      .then((incidents) => {
-        if (active) setItems(incidents);
-      })
-      .catch((err) => {
-        if (active)
-          setError(err instanceof ApiProblemError ? err.message : "Reconciliation admin requires Owner role.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo]);
 
   const handleRunCheck = async () => {
     if (runningCheck) return;
@@ -62,7 +41,7 @@ export default function ReconciliationScreen() {
     try {
       const detectedCount = await runReconciliationCheck(apiFetch);
       setFeedback(`Reconciliation scan complete (${detectedCount} new incident(s) detected).`);
-      await load();
+      await incidents.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to run reconciliation check.");
     } finally {
@@ -81,7 +60,7 @@ export default function ReconciliationScreen() {
       setResolvingId(null);
       setResolutionNote("");
       setFeedback("Incident resolved.");
-      await load();
+      await incidents.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to resolve incident.");
     } finally {
@@ -132,107 +111,115 @@ export default function ReconciliationScreen() {
         </p>
       ) : null}
 
-      {items.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No reconciliation incidents recorded.</p>
-        </Card>
-      ) : (
-        <div className="space-y-3">
-          {items.map((inc) => (
-            <Card key={inc.id} className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <p className="font-mono text-sm font-semibold">{inc.category}</p>
-                    <StatusBadge tone={inc.status === "resolved" ? "active" : "danger"} label={inc.status} />
-                  </div>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {inc.entityType}:{inc.entityId} · Detected {zonedTimestamp(inc.detectedAt, timeZone)}
-                  </p>
-                </div>
-                {inc.status === "open" ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      setResolutionNote("");
-                      setResolvingId(inc.id);
-                    }}
-                  >
-                    Resolve
-                  </Button>
-                ) : null}
-              </div>
-
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label="Incident details"
-                className="overflow-x-auto rounded bg-[var(--color-bg-subtle)] p-2.5 text-xs"
-              >
-                {(() => {
-                  try {
-                    const parsed = JSON.parse(inc.detailsJson) as Record<string, unknown>;
-                    const entries = Object.entries(parsed).filter(([, v]) => v !== null && v !== undefined);
-                    if (entries.length === 0)
-                      return <span className="text-[var(--color-text-secondary)]">No additional details.</span>;
-                    return (
-                      <dl className="flex flex-wrap gap-x-4 gap-y-1">
-                        {entries.map(([k, v]) => (
-                          <div key={k} className="flex gap-1.5">
-                            <dt className="font-medium text-[var(--color-text-secondary)]">{k}:</dt>
-                            <dd className="font-mono text-[var(--color-text-primary)]">
-                              {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    );
-                  } catch {
-                    return <span className="font-mono">{inc.detailsJson}</span>;
-                  }
-                })()}
-              </div>
-              {inc.resolutionNote ? (
-                <p className="text-xs text-[var(--color-success-text)]">Resolution: {inc.resolutionNote}</p>
-              ) : null}
-
-              {resolvingId === inc.id ? (
-                <form
-                  onSubmit={(e) => void handleResolve(e, inc.id)}
-                  className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3"
-                >
-                  <label htmlFor={`res-${inc.id}`} className="sr-only">
-                    Resolution note
-                  </label>
-                  <input
-                    id={`res-${inc.id}`}
-                    required
-                    value={resolutionNote}
-                    onChange={(e) => setResolutionNote(e.target.value)}
-                    placeholder="Document corrective action or adjustment reference"
-                    className="min-h-11 min-w-0 flex-1 rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
-                  />
-                  <Button type="submit" disabled={resolvingSubmit}>
-                    {resolvingSubmit ? "Resolving…" : "Confirm resolve"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={resolvingSubmit}
-                    onClick={() => {
-                      setResolvingId(null);
-                      setResolutionNote("");
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                </form>
-              ) : null}
+      <ReadSection read={incidents} label="reconciliation incidents">
+        {({ items }) =>
+          items.length === 0 ? (
+            <Card>
+              <p className="text-sm text-[var(--color-text-secondary)]">No reconciliation incidents recorded.</p>
             </Card>
-          ))}
-        </div>
-      )}
+          ) : (
+            <div className="space-y-3">
+              {items.map((inc) => (
+                <Card key={inc.id} className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="font-mono text-sm font-semibold">{formatStatus(inc.category)}</p>
+                        <StatusBadge
+                          tone={inc.status === "resolved" ? "active" : "danger"}
+                          label={formatStatus(inc.status)}
+                        />
+                      </div>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {inc.entityType}:{inc.entityId} · Detected {formatDateTime(inc.detectedAt, timeZone)}
+                      </p>
+                    </div>
+                    {inc.status === "open" ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                          setResolutionNote("");
+                          setResolvingId(inc.id);
+                        }}
+                      >
+                        Resolve
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Incident details"
+                    className="overflow-x-auto rounded bg-[var(--color-bg-subtle)] p-2.5 text-xs"
+                  >
+                    {(() => {
+                      try {
+                        const parsed = JSON.parse(inc.detailsJson) as Record<string, unknown>;
+                        const entries = Object.entries(parsed).filter(([, v]) => v !== null && v !== undefined);
+                        if (entries.length === 0)
+                          return <span className="text-[var(--color-text-secondary)]">No additional details.</span>;
+                        return (
+                          <dl className="flex flex-wrap gap-x-4 gap-y-1">
+                            {entries.map(([k, v]) => (
+                              <div key={k} className="flex gap-1.5">
+                                <dt className="font-medium text-[var(--color-text-secondary)]">{k}:</dt>
+                                <dd className="font-mono text-[var(--color-text-primary)]">
+                                  {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                        );
+                      } catch {
+                        return <span className="font-mono">{inc.detailsJson}</span>;
+                      }
+                    })()}
+                  </div>
+                  {inc.resolutionNote ? (
+                    <p className="text-xs text-[var(--color-success-text)]">Resolution: {inc.resolutionNote}</p>
+                  ) : null}
+
+                  {resolvingId === inc.id ? (
+                    <form
+                      onSubmit={(e) => void handleResolve(e, inc.id)}
+                      className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3"
+                    >
+                      <label htmlFor={`res-${inc.id}`} className="sr-only">
+                        Resolution note
+                      </label>
+                      <input
+                        id={`res-${inc.id}`}
+                        required
+                        value={resolutionNote}
+                        onChange={(e) => setResolutionNote(e.target.value)}
+                        placeholder="Document corrective action or adjustment reference"
+                        className="field min-w-0 flex-1"
+                      />
+                      <Button type="submit" disabled={resolvingSubmit}>
+                        {resolvingSubmit ? "Resolving…" : "Confirm resolve"}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={resolvingSubmit}
+                        onClick={() => {
+                          setResolvingId(null);
+                          setResolutionNote("");
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </form>
+                  ) : null}
+                </Card>
+              ))}
+            </div>
+          )
+        }
+      </ReadSection>
+      <LoadMore read={incidents} label="Load older incidents" />
     </div>
   );
 }

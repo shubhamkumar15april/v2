@@ -4,7 +4,7 @@
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), display-capture=(), browsing-topics=()
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), accelerometer=(), gyroscope=(), magnetometer=(), display-capture=(), browsing-topics=(), clipboard-read=(), idle-detection=(), local-fonts=(), midi=(), screen-wake-lock=(), window-management=(), xr-spatial-tracking=(), clipboard-write=(self), autoplay=(self "https://iframe.mediadelivery.net"), encrypted-media=(self "https://iframe.mediadelivery.net"), fullscreen=(self "https://iframe.mediadelivery.net"), picture-in-picture=(self "https://iframe.mediadelivery.net")
   Strict-Transport-Security: max-age=63072000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Resource-Policy: same-origin

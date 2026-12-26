@@ -7,7 +7,7 @@ namespace Forge.IntegrationTests.Api.Modules.Catalog;
 
 /// <summary>
 /// Trainers and plans served by Forge.Modules.Catalog, restating catalog.ts: access groups, validation messages and
-/// order, ETag/If-Match, plan price versions, availability windows, audit rows and branch isolation.
+/// order, ETag/If-Match, plan price versions, audit rows and branch isolation.
 /// </summary>
 [Collection(ApiCollection.Name)]
 public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
@@ -58,9 +58,9 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         database.ScalarAsync<long>("SELECT count(*) FROM forge.audit_events WHERE action=@a AND entity_id=@e", null, ("a", action), ("e", entityId));
 
     [Fact]
-    public async Task Trainer_create_get_and_update_follow_catalog_ts()
+    public async Task Trainer_create_and_get_follow_catalog_ts()
     {
-        var (token, _, _) = await database.CreateSessionAsync("manager");
+        var (token, _, branchId) = await database.CreateSessionAsync("manager");
 
         var missingName = await SendAsync(HttpMethod.Post, "/api/v1/trainers", token, """{"specialty":"Yoga"}""");
         missingName.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
@@ -78,7 +78,7 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         created.Body.EnumerateObject().Select(p => p.Name).Should().Equal("id", "name", "specialty", "phone", "email", "status", "version");
         created.Body.GetProperty("name").GetString().Should().Be("Asha Rao");
         created.Body.GetProperty("phone").ValueKind.Should().Be(JsonValueKind.Null);
-        created.Body.GetProperty("status").GetString().Should().Be("active", "status is only read on update");
+        created.Body.GetProperty("status").GetString().Should().Be("active", "a new trainer always starts active");
         (await AuditCountAsync("trainer.created", id)).Should().Be(1);
 
         var detail = await SendAsync(HttpMethod.Get, $"/api/v1/trainers/{id}", token);
@@ -86,65 +86,45 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         detail.Response.Headers.ETag!.Tag.Should().Be("\"1\"");
         detail.Body.GetProperty("availability").GetArrayLength().Should().Be(0);
 
-        var noIfMatch = await SendAsync(HttpMethod.Patch, $"/api/v1/trainers/{id}", token, """{"status":"inactive"}""");
-        noIfMatch.Status.Should().Be((HttpStatusCode)428);
-
-        var badStatus = await SendAsync(HttpMethod.Patch, $"/api/v1/trainers/{id}", token, """{"status":"retired"}""", "\"1\"");
-        badStatus.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
-
-        var updated = await SendAsync(HttpMethod.Patch, $"/api/v1/trainers/{id}", token, """{"status":"inactive","specialty":null}""", "\"1\"");
-        updated.Status.Should().Be(HttpStatusCode.OK);
-        updated.Body.GetProperty("version").GetInt32().Should().Be(2);
-        updated.Body.GetProperty("status").GetString().Should().Be("inactive");
-        updated.Body.GetProperty("specialty").GetString().Should().Be("Yoga");
-        updated.Body.GetProperty("email").GetString().Should().Be("asha@example.com");
-        updated.Response.Headers.ETag!.Tag.Should().Be("\"2\"");
-        (await AuditCountAsync("trainer.updated", id)).Should().Be(1);
-
-        var stale = await SendAsync(HttpMethod.Patch, $"/api/v1/trainers/{id}", token, """{"name":"X"}""", "\"1\"");
-        stale.Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        // Windows recorded earlier are still read, oldest first.
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.trainer_availability (id,branch_id,trainer_id,starts_at,ends_at,created_at) VALUES
+              (@a,@b,@t,'2026-03-02T09:00:00Z','2026-03-02T10:30:00Z',now()),(@c,@b,@t,'2026-03-01T09:00:00Z','2026-03-01T10:00:00Z',now())
+            """,
+            ("a", "av_" + Guid.NewGuid().ToString("N")), ("c", "av_" + Guid.NewGuid().ToString("N")), ("b", branchId), ("t", id));
+        (await SendAsync(HttpMethod.Get, $"/api/v1/trainers/{id}", token)).Body.GetProperty("availability").EnumerateArray()
+            .Select(w => w.GetProperty("startsAt").GetString())
+            .Should().Equal("2026-03-01T09:00:00.000Z", "2026-03-02T09:00:00.000Z");
     }
 
     [Fact]
-    public async Task Availability_windows_are_validated_normalised_and_removable()
+    public async Task Trainer_update_keeps_what_is_left_out_and_needs_the_current_version()
     {
-        var (token, _, _) = await database.CreateSessionAsync();
-        var trainer = await SendAsync(HttpMethod.Post, "/api/v1/trainers", token, """{"name":"Vikram"}""");
-        var id = trainer.Body.GetProperty("id").GetString()!;
+        var (token, _, branchId) = await database.CreateSessionAsync("manager");
+        var created = await SendAsync(HttpMethod.Post, "/api/v1/trainers", token, """{"name":"Asha Rao","specialty":"Yoga","phone":"98","email":"asha@example.com"}""");
+        var path = $"/api/v1/trainers/{created.Body.GetProperty("id").GetString()}";
 
-        var badInstant = await SendAsync(HttpMethod.Post, $"/api/v1/trainers/{id}/availability", token, """{"startsAt":"2026-03-01 09:00","endsAt":"2026-03-01T10:00:00Z"}""");
-        Detail(badInstant.Body).Should().Be("Invalid startsAt.");
+        (await SendAsync(HttpMethod.Patch, path, token, """{"name":" "}""", "\"1\"")).Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        var saved = await SendAsync(HttpMethod.Patch, path, token, """{"name":" Asha R ","phone":"","email":null,"status":"inactive"}""", "\"1\"");
+        saved.Status.Should().Be(HttpStatusCode.OK, saved.Body.ToString());
+        saved.Response.Headers.ETag!.Tag.Should().Be("\"2\"");
+        saved.Body.GetProperty("name").GetString().Should().Be("Asha R");
+        saved.Body.GetProperty("specialty").GetString().Should().Be("Yoga");
+        saved.Body.GetProperty("phone").ValueKind.Should().Be(JsonValueKind.Null, "an empty phone clears it");
+        saved.Body.GetProperty("email").GetString().Should().Be("asha@example.com", "null leaves it as it was");
+        saved.Body.GetProperty("status").GetString().Should().Be("active", "the status is not editable here");
+        (await AuditCountAsync("trainer.updated", saved.Body.GetProperty("id").GetString()!)).Should().Be(1);
 
-        var backwards = await SendAsync(HttpMethod.Post, $"/api/v1/trainers/{id}/availability", token, """{"startsAt":"2026-03-01T10:00:00Z","endsAt":"2026-03-01T10:00:00Z"}""");
-        Detail(backwards.Body).Should().Be("Availability must end after it starts.");
-
-        var unknown = await SendAsync(HttpMethod.Post, "/api/v1/trainers/tr_missing/availability", token, """{"startsAt":"2026-03-01T09:00:00Z","endsAt":"2026-03-01T10:00:00Z"}""");
-        unknown.Status.Should().Be(HttpStatusCode.NotFound);
-        Detail(unknown.Body).Should().Be("Trainer not found.");
-
-        var later = await SendAsync(HttpMethod.Post, $"/api/v1/trainers/{id}/availability", token, """{"startsAt":"2026-03-02T14:30:00+05:30","endsAt":"2026-03-02T16:00:00+05:30"}""");
-        later.Status.Should().Be(HttpStatusCode.Created);
-        later.Response.Headers.Location!.ToString().Should().Be($"/api/v1/trainers/{id}/availability");
-        later.Body.GetProperty("startsAt").GetString().Should().Be("2026-03-02T09:00:00.000Z");
-        later.Body.GetProperty("endsAt").GetString().Should().Be("2026-03-02T10:30:00.000Z");
-        var earlier = await SendAsync(HttpMethod.Post, $"/api/v1/trainers/{id}/availability", token, """{"startsAt":"2026-03-01T09:00:00Z","endsAt":"2026-03-01T10:00:00Z"}""");
-
-        var list = await SendAsync(HttpMethod.Get, $"/api/v1/trainers/{id}/availability", token);
-        list.Body.GetProperty("items").EnumerateArray().Select(w => w.GetProperty("startsAt").GetString())
-            .Should().Equal("2026-03-01T09:00:00.000Z", "2026-03-02T09:00:00.000Z");
-
-        var windowId = earlier.Body.GetProperty("id").GetString()!;
-        var removed = await SendAsync(HttpMethod.Delete, $"/api/v1/trainers/{id}/availability/{windowId}", token);
-        removed.Status.Should().Be(HttpStatusCode.NoContent);
-        var again = await SendAsync(HttpMethod.Delete, $"/api/v1/trainers/{id}/availability/{windowId}", token);
-        again.Status.Should().Be(HttpStatusCode.NotFound);
-        Detail(again.Body).Should().Be("Availability window not found.");
+        (await SendAsync(HttpMethod.Patch, path, token, """{"name":"Late"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        var reception = await database.SeedSessionAsync(new SessionSeed { Role = "reception", ActiveBranch = branchId, ExtraBranches = [branchId] });
+        (await SendAsync(HttpMethod.Patch, path, reception.RawToken, """{"name":"X"}""", "\"2\"")).Status.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
     public async Task Plan_create_defaults_currency_and_effective_day_from_the_branch()
     {
-        var (token, _, _) = await database.CreateSessionAsync();
+        var (token, _, branchId) = await database.CreateSessionAsync();
 
         var noName = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"durationDays":30,"priceMinor":150000}""");
         Detail(noName.Body).Should().Be("name is required and must be at most 200 characters.");
@@ -152,12 +132,12 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         Detail(zeroDays.Body).Should().Be("durationDays must be a whole number between 1 and 36600.");
         var fractional = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"name":"Monthly","durationDays":30,"priceMinor":10.5}""");
         Detail(fractional.Body).Should().Be("priceMinor must be a whole number between 0 and 9007199254740991.");
-        (await database.ScalarAsync<long>("SELECT count(*) FROM forge.plans WHERE name='Monthly'")).Should().Be(0, "a failed version rolls the plan back");
+        (await database.ScalarAsync<long>("SELECT count(*) FROM forge.plans WHERE name='Monthly' AND branch_id=@b", null, ("b", branchId))).Should().Be(0, "a failed version rolls the plan back");
 
         var created = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"name":"Monthly","description":"30 days","durationDays":30,"priceMinor":150000,"freezeAllowed":true,"maxFreezeDays":7}""");
         created.Status.Should().Be(HttpStatusCode.Created);
         var id = created.Body.GetProperty("id").GetString()!;
-        created.Response.Headers.Location!.ToString().Should().Be($"/api/v1/plans/{id}");
+        created.Response.Headers.Location!.ToString().Should().Be("/api/v1/plans", "plans are read from the list");
         created.Response.Headers.ETag!.Tag.Should().Be("\"1\"");
         created.Body.EnumerateObject().Select(p => p.Name).Should().Equal("id", "name", "active", "version", "currentVersion");
         var current = created.Body.GetProperty("currentVersion");
@@ -166,9 +146,8 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         current.GetProperty("priceMinor").GetInt64().Should().Be(150000);
         (await AuditCountAsync("plan.created", id)).Should().Be(1);
 
-        var detail = await SendAsync(HttpMethod.Get, $"/api/v1/plans/{id}", token);
-        detail.Response.Headers.ETag!.Tag.Should().Be("\"1\"");
-        var version = detail.Body.GetProperty("versions")[0];
+        var plans = await SendAsync(HttpMethod.Get, "/api/v1/plans", token);
+        var version = plans.Body.GetProperty("items").EnumerateArray().Single(p => p.GetProperty("id").GetString() == id).GetProperty("versions")[0];
         version.GetProperty("effectiveFrom").GetString().Should().Be(GymCalendar.GymDay("Asia/Kolkata", SystemClock.Instance.GetCurrentInstant()));
         version.GetProperty("freezeAllowed").GetBoolean().Should().BeTrue();
         version.GetProperty("maxFreezeDays").GetInt32().Should().Be(7);
@@ -191,7 +170,7 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
 
         var second = await SendAsync(HttpMethod.Post, $"/api/v1/plans/{id}/versions", token, """{"currency":"inr","durationDays":90,"priceMinor":420000,"effectiveFrom":"2026-04-01"}""");
         second.Status.Should().Be(HttpStatusCode.Created);
-        second.Response.Headers.Location!.ToString().Should().Be($"/api/v1/plans/{id}");
+        second.Response.Headers.Location!.ToString().Should().Be("/api/v1/plans");
         second.Body.EnumerateObject().Select(p => p.Name).Should()
             .Equal("id", "planId", "versionNo", "durationDays", "priceMinor", "currency", "freezeAllowed", "maxFreezeDays", "effectiveFrom");
         second.Body.GetProperty("versionNo").GetInt32().Should().Be(2);
@@ -212,10 +191,15 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         item.GetProperty("versions")[1].GetProperty("effectiveFrom").GetString().Should().Be("2026-04-01");
         list.Body.GetProperty("nextCursor").ValueKind.Should().Be(JsonValueKind.Null);
 
-        var archived = await SendAsync(HttpMethod.Post, $"/api/v1/plans/{id}/archive", token);
+        // Archiving is an edit of the plan, under the same If-Match rule.
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/plans/{id}", token, """{"active":false}""", "1")).Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        Detail((await SendAsync(HttpMethod.Patch, $"/api/v1/plans/{id}", token, """{"active":true}""", "2")).Body).Should().Be("active can only be set to false.");
+        var archived = await SendAsync(HttpMethod.Patch, $"/api/v1/plans/{id}", token, """{"active":false}""", "2");
         archived.Status.Should().Be(HttpStatusCode.OK);
-        archived.Body.GetRawText().Should().Be($$"""{"id":"{{id}}","active":false}""");
+        archived.Body.GetProperty("active").GetBoolean().Should().BeFalse();
+        archived.Body.GetProperty("name").GetString().Should().Be("Quarterly Plus", "archiving alone keeps the other fields");
         (await AuditCountAsync("plan.archived", id)).Should().Be(1);
+        (await AuditCountAsync("plan.updated", id)).Should().Be(1);
         (await database.ScalarAsync<int>("SELECT version FROM forge.plans WHERE id=@id", null, ("id", id))).Should().Be(3);
     }
 
@@ -246,8 +230,9 @@ public sealed class CatalogTests(ApiDatabase database) : IAsyncLifetime
         Detail(badLimit.Body).Should().Be("limit must be between 1 and 100.");
 
         var (other, _, _) = await database.CreateSessionAsync();
-        (await SendAsync(HttpMethod.Get, $"/api/v1/plans/{planId}", other)).Status.Should().Be(HttpStatusCode.NotFound);
-        (await SendAsync(HttpMethod.Post, $"/api/v1/plans/{planId}/archive", other)).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendAsync(HttpMethod.Get, "/api/v1/plans", other)).Body.GetProperty("items").EnumerateArray()
+            .Should().NotContain(p => p.GetProperty("id").GetString() == planId);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/plans/{planId}", other, """{"active":false}""", "1")).Status.Should().Be(HttpStatusCode.NotFound);
         var foreignTrainer = await SendAsync(HttpMethod.Get, $"/api/v1/trainers/{trainerId}", other);
         foreignTrainer.Status.Should().Be(HttpStatusCode.NotFound);
         Detail(foreignTrainer.Body).Should().Be("Trainer not found.");

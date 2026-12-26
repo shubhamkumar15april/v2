@@ -23,7 +23,7 @@ export function MemberAccountPanel({
 
   return (
     <div className="space-y-5">
-      <Card className="no-print space-y-3">
+      <Card className="no-print space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <CardTitle>Member account</CardTitle>
           {selectedId ? (

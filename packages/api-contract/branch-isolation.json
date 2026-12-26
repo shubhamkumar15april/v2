@@ -1,0 +1,194 @@
+{
+  "description": "Every operation that takes a record id in its path, with the record to try and a body the operation accepts. Both backends run this list (BranchIsolationTests.cs and branch-isolation.test.ts): another branch's id must look exactly like a missing one. An operation with a path parameter that is in neither list fails both suites. \"as\" is the caller's role (an Owner when left out). In a body, {{name}} is a record of the caller's own branch. Destructive operations come last.",
+  "cases": [
+    { "op": "GET /classes/{id}", "ids": ["class"] },
+    { "op": "GET /invoices/{id}", "ids": ["invoice"] },
+    { "op": "GET /leads/{id}", "ids": ["lead"] },
+    { "op": "GET /media/videos/{id}/playback", "ids": ["video"] },
+    { "op": "GET /members/{id}", "ids": ["member"] },
+    { "op": "GET /members/{id}/assessments", "as": "trainer", "ids": ["member"] },
+    { "op": "GET /members/{id}/delete-check", "ids": ["member"] },
+    { "op": "GET /members/{id}/export", "ids": ["member"] },
+    { "op": "GET /members/{id}/history", "ids": ["member"] },
+    { "op": "GET /members/{id}/workout-plans", "as": "trainer", "ids": ["member"] },
+    { "op": "GET /payments/{id}", "ids": ["payment"] },
+    { "op": "GET /trainers/{id}", "ids": ["trainer"] },
+    { "op": "GET /users/{id}/sessions", "ids": ["user"] },
+    {
+      "op": "POST /admin/reconciliation-incidents/{id}/resolve",
+      "ids": ["incident"],
+      "body": { "resolutionNote": "Checked" }
+    },
+    {
+      "op": "PATCH /assets/{id}",
+      "ids": ["asset"],
+      "ifMatch": true,
+      "body": { "name": "Bike", "location": "Hall", "status": "in_service" }
+    },
+    { "op": "PATCH /maintenance/{id}", "ids": ["maintenance"], "ifMatch": true, "body": { "status": "in_progress" } },
+    { "op": "PATCH /complaints/{id}", "ids": ["complaint"], "ifMatch": true, "body": { "priority": "high" } },
+    {
+      "op": "POST /inventory/{id}/movements",
+      "ids": ["item"],
+      "idempotent": true,
+      "body": { "delta": 1, "reason": "purchase", "note": "Restock" }
+    },
+    { "op": "PUT /inventory/{id}/sale-price", "ids": ["item"], "ifMatch": true, "body": { "salePriceMinor": 100 } },
+    { "op": "PATCH /leads/{id}", "ids": ["lead"], "ifMatch": true, "body": { "firstName": "Riya" } },
+    { "op": "POST /leads/{id}/activities", "ids": ["lead"], "body": { "type": "call", "note": "Called back" } },
+    { "op": "PATCH /trainers/{id}", "ids": ["trainer"], "ifMatch": true, "body": { "specialty": "Strength" } },
+    { "op": "PATCH /classes/{id}", "ids": ["class"], "ifMatch": true, "body": { "name": "Yoga" } },
+    { "op": "POST /check-ins/{id}/check-out", "ids": ["checkIn"], "body": {} },
+    {
+      "op": "PATCH /members/{id}",
+      "ids": ["member"],
+      "ifMatch": true,
+      "body": { "notes": "Prefers mornings", "allowDuplicatePhone": false }
+    },
+    {
+      "op": "POST /members/{id}/assessments",
+      "as": "trainer",
+      "ids": ["member"],
+      "body": { "measuresJson": "{\"weightKg\":70}" }
+    },
+    {
+      "op": "POST /members/{id}/consents",
+      "as": "member",
+      "ids": ["member"],
+      "body": { "purpose": "assessments", "evidenceNote": "Signed form" }
+    },
+    { "op": "POST /consents/{id}/withdraw", "as": "member", "ids": ["consent"], "body": {} },
+    {
+      "op": "PUT /members/{id}/messaging-consent",
+      "ids": ["member"],
+      "body": { "channel": "whatsapp", "status": "opted_in", "source": "front_desk" }
+    },
+    {
+      "op": "POST /members/{id}/transfer",
+      "ids": ["member"],
+      "idempotent": true,
+      "body": { "branchId": "{{openBranch}}", "reason": "Moved house" }
+    },
+    { "op": "PUT /members/{id}/suspension", "ids": ["member"], "body": { "suspended": true, "reason": "Unpaid" } },
+    { "op": "POST /members/{id}/privacy-export", "ids": ["member"], "body": {} },
+    {
+      "op": "POST /members/{id}/workout-plans",
+      "as": "trainer",
+      "ids": ["member"],
+      "body": { "title": "Strength", "contentJson": "{\"days\":[]}" }
+    },
+    {
+      "op": "POST /workout-plans/{id}/versions",
+      "as": "trainer",
+      "ids": ["workoutPlan"],
+      "body": { "contentJson": "{\"days\":[]}" }
+    },
+    {
+      "op": "POST /workout-plans/{id}/versions/{versionId}/publish",
+      "as": "trainer",
+      "ids": ["workoutPlan", "workoutVersion"],
+      "body": {}
+    },
+    { "op": "PATCH /memberships/{id}", "ids": ["membership"], "ifMatch": true, "body": { "autoRenew": true } },
+    {
+      "op": "POST /memberships/{id}/follow-ups",
+      "ids": ["membership"],
+      "body": { "outcome": "contacted", "note": "Will renew" }
+    },
+    { "op": "POST /memberships/{id}/follow-ups/{followUpId}/close", "ids": ["membership", "followUp"], "body": {} },
+    {
+      "op": "POST /memberships/{id}/renew",
+      "ids": ["membership"],
+      "idempotent": true,
+      "body": { "planVersionId": "{{planVersion}}" }
+    },
+    {
+      "op": "POST /memberships/{id}/change-plan",
+      "ids": ["membership"],
+      "idempotent": true,
+      "body": { "planVersionId": "{{dearerPlanVersion}}" }
+    },
+    { "op": "PATCH /plans/{id}", "ids": ["plan"], "ifMatch": true, "body": { "description": "All day" } },
+    {
+      "op": "POST /plans/{id}/versions",
+      "ids": ["plan"],
+      "body": {
+        "durationDays": 30,
+        "priceMinor": 1000,
+        "currency": "INR",
+        "freezeAllowed": false,
+        "maxFreezeDays": 0,
+        "effectiveFrom": "2099-01-01"
+      }
+    },
+    {
+      "op": "POST /integrations/biometrics/devices/{serial}/commands",
+      "ids": ["device"],
+      "body": { "command": "sync-time" }
+    },
+    { "op": "POST /integrations/biometrics/mappings/{id}/resync", "ids": ["mapping"], "body": {} },
+    { "op": "POST /integrations/biometrics/punches/{id}/resolve", "ids": ["punch"], "body": { "action": "dismiss" } },
+    {
+      "op": "PUT /integrations/biometrics/devices/{serial}/status",
+      "ids": ["device"],
+      "body": { "status": "revoked", "reason": "Lost" }
+    },
+    { "op": "POST /media/videos/{id}/refresh", "ids": ["video"], "body": {} },
+    { "op": "POST /api-keys/{id}/rotate", "ids": ["apiKey"], "stepUp": true, "body": {} },
+    { "op": "DELETE /api-keys/{id}", "ids": ["apiKey"], "body": {} },
+    { "op": "POST /users/{id}/sessions/{sessionId}/revoke", "ids": ["user", "userSession"], "body": {} },
+    { "op": "PATCH /users/{id}", "ids": ["user"], "ifMatch": true, "body": { "displayName": "Front desk" } },
+    { "op": "POST /users/{id}/mfa-reset", "ids": ["user"], "stepUp": true, "body": {} },
+    { "op": "POST /users/{id}/reset-password", "ids": ["user"], "stepUp": true, "body": {} },
+    {
+      "op": "POST /imports/{id}/apply",
+      "ids": ["importPreview"],
+      "idempotent": true,
+      "body": { "confirm": true, "expectedValidRowCount": 0 }
+    },
+    { "op": "POST /leads/{id}/convert", "ids": ["lead"], "idempotent": true, "body": {} },
+    { "op": "POST /bookings/{id}/cancel", "ids": ["booking"], "body": {} },
+    {
+      "op": "POST /payments/{id}/refunds",
+      "ids": ["payment"],
+      "idempotent": true,
+      "stepUp": true,
+      "body": { "amountMinor": 100, "reason": "Duplicate", "deallocations": [] }
+    },
+    { "op": "POST /expenses/{id}/void", "ids": ["expense"], "idempotent": true, "body": { "reason": "Entered twice" } },
+    { "op": "POST /invoices/{id}/online-payment", "ids": ["invoice"], "body": { "amountMinor": 100 } },
+    { "op": "POST /invoices/{id}/void", "ids": ["invoice"], "ifMatch": true, "body": { "reason": "Entered twice" } },
+    {
+      "op": "POST /memberships/{id}/cancel",
+      "ids": ["membership"],
+      "ifMatch": true,
+      "body": { "reason": "Moved away" }
+    },
+    { "op": "DELETE /shifts/{id}", "ids": ["shift"], "body": {} },
+    { "op": "DELETE /integrations/biometrics/mappings/{id}", "ids": ["mapping"], "body": {} },
+    { "op": "DELETE /media/videos/{id}", "ids": ["video"], "body": {} },
+    {
+      "op": "POST /members/{id}/anonymize",
+      "ids": ["member"],
+      "stepUp": true,
+      "body": { "reason": "Asked to be forgotten" }
+    },
+    {
+      "op": "DELETE /members/{id}",
+      "ids": ["member"],
+      "ifMatch": true,
+      "stepUp": true,
+      "body": { "reason": "Duplicate record", "confirmationText": "DELETE" }
+    }
+  ],
+  "exempt": {
+    "PUT /users/{id}/branches": "An Owner assigns accounts across branches by design; no other role may call it.",
+    "PATCH /branches/{id}": "An Owner manages every branch by design; no other role may call it.",
+    "GET /branches/{id}/history": "An Owner reads the history of every branch by design; no other role may call it.",
+    "GET /privacy-exports/{token}": "The path holds a one-time random token, not a record id; the lookup also carries the branch.",
+    "PUT /integrations/providers/{category}": "The path holds a fixed word, and the row is the session branch's own.",
+    "GET /reports/{name}": "The path holds a fixed report name, and every report is the session branch's own.",
+    "POST /webhooks/payments/{branchId}": "Called by the payment provider; a signature with the branch's own secret decides.",
+    "POST /webhooks/media/{token}": "Called by the video provider; the secret token in the path decides."
+  }
+}

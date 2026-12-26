@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Forge analytics (apps/analytics, ADR 0009). Build from the repository root:
 #   docker build -f infra/docker/Dockerfile.analytics -t forge-analytics:local .
-# One image, three uses: `serve` (default), `schedule` (rollup loop + monthly exports), one-off `rollup` / `export`.
+# `run` is the service with its rollup loop and monthly exports; `serve` and `schedule` are the halves of it, and
+# `rollup` / `export` run once.
 
 FROM ghcr.io/astral-sh/uv:0.9-python3.13-bookworm-slim AS build
 ENV UV_COMPILE_BYTECODE=1 \

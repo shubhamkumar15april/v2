@@ -3,20 +3,19 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { WithQueryId } from "@/shared/routing/query-id";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { joinHref } from "@/modules/members";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
-import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
 import { describeLeadActivity } from "../lib/activity-text";
-import { addLeadActivity, convertLead, getLead, moveLeadStage, setLeadEmail, type LeadDetail } from "../api/leads";
-import { formatStatus } from "@/shared/lib/format";
-import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { zonedTimestamp } from "@/shared/lib/zoned-time";
+import { addLeadActivity, getLead, moveLeadStage, updateLead, type LeadDetail } from "../api/leads";
+import { LeadProfileCard } from "../components/lead-profile-card";
+import { formatStatus, formatDateTime } from "@/shared/lib/format";
+import { useBranchTimeZone, useBranchToday } from "@/shared/lib/use-branch-time-zone";
 import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function LeadDetailScreen() {
@@ -24,22 +23,19 @@ export default function LeadDetailScreen() {
 }
 
 function LeadDetailView({ id }: { id: string }) {
-  const router = useRouter();
   const demo = isDemoMode();
   const { authenticated, apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
+  const today = useBranchToday();
+  const editMode = useEditMode();
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [nextStage, setNextStage] = useState("contacted");
   const [lostReason, setLostReason] = useState("");
   const [trialAt, setTrialAt] = useState("");
   const [actType, setActType] = useState("call");
   const [actNote, setActNote] = useState("");
-  const [confirmMatchOpen, setConfirmMatchOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // A lead may have no email, but a member needs one: asked for on the Convert card and saved to the lead first.
-  const [convertEmail, setConvertEmail] = useState("");
-
   const load = useCallback(async () => {
     if (demo || !authenticated) return;
     try {
@@ -79,10 +75,11 @@ function LeadDetailView({ id }: { id: string }) {
 
   const handleStageChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!lead) return;
     setError(null);
     setFeedback(null);
     try {
-      await moveLeadStage(apiFetch, id, {
+      await moveLeadStage(apiFetch, id, lead.version, {
         stage: resolvedNextStage,
         lostReason: resolvedNextStage === "lost" ? lostReason.trim() : null,
         trialAt: resolvedNextStage === "trial_booked" && trialAt ? new Date(trialAt).toISOString() : null,
@@ -107,50 +104,25 @@ function LeadDetailView({ id }: { id: string }) {
     }
   };
 
-  const handleConvert = async (confirmExistingMemberId: string | null) => {
-    setError(null);
-    setFeedback(null);
-    try {
-      if (lead && !lead.email && !confirmExistingMemberId) {
-        const email = convertEmail.trim();
-        if (!email) {
-          setError("Add the member's email to convert this lead.");
-          return;
-        }
-        await setLeadEmail(apiFetch, id, lead.version, email);
-        // Keep the new email and version, so a retry after a failed conversion does not re-send a stale version.
-        setLead(await getLead(apiFetch, id));
-      }
-      const data = await convertLead(apiFetch, id, confirmExistingMemberId);
-      setConfirmMatchOpen(false);
-      // The join flow continues with the plan for the new (or linked) member.
-      router.push(joinHref("plan", { memberId: data.memberId, leadId: id }));
-    } catch (err) {
-      if (err instanceof ApiProblemError && err.status === 409 && lead?.matchingExistingMembers.length) {
-        setConfirmMatchOpen(true);
-      } else {
-        setError(err instanceof ApiProblemError ? err.message : "Failed to convert lead.");
-      }
-    }
-  };
-
   if (demo) {
     return (
-      <Card>
-        <CardTitle>Lead detail (Demo)</CardTitle>
-        <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Lead conversion runs in server mode.</p>
-      </Card>
+      <div className="space-y-6">
+        <PageHeader title="Lead detail" backHref="/leads" />
+        <Card>
+          <p className="text-sm text-[var(--color-text-secondary)]">Leads run in server mode.</p>
+        </Card>
+      </div>
     );
   }
 
   if (!lead) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageHeader title="Lead detail" backHref="/leads" />
         {error ? (
           <p
             role="alert"
-            className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
           >
             {error}
           </p>
@@ -200,17 +172,22 @@ function LeadDetailView({ id }: { id: string }) {
             label={formatStatus(lead.stage)}
           />
         }
+        // Once the lead is a member, the member's profile is the record to change.
+        actions={lead.convertedMemberId ? null : <EditModeSwitch mode={editMode} />}
       />
 
       {error ? (
-        <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]">
+        <p
+          role="alert"
+          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+        >
           {error}
         </p>
       ) : null}
       {feedback ? (
         <p
           role="status"
-          className="rounded-md bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
+          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
         >
           {feedback}
         </p>
@@ -231,45 +208,38 @@ function LeadDetailView({ id }: { id: string }) {
       ) : (
         <Card className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <CardTitle>Convert to member</CardTitle>
+            <CardTitle>Ready to join?</CardTitle>
             <p className="text-xs text-[var(--color-text-secondary)]">
               {matchedMember
-                ? `Existing member phone match detected: ${matchedMember.displayName} (${matchedMember.memberCode}).`
-                : "Creates the member from this lead, then continues to plan, payment and invoice."}
+                ? `This mobile number belongs to ${matchedMember.displayName} (${matchedMember.memberCode}). You can link the lead to that member.`
+                : "The lead becomes a member when you save the plan and payment."}
             </p>
-            {!matchedMember && !lead.email ? (
-              <div className="mt-3 max-w-sm">
-                <label htmlFor="convert-email" className="mb-1 block text-xs font-medium">
-                  Member email
-                  <RequiredMark />
-                </label>
-                <input
-                  id="convert-email"
-                  type="email"
-                  value={convertEmail}
-                  onChange={(e) => setConvertEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm"
-                />
-                <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
-                  This lead has no email. Members need one; it is saved to the lead too.
-                </p>
-              </div>
-            ) : null}
           </div>
-          <Button
-            type="button"
-            onClick={() => {
-              if (matchedMember) setConfirmMatchOpen(true);
-              else void handleConvert(null);
-            }}
-          >
-            {matchedMember ? `Link to ${matchedMember.memberCode} & enroll` : "Convert & enroll"}
+          <Button asChild>
+            <Link href={`/members/new?leadId=${encodeURIComponent(id)}`}>Enroll and pay</Link>
           </Button>
         </Card>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <LeadProfileCard
+        mode={editMode}
+        lead={lead}
+        today={today}
+        onSave={async (values) => {
+          setFeedback(null);
+          try {
+            await updateLead(apiFetch, id, lead.version, values);
+          } catch (err) {
+            return err instanceof ApiProblemError ? err.message : "The enquiry was not saved.";
+          }
+          editMode.finish();
+          setFeedback("Enquiry saved.");
+          await load();
+          return null;
+        }}
+      />
+
+      <div className="grid gap-6 @3xl:grid-cols-2">
         {allowedNextStages.length > 0 ? (
           <Card>
             <CardTitle className="mb-3">Transition stage</CardTitle>
@@ -282,7 +252,7 @@ function LeadDetailView({ id }: { id: string }) {
                   id="stage-sel"
                   value={effectiveNextStage}
                   onChange={(e) => setNextStage(e.target.value)}
-                  className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                  className="field w-full"
                 >
                   {allowedNextStages.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -301,7 +271,7 @@ function LeadDetailView({ id }: { id: string }) {
                     type="datetime-local"
                     value={trialAt}
                     onChange={(e) => setTrialAt(e.target.value)}
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   />
                 </div>
               ) : null}
@@ -316,7 +286,7 @@ function LeadDetailView({ id }: { id: string }) {
                     required
                     value={lostReason}
                     onChange={(e) => setLostReason(e.target.value)}
-                    className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                    className="field w-full"
                   />
                 </div>
               ) : null}
@@ -336,7 +306,7 @@ function LeadDetailView({ id }: { id: string }) {
                 id="act-type"
                 value={actType}
                 onChange={(e) => setActType(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               >
                 <option value="call">Phone call</option>
                 <option value="visit">Gym visit</option>
@@ -353,7 +323,7 @@ function LeadDetailView({ id }: { id: string }) {
                 required
                 value={actNote}
                 onChange={(e) => setActNote(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <Button type="submit" variant="secondary">
@@ -369,29 +339,16 @@ function LeadDetailView({ id }: { id: string }) {
           {lead.activities.map((a) => (
             <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-[var(--color-border)] pb-2">
               <div>
-                <span className="font-semibold capitalize">{formatStatus(a.type)}: </span>
+                <span className="font-semibold">{formatStatus(a.type)}: </span>
                 <span>{describeLeadActivity(a.type, a.note)}</span>
               </div>
-              <span className="font-mono text-xs text-[var(--color-text-secondary)]">
-                {zonedTimestamp(a.occurredAt, timeZone)}
+              <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
+                {formatDateTime(a.occurredAt, timeZone)}
               </span>
             </li>
           ))}
         </ul>
       </Card>
-
-      {matchedMember ? (
-        <ConfirmDialog
-          open={confirmMatchOpen}
-          onOpenChange={setConfirmMatchOpen}
-          title="Existing member phone match"
-          description={`Phone ${lead.phone} already belongs to ${matchedMember.displayName} (${matchedMember.memberCode}).`}
-          consequence="Confirming links this lead to the existing member without creating a duplicate member record."
-          confirmLabel={`Link lead to ${matchedMember.memberCode}`}
-          destructive={false}
-          onConfirm={() => void handleConvert(matchedMember.id)}
-        />
-      ) : null}
     </div>
   );
 }

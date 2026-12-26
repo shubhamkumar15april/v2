@@ -21,17 +21,6 @@ public sealed class Reminders(
 {
     private static readonly string[] Channels = ["sms", "whatsapp", "email"];
 
-    public async Task<ReminderList> ListAsync(QueryValues query, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        query.Allow("status", "channel", "limit");
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var status = IntegrationInput.OptionalQuery(query.Get("status"), "status", 32);
-        var channel = IntegrationInput.OptionalQuery(query.Get("channel"), "channel", 16);
-        var limit = Input.Limit(query.Get("limit"), 100, 100);
-        return new ReminderList(await store.RemindersAsync(branch.Id, status, channel, limit, cancellationToken).ConfigureAwait(false));
-    }
-
     /// <summary>Returns <see cref="ReminderQueued"/> (201) or <see cref="ReminderDeduplicated"/> (200) for a replayed idempotency key.</summary>
     public async Task<object> EnqueueAsync(JsonElement input, CancellationToken cancellationToken)
     {

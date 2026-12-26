@@ -14,10 +14,17 @@ import {
   normalizedEmail,
   providerPassword,
   provisionAccount,
+  recordFailedLogin,
+  providerUnavailable,
+  recordFailedRecheck,
+  refuseWhileLocked,
   throttle,
   validatePassword,
 } from "./credentials";
+import { mfaStatus } from "./mfa";
+import { isSetUp } from "./setup-state";
 import { issue, logout, refreshCsrf, sessionCookie, sessionUser, switchBranch, type User } from "./session";
+import { refuseExpiredTemporaryPassword, temporaryPasswordDeadline } from "./temporary-password";
 
 async function setup(context: Context) {
   await throttle(context, "setup");
@@ -133,14 +140,7 @@ async function login(context: Context) {
     if (error && error.status !== 400 && error.status !== 401) {
       throw new Problem(503, "auth-unavailable", "Supabase Auth is temporarily unavailable.");
     }
-    await context.db.rows(
-      `
-      UPDATE forge.users SET failed_login_count=CASE WHEN failed_login_count>=4 THEN 0 ELSE failed_login_count+1 END,
-        locked_until=CASE WHEN failed_login_count>=4 THEN now()+interval '15 minutes' ELSE locked_until END
-      WHERE id=$1 AND (locked_until IS NULL OR locked_until<=now())
-    `,
-      [account.id],
-    );
+    await recordFailedLogin(context, account.id);
     badLogin();
   }
   const claims = await provider.getClaims(data.session.access_token);
@@ -189,7 +189,12 @@ async function login(context: Context) {
           );
       }
     } else if (version !== current.auth_password_version) badLogin();
-    await context.db.rows("UPDATE forge.users SET failed_login_count=0,locked_until=NULL WHERE id=$1", [current.id]);
+    if (current.must_change_password) refuseExpiredTemporaryPassword(current.temporary_password_expires_at);
+    // With MFA on, the password is only half of the sign-in: the counter resets when the challenge succeeds, so wrong
+    // codes keep counting toward the account lock across new challenges.
+    if (!current.mfa_enabled) {
+      await context.db.rows("UPDATE forge.users SET failed_login_count=0,locked_until=NULL WHERE id=$1", [current.id]);
+    }
     const previous = context.request.cookies.get(sessionCookie)?.value;
     if (previous)
       await context.db.rows(
@@ -223,27 +228,36 @@ async function login(context: Context) {
 
 async function changePassword(context: Context) {
   const user = identify(context);
-  await throttle(context, "change-password", user.userId);
+  await throttle(context, "change-password", user.userId, 10, "global");
   const body = await json(context);
   const newPassword = validatePassword(body.newPassword);
   if (typeof body.currentPassword !== "string" || body.currentPassword.length > 256)
     invalid("Enter the current password.");
+  await refuseWhileLocked(context, user.userId);
   const credentialCheck = passwordClient();
   const { data, error } = await credentialCheck.signInWithPassword({
     email: user.email,
     password: providerPassword(body.currentPassword),
   });
-  if (error || data.user?.id !== user.authUserId)
+  if (error && providerUnavailable(error))
+    throw new Problem(503, "auth-unavailable", "Supabase Auth is temporarily unavailable.");
+  if (error || data.user?.id !== user.authUserId) {
+    await recordFailedRecheck(context, user, "password.change", "password");
     throw new Problem(403, "invalid-credentials", "Current password is incorrect.");
+  }
   await credentialCheck.signOut({ scope: "local" });
   const operation = id("pw");
   await context.db.transaction(async () => {
-    await context.db.rows("SELECT id FROM forge.users WHERE id=$1 FOR UPDATE", [user.userId]);
+    const locked = await context.db.one<{ deadline: Date | null }>(
+      `SELECT ${temporaryPasswordDeadline} AS deadline FROM forge.users u WHERE u.id=$1 FOR UPDATE`,
+      [user.userId],
+    );
     const active = await context.db.one(
       "SELECT 1 FROM forge.sessions WHERE id=$1 AND revoked_at IS NULL AND least(idle_expires_at,absolute_expires_at)>now()",
       [user.id],
     );
     if (!active) throw new Problem(401, "unauthenticated", "Sign in to continue.");
+    refuseExpiredTemporaryPassword(locked?.deadline);
     await context.db.rows(
       `
       UPDATE forge.users SET auth_change_pending=true,auth_self_change=$2::text,
@@ -282,7 +296,8 @@ async function changePassword(context: Context) {
     }
     await context.db.rows(
       `
-      UPDATE forge.users SET must_change_password=false,auth_change_pending=false,auth_self_change=NULL,auth_password_version=$2 WHERE id=$1
+      UPDATE forge.users SET must_change_password=false,auth_change_pending=false,auth_self_change=NULL,auth_password_version=$2,
+        failed_login_count=0 WHERE id=$1
     `,
       [user.userId, operation],
     );
@@ -302,12 +317,6 @@ async function changePassword(context: Context) {
 }
 
 export const authRoutes: Route[] = [
-  {
-    method: "GET",
-    path: "/setup/status",
-    access: "public",
-    handler: async ({ db }) => ({ initialized: !!(await db.one("SELECT 1 FROM forge.branches LIMIT 1")) }),
-  },
   { method: "POST", path: "/setup", access: "public", handler: setup },
   {
     method: "GET",
@@ -316,13 +325,19 @@ export const authRoutes: Route[] = [
     async handler(context) {
       const s = context.session;
       return {
+        // A signed-in user proves the first branch exists, so only a signed-out visitor costs this query.
+        initialized: !!s || (await isSetUp(context.db)),
         authenticated: !!s,
         user: s && sessionUser(s.userId, s.displayName, s.role),
         branchId: s?.branchId ?? null,
         branchName: s?.branchName ?? null,
+        branchCurrency: s?.branchCurrency ?? null,
+        branchTimeZone: s?.branchTimeZone ?? null,
+        branchClosed: s?.branchClosed ?? false,
         expiresAt: s?.expiresAt ?? null,
         csrfToken: context.csrfToken,
         mustChangePassword: s?.mustChangePassword ?? false,
+        mfa: s ? ((await mfaStatus(context, s.userId)) ?? null) : null,
       };
     },
   },

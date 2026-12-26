@@ -1,276 +1,73 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { PageHeader } from "@/shared/layout/page-header";
-import { Card, CardTitle } from "@/shared/ui/card";
-import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import React from "react";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { getBranchOverview } from "@/shared/api/branch-overview";
-import { ViewCustomizer } from "@/shared/layout/section-customizer";
-import { useCustomization } from "@/shared/customization/preferences";
-import { cn } from "@/shared/lib/utils";
-import { addPlanVersion, archivePlan, createPlan, listPlans, type Plan } from "../../api/plans";
-import { PlanVersionEditor } from "../../components/plan-version-editor";
+import { useApiRead } from "@/shared/api/use-api-read";
+import { ReadSection } from "@/shared/ui/read-section";
+import { useBranchProfile } from "@/shared/lib/use-branch-profile";
+import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { addPlanVersion, archivePlan, createPlan, listPlans, renamePlan } from "../../api/plans";
+import { PlansWorkspace } from "../../components/plans-workspace";
 
 export function ServerPlansView() {
-  const { user, authenticated, apiFetch } = useSession();
-  const { getSectionView } = useCustomization();
-  const planView = getSectionView("plans");
-  const [plans, setPlans] = useState<Plan[]>([]);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [durationDays, setDurationDays] = useState(30);
-  const [priceRupees, setPriceRupees] = useState("3000");
-  const [maxFreezeDays, setMaxFreezeDays] = useState(7);
-  const [currency, setCurrency] = useState("INR");
-  const [gymDay, setGymDay] = useState(() => new Date().toISOString().slice(0, 10));
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const { user, apiFetch } = useSession();
+  const plans = useApiRead("plans", listPlans, "Could not load the membership plans.");
+  // Currency and today's date come with the branch list the session already holds, not from a counters read.
+  const { currency } = useBranchProfile();
+  const gymDay = useBranchToday();
 
-  const loadPlans = useCallback(async () => {
+  /** Runs one change, then reads the plans again; answers the problem to show, or null. */
+  const change = async (run: () => Promise<void>, fallback: string) => {
     try {
-      const [items, ov] = await Promise.all([listPlans(apiFetch), getBranchOverview(apiFetch)]);
-      setPlans(items);
-      setCurrency(ov.currency);
-      setGymDay(ov.gymDay);
-    } catch {
-      // ignore
-    }
-  }, [apiFetch]);
-
-  useEffect(() => {
-    if (!authenticated) return;
-    let active = true;
-    Promise.all([listPlans(apiFetch), getBranchOverview(apiFetch)])
-      .then(([items, ov]) => {
-        if (!active) return;
-        setPlans(items);
-        setCurrency(ov.currency);
-        setGymDay(ov.gymDay);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated]);
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      await createPlan(apiFetch, {
-        name: name.trim(),
-        description: description.trim(),
-        durationDays,
-        priceMinor: Math.round(Number(priceRupees) * 100),
-        currency,
-        freezeAllowed: maxFreezeDays > 0,
-        maxFreezeDays,
-        effectiveFrom: gymDay,
-      });
-      setName("");
-      setDescription("");
-      setFeedback("Plan created with version v1.");
-      await loadPlans();
+      await run();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Failed to create plan.");
+      return err instanceof ApiProblemError ? err.message : fallback;
     }
+    await plans.reload();
+    return null;
+  };
+  const planOf = (id: string) => {
+    const plan = plans.data?.find((p) => p.id === id);
+    if (!plan) throw new Error("The plan is no longer listed.");
+    return plan;
   };
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Membership plans"
-        subtitle="Changing a price creates a new plan version; past invoices keep their original price"
-        actions={
-          <ViewCustomizer
-            sectionKey="plans"
-            title="Plans"
-            columns={[
-              { id: "description", label: "Description" },
-              { id: "freezeRule", label: "Version & freeze limit" },
-            ]}
-          />
-        }
-      />
-
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
-
-      {plans.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            {user?.role === "owner"
-              ? "No membership plans created yet. Use the form below to create your first plan."
-              : "No membership plans created yet. Ask an Owner account to configure branch plans."}
-          </p>
-        </Card>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-3">
-          {plans.slice(0, planView.pageSize).map((plan) => {
-            const current = plan.versions[plan.versions.length - 1];
-            return (
-              <Card
-                key={plan.id}
-                className={cn(
-                  "flex flex-col justify-between",
-                  planView.density === "compact" ? "space-y-2 p-4" : "space-y-4",
-                )}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <CardTitle>{plan.name}</CardTitle>
-                    <StatusBadge
-                      tone={plan.active ? "active" : "neutral"}
-                      label={plan.active ? "Active" : "Archived"}
-                    />
-                  </div>
-                  {!planView.hiddenColumns.includes("description") ? (
-                    <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{plan.description}</p>
-                  ) : null}
-                  {current ? (
-                    <p className="tabular-nums mt-3 text-lg font-bold">
-                      {formatMoneyMinor(current.priceMinor, current.currency)} · {current.durationDays} days
-                    </p>
-                  ) : null}
-                  {!planView.hiddenColumns.includes("freezeRule") ? (
-                    <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                      Version v{current?.versionNo} · Max freeze:{" "}
-                      {current?.freezeAllowed ? `${current.maxFreezeDays}d` : "None"}
-                    </p>
-                  ) : null}
-                </div>
-
-                {user?.role === "owner" && plan.active && current ? (
-                  <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
-                    <PlanVersionEditor
-                      planName={plan.name}
-                      current={current}
-                      defaultEffectiveFrom={gymDay}
-                      onSave={async (draft) => {
-                        try {
-                          await addPlanVersion(apiFetch, plan.id, { ...draft, currency: current.currency });
-                        } catch (err) {
-                          throw err instanceof ApiProblemError ? err : new Error("Failed to create the new version.");
-                        }
-                        await loadPlans();
-                      }}
-                      onSaved={setFeedback}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => {
-                        void archivePlan(apiFetch, plan.id)
-                          .then(async () => {
-                            setFeedback(`Archived ${plan.name}.`);
-                            await loadPlans();
-                          })
-                          .catch((err) =>
-                            setFeedback(err instanceof ApiProblemError ? err.message : "Archive failed."),
-                          );
-                      }}
-                    >
-                      Archive
-                    </Button>
-                  </div>
-                ) : null}
-              </Card>
-            );
-          })}
-        </div>
+    <PlansWorkspace
+      isOwner={user?.role === "owner"}
+      currency={currency}
+      today={gymDay}
+      actions={{
+        create: (draft) =>
+          change(() => createPlan(apiFetch, { ...draft, currency, effectiveFrom: gymDay }), "Failed to create plan."),
+        rename: (id, values) => change(() => renamePlan(apiFetch, planOf(id), values), "The plan was not saved."),
+        archive: (id) => change(() => archivePlan(apiFetch, planOf(id)), "Archive failed."),
+        addVersion: async (id, draft) => {
+          const planCurrency = planOf(id).versions.at(-1)?.currency ?? currency;
+          const problem = await change(
+            () => addPlanVersion(apiFetch, id, { ...draft, currency: planCurrency }),
+            "Failed to create the new version.",
+          );
+          if (problem) throw new Error(problem);
+        },
+      }}
+    >
+      {(show) => (
+        <ReadSection read={plans} label="membership plans" placeholderClassName="min-h-40">
+          {(items) =>
+            show(
+              items.map((plan) => ({
+                id: plan.id,
+                name: plan.name,
+                description: plan.description,
+                active: plan.active,
+                revision: plan.version,
+                current: plan.versions.at(-1),
+              })),
+            )
+          }
+        </ReadSection>
       )}
-
-      {user?.role === "owner" ? (
-        <Card>
-          <CardTitle>Create new plan</CardTitle>
-          <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-            <div>
-              <label htmlFor="plan-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Plan name
-              </label>
-              <input
-                id="plan-name"
-                aria-label="Plan name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Pro Monthly"
-                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="plan-desc" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Plan description
-              </label>
-              <input
-                id="plan-desc"
-                aria-label="Plan description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="30-day full access"
-                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="plan-days" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Duration days
-              </label>
-              <input
-                id="plan-days"
-                aria-label="Duration days"
-                type="number"
-                min={1}
-                value={durationDays}
-                onChange={(e) => setDurationDays(Number(e.target.value))}
-                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label htmlFor="plan-price" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Price ({currency})
-              </label>
-              <input
-                id="plan-price"
-                aria-label={`Price ${currency}`}
-                type="number"
-                min={0}
-                value={priceRupees}
-                onChange={(e) => setPriceRupees(e.target.value)}
-                className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-              />
-            </div>
-            <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-2">
-              <div className="flex-1">
-                <label
-                  htmlFor="plan-freeze"
-                  className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
-                >
-                  Max freeze days
-                </label>
-                <input
-                  id="plan-freeze"
-                  aria-label="Max freeze days"
-                  type="number"
-                  min={0}
-                  max={30}
-                  value={maxFreezeDays}
-                  onChange={(e) => setMaxFreezeDays(Number(e.target.value))}
-                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
-                />
-              </div>
-              <Button type="submit">Create</Button>
-            </div>
-          </form>
-        </Card>
-      ) : null}
-    </div>
+    </PlansWorkspace>
   );
 }

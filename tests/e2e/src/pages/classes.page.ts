@@ -22,6 +22,7 @@ export class NewClassPage extends BasePage {
     await this.step(`create online class ${cls.name}`, async () => {
       await this.page.getByLabel("Class name").fill(cls.name);
       await this.page.getByLabel("Class format").selectOption(cls.format);
+      await this.page.getByLabel("Capacity").fill("12");
       await this.page.getByLabel("Meeting link").fill(cls.meetingLink);
       await this.page.getByRole("button", { name: "Save class" }).click();
       await expect(this.page).toHaveURL(/\/classes\/view\?id=cls_/);

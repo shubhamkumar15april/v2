@@ -4,7 +4,7 @@ namespace Forge.Modules.Operations.Application.Maintenance;
 
 public interface IMaintenanceStore
 {
-    Task<IReadOnlyList<MaintenanceTaskItem>> ListAsync(string branchId, string today, int limit, CancellationToken cancellationToken);
+    Task<IReadOnlyList<MaintenanceTaskItem>> ListAsync(string branchId, string today, MaintenanceCursor? after, int take, CancellationToken cancellationToken);
 
     Task<bool> AssetExistsAsync(string assetId, string branchId, CancellationToken cancellationToken);
 

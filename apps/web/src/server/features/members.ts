@@ -5,13 +5,14 @@ import {
   parsePhoneNumberFromString,
   type CountryCode,
 } from "libphonenumber-js/max";
-import { branch } from "./branches";
+import { memberStatusFilters, memberStatusFilterSql, memberStatusSql } from "./member-status";
+import { branch, type Branch } from "./branches";
 import { deleteBiometricMappingsBestEffort, syncMemberBiometricsBestEffort } from "./biometrics";
 import { verifyOwnerStepUp } from "./identity/mfa";
 import { throttle } from "./identity/credentials";
-import { desk, owners, staff } from "../domain/access";
+import { desk, management, owners, staff } from "../domain/access";
 import { choice, limit, queryKeys, json, optional, string, type Data } from "../api/input";
-import { ilikePattern } from "../api/pagination";
+import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { authAdmin } from "../platform/supabase-auth";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
@@ -20,6 +21,15 @@ import { gymDay } from "../domain/dates";
 import { id, safeEqual, signature } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
+import { messagingConsent } from "../services/messaging-consent";
+import {
+  clearPersonDetails,
+  personDetails,
+  readPersonDetails,
+  savePersonDetails,
+  type PersonDetails,
+} from "../services/person-details";
+import { listSuspensions } from "../services/suspensions";
 import { apiPrefix } from "../api/paths";
 
 type Member = {
@@ -36,12 +46,13 @@ type Member = {
   createdAt: Date;
   allowDuplicatePhone: boolean;
   duplicatePhoneReason: string | null;
+  /** Null while the database is still waiting for the column. */
+  details: PersonDetails | null;
 };
 const memberFields = `m.id,m.branch_id AS "branchId",m.member_code AS "memberCode",m.first_name AS "firstName",
   m.last_name AS "lastName",m.phone,m.email,m.notes,m.status,m.version,m.created_at AS "createdAt",
-  m.allow_duplicate_phone AS "allowDuplicatePhone",m.duplicate_phone_reason AS "duplicatePhoneReason"`;
-
-const memberAccessStatuses = ["active", "frozen", "scheduled", "expired", "none"] as const;
+  m.allow_duplicate_phone AS "allowDuplicatePhone",m.duplicate_phone_reason AS "duplicatePhoneReason",
+  to_jsonb(m)->'details' AS details`;
 
 export function optionalEmail(raw: unknown): string | null {
   if (typeof raw === "string" && raw.trim() === "") return null;
@@ -88,10 +99,14 @@ export async function member(
   return result;
 }
 
-export async function memberAccess(context: Context, memberId: string, today: string): Promise<string> {
-  const a = identify(context);
+export async function memberAccess(
+  context: Context,
+  memberId: string,
+  today: string,
+  branchId = identify(context).branchId,
+): Promise<string> {
   const result = await context.db.one<{ status: string }>("SELECT forge.member_access_status($1,$2,$3) AS status", [
-    a.branchId,
+    branchId,
     memberId,
     today,
   ]);
@@ -125,7 +140,7 @@ async function listMembers(context: Context) {
   const a = identify(context);
   const q = ilikePattern(context.query.get("q"));
   const rawStatus = context.query.get("status")?.trim() || null;
-  const status = rawStatus ? choice(rawStatus.toLowerCase(), "status", memberAccessStatuses) : null;
+  const status = rawStatus ? choice(rawStatus.toLowerCase(), "status", memberStatusFilters) : null;
   const rawTrainer = context.query.get("trainerId")?.trim() || null;
   if (rawTrainer && rawTrainer.length > 64) invalid("trainerId is too long.");
   const trainerId = rawTrainer;
@@ -134,27 +149,34 @@ async function listMembers(context: Context) {
   const filter = JSON.stringify([q, status, trainerId, renewal, a.role, a.trainerId]);
   const { after, highWater } = cursorData(context, filter);
   const today = gymDay(b.timeZone);
+  // WF-04: members marked inactive show up in a search or under their own filter, not in the everyday list.
+  // Trainers do not see contact details, so their search must also match on name and code alone. search_text starts with
+  // those and adds phone and email, so it stays the indexed filter for every role.
+  // The page is picked first and the status worked out for its members only.
+  const listed = status ? memberStatusFilterSql[status] : "(m.status<>'inactive' OR $2::text IS NOT NULL)";
   const items = await context.db.rows<{ id: string }>(
     `
     SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS "displayName",
-      m.phone, access.status AS "accessStatus",m.version
-    FROM forge.members m
-    CROSS JOIN LATERAL (SELECT forge.member_access_status(m.branch_id,m.id,$3) AS status) access
-    WHERE m.branch_id=$1 AND m.status<>'anonymized' AND ($2::text IS NULL OR m.search_text ILIKE $2)
-      AND ($4::text IS NULL OR $4=access.status) AND ($5::text IS NULL OR m.id>$5) AND m.created_at<=$6
-      AND (NOT $7::bool OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
+      CASE WHEN $6::bool THEN NULL ELSE m.phone END AS phone,${memberStatusSql} AS "accessStatus",m.version
+    FROM (SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,m.status,m.version FROM forge.members m
+    WHERE m.branch_id=$1 AND m.status<>'anonymized' AND ${listed}
+      AND ($2::text IS NULL OR (m.search_text ILIKE $2
+        AND (NOT $6::bool OR (m.first_name||' '||m.last_name||' '||m.member_code) ILIKE $2)))
+      AND ($4::text IS NULL OR m.id>$4) AND m.created_at<=$5
+      AND (NOT $6::bool OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
+        WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$7))
+      AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
         WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$8))
-      AND ($9::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
-        WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$9))
-      AND (NOT $10::bool OR EXISTS (SELECT 1 FROM (
+      AND (NOT $9::bool OR EXISTS (SELECT 1 FROM (
           SELECT s.id,s.end_date FROM forge.memberships s WHERE s.member_id=m.id AND s.branch_id=$1
             AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
           ORDER BY s.end_date DESC,s.id LIMIT 1
         ) renewal WHERE abs(renewal.end_date-$3)<=coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND NOT EXISTS
           (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=renewal.id)))
-    ORDER BY m.id LIMIT $11
+    ORDER BY m.id LIMIT $10) m
+    ORDER BY m.id
   `,
-    [b.id, q, today, status, after, highWater, a.role === "trainer", a.trainerId, trainerId, renewal, pageSize + 1],
+    [b.id, q, today, after, highWater, a.role === "trainer", a.trainerId, trainerId, renewal, pageSize + 1],
   );
   const more = items.length > pageSize;
   if (more) items.pop();
@@ -183,6 +205,10 @@ async function phoneConflict(
     [branchId, phone, except ?? null],
   );
   if (duplicate) conflict(`Phone already belongs to member ${duplicate.member_code}.`, "duplicate-phone");
+}
+
+function memberDetails(input: Data, b: Branch) {
+  return readPersonDetails(input.details, gymDay(b.timeZone), (value) => normalizePhone(value, b.defaultCountryCode));
 }
 
 export async function createMemberRecord(context: Context, input: Data) {
@@ -235,8 +261,33 @@ export async function createMemberRecord(context: Context, input: Data) {
     version: record.version,
     created_at: new Date(),
   });
+  await savePersonDetails(context, "members", record.id, memberDetails(input, b));
   await audit(context, "member.created", "member", record.id, { memberCode: record.memberCode });
   return record;
+}
+
+/**
+ * WF-04: marks a member who has left inactive, or brings them back. Their records stay; they leave the everyday lists
+ * and reminders until they take a plan again. Not while a plan is running: that is cancelled first, with its reason.
+ */
+async function setMemberStatus(context: Context, b: Branch, m: Member, raw: unknown) {
+  const status = choice(raw, "status", ["active", "inactive"] as const);
+  if (!(management as readonly string[]).includes(identify(context).role))
+    forbidden("Only Owners and Managers can change a member's status.");
+  if (status === m.status) return status;
+  if (status === "inactive") {
+    await context.db.rows("SELECT forge.reconcile_member($1,$2,$3,$4)", [b.id, m.id, gymDay(b.timeZone), b.timeZone]);
+    if (
+      await context.db.one(
+        "SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status IN ('active','frozen','scheduled') LIMIT 1",
+        [b.id, m.id],
+      )
+    )
+      conflict("Cancel the member's membership before marking them inactive.", "membership-active");
+  }
+  await context.db.rows("UPDATE forge.members SET status=$2 WHERE id=$1", [m.id, status]);
+  await audit(context, status === "inactive" ? "member.deactivated" : "member.reactivated", "member", m.id);
+  return status;
 }
 
 async function patchMember(context: Context) {
@@ -273,7 +324,11 @@ async function patchMember(context: Context) {
     `,
       [m.id, firstName, lastName, phone, email, notes, override, reason],
     );
+    await savePersonDetails(context, "members", m.id, memberDetails(input, b));
     await audit(context, "member.updated", "member", m.id);
+    const status = input.status == null ? m.status : await setMemberStatus(context, b, m, input.status);
+    if (input.trainerId !== undefined)
+      await assignTrainer(context, m.id, string(input.trainerId, "trainerId", 64), gymDay(b.timeZone));
     etag(context, m.version + 1);
     return {
       nameChanged: firstName !== m.firstName || lastName !== m.lastName,
@@ -285,7 +340,7 @@ async function patchMember(context: Context) {
         phone,
         email,
         notes,
-        status: m.status,
+        status,
         allowDuplicatePhone: override,
         duplicatePhoneReason: reason,
         version: m.version + 1,
@@ -296,6 +351,7 @@ async function patchMember(context: Context) {
   return out.body;
 }
 
+/** `autoRenew` is read through `to_jsonb`, like the invoice profile: false where the column is not there yet. */
 export function membershipRows(context: Context, m: Pick<Member, "branchId" | "id">) {
   return context.db.rows<{
     id: string;
@@ -307,11 +363,17 @@ export function membershipRows(context: Context, m: Pick<Member, "branchId" | "i
     priceMinor: number;
     currency: string;
     cancelEffectiveDate: string | null;
+    autoRenew: boolean;
+    freeze: { status: string; startDate: string; plannedResumeDate: string } | null;
   }>(
     `
     SELECT s.id,s.status,s.start_date AS "startDate",s.end_date AS "endDate",
       p.name AS "planName",v.version_no AS "versionNo",s.price_minor::float8 AS "priceMinor",
-      s.currency,s.cancel_effective_date AS "cancelEffectiveDate"
+      s.currency,s.cancel_effective_date AS "cancelEffectiveDate",
+      coalesce((to_jsonb(s)->>'auto_renew')::bool,false) AS "autoRenew",
+      (SELECT jsonb_build_object('status',f.status,'startDate',f.start_date,'plannedResumeDate',f.planned_resume_date)
+        FROM forge.freezes f WHERE f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status IN ('active','scheduled')
+        ORDER BY f.status LIMIT 1) AS freeze
     FROM forge.memberships s
     JOIN forge.plan_versions v ON v.id=s.plan_version_id
     JOIN forge.plans p ON p.id=v.plan_id
@@ -335,7 +397,7 @@ async function getMember(context: Context) {
       ((SELECT coalesce(sum(amount_minor),0) FROM forge.payments WHERE branch_id=$1 AND member_id=$2)
         -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.payments p ON p.id=a.payment_id WHERE p.branch_id=$1 AND p.member_id=$2)
         -(SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id WHERE p.branch_id=$1 AND p.member_id=$2))::float8 AS "unallocatedMinor",
-      forge.member_access_status($1,$2,$3) AS "accessStatus",
+      CASE WHEN $4='inactive' THEN 'inactive' ELSE forge.member_access_status($1,$2,$3) END AS "accessStatus",
       coalesce((SELECT jsonb_agg(r ORDER BY r."checkedInAt" DESC) FROM
         (SELECT id,checked_in_at AS "checkedInAt",gym_day AS "gymDay",source FROM forge.attendance
           WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10) r),'[]') AS "recentAttendance",
@@ -351,7 +413,7 @@ async function getMember(context: Context) {
           WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now()
           ORDER BY c.starts_at ASC,b.id ASC LIMIT 25) r),'[]') AS "upcomingBookings"
   `,
-    [...values, gymDay(b.timeZone)],
+    [...values, gymDay(b.timeZone), m.status],
   );
   const {
     id: memberId,
@@ -361,6 +423,7 @@ async function getMember(context: Context) {
     phone,
     email,
     notes,
+    details,
     status,
     version,
     allowDuplicatePhone,
@@ -370,15 +433,21 @@ async function getMember(context: Context) {
   const actor = identify(context);
   const { outstandingMinor, unallocatedMinor, ...nonFinancialResults } = (results ?? {}) as Record<string, unknown>;
   const safeFinancials = actor.role === "trainer" ? {} : { outstandingMinor, unallocatedMinor };
+  // Owner decision Q-2: trainers do not see a member's contact details or profile notes.
+  const contact =
+    actor.role === "trainer"
+      ? { phone: null, email: null, notes: null, details: null }
+      : { phone, email, notes, details: personDetails(details) };
+  // Suspensions are for the desk; a trainer gets null.
+  const suspensions = actor.role === "trainer" ? null : await listSuspensions(context, b.id, m.id);
+  const consent = await messagingConsent(context, b.id, m.id);
   etag(context, version);
   return {
     id: memberId,
     memberCode,
     firstName,
     lastName,
-    phone,
-    email,
-    notes,
+    ...contact,
     status,
     version,
     allowDuplicatePhone,
@@ -386,8 +455,13 @@ async function getMember(context: Context) {
     createdAt,
     ...nonFinancialResults,
     ...safeFinancials,
+    suspensions,
+    messagingConsent: consent,
     currency: b.currency,
-    memberships: await membershipRows(context, m),
+    memberships:
+      actor.role === "trainer"
+        ? (await membershipRows(context, m)).map((row) => ({ ...row, priceMinor: undefined }))
+        : await membershipRows(context, m),
   };
 }
 
@@ -430,10 +504,10 @@ async function exportMember(context: Context) {
     }
     return csvDownload(context, `member-${m.memberCode}.csv`, rows());
   }
-  const { id: memberId, memberCode, firstName, lastName, phone, email, status } = m;
+  const { id: memberId, memberCode, firstName, lastName, phone, email, details, status } = m;
   return {
     exportedAt: new Date(),
-    member: { id: memberId, memberCode, firstName, lastName, phone, email, status },
+    member: { id: memberId, memberCode, firstName, lastName, phone, email, details: personDetails(details), status },
     memberships,
     invoices: invoices.map(({ id, number, status, totalMinor, currency }) => ({
       id,
@@ -507,6 +581,7 @@ async function anonymize(context: Context) {
     `,
       [a.branchId, m.id],
     );
+    await clearPersonDetails(context, a.branchId, m.id);
     const linked = await context.db.rows<{ id: string; auth_user_id: string | null }>(
       `
       UPDATE forge.users SET status='disabled',email='anonymized+'||id||'@anonymized.invalid',
@@ -844,35 +919,25 @@ export const memberRoutes: Route[] = [
     path: "/members/deletion-requests",
     access: owners,
     async handler(context) {
-      queryKeys(context, ["limit"]);
-      const pageLimit = limit(context, 100, 200);
-      const items = await context.db.rows(
+      queryKeys(context, ["cursor", "limit"]);
+      const pageSize = limit(context, 100, 200);
+      const filter = JSON.stringify(["deletion-requests"]);
+      const after = decodeKeysetCursor<{ createdAt: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ createdAt: Date; id: string }>(
         `
       SELECT id,member_id AS "memberId",status,reason,created_at AS "createdAt"
-      FROM forge.deletion_requests WHERE branch_id=$1 ORDER BY created_at DESC,id LIMIT $2
+      FROM forge.deletion_requests WHERE branch_id=$1
+        AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',created_at) < $2::timestamptz
+          OR (date_trunc('milliseconds',created_at) = $2::timestamptz AND id > $3::text))
+      ORDER BY date_trunc('milliseconds',created_at) DESC,id LIMIT $4
     `,
-        [identify(context).branchId, pageLimit],
+        [identify(context).branchId, after?.createdAt ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+        createdAt: row.createdAt.toISOString(),
+        id: row.id,
+      }));
     },
   },
   { method: "POST", path: "/members/{id}/anonymize", access: owners, handler: anonymize },
-  {
-    method: "POST",
-    path: "/members/{id}/trainer",
-    access: desk,
-    async handler(context) {
-      const { trainerId } = await json(context);
-      return context.db.transaction(async () => {
-        const m = await member(context, context.params.id, { lock: true, active: true });
-        const result = await assignTrainer(
-          context,
-          m.id,
-          string(trainerId, "trainerId", 64),
-          gymDay((await branch(context)).timeZone),
-        );
-        return created(context, `/members/${m.id}`, result);
-      });
-    },
-  },
 ];

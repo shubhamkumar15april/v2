@@ -31,15 +31,19 @@ public sealed class SessionAuthenticator(
         SELECT s.id, u.id AS user_id, u.role, b.id AS branch_id, b.name AS branch_name,
           u.display_name, u.email, u.must_change_password,
           u.member_id, u.trainer_id, u.auth_user_id,
-          s.auth_session_id, s.absolute_expires_at
+          s.auth_session_id, s.absolute_expires_at,
+          b.currency AS branch_currency, b.time_zone AS branch_time_zone, b.closed AS branch_closed
         """;
 
     private const string FromAndJoins = """
         FROM forge.sessions s
         JOIN forge.users u ON u.id=s.user_id
         JOIN LATERAL (
-          SELECT b.id, b.name FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
-          WHERE ub.user_id=u.id ORDER BY (b.id=s.active_branch_id) DESC NULLS LAST, b.is_default DESC, b.created_at, b.id LIMIT 1
+          SELECT b.id, b.name, b.currency, b.time_zone,
+            EXISTS(SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure') AS closed
+          FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
+          WHERE ub.user_id=u.id
+          ORDER BY (b.id=s.active_branch_id) DESC NULLS LAST, closed, b.is_default DESC, b.created_at, b.id LIMIT 1
         ) b ON true
         """;
 
@@ -139,6 +143,9 @@ public sealed class SessionAuthenticator(
             Role: role,
             BranchId: reader.GetString(3),
             BranchName: reader.GetString(4),
+            BranchCurrency: reader.GetString(13),
+            BranchTimeZone: reader.GetString(14),
+            BranchClosed: reader.GetBoolean(15),
             DisplayName: reader.GetString(5),
             Email: reader.GetString(6),
             ExpiresAt: reader.GetFieldValue<Instant>(12),

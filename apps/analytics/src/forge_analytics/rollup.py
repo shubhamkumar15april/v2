@@ -83,7 +83,7 @@ cls AS (
     SELECT count(*) AS sessions, sum(c.capacity) AS capacity, sum(bk.booked) AS booked,
       sum(bk.waitlisted) AS waitlisted
     FROM forge.classes c CROSS JOIN LATERAL (
-      SELECT count(*) FILTER (WHERE b.status = 'booked') AS booked,
+      SELECT count(*) FILTER (WHERE b.status IN ('booked','attended','no_show')) AS booked,
         count(*) FILTER (WHERE b.status = 'waitlisted') AS waitlisted
       FROM forge.bookings b WHERE b.branch_id = %(branch)s AND b.class_id = c.id) bk
     WHERE c.branch_id = %(branch)s AND c.status <> 'cancelled'

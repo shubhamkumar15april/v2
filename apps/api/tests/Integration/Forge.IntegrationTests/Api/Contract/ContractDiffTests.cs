@@ -6,7 +6,8 @@ namespace Forge.IntegrationTests.Api.Contract;
 /// <summary>
 /// Every operation served by .NET must match <c>packages/api-contract/openapi.json</c> (the contract the frontend's
 /// <c>schema.d.ts</c> is generated from): same path, method, operationId, status codes, and the same success schema
-/// name, properties and required fields. Test-only probe endpoints are excluded by disabling their module.
+/// name, properties and required fields. The reverse holds too: .NET serves every contract operation, so an operation
+/// added to the BFF alone fails here. Test-only probe endpoints are excluded by disabling their module.
 /// </summary>
 [Collection(ApiCollection.Name)]
 public sealed class ContractDiffTests(ApiDatabase database, ITestOutputHelper output)
@@ -34,10 +35,24 @@ public sealed class ContractDiffTests(ApiDatabase database, ITestOutputHelper ou
     }
 
     /// <summary>Organisation and protection metadata the contract must carry exactly as the pipeline enforces it.</summary>
-    private static readonly string[] SecurityMembers = ["tags", "security", "x-forge-access"];
+    private static readonly string[] SecurityMembers = ["tags", "security", "x-forge-access", "x-forge-exposure", "x-forge-scope", "x-forge-rate-limit"];
 
     private static string? Compact(string? json) =>
         json is null ? null : JsonSerializer.Serialize(JsonDocument.Parse(json).RootElement);
+
+    /// <summary>The contract's answer shapes: one, or several under <c>oneOf</c>, of which .NET's document names only the last.</summary>
+    private static string[] ContractSchemaRefs(JsonElement response)
+    {
+        if (SchemaRef(response) is { } single)
+        {
+            return [single];
+        }
+
+        return response.TryGetProperty("content", out var content) && content.TryGetProperty("application/json", out var json)
+            && json.TryGetProperty("schema", out var schema) && schema.TryGetProperty("oneOf", out var shapes)
+            ? shapes.EnumerateArray().Select(s => s.GetProperty("$ref").GetString()!.Split('/')[^1]).ToArray()
+            : [];
+    }
 
     private static string? SchemaRef(JsonElement response)
     {
@@ -110,10 +125,10 @@ public sealed class ContractDiffTests(ApiDatabase database, ITestOutputHelper ou
                     }
 
                     var mine = SchemaRef(response.Value);
-                    var theirs = SchemaRef(contractOp.GetProperty("responses").GetProperty(response.Name));
-                    if (mine != theirs)
+                    var theirs = ContractSchemaRefs(contractOp.GetProperty("responses").GetProperty(response.Name));
+                    if (mine is null ? theirs.Length > 0 : !theirs.Contains(mine))
                     {
-                        failures.Add($"{id} {response.Name}: schema {mine} != {theirs}");
+                        failures.Add($"{id} {response.Name}: schema {mine} != {string.Join(" or ", theirs)}");
                     }
                     else if (mine is not null)
                     {
@@ -128,8 +143,14 @@ public sealed class ContractDiffTests(ApiDatabase database, ITestOutputHelper ou
             }
         }
 
-        var contractTotal = contract.GetProperty("paths").EnumerateObject().Sum(p => Methods.Count(m => p.Value.TryGetProperty(m, out _)));
-        output.WriteLine($"Contract coverage: {served}/{contractTotal} operations served by .NET");
+        var generatedPaths = generated.GetProperty("paths");
+        var contractOperations = contract.GetProperty("paths").EnumerateObject()
+            .SelectMany(p => Methods.Where(m => p.Value.TryGetProperty(m, out _)).Select(m => (Path: p.Name, Method: m)))
+            .ToList();
+        output.WriteLine($"Contract coverage: {served}/{contractOperations.Count} operations served by .NET");
+        failures.AddRange(contractOperations
+            .Where(o => !generatedPaths.TryGetProperty(o.Path, out var path) || !path.TryGetProperty(o.Method, out _))
+            .Select(o => $"{o.Method.ToUpperInvariant()} {o.Path}: in the contract but not served by .NET"));
         served.Should().BeGreaterThan(0);
         if (failures.Count > 0)
         {

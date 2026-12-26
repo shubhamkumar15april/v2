@@ -4,12 +4,15 @@ namespace Forge.Infrastructure.Observability;
 
 /// <summary>
 /// Forge's own metrics (meter <c>Forge</c>). Exported through OpenTelemetry; in Grafana Cloud they appear as
-/// <c>forge_job_runs_total</c>, <c>forge_job_duration_seconds</c> and <c>forge_job_last_success_unixtime</c>.
+/// <c>forge_job_runs_total</c>, <c>forge_job_duration_seconds</c> and <c>forge_job_last_success_unixtime_seconds</c>.
 /// Labels never carry personal data or ids, only job names and outcomes.
 /// </summary>
 public static class ForgeTelemetry
 {
     public const string MeterName = "Forge";
+
+    /// <summary>Not <c>job</c>: Prometheus sets that label itself, to the service, and would drop ours.</summary>
+    public const string JobLabel = "job_name";
 
     private static readonly Meter Meter = new(MeterName);
     private static readonly Dictionary<string, long> LastSuccess = new(StringComparer.Ordinal);
@@ -30,9 +33,9 @@ public static class ForgeTelemetry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(job);
         ArgumentException.ThrowIfNullOrWhiteSpace(outcome);
-        var tags = new KeyValuePair<string, object?>[] { new("job", job), new("outcome", outcome) };
+        var tags = new KeyValuePair<string, object?>[] { new(JobLabel, job), new("outcome", outcome) };
         JobRuns.Add(1, tags);
-        JobDuration.Record(duration.TotalSeconds, new KeyValuePair<string, object?>("job", job));
+        JobDuration.Record(duration.TotalSeconds, new KeyValuePair<string, object?>(JobLabel, job));
         if (outcome == "success")
         {
             lock (Gate)
@@ -46,7 +49,7 @@ public static class ForgeTelemetry
     {
         lock (Gate)
         {
-            return [.. LastSuccess.Select(pair => new Measurement<long>(pair.Value, new KeyValuePair<string, object?>("job", pair.Key)))];
+            return [.. LastSuccess.Select(pair => new Measurement<long>(pair.Value, new KeyValuePair<string, object?>(JobLabel, pair.Key)))];
         }
     }
 
@@ -75,7 +78,7 @@ public static class ForgeTelemetry
     {
         "unauthenticated", "forbidden", "csrf-validation-failed", "rate-limit-exceeded", "method-override-forbidden",
         "method-not-allowed", "invalid-path", "invalid-credentials", "step-up-required", "mfa-step-up-required",
-        "password-change-required",
+        "password-change-required", "temporary-password-expired", "invalid-api-key", "operation-not-public", "insufficient-scope",
     };
 
     /// <summary>Counts one refused request when <paramref name="code"/> is a security problem code; returns whether it was.</summary>

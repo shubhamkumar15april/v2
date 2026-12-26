@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using Forge.Infrastructure.Security.Supabase;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.IntegrationTests.Api.Modules.Organization;
 
@@ -7,12 +9,13 @@ namespace Forge.IntegrationTests.Api.Modules.Organization;
 [Collection(ApiCollection.Name)]
 public sealed class OrganizationTests(ApiDatabase database) : IAsyncLifetime
 {
+    private readonly FakePasswordVerifier _passwords = new();
     private ForgeApiFactory _factory = null!;
     private HttpClient _client = null!;
 
     public ValueTask InitializeAsync()
     {
-        _factory = new ForgeApiFactory(database.RuntimeConnection);
+        _factory = new ForgeApiFactory(database.RuntimeConnection, services: s => s.AddSingleton<IPasswordVerifier>(_passwords));
         _client = _factory.CreateApiClient();
         return ValueTask.CompletedTask;
     }
@@ -70,13 +73,13 @@ public sealed class OrganizationTests(ApiDatabase database) : IAsyncLifetime
     public async Task Owner_creates_a_branch_that_copies_preferences_and_lists_it()
     {
         var (token, _, branchId) = await database.CreateSessionAsync();
-        await SendAsync(HttpMethod.Put, "/api/v1/preferences", token, """{"preferencesJson":"{\"theme\":\"dark\"}"}""");
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"defaultCountryCode":"+91","preferencesJson":"{\"theme\":\"dark\"}"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.OK);
         var name = $"Branch {Guid.NewGuid():N}";
 
         var badZone = await SendAsync(HttpMethod.Post, "/api/v1/branches", token, $$"""{"name":"{{name}}","timeZone":"Mars/Base","defaultCountryCode":"+91"}""");
         badZone.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
         Detail(badZone.Body).Should().Be("Unknown IANA time zone.");
-        var badCountry = await SendAsync(HttpMethod.Post, "/api/v1/branches", token, $$"""{"name":"{{name}}"}""");
+        var badCountry = await SendAsync(HttpMethod.Post, "/api/v1/branches", token, $$"""{"name":"{{name}}","defaultCountryCode":"IN"}""");
         Detail(badCountry.Body).Should().Be("Invalid default country code.");
         Detail((await SendAsync(HttpMethod.Post, "/api/v1/branches", token, """{"timeZone":"UTC"}""")).Body)
             .Should().Be("name is required and must be at most 200 characters.");
@@ -169,26 +172,130 @@ public sealed class OrganizationTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Settings_save_the_invoice_profile_that_every_session_reads_from_branches()
+    {
+        var authUserId = Guid.NewGuid();
+        var (token, _, branchId) = await database.CreateSessionAsync(authUserId: authUserId);
+        _passwords.Accept(FakePasswordVerifier.Password, authUserId);
+        var initial = await SendAsync(HttpMethod.Get, "/api/v1/settings", token);
+        var branch = initial.Body.GetProperty("branch");
+        branch.GetProperty("address").ValueKind.Should().Be(JsonValueKind.Null);
+        branch.GetProperty("upiVpa").ValueKind.Should().Be(JsonValueKind.Null);
+        branch.GetProperty("upiPayeeName").ValueKind.Should().Be(JsonValueKind.Null);
+
+        // The seeded branch has no valid country code yet, which PATCH /settings checks first.
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"defaultCountryCode":"+91"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.OK);
+
+        var invalid = await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"upiVpa":"not-a-upi-id"}""", "\"2\"");
+        invalid.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        Detail(invalid.Body).Should().Be("Invalid UPI ID.");
+        var tooLong = await SendAsync(
+            HttpMethod.Patch, "/api/v1/settings", token, $$"""{"address":"{{new string('x', 501)}}","upiVpa":"bad"}""", "\"2\"");
+        Detail(tooLong.Body).Should().Be("address is required and must be at most 500 characters.");
+        Detail((await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"upiVpa":42}""", "\"2\"")).Body)
+            .Should().Be("upiVpa is required and must be at most 255 characters.");
+
+        // Who receives the QR payments is the Owner's to confirm, with their own password.
+        var unconfirmed = await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"upiVpa":"forgegym@okaxis"}""", "\"2\"");
+        unconfirmed.Status.Should().Be(HttpStatusCode.Forbidden);
+        unconfirmed.Body.GetProperty("type").GetString().Should().EndWith("/step-up-required");
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"upiVpa":"forgegym@okaxis","currentPassword":"wrong"}""", "\"2\""))
+            .Status.Should().Be(HttpStatusCode.Forbidden);
+
+        var saved = await SendAsync(
+            HttpMethod.Patch,
+            "/api/v1/settings",
+            token,
+            """{"address":" 12 MG Road, Pune ","upiVpa":"forgegym@okaxis","upiPayeeName":"Forge Gym","unknown":1,"currentPassword":"correct horse"}""",
+            "\"2\"");
+        saved.Status.Should().Be(HttpStatusCode.OK);
+        var savedBranch = saved.Body.GetProperty("branch");
+        savedBranch.GetProperty("address").GetString().Should().Be("12 MG Road, Pune");
+        savedBranch.GetProperty("upiVpa").GetString().Should().Be("forgegym@okaxis");
+        savedBranch.GetProperty("upiPayeeName").GetString().Should().Be("Forge Gym");
+        (await database.ScalarAsync<string>(
+                "SELECT metadata->>'changedFields' FROM forge.audit_events WHERE entity_id=@b AND action='settings.updated' ORDER BY occurred_at DESC LIMIT 1",
+                null,
+                ("b", branchId)))
+            .Should().Be("""["address", "upiVpa", "upiPayeeName"]""");
+
+        // Sending the saved payee back is not a change, so it needs no password.
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"upiVpa":"forgegym@okaxis","upiPayeeName":"Forge Gym"}""", "\"3\""))
+            .Status.Should().Be(HttpStatusCode.OK);
+
+        // Absent fields keep their value; a blank string clears one.
+        var cleared = await SendAsync(
+            HttpMethod.Patch, "/api/v1/settings", token, """{"upiPayeeName":"  ","currentPassword":"correct horse"}""", "\"4\"");
+        cleared.Body.GetProperty("branch").GetProperty("upiVpa").GetString().Should().Be("forgegym@okaxis");
+        cleared.Body.GetProperty("branch").GetProperty("upiPayeeName").ValueKind.Should().Be(JsonValueKind.Null);
+
+        var branches = await SendAsync(HttpMethod.Get, "/api/v1/branches", token);
+        var current = branches.Body.GetProperty("items").EnumerateArray().Single(b => b.GetProperty("id").GetString() == branchId);
+        current.GetProperty("address").GetString().Should().Be("12 MG Road, Pune");
+        current.GetProperty("upiVpa").GetString().Should().Be("forgegym@okaxis");
+        current.GetProperty("upiPayeeName").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Renaming_a_branch_refuses_a_name_another_branch_has()
+    {
+        var (token, _, branchId) = await database.CreateSessionAsync();
+        var taken = $"Taken {Guid.NewGuid():N}";
+        (await SendAsync(HttpMethod.Post, "/api/v1/branches", token, $$"""{"name":"{{taken}}","defaultCountryCode":"+91"}""")).Status
+            .Should().Be(HttpStatusCode.Created);
+
+        var refused = await SendAsync(
+            HttpMethod.Patch, "/api/v1/settings", token, $$"""{"name":"{{taken.ToUpperInvariant()}}","defaultCountryCode":"+91"}""", "\"1\"");
+        refused.Status.Should().Be(HttpStatusCode.Conflict);
+        Detail(refused.Body).Should().Be("A branch with this name already exists.");
+
+        // Its own name in another case is not a duplicate.
+        var own = $"Own {Guid.NewGuid():N}";
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, $$"""{"name":"{{own}}","defaultCountryCode":"+91"}""", "\"1\"")).Status
+            .Should().Be(HttpStatusCode.OK);
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, $$"""{"name":"{{own.ToUpperInvariant()}}"}""", "\"2\"")).Status
+            .Should().Be(HttpStatusCode.OK);
+        (await database.ScalarAsync<string>("SELECT name FROM forge.branches WHERE id=@b", null, ("b", branchId))).Should().Be(own.ToUpperInvariant());
+    }
+
+    [Theory]
+    [InlineData("reception", true)]
+    [InlineData("trainer", false)]
+    [InlineData("member", false)]
+    public async Task Branch_counts_are_for_the_desk_and_only_when_asked(string role, bool visible)
+    {
+        var (token, _, _) = await database.CreateSessionAsync(role);
+        var plain = (await SendAsync(HttpMethod.Get, "/api/v1/branches", token)).Body.GetProperty("items")[0];
+        plain.TryGetProperty("activeMembers", out _).Should().BeFalse("the shell reads this list on every page load");
+        plain.TryGetProperty("staffCount", out _).Should().BeFalse();
+        var branch = (await SendAsync(HttpMethod.Get, "/api/v1/branches?counts=true", token)).Body.GetProperty("items")[0];
+        branch.TryGetProperty("activeMembers", out _).Should().Be(visible);
+        branch.TryGetProperty("staffCount", out _).Should().Be(visible);
+        branch.TryGetProperty("address", out _).Should().BeTrue("invoices print it");
+    }
+
+    [Fact]
     public async Task Personal_preferences_override_and_reset_to_the_branch_default()
     {
         var (token, userId, branchId) = await database.CreateSessionAsync("reception");
         var initial = (await SendAsync(HttpMethod.Get, "/api/v1/me/preferences", token)).Body;
         initial.GetProperty("hasPersonalOverride").GetBoolean().Should().BeFalse();
         initial.GetProperty("preferencesJson").GetString().Should().Be("{}");
-        (await SendAsync(HttpMethod.Get, "/api/v1/preferences", token)).Body.GetProperty("branchId").GetString().Should().Be(branchId);
-        (await SendAsync(HttpMethod.Put, "/api/v1/preferences", token, """{"preferencesJson":"{}"}""")).Status.Should().Be(HttpStatusCode.Forbidden);
+        initial.GetProperty("branchId").GetString().Should().Be(branchId);
+        (await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"preferencesJson":"{}"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.Forbidden);
 
         var invalid = await SendAsync(HttpMethod.Put, "/api/v1/me/preferences", token, """{"preferencesJson":"[1]"}""");
         Detail(invalid.Body).Should().Be("preferencesJson must be a valid JSON object.");
 
         var saved = await SendAsync(HttpMethod.Put, "/api/v1/me/preferences", token, """{"preferencesJson":"{\"theme\":\"light\"}"}""");
         saved.Body.GetProperty("userId").GetString().Should().Be(userId);
-        saved.Body.GetProperty("preferencesJson").GetString().Should().Be("""{"theme":"light"}""");
+        saved.Body.GetProperty("branchPreferencesJson").GetString().Should().Be("{}");
+        saved.Body.GetProperty("preferencesJson").GetString().Should().Be("""{"theme": "light"}""", "the save answers with what a read returns");
         var mine = (await SendAsync(HttpMethod.Get, "/api/v1/me/preferences", token)).Body;
         mine.GetProperty("hasPersonalOverride").GetBoolean().Should().BeTrue();
         mine.GetProperty("branchPreferencesJson").GetString().Should().Be("{}");
 
-        var reset = await SendAsync(HttpMethod.Delete, "/api/v1/me/preferences", token);
+        var reset = await SendAsync(HttpMethod.Put, "/api/v1/me/preferences", token, """{"preferencesJson":null}""");
         reset.Body.GetProperty("hasPersonalOverride").GetBoolean().Should().BeFalse();
         (await database.ScalarAsync<long>(
             "SELECT count(*) FROM forge.audit_events WHERE branch_id=@b AND action IN ('preferences.user_updated','preferences.user_reset')",
@@ -200,7 +307,7 @@ public sealed class OrganizationTests(ApiDatabase database) : IAsyncLifetime
     public async Task Audit_log_filters_pages_and_is_owner_only()
     {
         var (token, userId, _) = await database.CreateSessionAsync();
-        await SendAsync(HttpMethod.Put, "/api/v1/preferences", token, """{"preferencesJson":"{}"}""");
+        await SendAsync(HttpMethod.Patch, "/api/v1/settings", token, """{"defaultCountryCode":"+91","preferencesJson":"{}"}""", "\"1\"");
         await SendAsync(HttpMethod.Put, "/api/v1/me/preferences", token, """{"preferencesJson":"{}"}""");
 
         var first = (await SendAsync(HttpMethod.Get, "/api/v1/audit?limit=1", token)).Body;
@@ -208,7 +315,7 @@ public sealed class OrganizationTests(ApiDatabase database) : IAsyncLifetime
         first.GetProperty("items")[0].GetProperty("actorUserId").GetString().Should().Be(userId);
         var cursor = first.GetProperty("nextCursor").GetString()!;
         var second = (await SendAsync(HttpMethod.Get, $"/api/v1/audit?limit=1&cursor={Uri.EscapeDataString(cursor)}", token)).Body;
-        second.GetProperty("items")[0].GetProperty("action").GetString().Should().Be("preferences.updated");
+        second.GetProperty("items")[0].GetProperty("action").GetString().Should().Be("settings.updated");
 
         (await SendAsync(HttpMethod.Get, "/api/v1/audit?entity=branch", token)).Body.GetProperty("items").GetArrayLength().Should().Be(1);
         (await SendAsync(HttpMethod.Get, "/api/v1/audit?q=USER_UPDATED", token)).Body.GetProperty("items").GetArrayLength().Should().Be(1);

@@ -2,6 +2,7 @@
 // management closes them. Every change is audited and guarded by ETag + If-Match.
 import { desk } from "../domain/access";
 import { choice, json, limit, optional, queryKeys, string } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing } from "../api/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
@@ -43,17 +44,30 @@ async function assignee(context: Context, branchId: string, userId: string | nul
   return userId;
 }
 
+const listRank = "CASE c.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END";
+const createdAt = "date_trunc('milliseconds',c.created_at)";
+
+/** Open complaints first, then those in progress, then the rest; newest first within each. */
 async function list(context: Context) {
-  queryKeys(context, ["status", "limit"]);
+  queryKeys(context, ["status", "cursor", "limit"]);
   const a = identify(context);
   const raw = context.query.get("status");
   const status = raw ? choice(raw, "status", statuses) : null;
-  const items = await context.db.rows(
+  const pageSize = limit(context, 50, 200);
+  const filter = JSON.stringify(["complaints", status]);
+  const after = decodeKeysetCursor<{ rank: number; createdAt: string; id: string }>(context, filter);
+  const rows = await context.db.rows<{ id: string; status: Status; createdAt: Date }>(
     `SELECT ${fields} ${from} WHERE c.branch_id=$1 AND ($2::text IS NULL OR c.status=$2)
-     ORDER BY CASE c.status WHEN 'open' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,c.created_at DESC,c.id LIMIT $3`,
-    [a.branchId, status, limit(context, 50, 200)],
+       AND ($3::int IS NULL OR ${listRank} > $3::int OR (${listRank} = $3::int AND (${createdAt} < $4::timestamptz
+         OR (${createdAt} = $4::timestamptz AND c.id > $5::text))))
+     ORDER BY ${listRank},${createdAt} DESC,c.id LIMIT $6`,
+    [a.branchId, status, after?.rank ?? null, after?.createdAt ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { items };
+  return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+    rank: row.status === "open" ? 0 : row.status === "in_progress" ? 1 : 2,
+    createdAt: row.createdAt.toISOString(),
+    id: row.id,
+  }));
 }
 
 async function create(context: Context) {

@@ -26,3 +26,5 @@ Add a small Python service, `apps/analytics`, with one rule: **Python never scan
 - The database pays one incremental rollup per branch per interval instead of a full window scan per report view. The cost table is in `docs/architecture/analytics.md`.
 - Cloudflare Workers cannot reach a private Python service directly. Production use needs the service next to the API host (Cloudflare Tunnel, ADR 0006) or the .NET Reports module calling it. Until then the flag stays off in production.
 - If the .NET Reports module flips first, it calls the same service with the same contract. The Python code does not change.
+
+**Update (2026-12-25):** the .NET Reports module now does this, behind `Forge:Analytics:Insights`, with the same SQL fallback as the BFF. The service and the scheduled rollup run as one process (`forge-analytics run`) with their two database logins, so one container replaces two.

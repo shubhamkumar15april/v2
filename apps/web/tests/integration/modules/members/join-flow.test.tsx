@@ -12,6 +12,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => searchParams,
 }));
 
+import { CustomizationProvider } from "@/shared/customization/preferences";
+import { ThemeProvider } from "@/shared/theme/theme-context";
 import { SessionProvider } from "@/shared/auth/session-context";
 import { DemoStoreProvider } from "@/demo/demo-store";
 import {
@@ -24,19 +26,36 @@ import {
   joinHref,
 } from "@/modules/members";
 import MemberEnrollScreen from "@/modules/members/screens/join/join-member-screen";
-import AddMemberScreen from "@/modules/members/screens/join/add-member-flow";
+import EnrollPayScreen from "@/modules/members/screens/join/enroll-pay-flow";
 import InactiveMembersScreen from "@/modules/members/screens/inactive-members-screen";
+import { DemoMembersContent } from "@/modules/members/screens/members/demo-view";
 
 /** Renders one step on its URL, as a fresh page load: the demo store hydrates from sessionStorage first. */
+/** Which buttons the step's bar shows, in order. */
+function barButtons(): string[] {
+  const bar = screen.getByRole("button", { name: "Cancel" }).parentElement!.parentElement!;
+  return within(bar)
+    .getAllByRole("button")
+    .map((b) => b.textContent ?? "");
+}
+
 /** The two walks render five screens each; under a parallel run they can take longer than Vitest's 5 s default. */
 const WALK_TIMEOUT_MS = 20_000;
+
+window.matchMedia = vi
+  .fn()
+  .mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() });
 
 async function renderStep(node: React.ReactNode, url: string) {
   searchParams = new URLSearchParams(url.split("?")[1] ?? "");
   cleanup();
   const view = render(
     <SessionProvider>
-      <DemoStoreProvider>{node}</DemoStoreProvider>
+      <DemoStoreProvider>
+        <ThemeProvider>
+          <CustomizationProvider>{node}</CustomizationProvider>
+        </ThemeProvider>
+      </DemoStoreProvider>
     </SessionProvider>,
   );
   await act(async () => {
@@ -65,7 +84,10 @@ function demoMemberCount(): number {
   return raw ? (JSON.parse(raw) as { members: unknown[] }).members.length : -1;
 }
 
-describe("Add member (member details → membership → payment → review → complete)", () => {
+/** The Member step starts with a search; this opens the form for someone who is not there yet. */
+const addNewMember = () => fireEvent.click(screen.getByRole("button", { name: "Add new member" }));
+
+describe("Enroll and pay (member → plan → payment → done)", () => {
   const originalMode = process.env.NEXT_PUBLIC_FORGE_MODE;
 
   beforeEach(() => {
@@ -109,7 +131,7 @@ describe("Add member (member details → membership → payment → review → c
     );
   });
 
-  it("sends the old /enroll addresses to Add member, keeping the member and lead", async () => {
+  it("sends the old /enroll addresses to Enroll and pay, keeping the member and lead", async () => {
     await renderStep(<MemberEnrollScreen />, "/enroll?memberId=m_08");
     expect(pushMock).toHaveBeenCalledWith("/members/new?memberId=m_08");
     await renderStep(<JoinPlanScreen />, "/enroll/plan?memberId=m_08&leadId=lead_9&membershipId=ms_1");
@@ -117,60 +139,64 @@ describe("Add member (member details → membership → payment → review → c
   });
 
   it(
-    "adds a new member in one flow: details, plan, partial payment, review, then the invoice and message",
+    "enrolls a new member: details, plan, part payment, save, then the invoice and message",
     async () => {
-      await renderStep(<AddMemberScreen />, "/members/new");
-      const stepper = screen.getByRole("navigation", { name: "Add member steps" });
+      await renderStep(<EnrollPayScreen />, "/members/new");
+      const stepper = screen.getByRole("navigation", { name: "Enroll and pay steps" });
       expect(
         within(stepper)
           .getAllByRole("listitem")
           .map((li) => li.textContent?.replace(/\d/g, "").trim()),
-      ).toEqual(["Member details", "Membership", "Payment", "Review", "Complete"]);
+      ).toEqual(["Member", "Plan", "Payment", "Invoice & done"]);
 
-      // Step 1: details. Nothing is saved yet.
+      // Step 1: who. The search comes first, with nothing to save or continue with.
+      expect(barButtons()).toEqual(["Cancel"]);
+      addNewMember();
+      expect(barButtons()).toEqual(["Cancel", "Save member only", "Continue to Plan"]);
       fillDetails();
       const membersBefore = demoMemberCount();
-      fireEvent.click(screen.getByRole("button", { name: "Next: Membership" }));
+      fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
 
-      // Step 2: membership. Enroll now is the default; the end date follows the plan.
-      expect(screen.getByRole("radio", { name: /Enroll now/ })).toBeChecked();
-      expect(screen.getByRole("radio", { name: /Save profile without enrollment/ })).not.toBeChecked();
+      // Step 2: the plan, with the charges beside it.
+      expect(barButtons()).toEqual(["Back", "Cancel", "Save, pay later", "Continue to Payment"]);
       expect(screen.getByLabelText(/^Start date/)).toHaveValue();
-      fireEvent.click(screen.getByRole("button", { name: "Next: Payment" }));
+      expect(within(screen.getByRole("region", { name: "Summary" })).getByText("Asha Verma")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Continue to Payment" }));
 
-      // Step 3: payment. A partial amount must be below the total.
-      fireEvent.click(screen.getByRole("radio", { name: /Record partial payment/ }));
-      fireEvent.change(screen.getByLabelText(/^Amount received/), { target: { value: "999999" } });
-      fireEvent.click(screen.getByRole("button", { name: "Next: Review" }));
+      // Step 3: payment. A part payment must be below the total, and the button says what it takes.
+      expect(barButtons()).toEqual(["Back", "Cancel", expect.stringMatching(/^Pay now /)]);
+      fireEvent.click(screen.getByRole("radio", { name: /^Paid another way/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Save and collect/ }));
+      expect(screen.getByRole("alert")).toHaveTextContent("Choose how it was paid.");
+      fireEvent.change(screen.getByLabelText("How was it paid?"), { target: { value: "cash" } });
+      expect(barButtons()).toEqual(["Back", "Cancel", expect.stringMatching(/^Save and collect /)]);
+      fireEvent.click(screen.getByRole("radio", { name: /Part payment/ }));
+      fireEvent.change(screen.getByLabelText(/^Amount now/), { target: { value: "999999" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Save and collect/ }));
       expect(screen.getByRole("alert")).toHaveTextContent("A partial payment is less than the invoice total.");
-      fireEvent.change(screen.getByLabelText(/^Amount received/), { target: { value: "100" } });
-      fireEvent.click(screen.getByRole("button", { name: "Next: Review" }));
-
-      // Step 4: review summarizes member, plan, charges and the payment arrangement; still nothing saved.
-      expect(screen.getByText("Asha Verma")).toBeInTheDocument();
-      expect(screen.getByText("+919000000777")).toBeInTheDocument();
-      expect(screen.getByText("Invoice total")).toBeInTheDocument();
-      expect(screen.getByText("Partial payment.")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText(/^Amount now/), { target: { value: "100" } });
+      expect(screen.getByText("Paying now").nextElementSibling).toHaveTextContent("100");
       expect(demoMemberCount()).toBe(membersBefore);
-      fireEvent.click(screen.getByRole("button", { name: "Create member & enroll" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Save and collect .*100/ }));
 
-      // Step 5: complete, with the record and the next actions.
+      // Step 4: done, with the record and the next actions.
       expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
       expect(demoMemberCount()).toBe(membersBefore + 1);
       expect(screen.getByRole("link", { name: "Open member profile" }).getAttribute("href")).toMatch(
         /^\/members\/view\?id=/,
       );
-      const invoiceUrl = screen.getByRole("link", { name: "Invoice and receipt" }).getAttribute("href")!;
-      expect(invoiceUrl).toMatch(/^\/enroll\/invoice\?.*invoiceId=.*paymentId=/);
-      expect(screen.getByRole("link", { name: "Send welcome message" }).getAttribute("href")).toMatch(
-        /^\/enroll\/notify\?/,
+      // The receipt is the invoice page itself, not a second layout.
+      expect(screen.getByRole("link", { name: "Invoice and receipt" }).getAttribute("href")).toMatch(
+        /^\/billing\/invoices\/view\?id=/,
       );
+      const messageUrl = screen.getByRole("link", { name: "Send welcome message" }).getAttribute("href")!;
+      expect(messageUrl).toMatch(/^\/enroll\/notify\?.*invoiceId=/);
       // After saving there is nothing to go back to or cancel.
-      expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
 
-      // The invoice page shows the partial payment; the message page queues the welcome message.
-      await renderStep(<JoinInvoiceScreen />, invoiceUrl);
+      // The invoice step shows the partial payment; the message page queues the welcome message.
+      await renderStep(<JoinInvoiceScreen />, messageUrl.replace("/enroll/notify", "/enroll/invoice"));
       expect(screen.getAllByText("Partly paid").length).toBeGreaterThan(0);
       expect(screen.queryByRole("navigation", { name: /steps/i })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Send welcome message" }));
@@ -184,65 +210,123 @@ describe("Add member (member details → membership → payment → review → c
       await renderStep(<JoinDoneScreen />, lastPush());
       expect(screen.getByText("Payments")).toBeInTheDocument();
       expect(screen.queryByText("No payments yet.")).not.toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Add another member" })).toHaveAttribute("href", "/members/new");
+      expect(screen.getByRole("link", { name: "Enroll another" })).toHaveAttribute("href", "/members/new");
     },
     WALK_TIMEOUT_MS,
   );
 
   it(
-    "saves a profile without enrollment: payment is skipped and Complete offers to enroll later",
+    "takes the payment online: saves, shows the QR code, and finishes when it is paid or taken another way",
     async () => {
-      await renderStep(<AddMemberScreen />, "/members/new");
-      fillDetails();
-      fireEvent.click(screen.getByRole("button", { name: "Next: Membership" }));
-      fireEvent.click(screen.getByRole("radio", { name: /Save profile without enrollment/ }));
-      fireEvent.click(screen.getByRole("button", { name: "Next: Review" }));
-      expect(screen.getByText(/skipped/)).toBeInTheDocument();
-      expect(screen.getByText("None: profile only, enroll later")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Back to Membership" })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Create member" }));
-      expect(await screen.findByText("Member created")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Enroll in a plan" }).getAttribute("href")).toMatch(
-        /^\/members\/new\?memberId=/,
+      const toPayment = async () => {
+        await renderStep(<EnrollPayScreen />, "/members/new");
+        addNewMember();
+        fillDetails();
+        fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
+        fireEvent.click(screen.getByRole("button", { name: "Continue to Payment" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Pay now / }));
+      };
+      await toPayment();
+      // Saved, and waiting for the member's phone.
+      expect(await screen.findByRole("img", { name: /QR code to pay/ })).toBeInTheDocument();
+      expect(screen.getByText("Asha Verma is enrolled.")).toBeInTheDocument();
+      expect(screen.queryByText("Member enrolled")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Simulate the payment/ }));
+      expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
+      expect(screen.getByText("Still due").nextElementSibling).toHaveTextContent("0.00");
+      expect(screen.getByRole("link", { name: "Invoice and receipt" }).getAttribute("href")).toMatch(
+        /^\/billing\/invoices\/view\?id=/,
       );
+      cleanup();
+
+      // The member pays cash after all: the same invoice, no second enrollment.
+      window.sessionStorage.clear();
+      await toPayment();
+      const members = demoMemberCount();
+      fireEvent.click(await screen.findByRole("button", { name: "Take it another way" }));
+      fireEvent.change(screen.getByLabelText("How was it paid?"), { target: { value: "cash" } });
+      fireEvent.click(screen.getByRole("button", { name: "Record payment" }));
+      expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
+      expect(screen.getByText("Still due").nextElementSibling).toHaveTextContent("0.00");
+      expect(demoMemberCount()).toBe(members);
     },
     WALK_TIMEOUT_MS,
   );
 
+  it("saves a new member without a plan straight from the first step, and offers to enroll them later", async () => {
+    await renderStep(<EnrollPayScreen />, "/members/new");
+    addNewMember();
+    const membersBefore = demoMemberCount();
+    // The required fields are checked first.
+    fireEvent.click(screen.getByRole("button", { name: "Save member only" }));
+    expect(screen.queryByText("Member saved")).not.toBeInTheDocument();
+    fillDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Save member only" }));
+    expect(await screen.findByText("Member saved")).toBeInTheDocument();
+    expect(demoMemberCount()).toBe(membersBefore + 1);
+    expect(screen.getByRole("link", { name: "Enroll in a plan" }).getAttribute("href")).toMatch(
+      /^\/members\/new\?memberId=/,
+    );
+  });
+
   it(
-    "enrolls an existing member from Membership on, and lets the desk pay later",
+    "starts at Plan for a member opened from their profile, and saves with the payment left for later",
     async () => {
-      await renderStep(<AddMemberScreen />, "/members/new?memberId=m_08&leadId=lead_9");
-      expect(screen.getByRole("heading", { name: "Enroll member" })).toBeInTheDocument();
+      await renderStep(<EnrollPayScreen />, "/members/new?memberId=m_08&leadId=lead_9");
+      expect(screen.getByRole("heading", { name: "Enroll and pay" })).toBeInTheDocument();
       const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-      expect(within(crumbs).getByRole("link", { name: /^Lead: / })).toHaveAttribute("href", "/leads/view?id=lead_9");
-      const steps = screen.getByRole("navigation", { name: "Add member steps" });
-      expect(steps).toHaveTextContent(/Member: /);
-      // The chosen member's step is done but locked: it is not offered as a way back.
-      expect(within(steps).queryByRole("button")).not.toBeInTheDocument();
-      // An existing member always enrolls, and there is no details step to go back to.
-      expect(screen.queryByRole("radio", { name: /Save profile without enrollment/ })).not.toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /^Back to/ })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Next: Payment" }));
-      fireEvent.click(screen.getByRole("radio", { name: /Pay later/ }));
-      fireEvent.click(screen.getByRole("button", { name: "Next: Review" }));
-      expect(screen.getByText("Pay later.")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "Confirm enrollment" }));
+      expect(within(crumbs).getByRole("link", { name: /^Back to Lead: / })).toHaveAttribute(
+        "href",
+        "/leads/view?id=lead_9",
+      );
+      expect(screen.getByRole("button", { name: "Continue to Payment" })).toBeInTheDocument();
+      // Back shows who was chosen, so the wrong person can be changed.
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(screen.getByRole("button", { name: "Choose someone else" })).toBeInTheDocument();
+      expect(barButtons()).toEqual(["Cancel", "Continue to Plan"]);
+      fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
+
+      // Leaving the whole fee due is confirmed first.
+      fireEvent.click(screen.getByRole("button", { name: "Save, pay later" }));
+      const dialog = screen.getByRole("dialog", { name: "Save without taking payment?" });
+      expect(dialog).toHaveTextContent(/stays due/);
+      fireEvent.click(within(dialog).getByRole("button", { name: "Save, pay later" }));
       expect(await screen.findByText("Member enrolled")).toBeInTheDocument();
       expect(screen.getByText("Paid now").nextElementSibling).toHaveTextContent(/0/);
     },
     WALK_TIMEOUT_MS,
   );
 
-  it("keeps the details when going back, and asks before Cancel discards unsaved work", async () => {
-    await renderStep(<AddMemberScreen />, "/members/new");
+  it("asks for a person before moving on, and clears the message on the next change", async () => {
+    await renderStep(<EnrollPayScreen />, "/members/new");
+    fireEvent.submit(screen.getByRole("button", { name: "Cancel" }).closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent("Search for the person, or add a new member.");
+    // The next change clears the message, so it never sits beside an answer that fixes it.
+    addNewMember();
+    expect(screen.queryByRole("alert")).toBeNull();
     fillDetails();
-    fireEvent.click(screen.getByRole("button", { name: "Next: Membership" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to Member details" }));
+    fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save member only" }));
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^First name/), { target: { value: "Asha" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("opens the enquiry page for the old add-a-lead link", async () => {
+    await renderStep(<EnrollPayScreen />, "/members/new?kind=lead");
+    expect(lastPush()).toBe("/leads/new");
+  });
+
+  it("keeps the details when going back, and asks before Cancel discards unsaved work", async () => {
+    await renderStep(<EnrollPayScreen />, "/members/new");
+    addNewMember();
+    fillDetails();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByLabelText(/^First name/)).toHaveValue("Asha");
     expect(screen.getByLabelText(/^Mobile number/)).toHaveValue("+919000000777");
 
-    fireEvent.click(screen.getByRole("button", { name: "Next: Membership" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Plan" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Nothing has been saved yet.");
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
@@ -268,18 +352,27 @@ describe("Inactive members", () => {
     else process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
   });
 
-  it("lists expired members with Renew and Re-enroll, and members without a plan with Re-enroll", async () => {
-    await renderStep(<InactiveMembersScreen />, "/members/inactive");
-    expect(screen.getByRole("tab", { name: /Expired/ })).toHaveAttribute("aria-selected", "true");
+  it("lists expired members with Renew, members without a plan with Re-enroll, and who stopped visiting", async () => {
+    await renderStep(<DemoMembersContent />, "/members?status=expired");
     const renew = screen.getAllByRole("link", { name: "Renew" });
     expect(renew.length).toBeGreaterThan(0);
     expect(renew[0]!.getAttribute("href")).toMatch(/^\/members\/view\?id=.+#renew$/);
+
+    cleanup();
+    await renderStep(<DemoMembersContent />, "/members?status=none");
+    expect(screen.queryByRole("link", { name: "Renew" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Re-enroll" })[0]!.getAttribute("href")).toMatch(
       /^\/members\/new\?memberId=/,
     );
 
+    cleanup();
+    await renderStep(<DemoMembersContent />, "/members?status=not_visiting");
+    expect(screen.getByRole("region", { name: "Members not visiting" })).toBeInTheDocument();
+    expect(screen.getByLabelText("No check-in for")).toHaveValue("30");
+  });
+
+  it("sends the old address to the directory's status filter, keeping the group", async () => {
     await renderStep(<InactiveMembersScreen />, "/members/inactive?tab=none");
-    expect(screen.getByRole("tab", { name: /No plan/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("link", { name: "Renew" })).not.toBeInTheDocument();
+    expect(lastPush()).toBe("/members?status=none");
   });
 });

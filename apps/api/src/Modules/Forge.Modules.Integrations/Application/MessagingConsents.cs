@@ -13,17 +13,6 @@ public sealed class MessagingConsents(
     IAuditWriter audit,
     IIntegrationStore store)
 {
-    public async Task<MessagingConsent> GetAsync(string memberId, QueryValues query, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(query);
-        query.Allow();
-        var member = await members.FindAsync(memberId, forUpdate: false, active: false, cancellationToken).ConfigureAwait(false);
-        var row = await store.ConsentAsync(member.BranchId, member.Id, cancellationToken).ConfigureAwait(false);
-        return row is null
-            ? new MessagingConsent(false, false, false, "default_opt_out", null)
-            : new MessagingConsent(row.SmsOptIn, row.WhatsappOptIn, row.EmailOptIn, row.UpdatedSource, JsTimestamp.Format(row.UpdatedAt));
-    }
-
     /// <summary>The member is checked before the body is read, as in the BFF.</summary>
     public async Task<MessagingConsentUpdated> UpdateAsync(
         string memberId, Func<CancellationToken, Task<JsonElement>> readBody, CancellationToken cancellationToken)

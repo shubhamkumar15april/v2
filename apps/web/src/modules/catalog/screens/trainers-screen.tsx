@@ -14,6 +14,7 @@ import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
 import { createTrainer, listTrainers, type Trainer } from "../api/trainers";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { formatStatus } from "@/shared/lib/format";
 
 function ServerTrainersView() {
   const { user, authenticated, apiFetch } = useSession();
@@ -120,9 +121,9 @@ function ServerTrainersView() {
           <p className="text-sm text-[var(--color-text-secondary)]">No trainers registered yet.</p>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           {trainers.slice(0, trView.pageSize).map((tr) => (
-            <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-3.5" : "space-y-2")}>
+            <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
               <div className="flex items-start justify-between">
                 <div>
                   <Link
@@ -136,7 +137,7 @@ function ServerTrainersView() {
                   ) : null}
                 </div>
                 {!trView.hiddenColumns.includes("status") ? (
-                  <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={tr.status} />
+                  <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={formatStatus(tr.status)} />
                 ) : null}
               </div>
               {!trView.hiddenColumns.includes("email") ? (
@@ -150,7 +151,7 @@ function ServerTrainersView() {
       {user?.role === "owner" || user?.role === "manager" ? (
         <Card>
           <CardTitle>Add trainer</CardTitle>
-          <form onSubmit={handleCreate} className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <form onSubmit={handleCreate} className="mt-3 grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-5">
             <div>
               <label htmlFor="tr-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
                 Name
@@ -162,7 +163,7 @@ function ServerTrainersView() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Arjun Rao"
-                className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -176,7 +177,7 @@ function ServerTrainersView() {
                 value={specialty}
                 onChange={(e) => setSpecialty(e.target.value)}
                 placeholder="Strength & conditioning"
-                className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -188,7 +189,7 @@ function ServerTrainersView() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+919000000011"
-                className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                className="field w-full"
               />
             </div>
             <div>
@@ -201,11 +202,11 @@ function ServerTrainersView() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="trainer@example.com"
-                className="min-h-11 w-full rounded border border-[var(--color-border)] px-3 text-sm"
+                className="field w-full"
               />
             </div>
             <div className="flex items-end">
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" disabled={submitting}>
                 {submitting ? "Adding…" : "Add trainer"}
               </Button>
             </div>
@@ -243,13 +244,13 @@ function DemoTrainersView() {
           <p className="text-sm text-[var(--color-text-secondary)]">No trainers registered yet.</p>
         </Card>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 @2xl:grid-cols-2">
           {state.trainers.slice(0, trView.pageSize).map((tr) => {
             const assignedCount = state.trainerAssignments.filter(
               (a) => a.trainerId === tr.id && a.assignedTo === null,
             ).length;
             return (
-              <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-3.5" : "space-y-2")}>
+              <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
                 <div className="flex items-start justify-between">
                   <div>
                     <Link
@@ -263,7 +264,7 @@ function DemoTrainersView() {
                     ) : null}
                   </div>
                   {!trView.hiddenColumns.includes("status") ? (
-                    <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={tr.status} />
+                    <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={formatStatus(tr.status)} />
                   ) : null}
                 </div>
                 {!trView.hiddenColumns.includes("email") ? (

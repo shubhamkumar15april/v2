@@ -11,8 +11,13 @@ export function ilikePattern(raw: string | null): string | null {
   return q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
 }
 
-export function decodeKeysetCursor<T extends Record<string, unknown>>(context: Context, filter: string): T | null {
-  const raw = context.query.get("cursor");
+/** The position a signed cursor holds. `name` is for a read with two lists, each with its own cursor. */
+export function decodeKeysetCursor<T extends Record<string, unknown>>(
+  context: Context,
+  filter: string,
+  name = "cursor",
+): T | null {
+  const raw = context.query.get(name);
   if (!raw) return null;
   try {
     const [payload, signed, extra] = raw.split(".");

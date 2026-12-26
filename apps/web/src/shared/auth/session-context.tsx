@@ -1,10 +1,30 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ApiProblemError, createForgeApiClient, parseProblemResponse, type SessionResponse } from "../api/client";
+import type { components } from "@/generated/api-schema";
+import { HOME_PARTS, HOME_READ } from "../api/branch-overview";
 import { createReadCache, isCacheablePath, type ReadCache } from "../api/read-cache";
 import { isDemoMode } from "../config/mode";
 import { OnlineStatusProvider, useOnlineStatus } from "./online-context";
+import {
+  BRANCH_HEADER,
+  SESSION_CHANNEL,
+  changesSessionIdentity,
+  pageNavigation,
+  reloadForSessionChange,
+  sessionIdentityChanged,
+} from "./session-identity";
+import { trackUnsavedInput, type UnsavedInputTracker } from "./unsaved-input";
 import { CAPACITY_HEADER, parseCapacityHeader, sameCapacity, type CapacityNotice } from "@/shared/api/capacity";
 
 const LOGOUT_EVENT_STORAGE_KEY = "forge.auth.logout-at";
@@ -75,10 +95,55 @@ export interface BranchSummary {
   defaultCountryCode: string;
   financialYearStartMonth: number;
   isDefault: boolean;
-  activeMembers: number;
-  staffCount: number;
   isCurrent: boolean;
+  /** When an Owner closed the branch; null or absent while it is open. */
+  closedAt?: string | null;
+  /** Invoice profile (GET /branches); absent on a branch just created until the list is read again. */
+  address?: string | null;
+  upiVpa?: string | null;
+  upiPayeeName?: string | null;
+  /** Razorpay is connected, so the desk can use Pay now. */
+  onlinePayments?: boolean;
 }
+
+/** Whether `branches` can be relied on: "error" after a failed read, even when an earlier list is still on hand. */
+export type BranchListStatus = "loading" | "ready" | "error";
+
+interface BranchListState {
+  items: BranchSummary[];
+  status: BranchListStatus;
+}
+
+/**
+ * How soon returning to the window asks again who is signed in. The server checks every request by itself; this only
+ * keeps the screen in step, and other tabs announce their own sign-out or branch switch at once.
+ */
+const SESSION_RECHECK_MS = 60_000;
+
+type StartPreferences = components["schemas"]["SessionIncludedDto"]["preferences"];
+
+/** Reads that the app start (GET /session, including them) already answered; the screens that need them find them cached. */
+const START_READS = [
+  ["branches", "/api/v1/branches"],
+  ["preferences", "/api/v1/me/preferences"],
+  ["overview", "/api/v1/overview"],
+  ["alerts", "/api/v1/alerts"],
+] as const;
+
+/** Where the gym desk is next: the page itself, the address that leads to it, and sign-in. */
+const HOME_PATHS: ReadonlySet<string> = new Set(["/", "/overview", "/login"]);
+
+/** Cached reads belong to one user and branch. */
+const cacheScopeOf = (session: SessionResponse | null) =>
+  `${session?.authenticated ? "in" : "out"}:${session?.user?.id ?? ""}:${session?.branchId ?? ""}`;
+
+const noBranches: BranchListState = { items: [], status: "loading" };
+
+/** The state after a read; null means it failed: the names stay for the switcher, everything else must not rely on them. */
+const afterBranchRead =
+  (items: BranchSummary[] | null) =>
+  (current: BranchListState): BranchListState =>
+    items ? { items, status: "ready" } : { ...current, status: "error" };
 
 interface SessionContextValue {
   loading: boolean;
@@ -87,13 +152,28 @@ interface SessionContextValue {
   online: boolean;
   /** Server capacity warning or read-only lock, from the last API response. */
   capacity: CapacityNotice | null;
+  /** Another tab changed the branch or user while this page held typed input: show a banner, saving is refused. */
+  sessionMoved: boolean;
+  /** Leaves the stale page (detail pages go to their list) after `sessionMoved`. */
+  reloadAfterSessionMove: () => void;
   user: SessionResponse["user"];
+  /** The user's preferences as the app started with them, so the first page already opens with their page sizes. */
+  startPreferences?: StartPreferences;
+  /** Two-step sign-in of the signed-in user; null when signed out. */
+  mfa: SessionResponse["mfa"];
   branchId: string | null;
   branchName: string | null;
+  /** Currency and time zone of the active branch; they come with the session, so they never wait for `branches`. */
+  branchCurrency: string | null;
+  branchTimeZone: string | null;
+  /** The Owner closed the active branch: its records stay, but the server refuses new business (409 branch-closed). */
+  branchClosed: boolean;
   branches: BranchSummary[];
+  branchesStatus: BranchListStatus;
   refreshSession: () => Promise<void>;
   refreshBranches: () => Promise<void>;
-  switchBranch: (branchId: string) => Promise<void>;
+  /** Switches the session's branch, then opens `goTo`, or this page (its list, for one record) in the new branch. */
+  switchBranch: (branchId: string, goTo?: string) => Promise<void>;
   createBranch: (input: {
     name: string;
     timeZone?: string;
@@ -114,7 +194,8 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 function SessionProviderInner({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<SessionResponse | null>(null);
-  const [branches, setBranches] = useState<BranchSummary[]>([]);
+  const [branchList, setBranchList] = useState<BranchListState>(noBranches);
+  const branchListSeqRef = useRef(0);
   const [capacity, setCapacity] = useState<CapacityNotice | null>(null);
   // Kept strictly in memory (Part 1 section A6.1); never stored in localStorage/sessionStorage.
   const [csrfStore] = useState(() => new InMemoryCsrfStore());
@@ -122,14 +203,33 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   const inFlightGetsRef = useRef<Map<string, Promise<ApiFetchResult<unknown>>>>(new Map());
   const readCacheRef = useRef<ReadCache | null>(null);
   readCacheRef.current ??= createReadCache();
+  const [startPreferences, setStartPreferences] = useState<StartPreferences>(null);
+  // The user and branch whose app start filled the read cache.
+  const seededScopeRef = useRef<string | null>(null);
   const sessionReqSeqRef = useRef<number>(0);
   const lastSessionCheckAtRef = useRef<number>(0);
   // Whether a signed-in session is already showing, so a refresh can run without unmounting the screen.
   const signedInRef = useRef(false);
-  useEffect(() => {
+  // The session this tab is showing, compared with each background re-check (another tab may have changed it).
+  const shownSessionRef = useRef<SessionResponse | null>(null);
+  const sessionChannelRef = useRef<BroadcastChannel | null>(null);
+  const unsavedInputRef = useRef<UnsavedInputTracker | null>(null);
+  const [sessionMoved, setSessionMoved] = useState(false);
+  // A layout effect, because child screens send their first reads from effects that run before this provider's own:
+  // those reads must already name the branch.
+  useLayoutEffect(() => {
     signedInRef.current = session?.authenticated === true;
+    shownSessionRef.current = session;
   }, [session]);
   const online = useOnlineStatus();
+
+  // This tab's user or branch is no longer the session's (another tab switched or signed in). Reload, unless the page
+  // holds typed input: then keep it on screen under a banner; the server refuses its requests until the reload.
+  const handleSessionMoved = useCallback(() => {
+    readCacheRef.current?.clear();
+    if (unsavedInputRef.current?.hasUnsavedInput()) setSessionMoved(true);
+    else reloadForSessionChange();
+  }, []);
 
   const getCsrfToken = useCallback(() => csrfStore.get(), [csrfStore]);
   const setCsrfToken = useCallback((token: string | null) => csrfStore.set(token), [csrfStore]);
@@ -141,13 +241,18 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         csrfStore.set(null);
         return {
           session: {
+            initialized: true,
             authenticated: false,
             user: null,
             branchId: null,
             branchName: null,
+            branchCurrency: null,
+            branchTimeZone: null,
+            branchClosed: false,
             csrfToken: "",
             expiresAt: null,
             mustChangePassword: false,
+            mfa: null,
           },
           stale: false,
         };
@@ -165,18 +270,46 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       let isStale = false;
       const requestPromise = (async (): Promise<SessionResponse | null> => {
         try {
-          const { data } = await apiClient.GET("/api/v1/session");
+          // The first check, and the one after signing in or choosing a password, brings what every page needs; a
+          // re-check of the session on screen asks for the session alone.
+          const starting = !signedInRef.current || shownSessionRef.current?.mustChangePassword === true;
+          const opensHome = starting && HOME_PATHS.has(window.location.pathname);
+          const { data, response } = await apiClient.GET("/api/v1/session", {
+            params: {
+              query: starting
+                ? { include: [...START_READS.map(([key]) => key), ...(opensHome ? HOME_PARTS : [])] }
+                : {},
+            },
+          });
           lastSessionCheckAtRef.current = Date.now();
           if (sessionReqSeqRef.current !== reqSeq) {
             isStale = true;
             return null;
           }
           if (data) {
+            const { included: start, ...session } = data;
             csrfStore.set(data.csrfToken);
             if (data.authenticated) {
               clearLoggedOutMarker();
             }
-            return data;
+            if (start && data.authenticated) {
+              const cache = readCacheRef.current;
+              cache?.clear();
+              for (const [key, path] of START_READS) {
+                if (start[key]) cache?.set(path, { data: start[key], etag: null });
+              }
+              if (opensHome && start.overview) {
+                const parts = HOME_PARTS.map((key) => [key, start[key] ?? null]);
+                const unavailable = start.unavailable.filter((key) => HOME_PARTS.some((part) => part === key));
+                const page = { ...start.overview, included: { ...Object.fromEntries(parts), unavailable } };
+                cache?.set(HOME_READ, { data: page, etag: null });
+              }
+              seededScopeRef.current = cacheScopeOf(data);
+              setStartPreferences(start.preferences);
+              const notice = parseCapacityHeader(response?.headers.get(CAPACITY_HEADER) ?? null);
+              setCapacity((current) => (sameCapacity(current, notice) ? current : notice));
+            }
+            return session;
           }
           csrfStore.set(null);
           return null;
@@ -208,7 +341,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     const { session: next, stale } = await fetchSessionPayload(true);
     if (!stale) {
       setSession(next);
-      if (!next?.authenticated) setBranches([]);
+      if (!next?.authenticated) setBranchList(noBranches);
     }
     setLoading(false);
   }, [fetchSessionPayload]);
@@ -228,6 +361,10 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         if (!SAFE_METHODS.has(method)) {
           const csrf = csrfStore.get();
           if (csrf) headers.set("X-CSRF-TOKEN", csrf);
+        }
+        const shown = shownSessionRef.current;
+        if (shown?.authenticated && shown.branchId && !path.startsWith("/api/v1/auth/")) {
+          headers.set(BRANCH_HEADER, shown.branchId);
         }
         if (options.idempotencyKey) {
           headers.set("Idempotency-Key", options.idempotencyKey);
@@ -275,6 +412,9 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
             if (!refreshed.stale) setSession(refreshed.session);
             return execute(true, retriedAuth);
           }
+          if (response.status === 409 && problemError.problem.type?.endsWith("/branch-changed")) {
+            handleSessionMoved();
+          }
           if (response.status === 401 && !path.startsWith("/api/v1/auth/")) {
             const refreshed = await fetchSessionPayload(true);
             if (!refreshed.stale) setSession(refreshed.session);
@@ -298,6 +438,15 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         }
         if (!SAFE_METHODS.has(method)) {
           readCacheRef.current?.clear(true);
+          unsavedInputRef.current?.clear();
+          if (changesSessionIdentity(method, path)) {
+            // Other tabs re-check their session and reload if the user or branch is no longer the one they show.
+            try {
+              sessionChannelRef.current?.postMessage("session-changed");
+            } catch {
+              // Channel closed (provider unmounting): the other tabs still re-check on focus.
+            }
+          }
         } else if (method === "GET" && isCacheablePath(path)) {
           readCacheRef.current?.set(path, { data: parsed, etag }, cacheGeneration);
         }
@@ -325,53 +474,36 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       inFlightGetsRef.current.set(key, promise as Promise<ApiFetchResult<unknown>>);
       return promise;
     },
-    [csrfStore, fetchSessionPayload],
+    [csrfStore, fetchSessionPayload, handleSessionMoved],
   );
 
-  const refreshBranches = useCallback(async () => {
-    if (isDemoMode() || !session?.authenticated || session.mustChangePassword) {
-      setBranches([]);
-      return;
-    }
+  const readsBranches = !isDemoMode() && session?.authenticated === true && !session.mustChangePassword;
+  const readBranches = useCallback(async (): Promise<BranchSummary[] | null> => {
     try {
       const { data } = await apiFetch<{ currentBranchId: string | null; items: BranchSummary[] }>("/api/v1/branches");
-      setBranches(data.items);
+      return data.items;
     } catch {
-      // Keep prior branch list if background refresh fails
+      return null;
     }
-  }, [apiFetch, session]);
+  }, [apiFetch]);
+
+  const refreshBranches = useCallback(async () => {
+    if (!readsBranches) return;
+    setBranchList((current) => (current.status === "error" ? { ...current, status: "loading" } : current));
+    const ticket = ++branchListSeqRef.current;
+    const items = await readBranches();
+    if (ticket === branchListSeqRef.current) setBranchList(afterBranchRead(items));
+  }, [readBranches, readsBranches]);
 
   const switchBranch = useCallback(
-    async (nextBranchId: string) => {
+    async (nextBranchId: string, goTo?: string) => {
       if (isDemoMode()) return;
       await apiFetch("/api/v1/auth/switch-branch", {
         method: "POST",
         body: { branchId: nextBranchId },
       });
-      if (typeof window !== "undefined") {
-        const path = window.location.pathname;
-        if (path.startsWith("/members/") && path !== "/members/new" && path !== "/members/import") {
-          window.location.replace("/members");
-          return;
-        }
-        if (path.startsWith("/billing/")) {
-          window.location.replace("/billing");
-          return;
-        }
-        if (path.startsWith("/leads/")) {
-          window.location.replace("/leads");
-          return;
-        }
-        if (path.startsWith("/classes/") && path !== "/classes/new") {
-          window.location.replace("/classes");
-          return;
-        }
-        if (path.startsWith("/trainers/")) {
-          window.location.replace("/trainers");
-          return;
-        }
-        window.location.reload();
-      }
+      if (goTo) pageNavigation.replace(goTo);
+      else reloadForSessionChange();
     },
     [apiFetch],
   );
@@ -400,25 +532,24 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     [apiFetch, refreshBranches],
   );
 
+  const sessionBranchId = session?.branchId;
   useEffect(() => {
-    if (isDemoMode() || !session?.authenticated || session.mustChangePassword) {
-      return;
-    }
-    let active = true;
-    void apiFetch<{ currentBranchId: string | null; items: BranchSummary[] }>("/api/v1/branches")
-      .then(({ data }) => {
-        if (active) setBranches(data.items);
-      })
-      .catch(() => {});
+    if (!readsBranches) return;
+    const ticket = ++branchListSeqRef.current;
+    void readBranches().then((items) => {
+      if (ticket === branchListSeqRef.current) setBranchList(afterBranchRead(items));
+    });
     return () => {
-      active = false;
+      branchListSeqRef.current += 1;
     };
-  }, [apiFetch, session?.authenticated, session?.mustChangePassword, session?.branchId]);
+  }, [readBranches, readsBranches, sessionBranchId]);
 
   // Cached reads belong to one user and branch: drop them whenever either changes (sign-in, sign-out, switch, expiry).
-  const cacheScope = `${session?.authenticated ? "in" : "out"}:${session?.user?.id ?? ""}:${session?.branchId ?? ""}`;
+  // The app start filled the cache for exactly the scope it starts, so that one change keeps it.
+  const cacheScope = cacheScopeOf(session);
   useEffect(() => {
-    readCacheRef.current?.clear();
+    if (seededScopeRef.current !== cacheScope) readCacheRef.current?.clear();
+    seededScopeRef.current = null;
   }, [cacheScope]);
   useEffect(() => {
     const cache = readCacheRef.current ?? createReadCache();
@@ -443,7 +574,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       readCacheRef.current?.clear(true);
       signedInRef.current = false;
       setSession(null);
-      setBranches([]);
+      setBranchList(noBranches);
       setLoggedOutMarkers();
       if (options?.redirect !== false && typeof window !== "undefined") {
         window.location.replace("/login");
@@ -463,8 +594,14 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     const syncSession = (force = false) => {
       void fetchSessionPayload(force).then(({ session: next, stale }) => {
         if (!active || stale) return;
+        if (sessionIdentityChanged(shownSessionRef.current, next)) {
+          // Another tab switched branch or signed in as someone else: this tab's screens and forms belong to the old
+          // session, so leave them (or block saving) instead of letting a write land in the new branch.
+          handleSessionMoved();
+          return;
+        }
         setSession(next);
-        if (!next?.authenticated) setBranches([]);
+        if (!next?.authenticated) setBranchList(noBranches);
         setLoading(false);
       });
     };
@@ -494,7 +631,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === "hidden") return;
       if (hasLoggedOutMarker()) {
         setSession(null);
-      } else if (Date.now() - lastSessionCheckAtRef.current < 5000) {
+      } else if (Date.now() - lastSessionCheckAtRef.current < SESSION_RECHECK_MS) {
         return;
       }
       syncSession(true);
@@ -517,16 +654,25 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
     window.addEventListener("storage", onStorage);
+    const unsavedInput = trackUnsavedInput(document);
+    unsavedInputRef.current = unsavedInput;
+    const channel = typeof BroadcastChannel === "function" ? new BroadcastChannel(SESSION_CHANNEL) : null;
+    if (channel) channel.onmessage = () => syncSession(true);
+    sessionChannelRef.current = channel;
 
     return () => {
       active = false;
+      if (sessionChannelRef.current === channel) sessionChannelRef.current = null;
+      channel?.close();
+      unsavedInput.dispose();
+      if (unsavedInputRef.current === unsavedInput) unsavedInputRef.current = null;
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("popstate", onPopState);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
       window.removeEventListener("storage", onStorage);
     };
-  }, [csrfStore, fetchSessionPayload]);
+  }, [csrfStore, fetchSessionPayload, handleSessionMoved]);
 
   const value = useMemo<SessionContextValue>(
     () => ({
@@ -535,10 +681,18 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       mustChangePassword: Boolean(session?.mustChangePassword),
       online,
       capacity,
+      sessionMoved,
+      reloadAfterSessionMove: reloadForSessionChange,
       user: session?.user ?? null,
+      startPreferences,
+      mfa: session?.mfa ?? null,
       branchId: session?.branchId ?? null,
       branchName: session?.branchName ?? null,
-      branches,
+      branchCurrency: session?.branchCurrency ?? null,
+      branchTimeZone: session?.branchTimeZone ?? null,
+      branchClosed: session?.branchClosed ?? false,
+      branches: branchList.items,
+      branchesStatus: branchList.status,
       refreshSession,
       refreshBranches,
       switchBranch,
@@ -552,9 +706,11 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     [
       loading,
       session,
+      startPreferences,
       online,
       capacity,
-      branches,
+      sessionMoved,
+      branchList,
       refreshSession,
       refreshBranches,
       switchBranch,

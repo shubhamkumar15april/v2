@@ -62,8 +62,7 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
     private async Task<(string MemberId, string MembershipId)> SeedMembershipAsync(string token, string branchId, string userId, string name, string phone, int endOffset)
     {
         var plan = await SendAsync(HttpMethod.Post, "/api/v1/plans", token, """{"name":"Seed","durationDays":30,"priceMinor":100000}""");
-        var detail = await SendAsync(HttpMethod.Get, $"/api/v1/plans/{plan.Body.GetProperty("id").GetString()}", token);
-        var versionId = detail.Body.GetProperty("versions")[0].GetProperty("id").GetString()!;
+        var versionId = plan.Body.GetProperty("currentVersion").GetProperty("id").GetString()!;
         var memberId = "mem_" + Guid.NewGuid().ToString("N");
         var membershipId = "ms_" + Guid.NewGuid().ToString("N");
         var end = GymCalendar.AddDays(Today(), endOffset);
@@ -128,20 +127,24 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
         var created = await SendAsync(HttpMethod.Post, "/api/v1/leads", token, """{"firstName":"Kabir","lastName":"Das","phone":"+91 98111 22333"}""");
         var id = created.Body.GetProperty("id").GetString()!;
 
-        var badStage = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"maybe"}""");
+        var badStage = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"maybe"}""", "\"1\"");
         Detail(badStage.Body).Should().Be("Invalid stage.");
-        var skip = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"won"}""");
+        var skip = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"won"}""", "\"1\"");
         skip.Status.Should().Be(HttpStatusCode.Conflict);
         Code(skip.Body).Should().Be("invalid-stage-transition");
         Detail(skip.Body).Should().Be("Lead stage transition 'new' to 'won' is not permitted.");
 
-        var contacted = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"contacted"}""");
-        contacted.Body.GetRawText().Should().Be($$"""{"id":"{{id}}","stage":"contacted","version":2}""");
-        var trial = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"trial_booked","trialAt":"2026-12-20T18:00:00+05:30"}""");
+        var contacted = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"contacted"}""", "\"1\"");
+        contacted.Body.GetProperty("stage").GetString().Should().Be("contacted");
+        contacted.Body.GetProperty("firstName").GetString().Should().Be("Kabir", "the stage move returns the whole lead");
+        contacted.Response.Headers.ETag!.Tag.Should().Be("\"2\"");
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"trial_booked"}""")).Status.Should().Be((HttpStatusCode)428);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"trial_booked"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.PreconditionFailed);
+        var trial = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"trial_booked","trialAt":"2026-12-20T18:00:00+05:30"}""", "\"2\"");
         trial.Status.Should().Be(HttpStatusCode.OK);
-        var noReason = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"lost"}""");
+        var noReason = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"lost"}""", "\"3\"");
         Detail(noReason.Body).Should().Be("lostReason is required and must be at most 500 characters.");
-        var lost = await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", token, """{"stage":"lost","lostReason":"Too far"}""");
+        var lost = await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", token, """{"stage":"lost","lostReason":"Too far"}""", "\"3\"");
         lost.Body.GetProperty("version").GetInt32().Should().Be(4);
 
         var detail = await SendAsync(HttpMethod.Get, $"/api/v1/leads/{id}", token);
@@ -171,7 +174,7 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
         }
 
         var other = await SendAsync(HttpMethod.Post, "/api/v1/leads", token, """{"firstName":"Due","lastName":"Lead","phone":"98765 20000","followUpOn":"2020-01-01"}""");
-        await SendAsync(HttpMethod.Post, $"/api/v1/leads/{other.Body.GetProperty("id").GetString()}/stage", token, """{"stage":"contacted"}""");
+        await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{other.Body.GetProperty("id").GetString()}", token, """{"stage":"contacted"}""", "\"1\"");
 
         var first = await SendAsync(HttpMethod.Get, "/api/v1/leads?source=referral&limit=2", token);
         first.Status.Should().Be(HttpStatusCode.OK);
@@ -269,7 +272,7 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
         var foreign = await SendAsync(HttpMethod.Get, $"/api/v1/leads/{id}", other);
         foreign.Status.Should().Be(HttpStatusCode.NotFound);
         Detail(foreign.Body).Should().Be("Lead not found.");
-        (await SendAsync(HttpMethod.Post, $"/api/v1/leads/{id}/stage", other, """{"stage":"contacted"}""")).Status.Should().Be(HttpStatusCode.NotFound);
+        (await SendAsync(HttpMethod.Patch, $"/api/v1/leads/{id}", other, """{"stage":"contacted"}""", "\"1\"")).Status.Should().Be(HttpStatusCode.NotFound);
         (await SendAsync(HttpMethod.Get, "/api/v1/leads", other)).Body.GetProperty("items").EnumerateArray()
             .Should().NotContain(l => l.GetProperty("id").GetString() == id);
     }
@@ -278,7 +281,7 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
     public async Task Convert_creates_or_links_members_once()
     {
         var owner = await database.SeedSessionAsync();
-        var fresh = await SendAsync(HttpMethod.Post, "/api/v1/leads", owner.RawToken, """{"firstName":"New","lastName":"Joiner","phone":"9822200051","email":"nj@example.com"}""");
+        var fresh = await SendAsync(HttpMethod.Post, "/api/v1/leads", owner.RawToken, """{"firstName":"New","lastName":"Joiner","phone":"9822200051","email":"nj@example.com","details":{"emergencyName":"Asha","emergencyPhone":"9822200059"}}""");
         var freshId = fresh.Body.GetProperty("id").GetString()!;
         var missingKey = await ConvertAsync(owner.RawToken, freshId, "{}", key: null);
         Detail(missingKey.Body).Should().Be("A valid Idempotency-Key header is required.");
@@ -292,6 +295,9 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
         (await database.ScalarAsync<string>("SELECT phone FROM forge.members WHERE id=@m", null, ("m", memberId))).Should().Be("+919822200051");
         var lead = await SendAsync(HttpMethod.Get, $"/api/v1/leads/{freshId}", owner.RawToken);
         lead.Body.GetProperty("stage").GetString().Should().Be("won");
+        lead.Body.GetProperty("details").GetProperty("emergencyPhone").GetString().Should().Be("+919822200059");
+        (await database.ScalarAsync<string>("SELECT details->>'emergencyPhone' FROM forge.members WHERE id=@m", null, ("m", memberId)))
+            .Should().Be("+919822200059", "the enquiry's details move to the member");
         lead.Body.GetProperty("activities").EnumerateArray().Select(a => a.GetProperty("note").GetString()).Should().Contain($"Created new member {memberId}");
         (await ConvertAsync(owner.RawToken, freshId, "{}", key)).Body.GetProperty("memberId").GetString().Should().Be(memberId);
         var again = await ConvertAsync(owner.RawToken, freshId, "{}", Guid.NewGuid().ToString());

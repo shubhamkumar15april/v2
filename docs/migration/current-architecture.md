@@ -86,7 +86,7 @@ Browser ─ same-origin fetch (cookies: forge_session, forge_csrf, sb-* Supabase
 | TimeWatch iDMS (biometrics) | out | HTTP JSON API (GetDeviceList, SyncTime, PullLogs, GetCommands, Add/Delete/GetUser, GetPunchData). LAN HTTP allowed when enabled. API key AES-GCM `frg_bio1`/`frg_bio2` with HKDF-like key `HMAC(app secret, "forge:m5:biometric-idms-key:v1")` |
 | Payments (Razorpay only) | in | `POST /webhooks/payments/{branchId}`, HMAC verified via `X-Razorpay-Signature` over the raw body; event id derived from the signed body (`event:entityId`); one payment per Razorpay payment id |
 | Messaging (SMS, WhatsApp, email) | out | Generic HTTPS endpoint per branch connector, `X-Forge-Signature: sha256=…`, queue `reminder_jobs` with exponential backoff, opt-in `messaging_consents` |
-| Accounting | out (file) | CSV export endpoint |
+| Accounting | out (file) | Reports `monthly_accounts` and `day_book` as CSV (since 2026-12-24) |
 | All outbound | — | `platform/outbound-security.ts`: DNS-resolved SSRF guard, private-LAN allowlist, bounded JSON reads, secret redaction |
 
 ### 7. Operations tooling

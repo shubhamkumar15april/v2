@@ -1,0 +1,58 @@
+# Python analytics for production (ADR 0009), alone on a small host. Runbook: docs/runbooks/analytics-production.md.
+#
+#   Cloudflare Worker (BFF) → Cloudflare Access → tunnel → analytics:8090 → rollup tables only
+#   the same process → hourly rollup of the changed days
+#
+# No port is published: the tunnel dials out, so the host's firewall can refuse every incoming connection.
+#   docker compose -f infra/docker/compose.analytics.yaml --env-file infra/docker/.env.analytics up -d --build
+
+name: forge-analytics
+
+services:
+  analytics:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile.analytics
+    image: forge-analytics:local
+    # The reports, the hourly rollup, and last month's workbooks on the first run of a month.
+    command: ["run", "--port", "8090"]
+    environment:
+      FORGE_ANALYTICS_DATABASE_URL: ${FORGE_ANALYTICS_DATABASE_URL:?FORGE_ANALYTICS_DATABASE_URL is required}
+      FORGE_ROLLUP_DATABASE_URL: ${FORGE_ROLLUP_DATABASE_URL:?FORGE_ROLLUP_DATABASE_URL is required}
+      FORGE_ANALYTICS_SCHEDULE_SECONDS: ${FORGE_ANALYTICS_SCHEDULE_SECONDS:-3600}
+      FORGE_ANALYTICS_TOKEN: ${FORGE_ANALYTICS_TOKEN:?FORGE_ANALYTICS_TOKEN is required}
+      # Longer than the schedule, or every answer is refused just before the next run.
+      FORGE_ANALYTICS_MAX_STALENESS_SECONDS: ${FORGE_ANALYTICS_MAX_STALENESS_SECONDS:-5400}
+      # Grafana Cloud (infra/observability/README.md); nothing is sent while the endpoint is empty.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${FORGE_TRACE_SAMPLE_RATIO:-0.2}
+      FORGE_ENVIRONMENT: ${FORGE_ENVIRONMENT:-production}
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - analytics-reports:/data/reports
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 384m
+    cpus: 0.5
+    restart: unless-stopped
+
+  # A remotely managed tunnel: its public hostname points at http://analytics:8090 (set in the Cloudflare dashboard).
+  cloudflared:
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:?CLOUDFLARED_VERSION is required}
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${ANALYTICS_TUNNEL_TOKEN:?ANALYTICS_TUNNEL_TOKEN is required}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    depends_on:
+      analytics:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  analytics-reports: {}

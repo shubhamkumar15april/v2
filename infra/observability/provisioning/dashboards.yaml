@@ -1,0 +1,10 @@
+# Loads infra/observability/dashboards into the Grafana of infra/docker/compose.yaml (profile `grafana`).
+apiVersion: 1
+
+providers:
+  - name: Forge
+    folder: Forge
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/forge/dashboards

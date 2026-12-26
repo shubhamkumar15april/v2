@@ -34,7 +34,7 @@ const sheets = {
   ],
   Plans: [
     ["key", "name", "description", "durationDays", "priceMinor"],
-    ["pro-monthly", "Pro Monthly", "30-day access", 30, 0],
+    ["pro-monthly", "Pro Monthly", "30-day access", 30, 300000],
     ["isolation", "Isolated plan {{unique}}", "Branch isolation probe", 30, 100000],
   ],
   Members: [

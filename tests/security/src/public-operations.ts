@@ -6,7 +6,6 @@
 export const publicOperations: ReadonlyArray<{ method: string; path: string; why: string }> = [
   { method: "GET", path: "/api/v1/health", why: "liveness probe for the proxy and monitors" },
   { method: "GET", path: "/api/v1/session", why: "anonymous probe that mints the CSRF token" },
-  { method: "GET", path: "/api/v1/setup/status", why: "first-run wizard detection" },
   { method: "POST", path: "/api/v1/setup", why: "first-run owner creation; needs the one-time setup token" },
   { method: "POST", path: "/api/v1/auth/login", why: "sign-in; throttled per IP and per account" },
   { method: "POST", path: "/api/v1/auth/mfa/challenge", why: "second sign-in step; needs the challenge token" },

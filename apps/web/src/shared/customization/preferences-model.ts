@@ -13,13 +13,7 @@ import type { AlertKind } from "../api/alerts";
 export type AccentPreset = "violet" | "emerald" | "sky" | "amber" | "rose";
 
 export type DashboardSectionId =
-  | "kpis"
-  | "frontDesk"
-  | "revenueAndAttention"
-  | "scheduleAndAttendance"
-  | "quickActions"
-  | "activity"
-  | "forecastAndInsights";
+  "kpis" | "frontDesk" | "revenueAndAttention" | "scheduleAndAttendance" | "quickActions" | "activity";
 
 export type DashboardKpiId = "activeMembers" | "attendance" | "revenue" | "outstanding";
 
@@ -63,7 +57,6 @@ export interface WorkspacePreferences {
     collapsedGroups: Record<string, boolean>;
     sidebarCollapsed?: boolean;
     /** Secondary sidebars folded to icons, by menu key (`SecondaryMenu.key`). */
-    collapsedRails?: Record<string, boolean>;
   };
   dashboard: {
     sectionOrder: DashboardSectionId[];
@@ -103,39 +96,32 @@ export const ALL_DASHBOARD_SECTIONS: { id: DashboardSectionId; label: string; de
   },
   {
     id: "revenueAndAttention",
-    label: "Check-in trend & attention center",
-    description: "Daily check-ins and follow-up/maintenance alerts",
+    label: "Check-in trend & needs attention",
+    description: "Daily check-ins, and the alerts and follow-ups to act on",
   },
   {
     id: "scheduleAndAttendance",
-    label: "Today's schedule & attendance trend",
-    description: "Upcoming group sessions and weekly Mon-Sun comparison",
+    label: "Weekly attendance & today's occupancy",
+    description: "Mon-Sun comparison and how full today's classes are",
   },
   { id: "quickActions", label: "Quick actions strip", description: "One-click workflow shortcut bar" },
   { id: "activity", label: "Live activity feed", description: "Recent gym check-ins, payments, and audit events" },
-  {
-    id: "forecastAndInsights",
-    label: "Growth forecast & insights",
-    description: "30-day renewal outlook and operational signals",
-  },
 ];
 
 export const ALL_QUICK_ACTIONS: { label: string; href: string }[] = [
-  { label: "Add member", href: "/members/new" },
   { label: "Check in", href: "/attendance" },
   { label: "Billing", href: "/billing" },
   { label: "Plans", href: "/plans" },
   { label: "New class", href: "/classes/new" },
   { label: "Trainers", href: "/trainers" },
   { label: "Renewals", href: "/renewals" },
-  { label: "Add lead", href: "/leads" },
+  { label: "Leads", href: "/leads" },
   { label: "Staff", href: "/accounts" },
   { label: "Import CSV", href: "/members/import" },
   { label: "Reports", href: "/reports" },
 ];
 
 export const DEFAULT_QUICK_ACTION_HREFS = [
-  "/members/new",
   "/attendance",
   "/billing",
   "/classes/new",
@@ -160,15 +146,7 @@ export function createDefaultPreferences(): WorkspacePreferences {
       sidebarCollapsed: false,
     },
     dashboard: {
-      sectionOrder: [
-        "kpis",
-        "frontDesk",
-        "revenueAndAttention",
-        "scheduleAndAttendance",
-        "quickActions",
-        "activity",
-        "forecastAndInsights",
-      ],
+      sectionOrder: ["kpis", "revenueAndAttention", "scheduleAndAttendance", "frontDesk", "quickActions", "activity"],
       hiddenSections: [],
       hiddenKpis: [],
       quickActionHrefs: [...DEFAULT_QUICK_ACTION_HREFS],
@@ -246,9 +224,8 @@ export const ROLE_PRESETS: Record<
             "kpis",
             "activity",
             "revenueAndAttention",
-            "forecastAndInsights",
           ],
-          hiddenSections: ["forecastAndInsights"],
+          hiddenSections: [],
           hiddenKpis: ["revenue"],
           quickActionHrefs: ["/members/new", "/attendance", "/billing", "/leads", "/renewals"],
         },
@@ -281,7 +258,6 @@ export const ROLE_PRESETS: Record<
           sectionOrder: [
             "kpis",
             "revenueAndAttention",
-            "forecastAndInsights",
             "scheduleAndAttendance",
             "activity",
             "frontDesk",
@@ -324,9 +300,8 @@ export const ROLE_PRESETS: Record<
             "quickActions",
             "kpis",
             "revenueAndAttention",
-            "forecastAndInsights",
           ],
-          hiddenSections: ["revenueAndAttention", "forecastAndInsights"],
+          hiddenSections: ["revenueAndAttention"],
           hiddenKpis: ["revenue", "outstanding"],
           quickActionHrefs: ["/attendance", "/classes/new", "/trainers", "/members/new"],
         },
@@ -345,8 +320,8 @@ export const ACCENT_PRESET_TOKENS: Record<
   }
 > = {
   violet: {
-    label: "Lavender Violet (Default)",
-    swatch: "#8B7FE8",
+    label: "Forge navy & blue (Default)",
+    swatch: "#2563EB",
     dark: {},
     light: {},
   },
@@ -437,16 +412,6 @@ export function resolveThemeOverrides(
 const VALID_SECTION_IDS = new Set<DashboardSectionId>(ALL_DASHBOARD_SECTIONS.map((s) => s.id));
 const VALID_KPI_IDS = new Set<DashboardKpiId>(ALL_DASHBOARD_KPIS.map((k) => k.id));
 
-function normalizeFlags(raw: unknown, base: Record<string, boolean> | undefined): Record<string, boolean> {
-  const flags: Record<string, boolean> = { ...(base ?? {}) };
-  if (raw && typeof raw === "object") {
-    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-      if (typeof value === "boolean") flags[key] = value;
-    }
-  }
-  return flags;
-}
-
 export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePreferences): WorkspacePreferences {
   const base = fallbackBase ?? createDefaultPreferences();
   if (!raw || typeof raw !== "object") return base;
@@ -487,7 +452,7 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
   const quickActionHrefs = Array.isArray(rawDash?.quickActionHrefs)
     ? rawDash.quickActionHrefs
         .filter((h): h is string => typeof h === "string")
-        // "/enroll" was the join flow; Add member (/members/new) is now the one flow.
+        // "/enroll" was the join flow; Enroll and pay (/members/new) is now the one flow.
         .map((h) => (h === "/enroll" ? "/members/new" : h))
     : base.dashboard.quickActionHrefs;
 
@@ -528,7 +493,6 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
       collapsedGroups: navCollapsed,
       sidebarCollapsed:
         typeof rawNav?.sidebarCollapsed === "boolean" ? rawNav.sidebarCollapsed : Boolean(base.nav.sidebarCollapsed),
-      collapsedRails: normalizeFlags(rawNav?.collapsedRails, base.nav.collapsedRails),
     },
     dashboard: {
       sectionOrder: mergedOrder,

@@ -12,7 +12,7 @@ export interface StaticEnv extends EdgeEnv {
 
 const DETAIL_ROUTES =
   /^\/(members|classes|leads|trainers|billing\/invoices|billing\/payments)\/([A-Za-z0-9_-]+)(\/history)?\/?$/;
-const RESERVED = new Set(["new", "import", "view", "history"]);
+const RESERVED = new Set(["new", "import", "inactive", "view", "history"]);
 
 /** `/members/mem_1` → `/members/view?id=mem_1`; `/members/mem_1/history` → `/members/history?id=mem_1`. */
 export function legacyDetailLocation(url: URL): string | null {

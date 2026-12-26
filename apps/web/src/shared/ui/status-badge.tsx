@@ -6,11 +6,11 @@ import { cn } from "../lib/utils";
 export type ForgeStatusTone = "active" | "warning" | "danger" | "neutral" | "scheduled";
 
 const STATUS_STYLE: Record<ForgeStatusTone, string> = {
-  active: "border-[var(--color-success)]/30 bg-[var(--color-success-bg)] text-[var(--color-success-text)]",
-  warning: "border-[var(--color-warning)]/30 bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]",
-  danger: "border-[var(--color-danger)]/30 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]",
+  active: "border-[var(--color-success)]/20 bg-[var(--color-success-bg)] text-[var(--color-success-text)]",
+  warning: "border-[var(--color-warning)]/20 bg-[var(--color-warning-bg)] text-[var(--color-warning-text)]",
+  danger: "border-[var(--color-danger)]/20 bg-[var(--color-danger-bg)] text-[var(--color-danger-text)]",
   neutral: "border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]",
-  scheduled: "border-[var(--color-accent-text)]/30 bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]",
+  scheduled: "border-[var(--color-accent-text)]/20 bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]",
 };
 
 function StatusIcon({ tone }: { tone: ForgeStatusTone }) {

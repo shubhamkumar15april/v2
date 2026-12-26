@@ -19,6 +19,7 @@ public sealed partial class MemberRecords(
     ICurrentSession currentSession,
     IBranchDirectory branches,
     IMembersStore store,
+    IPersonDetailsStore personDetails,
     IAuditWriter audit,
     IClock clock) : IMemberRecords
 {
@@ -62,12 +63,46 @@ public sealed partial class MemberRecords(
         var notes = Input.Optional(Input.Get(input, "notes"), "notes", 2000);
         var legacy = Input.Optional(Input.Get(input, "legacyReference"), "legacyReference", 120);
         var id = ForgeId.New("mem");
+        var now = clock.GetCurrentInstant();
         await store.InsertAsync(
-            new NewMember(id, branch.Id, code, firstName, lastName, phone, email, notes, allowDuplicate, reason, legacy, clock.GetCurrentInstant()),
+            new NewMember(id, branch.Id, code, firstName, lastName, phone, email, notes, allowDuplicate, reason, legacy, now),
             cancellationToken).ConfigureAwait(false);
+        var details = PersonDetails.Read(Input.Get(input, "details"), GymCalendar.GymDay(branch.TimeZone, now), branch.DefaultCountryCode);
+        await personDetails.SaveAsync(PersonRecord.Member, id, details, cancellationToken).ConfigureAwait(false);
         await audit.WriteAsync("member.created", "member", id, new Dictionary<string, object?> { ["memberCode"] = code }, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return new CreatedMember(id, code, firstName, lastName, phone, email, notes, "active", 1);
+    }
+
+    public async Task<MovedMember> MoveToBranchAsync(MemberRecord member, string targetBranchId, LocalDate today, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var actor = currentSession.Require();
+        var record = await store.ReturningRecordAsync(targetBranchId, member, cancellationToken).ConfigureAwait(false);
+        if (record is null)
+        {
+            var phone = member.Phone ?? throw Problem.Invalid("Mobile number is required.");
+            var email = member.Email ?? throw Problem.Invalid("Email is required.");
+            await CheckPhoneAsync(targetBranchId, phone, member.AllowDuplicatePhone, null, cancellationToken).ConfigureAwait(false);
+            var number = await store.NextMemberNumberAsync(targetBranchId, cancellationToken).ConfigureAwait(false);
+            record = new MovedMember(ForgeId.New("mem"), $"M-{number.ToString("000000", CultureInfo.InvariantCulture)}");
+            await store.InsertAsync(
+                new NewMember(
+                    record.Id, targetBranchId, record.MemberCode, member.FirstName, member.LastName, phone, email, member.Notes,
+                    member.AllowDuplicatePhone, member.DuplicatePhoneReason, null, clock.GetCurrentInstant()),
+                cancellationToken).ConfigureAwait(false);
+            await audit.WriteAsync(
+                "member.created", "member", record.Id, new Dictionary<string, object?> { ["memberCode"] = record.MemberCode },
+                new AuditActor(actor.UserId, actor.Role, targetBranchId), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (member.Details is { IsEmpty: false })
+        {
+            await personDetails.SaveAsync(PersonRecord.Member, record.Id, member.Details, cancellationToken).ConfigureAwait(false);
+        }
+
+        await store.LeaveBranchAsync(member, record.Id, targetBranchId, today, cancellationToken).ConfigureAwait(false);
+        return record;
     }
 
     public async Task<TrainerAssignment> AssignTrainerAsync(string memberId, string trainerId, LocalDate today, CancellationToken cancellationToken)

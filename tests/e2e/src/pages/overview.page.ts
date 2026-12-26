@@ -6,14 +6,13 @@ export class OverviewPage extends BasePage {
   protected readonly path = "/overview";
   readonly desk = new DeskCustomizer(this.page);
 
-  get addLeadLink(): Locator {
-    return this.page.getByRole("link", { name: /Add lead/i });
+  get leadsLink(): Locator {
+    return this.page.getByRole("region", { name: "Quick actions" }).getByRole("link", { name: "Leads" });
   }
 
   async expectOperationalCounters(): Promise<void> {
-    await expect(this.text("Lead follow-ups due today")).toBeVisible();
-    await expect(this.text("Overdue equipment maintenance")).toBeVisible();
-    await expect(this.addLeadLink).toBeVisible();
+    await expect(this.page.getByRole("region", { name: "Needs attention" })).toBeVisible();
+    await expect(this.leadsLink).toBeVisible();
   }
 
   async expectDemoBanner(text: string): Promise<void> {

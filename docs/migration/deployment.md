@@ -16,9 +16,12 @@ Containers, Compose, nginx, configuration mapping and CI/CD for the .NET service
 | `worker` | `forge-worker` (same base) | 8081 (dashboard, internal) | postgres, migrator | Hangfire server. `stop_grace_period: 60s` for graceful job shutdown |
 | `migrator` | `forge-tools` | — | postgres | One-shot `Forge.Tools db migrate` as `forge_migrator`, then exits (`restart: "no"`) |
 | `postgres` | `postgres:17-alpine` (dev/test, or self-hosted prod) | 5432 (internal only) | — | Volume `pgdata`, init script for roles and extensions, `shared_preload_libraries=pg_stat_statements` |
-| `otel-collector` (profile `observability`) | `otel/opentelemetry-collector-contrib` | 4317 | — | Optional |
+| `analytics` (profile `analytics`) | `forge-analytics` (Python 3.13) | 8090 (internal only) | — | Optional. Reports, rollup refresh and monthly workbooks in one container; both backends call it and fall back to SQL |
+| `grafana` (profile `grafana`) | `grafana/otel-lgtm` | 3300 (this computer only) | — | Optional. Local dashboards, alerts and traces for the API, worker and Python; production can use Grafana Cloud |
 
 Networks: `edge` (nginx ↔ web/api), `backend` (api/worker/migrator ↔ postgres; `internal: true`). The worker also needs **egress** (`egress` network) for providers and, for biometrics, the **gym LAN**.
+
+**Supabase poolers:** the web app and the API may use the transaction pooler (`:6543`), CSV exports included. Migrations, setup and the worker's Hangfire storage need a session connection (`:5432`) and refuse `:6543`.
 
 ### 2. Images
 

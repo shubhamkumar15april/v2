@@ -16,6 +16,8 @@ describe("static site (FORGE_RENDER_MODE=static)", () => {
     for (const path of [
       "/members/new",
       "/members/import",
+      "/members/inactive",
+      "/leads/new",
       "/members/view",
       "/classes/cls_2/history",
       "/members",

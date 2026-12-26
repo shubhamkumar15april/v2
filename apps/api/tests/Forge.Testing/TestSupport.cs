@@ -40,7 +40,7 @@ public sealed class FakeCurrentSession(AuthenticatedSession? session, string tra
     public string TraceId { get; } = traceId;
 
     public static AuthenticatedSession For(string branchId, string userId = "usr_test", string role = "owner") =>
-        new("sid", userId, role, branchId, "Main", "Test User", "test@example.com", Instant.FromUtc(2030, 1, 1, 0, 0),
+        new("sid", userId, role, branchId, "Main", "INR", "Asia/Kolkata", false, "Test User", "test@example.com", Instant.FromUtc(2030, 1, 1, 0, 0),
             false, null, null, null, null);
 }
 

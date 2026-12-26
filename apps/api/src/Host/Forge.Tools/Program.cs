@@ -28,7 +28,7 @@ if (string.IsNullOrWhiteSpace(connection))
 }
 
 var options = new DbContextOptionsBuilder<ForgeDbContext>();
-ForgeDbContextOptions.Configure(options, PostgresConnectionString.Parse(connection).ConnectionString);
+ForgeDbContextOptions.Configure(options, PostgresConnectionString.ParseSession(connection, "Forge__Database__Migrator").ConnectionString);
 await using var db = new ForgeDbContext(options.Options);
 
 switch (args[1])

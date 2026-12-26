@@ -18,6 +18,18 @@ export class MemberProfilePage extends BasePage {
     return this.page.getByRole("heading", { name: fullName });
   }
 
+  get editModeSwitch(): Locator {
+    return this.page.getByRole("switch", { name: "Edit mode" });
+  }
+
+  /** Turns Edit mode on: changes to the saved record need it. */
+  async startEditing(): Promise<void> {
+    await this.step("turn Edit mode on", async () => {
+      await this.editModeSwitch.click();
+      await expect(this.editModeSwitch).toHaveAttribute("aria-checked", "true");
+    });
+  }
+
   get cancelMembershipButton(): Locator {
     return this.page.getByRole("button", { name: "Cancel membership" });
   }

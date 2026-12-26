@@ -57,6 +57,7 @@ public static class ModuleRegistry
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var api = endpoints.MapGroup(ApiPaths.Prefix);
+        Forge.Modules.Workspaces.WorkspacesModule.AddPageIncludes(api);
 
         // Deny by default: an endpoint mapped without .WithForgeAccess(...) gets ForgeAccess.Deny (session required,
         // no role passes). ModuleAccessTests fails the build when any endpoint relies on it.

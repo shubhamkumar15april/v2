@@ -9,7 +9,7 @@ using NodaTime;
 namespace Forge.Modules.Classes.Application.FrontDesk;
 
 /// <summary>
-/// <c>POST /check-ins</c> (desk) and <c>POST /check-ins/overrides</c> (management): reconciles the member's memberships,
+/// <c>POST /check-ins</c> (desk; with an <c>overrideReason</c>, management only): reconciles the member's memberships,
 /// rejects a check-in inside the branch's duplicate window (409 <c>duplicate-checkin</c>) and, unless overridden, a member
 /// without access today (403 <c>no-active-membership</c>), then records the attendance row. Overrides are audited.
 /// </summary>
@@ -24,12 +24,19 @@ public sealed class CheckIn(
     IAuditWriter audit,
     IClock clock)
 {
-    public async Task<CheckInRecorded> ExecuteAsync(JsonElement input, bool overrideAccess, CancellationToken cancellationToken)
+    public async Task<CheckInRecorded> ExecuteAsync(JsonElement input, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
         Input.RequireObject(input);
+        var overrideReason = Input.Get(input, "overrideReason");
+        var overrideAccess = !Input.IsNullish(overrideReason);
+        if (overrideAccess && !Roles.Management.Contains(session.Role))
+        {
+            throw Problem.Forbidden();
+        }
+
         var memberId = Input.RequiredString(Input.Get(input, "memberId"), "memberId", 64);
-        var reason = overrideAccess ? Input.RequiredString(Input.Get(input, "reason"), "reason", 300) : null;
+        var reason = overrideAccess ? Input.RequiredString(overrideReason, "reason", 300) : null;
         var source = Input.Get(input, "source");
         if (!overrideAccess && !Input.IsNullish(source) && !(source is { ValueKind: JsonValueKind.String } desk && desk.GetString() == "desk"))
         {

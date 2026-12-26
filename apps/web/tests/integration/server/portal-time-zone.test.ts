@@ -24,7 +24,7 @@ vi.mock("@/server/features/branches", () => ({
 import { makeContext } from "@/server/api/context";
 import { portalRoutes } from "@/server/features/portal";
 
-async function getPortal(path: "/portal/member" | "/portal/trainer", session: Record<string, string>) {
+async function getPortal(session: Record<string, string>) {
   const db = {
     one: vi.fn(async () => ({
       trainerId: "trn_1",
@@ -36,17 +36,18 @@ async function getPortal(path: "/portal/member" | "/portal/trainer", session: Re
     rows: vi.fn(async () => []),
     transaction: async <T>(fn: () => Promise<T>) => fn(),
   };
-  const context = makeContext(new NextRequest(`http://localhost/api/v1${path}`), db as never, {});
+  const context = makeContext(new NextRequest("http://localhost/api/v1/portal"), db as never, {});
   context.session = { id: "s", branchId: "br_1", ...session } as never;
-  const route = portalRoutes.find((r) => r.method === "GET" && r.path === path)!;
-  return (await route.handler(context)) as Record<string, unknown>;
+  const route = portalRoutes.find((r) => r.method === "GET" && r.path === "/portal")!;
+  return (await route.handler(context)) as Record<"member" | "trainer", Record<string, unknown> | null>;
 }
 
 describe("portal time zone", () => {
-  it("GET /portal/member includes the branch zone", async () => {
-    const body = await getPortal("/portal/member", { userId: "usr_9", role: "member", memberId: "mem_1" });
-    expect(body.timeZone).toBe("Asia/Kolkata");
-    expect(Object.keys(body)).toEqual([
+  it("GET /portal gives a member their own half, with the branch zone", async () => {
+    const { member: body, trainer } = await getPortal({ userId: "usr_9", role: "member", memberId: "mem_1" });
+    expect(trainer).toBeNull();
+    expect(body?.timeZone).toBe("Asia/Kolkata");
+    expect(Object.keys(body!)).toEqual([
       "member",
       "memberships",
       "invoices",
@@ -57,9 +58,10 @@ describe("portal time zone", () => {
     ]);
   });
 
-  it("GET /portal/trainer includes the branch zone", async () => {
-    const body = await getPortal("/portal/trainer", { userId: "usr_8", role: "trainer", trainerId: "trn_1" });
-    expect(body.timeZone).toBe("Asia/Kolkata");
-    expect(body.trainerId).toBe("trn_1");
+  it("GET /portal gives a trainer their own half, with the branch zone", async () => {
+    const { trainer: body, member } = await getPortal({ userId: "usr_8", role: "trainer", trainerId: "trn_1" });
+    expect(member).toBeNull();
+    expect(body?.timeZone).toBe("Asia/Kolkata");
+    expect(body?.trainerId).toBe("trn_1");
   });
 });

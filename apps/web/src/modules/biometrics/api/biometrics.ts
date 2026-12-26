@@ -1,6 +1,9 @@
 // Biometric gateway API (TimeWatch iDMS): connector, devices, command queue, member mappings and punches.
 import type { components } from "@/generated/api-schema";
+import { toQueryString } from "@/shared/api/query";
+import type { PageRead } from "@/shared/api/use-screen-read";
 import type { ApiFetch } from "@/shared/auth/session-context";
+import type { OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
 
 type Schemas = components["schemas"];
 export type BiometricConnector = Schemas["BiometricConnectorDto"];
@@ -10,6 +13,7 @@ export type BiometricMapping = Schemas["BiometricMappingDto"];
 export type BiometricPunch = Schemas["BiometricPunchDto"];
 export type BiometricDeviceUser = Schemas["BiometricDeviceUserDto"];
 export type BiometricIngestSummary = Schemas["BiometricIngestSummaryDto"];
+export type BiometricMappingStatus = "pending" | "synced" | "failed" | "suspended" | "revoked";
 export type PunchStatusFilter = "needs_review" | "admitted" | "all";
 export type PunchResolution = "assign_and_admit" | "admit_override" | "dismiss";
 
@@ -49,8 +53,12 @@ export async function getBiometricState(apiFetch: ApiFetch): Promise<BiometricSt
   return data;
 }
 
-export async function saveBiometricConnector(apiFetch: ApiFetch, input: ConnectorInput): Promise<BiometricState> {
-  const { data } = await apiFetch<BiometricState>(base, { method: "PUT", body: input });
+export async function saveBiometricConnector(
+  apiFetch: ApiFetch,
+  input: ConnectorInput,
+  stepUp: OwnerStepUpInput,
+): Promise<BiometricState> {
+  const { data } = await apiFetch<BiometricState>(base, { method: "PUT", body: { ...input, ...stepUp } });
   return data;
 }
 
@@ -87,9 +95,19 @@ export async function listBiometricCommands(apiFetch: ApiFetch, executed: boolea
   return data.items;
 }
 
-export async function listBiometricMappings(apiFetch: ApiFetch): Promise<BiometricMapping[]> {
-  const { data } = await apiFetch<Schemas["BiometricMappingListDto"]>(`${base}/mappings`);
-  return data.items;
+/** One page of member-to-device mappings, latest change first; filters and search run on the server. */
+export async function listBiometricMappings(
+  apiFetch: ApiFetch,
+  query: { status?: BiometricMappingStatus; q?: string; cursor?: string | null; limit?: number } = {},
+): Promise<Schemas["BiometricMappingListDto"]> {
+  const params = new URLSearchParams();
+  if (query.status) params.set("status", query.status);
+  if (query.q?.trim()) params.set("q", query.q.trim());
+  if (query.cursor) params.set("cursor", query.cursor);
+  if (query.limit) params.set("limit", String(query.limit));
+  const search = params.toString();
+  const { data } = await apiFetch<Schemas["BiometricMappingListDto"]>(`${base}/mappings${search ? `?${search}` : ""}`);
+  return data;
 }
 
 export async function enrollBiometricMember(
@@ -133,10 +151,21 @@ export async function lookupDeviceUsers(
   return data.items;
 }
 
-export async function listBiometricPunches(apiFetch: ApiFetch, status: PunchStatusFilter): Promise<BiometricPunch[]> {
-  const { data } = await apiFetch<Schemas["BiometricPunchListDto"]>(`${base}/punches?status=${status}`);
-  return data.items;
+/** One page of punches, newest first. */
+export async function listBiometricPunches(
+  apiFetch: ApiFetch,
+  { status, limit, cursor }: { status: PunchStatusFilter; limit: number; cursor?: string | null },
+): Promise<Schemas["BiometricPunchListDto"]> {
+  const { data } = await apiFetch<Schemas["BiometricPunchListDto"]>(
+    `${base}/punches${toQueryString({ status, limit, cursor })}`,
+  );
+  return data;
 }
+
+/** What the Door punches page opens with: the punches and, for Owner and Manager, the devices. */
+export type PunchesWorkspace = PageRead<"punches", Schemas["BiometricPunchListDto"]>;
+export const punchesWorkspaceUrl = (query: { status: PunchStatusFilter; limit: number }) =>
+  `${base}/punches${toQueryString({ ...query, include: "biometrics" })}`;
 
 export async function ingestBiometricPunches(
   apiFetch: ApiFetch,

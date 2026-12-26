@@ -21,7 +21,6 @@ vi.mock("@/server/features/memberships", async (importOriginal) => ({
 import { makeContext, type Route } from "@/server/api/context";
 import { Problem } from "@/server/api/problem";
 import { biometricRoutes } from "@/server/features/biometrics";
-import { operationRoutes } from "@/server/features/operations";
 import { privacyRoutes } from "@/server/features/privacy";
 
 type Call = { sql: string; values: unknown[]; inTransaction: boolean };
@@ -75,53 +74,6 @@ async function call(
     return { error: error as Problem };
   }
 }
-
-describe("PATCH /announcements/{id} expiry (F-09)", () => {
-  const announcement = (sql: string) =>
-    sql.includes("FROM forge.announcements")
-      ? {
-          id: "ann_1",
-          title: "Old",
-          body: "Body",
-          expires_at: null,
-          publish_at: new Date("2026-01-02T00:00:00Z"),
-          version: 1,
-        }
-      : undefined;
-
-  it("rejects an expiry at or before publication", async () => {
-    const { db, calls } = fakeDb(announcement);
-    const { error } = await call(
-      operationRoutes,
-      "PATCH",
-      "/announcements/{id}",
-      "/announcements/ann_1",
-      db,
-      { id: "ann_1" },
-      { expiresAt: "2026-01-01T00:00:00Z" },
-      { "if-match": '"1"' },
-    );
-    expect(error?.status).toBe(422);
-    expect(error?.message).toBe("expiresAt must be after publishAt.");
-    expect(calls.some((c) => c.sql.startsWith("UPDATE forge.announcements"))).toBe(false);
-  });
-
-  it("still allows edits that leave the expiry alone", async () => {
-    const { db } = fakeDb(announcement);
-    const { result, error } = await call(
-      operationRoutes,
-      "PATCH",
-      "/announcements/{id}",
-      "/announcements/ann_1",
-      db,
-      { id: "ann_1" },
-      { title: "New" },
-      { "if-match": '"1"' },
-    );
-    expect(error).toBeUndefined();
-    expect(result).toMatchObject({ id: "ann_1", title: "New", version: 2 });
-  });
-});
 
 describe("POST /admin/reconciliation-incidents/{id}/resolve (F-15)", () => {
   const resolve = (exists: boolean) =>

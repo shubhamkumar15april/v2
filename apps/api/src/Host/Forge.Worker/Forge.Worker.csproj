@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Forge.Infrastructure\Forge.Infrastructure.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Billing\Forge.Modules.Billing.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Biometrics\Forge.Modules.Biometrics.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Integrations\Forge.Modules.Integrations.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Members\Forge.Modules.Members.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Memberships\Forge.Modules.Memberships.csproj" />

@@ -1,9 +1,10 @@
 using Forge.Modularity;
+using Forge.Modules.Reports.Application.Alerts;
 using Forge.Modules.Reports.Application.Insights;
 
 namespace Forge.Modules.Reports.Endpoints;
 
-/// <summary>HTTP surface for the insights dashboard reads.</summary>
+/// <summary>HTTP surface for the insights dashboard and owner alerts.</summary>
 internal static class InsightsEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -13,13 +14,13 @@ internal static class InsightsEndpoints
             .WithForgeAccess(ForgeAccess.Management)
             .WithName("GetInsightsSummary")
             .WithTags("Reports")
-            .WithSummary("Cash, expenses and attendance for a period.");
+            .WithSummary("Cash, expenses and attendance for a period, and what needs attention today.");
 
-        api.MapGet("/insights/attention-list", async (GetAttentionList useCase, CancellationToken ct) =>
-                TypedResults.Ok(await useCase.ExecuteAsync(ct).ConfigureAwait(false)))
+        api.MapGet("/alerts", async (HttpRequest request, GetOwnerAlerts useCase, CancellationToken ct) =>
+                TypedResults.Ok(await useCase.ExecuteAsync(request.QueryValues(), ct).ConfigureAwait(false)))
             .WithForgeAccess(ForgeAccess.Management)
-            .WithName("GetInsightsAttentionList")
+            .WithName("GetOwnerAlerts")
             .WithTags("Reports")
-            .WithSummary("Rule-based counts of items needing attention today.");
+            .WithSummary("Expiring plans, overdue dues, members without a plan and failed payments.");
     }
 }

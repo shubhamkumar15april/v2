@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Modules.Members.Application.Suspensions;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -17,7 +18,7 @@ public sealed record AttendanceItem(string Id, string CheckedInAt, string GymDay
 
 public sealed record UpcomingBookingItem(string Id, string ClassId, string ClassName, string StartsAt, string Status, int? WaitlistSeq);
 
-/// <summary>GET /members/{id}. Trainers do not receive the two balances.</summary>
+/// <summary>GET /members/{id}. Trainers do not receive the two balances; phone, email and notes are null for them.</summary>
 public sealed record MemberDetail(
     string Id,
     string MemberCode,
@@ -26,6 +27,7 @@ public sealed record MemberDetail(
     string? Phone,
     string? Email,
     string? Notes,
+    PersonDetails? Details,
     string Status,
     int Version,
     bool AllowDuplicatePhone,
@@ -37,6 +39,8 @@ public sealed record MemberDetail(
     IReadOnlyList<UpcomingBookingItem> UpcomingBookings,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OutstandingMinor,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? UnallocatedMinor,
+    IReadOnlyList<MemberSuspensionItem>? Suspensions,
+    MessagingConsent MessagingConsent,
     string Currency,
     IReadOnlyList<MembershipRow> Memberships);
 
@@ -44,7 +48,7 @@ public sealed record MemberHistory(IReadOnlyList<MembershipRow> Memberships, IRe
 
 public sealed record DeletionRequestItem(string Id, string MemberId, string Status, string? Reason, string CreatedAt);
 
-public sealed record DeletionRequestList(IReadOnlyList<DeletionRequestItem> Items);
+public sealed record DeletionRequestList(IReadOnlyList<DeletionRequestItem> Items, string? NextCursor);
 
 /// <summary>GET /members: keyset pages by id under a creation-time high-water mark, with the members.ts filters.</summary>
 public sealed class ListMembers(
@@ -54,7 +58,8 @@ public sealed class ListMembers(
     IKeysetCursorCodec cursors,
     IClock clock)
 {
-    private static readonly string[] Statuses = ["active", "frozen", "scheduled", "expired", "none"];
+    /// <summary><c>not_active</c> is every member without a running or upcoming plan: expired, frozen, none and inactive.</summary>
+    private static readonly string[] Statuses = ["active", "frozen", "scheduled", "expired", "none", "inactive", "not_active"];
 
     public async Task<MemberList> ExecuteAsync(QueryValues query, CancellationToken cancellationToken)
     {
@@ -143,7 +148,9 @@ public sealed class MemberQueries(
     ICurrentSession currentSession,
     IBranchDirectory branches,
     IMemberRecords members,
+    IKeysetCursorCodec cursors,
     IMembersStore store,
+    IMemberSuspensionStore suspensions,
     IMemberAccessStatusReader accessStatuses,
     IClock clock)
 {
@@ -162,16 +169,23 @@ public sealed class MemberQueries(
         var bookings = await store.UpcomingBookingsAsync(branch.Id, m.Id, now, cancellationToken).ConfigureAwait(false);
         var memberships = await store.MembershipsAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
         var trainer = currentSession.Require().Role == Roles.Trainer;
+        // Suspensions are for the desk; a trainer gets null.
+        var suspended = trainer ? null : await suspensions.ListAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
+        var consent = await store.MessagingConsentAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
         return new MemberDetail(
-            m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, m.Notes, m.Status, m.Version, m.AllowDuplicatePhone,
-            m.DuplicatePhoneReason, JsTimestamp.Format(m.CreatedAt), access.GetValueOrDefault(m.Id, "none"),
+            m.Id, m.MemberCode, m.FirstName, m.LastName, trainer ? null : m.Phone, trainer ? null : m.Email, trainer ? null : m.Notes,
+            trainer ? null : m.Details,
+            m.Status, m.Version, m.AllowDuplicatePhone,
+            m.DuplicatePhoneReason, JsTimestamp.Format(m.CreatedAt), m.Status == "inactive" ? "inactive" : access.GetValueOrDefault(m.Id, "none"),
             attendance.Select(a => new AttendanceItem(a.Id, JsTimestamp.Format(a.CheckedInAt), a.GymDay, a.Source)).ToList(),
             trainers,
             bookings.Select(b => new UpcomingBookingItem(b.Id, b.ClassId, b.ClassName, JsTimestamp.Format(b.StartsAt), b.Status, b.WaitlistSeq)).ToList(),
             trainer ? null : financials.OutstandingMinor,
             trainer ? null : financials.UnallocatedMinor,
+            suspended,
+            consent ?? MessagingConsent.NeverAsked,
             branch.Currency,
-            memberships);
+            trainer ? memberships.Select(row => row with { PriceMinor = null }).ToList() : memberships);
     }
 
     public async Task<MemberHistory> HistoryAsync(string memberId, QueryValues query, CancellationToken cancellationToken)
@@ -186,9 +200,13 @@ public sealed class MemberQueries(
     public async Task<DeletionRequestList> DeletionRequestsAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        query.Allow("limit");
-        var limit = Input.Limit(query.Get("limit"), 100, 200);
-        var rows = await store.DeletionRequestsAsync(currentSession.Require().BranchId, limit, cancellationToken).ConfigureAwait(false);
-        return new DeletionRequestList(rows.Select(r => new DeletionRequestItem(r.Id, r.MemberId, r.Status, r.Reason, JsTimestamp.Format(r.CreatedAt))).ToList());
+        query.Allow("cursor", "limit");
+        var pageSize = Input.Limit(query.Get("limit"), 100, 200);
+        var filterKey = cursors.FilterKey("deletion-requests");
+        var after = cursors.Decode<DeletionRequestCursor>(query.Get("cursor"), filterKey);
+        var rows = await store.DeletionRequestsAsync(currentSession.Require().BranchId, after, pageSize + 1, cancellationToken).ConfigureAwait(false);
+        var page = cursors.Finalize(rows.ToList(), pageSize, filterKey, row => new DeletionRequestCursor(JsTimestamp.Format(row.CreatedAt), row.Id));
+        return new DeletionRequestList(
+            page.Items.Select(r => new DeletionRequestItem(r.Id, r.MemberId, r.Status, r.Reason, JsTimestamp.Format(r.CreatedAt))).ToList(), page.NextCursor);
     }
 }

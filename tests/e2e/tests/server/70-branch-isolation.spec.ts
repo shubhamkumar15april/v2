@@ -50,18 +50,14 @@ test.describe("Branch isolation", { tag: ["@server", "@security"] }, () => {
       const reads = [
         ...[
           "",
-          "/workspace",
+          "?include=trainers,plans",
           "/delete-check",
           "/history",
           "/export",
-          "/messaging-consent",
           "/workout-plans",
-          "/consents",
           "/assessments",
         ].map((suffix) => `/members/${ids.member}${suffix}`),
-        `/plans/${ids.plan}`,
         `/trainers/${ids.trainer}`,
-        `/trainers/${ids.trainer}/availability`,
         `/leads/${ids.lead}`,
       ];
       for (const path of reads) {
@@ -74,7 +70,6 @@ test.describe("Branch isolation", { tag: ["@server", "@security"] }, () => {
       const writes: Array<[path: string, body: Json]> = [
         [`/members/${ids.member}`, { notes: "cross-branch write" }],
         [`/plans/${ids.plan}`, { description: "cross-branch write" }],
-        [`/trainers/${ids.trainer}`, { specialty: "cross-branch write" }],
         [`/leads/${ids.lead}`, { notes: "cross-branch write" }],
       ];
       for (const [path, body] of writes) {

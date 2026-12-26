@@ -2,7 +2,9 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Modules.Reports.Application.Analytics;
 using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
 using NodaTime;
 
@@ -19,6 +21,7 @@ public sealed class ExportReport(
     IBranchDirectory branches,
     IRequestThrottle throttle,
     IReportStore store,
+    IAnalyticsReports analytics,
     IMemberAccessStatusReader accessStatuses,
     IAuditWriter audit,
     IClock clock)
@@ -41,10 +44,15 @@ public sealed class ExportReport(
         }
 
         var requested = query.Get("format");
-        var format = Input.Choice(Element(string.IsNullOrEmpty(requested) ? "json" : requested), "format", ["json", "csv"]);
+        var format = Input.Choice(Element(string.IsNullOrEmpty(requested) ? "json" : requested), "format", ["json", "csv", "xlsx"]);
         if (Period.Between(GymCalendar.ParseDate(from), GymCalendar.ParseDate(to), PeriodUnits.Days).Days > 731)
         {
             throw Problem.Invalid("Reports support a maximum window of 731 days per request.");
+        }
+
+        if (format == "xlsx")
+        {
+            return await WorkbookAsync(name, actor, from, to, cancellationToken).ConfigureAwait(false);
         }
 
         if (!ReportSpec.All.TryGetValue(name, out var spec))
@@ -53,6 +61,15 @@ public sealed class ExportReport(
         }
 
         var report = new ReportQuery(name, branch, from, to, today, format == "csv");
+        // From the rollups when they are on; any failure falls back to the ledgers, with the same figures.
+        var months = name == "monthly_accounts" && (analytics.InsightsEnabled || !report.Csv)
+            ? await analytics.MonthlyAccountsAsync(actor, from, to, cancellationToken).ConfigureAwait(false)
+            : null;
+        if (analytics.InsightsEnabled)
+        {
+            report = report with { Rollup = months };
+        }
+
         var rows = await RowsAsync(report, cancellationToken).ConfigureAwait(false);
         if (report.Csv)
         {
@@ -71,18 +88,30 @@ public sealed class ExportReport(
         {
             document["activitiesCount"] = await store.LeadActivitiesCountAsync(branch.Id, from, to, branch.TimeZone, cancellationToken).ConfigureAwait(false);
         }
+        else if (name == "monthly_accounts")
+        {
+            if (report.Rollup is { } rollup)
+            {
+                document["rolledUpAt"] = rollup.RolledUpAt;
+            }
+
+            document["excelAvailable"] = months is not null;
+        }
 
         var omitted = spec.JsonOmits ?? [];
-        var totalIndex = spec.Total is { } total ? IndexOf(spec, total.Key) : -1;
+        var totals = (spec.Totals ?? []).Select(t => (t.Name, Index: IndexOf(spec, t.Key))).ToArray();
+        var sums = new long[totals.Length];
         var items = new List<Dictionary<string, object?>>();
         var count = 0;
-        long sum = 0;
         await foreach (var row in rows.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             count++;
-            if (totalIndex >= 0 && row[totalIndex] is long amount)
+            for (var t = 0; t < totals.Length; t++)
             {
-                sum += amount;
+                if (row[totals[t].Index] is long amount)
+                {
+                    sums[t] += amount;
+                }
             }
 
             if (items.Count < JsonRowLimit)
@@ -101,15 +130,31 @@ public sealed class ExportReport(
         }
 
         document[spec.ArrayName] = items;
-        if (spec.Total is { } named)
+        for (var t = 0; t < totals.Length; t++)
         {
-            document[named.Name] = sum;
+            document[totals[t].Name] = sums[t];
         }
 
         await audit.WriteAsync(
             "report.exported", "report", name, Metadata(("format", format), ("rowCount", count)), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return new ReportJson(document, count);
+    }
+
+    /// <summary>Excel for Accounts by month. The other reports name people, whom the analytics service may not see.</summary>
+    private async Task<ReportWorkbook> WorkbookAsync(
+        string name, AuthenticatedSession actor, string from, string to, CancellationToken cancellationToken)
+    {
+        if (name != "monthly_accounts")
+        {
+            throw Problem.Invalid("Excel is only available for Accounts by month.");
+        }
+
+        var file = await analytics.WorkbookAsync(actor, from, to, cancellationToken).ConfigureAwait(false)
+            ?? throw new ForgeProblemException(503, ProblemCodes.ServiceUnavailable, "The Excel file is not available right now. Download the CSV file instead.");
+        await audit.WriteAsync("report.exported", "report", name, Metadata(("format", "xlsx")), cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        return new ReportWorkbook($"forge-monthly-accounts-{from}-to-{to}.xlsx", file);
     }
 
     /// <summary>The store's rows; membership status rows get their access status appended here.</summary>

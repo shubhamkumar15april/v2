@@ -15,6 +15,6 @@ public sealed class GetLead(ICurrentSession currentSession, ILeadStore store)
         var matches = await store.MatchingMembersAsync(session.BranchId, l.Phone, cancellationToken).ConfigureAwait(false);
         return new LeadDetail(
             l.Id, l.FirstName, l.LastName, l.Phone, l.Email, l.Source, l.Stage, l.FollowUpOn, l.OwnerUserId, l.ConvertedMemberId, l.Version,
-            l.LostReason, l.TrialAt, activities, matches);
+            l.LostReason, l.TrialAt, l.Details, activities, matches);
     }
 }

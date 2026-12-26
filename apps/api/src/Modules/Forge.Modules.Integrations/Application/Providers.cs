@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.SharedKernel.Problems;
@@ -6,25 +7,41 @@ using Forge.SharedKernel.Problems;
 namespace Forge.Modules.Integrations.Application;
 
 /// <summary>GET /integrations/providers and PUT /integrations/providers/{category} (integrations.ts).</summary>
-public sealed class Providers(
+public sealed partial class Providers(
     ICurrentSession currentSession,
     IBranchDirectory branches,
     IRequestThrottle throttle,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IProviderConnectivity connectivity,
+    IKeysetCursorCodec cursors,
     IIntegrationStore store,
-    IOwnerStepUp stepUp)
+    IOwnerStepUp stepUp,
+    IPaymentGateway gateway)
 {
-    public static readonly string[] Categories = ["payment", "messaging", "accounting"];
+    public static readonly string[] Categories = ["payment", "messaging"];
 
     public async Task<ProviderList> ListAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
-        query.Allow();
+        query.Allow("remindersCursor", "eventsCursor", "limit");
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var rows = await store.ProvidersAsync(branch.Id, cancellationToken).ConfigureAwait(false);
-        return new ProviderList([.. rows.Select(Project)]);
+        var pageSize = Input.Limit(query.Get("limit"));
+        var remindersKey = cursors.FilterKey("reminders");
+        var eventsKey = cursors.FilterKey("payment-events");
+        var afterReminder = cursors.Decode<NewestFirstCursor>(query.Get("remindersCursor"), remindersKey);
+        var afterEvent = cursors.Decode<NewestFirstCursor>(query.Get("eventsCursor"), eventsKey);
+        var firstPage = afterReminder is null && afterEvent is null;
+        var rows = firstPage ? await store.ProvidersAsync(branch.Id, cancellationToken).ConfigureAwait(false) : [];
+        var reminders = firstPage || afterReminder is not null
+            ? await store.RemindersAsync(branch.Id, afterReminder, pageSize + 1, cancellationToken).ConfigureAwait(false)
+            : [];
+        var events = firstPage || afterEvent is not null
+            ? await store.WebhooksAsync(branch.Id, afterEvent, pageSize + 1, cancellationToken).ConfigureAwait(false)
+            : [];
+        var reminderPage = cursors.Finalize(reminders.ToList(), pageSize, remindersKey, row => new NewestFirstCursor(row.CreatedAt, row.Id));
+        var eventPage = cursors.Finalize(events.ToList(), pageSize, eventsKey, row => new NewestFirstCursor(row.ReceivedAt, row.Id));
+        return new ProviderList([.. rows.Select(Project)], reminderPage.Items, eventPage.Items, reminderPage.NextCursor, eventPage.NextCursor);
     }
 
     public async Task<ProviderSaved> UpsertAsync(string categoryParam, JsonElement input, CancellationToken cancellationToken)
@@ -46,6 +63,12 @@ public sealed class Providers(
         var config = Input.Get(input, "config");
         var configJson = Input.IsNullish(config) ? "{}" : Input.RequireObject(config!.Value).GetRawText();
 
+        if (category == "messaging")
+        {
+            CheckSendingHours(config);
+        }
+
+        var newKeys = category == "payment" ? ApiKeys(input) : null;
         if (category == "messaging" && enabled && endpointUrl is null)
         {
             throw Problem.Invalid("An HTTPS messaging relay/gateway endpointUrl is required when enabling messaging.");
@@ -59,11 +82,18 @@ public sealed class Providers(
             await stepUp.VerifyAsync(input, "provider.payment.update", cancellationToken).ConfigureAwait(false);
         }
 
+        // Wrong keys are refused here, not discovered at the desk with a member waiting to pay.
+        if (newKeys is not null)
+        {
+            await gateway.VerifyKeysAsync(newKeys, cancellationToken).ConfigureAwait(false);
+        }
+
         return await unitOfWork.InTransactionAsync(
             async ct =>
             {
                 var existing = await store.ProviderAsync(branch.Id, category, forUpdate: true, ct).ConfigureAwait(false);
-                if (category is "payment" or "messaging" && enabled && secret is null && existing?.SecretCiphertext is null)
+                if (category is "payment" or "messaging" && enabled && secret is null && existing?.SecretCiphertext is null
+                    && newKeys is null && existing?.ApiKeyCiphertext is null)
                 {
                     throw Problem.Invalid($"A webhook/API signing secret is required to enable {category} integration.");
                 }
@@ -80,24 +110,93 @@ public sealed class Providers(
                         configJson,
                         enabled,
                         (existing?.Version ?? 0) + 1,
-                        actor.UserId),
+                        actor.UserId,
+                        newKeys is null ? existing?.ApiKeyId : newKeys.KeyId,
+                        newKeys is null ? existing?.ApiKeyCiphertext : connectivity.ProtectSecret(newKeys.KeySecret, PaymentKeys.Aad(branch.Id)),
+                        newKeys is null ? existing?.ApiKeyMask : connectivity.MaskSecret(newKeys.KeySecret),
+                        newKeys is not null),
                     ct).ConfigureAwait(false);
+                var details = new Dictionary<string, object?>
+                {
+                    ["category"] = category,
+                    ["provider"] = provider,
+                    ["enabled"] = enabled,
+                    ["secretRotated"] = rawSecret is not null,
+                };
+                if (category == "payment")
+                {
+                    details["keysRotated"] = newKeys is not null;
+                }
+
                 await audit.WriteAsync(
                     "integration.provider_updated",
                     "branch",
                     branch.Id,
-                    new Dictionary<string, object?>
-                    {
-                        ["category"] = category,
-                        ["provider"] = provider,
-                        ["enabled"] = enabled,
-                        ["secretRotated"] = rawSecret is not null,
-                    },
+                    details,
                     cancellationToken: ct).ConfigureAwait(false);
                 return new ProviderSaved(Project(saved));
             },
             cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Messaging <c>config.sendFrom</c>/<c>config.sendTo</c> ("HH:MM", branch time): when the scheduled job may send.
+    /// Neither means any time; a start after the end runs past midnight.
+    /// </summary>
+    private static void CheckSendingHours(JsonElement? config)
+    {
+        if (Input.IsNullish(config))
+        {
+            return;
+        }
+
+        var from = Input.Get(config!.Value, "sendFrom");
+        var to = Input.Get(config.Value, "sendTo");
+        if (Input.IsNullish(from) && Input.IsNullish(to))
+        {
+            return;
+        }
+
+        if (from is not { ValueKind: JsonValueKind.String } start || to is not { ValueKind: JsonValueKind.String } end)
+        {
+            throw Problem.Invalid("Enter both a start and an end time.");
+        }
+
+        if (!TimeOfDay().IsMatch(start.GetString()!) || !TimeOfDay().IsMatch(end.GetString()!))
+        {
+            throw Problem.Invalid("Enter sending times as HH:MM, such as 09:00.");
+        }
+
+        if (start.GetString() == end.GetString())
+        {
+            throw Problem.Invalid("The start and end of the sending hours must differ.");
+        }
+    }
+
+    [GeneratedRegex(@"^(?:[01][0-9]|2[0-3]):[0-5][0-9]\z", RegexOptions.CultureInvariant)]
+    private static partial Regex TimeOfDay();
+    /// <summary>The Razorpay API keys in a PUT body; null when they are left out, which keeps the stored ones.</summary>
+    private PaymentGatewayKeys? ApiKeys(JsonElement input)
+    {
+        var keyId = Input.Optional(Input.Get(input, "keyId"), "keyId", 64);
+        var keySecret = Input.Optional(Input.Get(input, "keySecret"), "keySecret", 128);
+        if (keyId is null && keySecret is null)
+        {
+            return null;
+        }
+
+        if (keyId is null || !KeyIdPattern().IsMatch(keyId))
+        {
+            throw Problem.Invalid("Enter the Razorpay Key ID. It starts with rzp_live_ or rzp_test_.");
+        }
+
+        return keySecret is null
+            ? throw Problem.Invalid("Enter the Razorpay Key Secret that belongs to this Key ID.")
+            : new PaymentGatewayKeys(keyId, connectivity.AssertStrongSecret(keySecret, 16, "Razorpay Key Secret"));
+    }
+
+    [GeneratedRegex(@"^rzp_[a-z]+_[A-Za-z0-9]{6,48}\z")]
+    private static partial Regex KeyIdPattern();
 
     private static ProviderItem Project(ProviderRow row)
     {
@@ -107,6 +206,8 @@ public sealed class Providers(
             row.Provider,
             row.EndpointUrl,
             row.SecretMask,
+            row.ApiKeyId,
+            row.ApiKeyMask,
             config.RootElement.Clone(),
             row.Enabled,
             JsTimestamp.Format(row.LastVerifiedAt),

@@ -1,6 +1,7 @@
 import { branch } from "./branches";
 import { desk, management, owners, staff } from "../domain/access";
-import { queryKeys, limit, choice, day, instant, integer, json, optional, string, type Data } from "../api/input";
+import { queryKeys, limit, day, integer, json, optional, string, type Data } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
@@ -37,44 +38,51 @@ async function availability(context: Context) {
   );
 }
 
-async function upsertTrainer(context: Context, update: boolean) {
+async function createTrainer(context: Context) {
   const a = identify(context);
   const input = await json(context);
   return context.db.transaction(async () => {
-    const existing = update ? await trainer(context, true) : undefined;
-    if (existing) matchVersion(context, existing.version);
     const result = {
-      id: existing?.id ?? id("tr"),
-      name: input.name == null && existing ? existing.name : string(input.name, "name"),
-      specialty: input.specialty == null ? (existing?.specialty ?? "") : (optional(input.specialty, "specialty") ?? ""),
-      phone: input.phone == null ? (existing?.phone ?? null) : optional(input.phone, "phone", 40),
-      email: input.email == null ? (existing?.email ?? null) : optional(input.email, "email", 320),
-      status:
-        update && input.status != null
-          ? choice(input.status, "status", ["active", "inactive"])
-          : (existing?.status ?? "active"),
-      version: (existing?.version ?? 0) + 1,
+      id: id("tr"),
+      name: string(input.name, "name"),
+      specialty: optional(input.specialty, "specialty") ?? "",
+      phone: optional(input.phone, "phone", 40),
+      email: optional(input.email, "email", 320),
+      status: "active",
+      version: 1,
     };
-    if (existing)
-      await context.db.rows(
-        `
-      UPDATE forge.trainers SET name=$3,specialty=$4,phone=$5,email=$6,status=$7,version=$8 WHERE id=$1 AND branch_id=$2
-    `,
-        [
-          result.id,
-          a.branchId,
-          result.name,
-          result.specialty,
-          result.phone,
-          result.email,
-          result.status,
-          result.version,
-        ],
-      );
-    else await insert(context.db, "trainers", { ...result, branch_id: a.branchId, created_at: new Date() });
-    await audit(context, update ? "trainer.updated" : "trainer.created", "trainer", result.id);
+    await insert(context.db, "trainers", { ...result, branch_id: a.branchId, created_at: new Date() });
+    await audit(context, "trainer.created", "trainer", result.id);
     etag(context, result.version);
-    return update ? result : created(context, `/trainers/${result.id}`, result);
+    return created(context, `/trainers/${result.id}`, result);
+  });
+}
+
+/** Omitted or null fields keep their value; an empty specialty, phone or email clears it. */
+async function updateTrainer(context: Context) {
+  const input = await json(context);
+  return context.db.transaction(async () => {
+    const current = await trainer(context, true);
+    matchVersion(context, current.version);
+    const result = {
+      ...current,
+      name: input.name == null ? current.name : string(input.name, "name"),
+      specialty: input.specialty == null ? current.specialty : (optional(input.specialty, "specialty") ?? ""),
+      phone: input.phone == null ? current.phone : optional(input.phone, "phone", 40),
+      email: input.email == null ? current.email : optional(input.email, "email", 320),
+      version: current.version + 1,
+    };
+    await context.db.rows("UPDATE forge.trainers SET name=$2,specialty=$3,phone=$4,email=$5,version=$6 WHERE id=$1", [
+      result.id,
+      result.name,
+      result.specialty,
+      result.phone,
+      result.email,
+      result.version,
+    ]);
+    await audit(context, "trainer.updated", "trainer", result.id);
+    etag(context, result.version);
+    return result;
   });
 }
 
@@ -83,9 +91,10 @@ const versionFields = `v.id,v.version_no AS "versionNo",v.duration_days AS "dura
   v.price_minor::float8 AS "priceMinor",v.currency,v.freeze_allowed AS "freezeAllowed",
   v.max_freeze_days AS "maxFreezeDays",v.effective_from AS "effectiveFrom"`;
 
-async function plan(context: Context, lock = false): Promise<Plan> {
+/** The branch's plan, locked for the write that follows. */
+async function lockPlan(context: Context): Promise<Plan> {
   const result = await context.db.one<Plan>(
-    `SELECT id,name,description,active,version FROM forge.plans WHERE id=$1 AND branch_id=$2${lock ? " FOR UPDATE" : ""}`,
+    `SELECT id,name,description,active,version FROM forge.plans WHERE id=$1 AND branch_id=$2 FOR UPDATE`,
     [context.params.id, identify(context).branchId],
   );
   if (!result) missing("Plan not found.");
@@ -95,16 +104,20 @@ async function plan(context: Context, lock = false): Promise<Plan> {
 async function listPlans(context: Context) {
   queryKeys(context, ["cursor", "limit"]);
   const { branchId } = identify(context);
-  const items = await context.db.rows(
+  const pageSize = limit(context, 100);
+  const filter = JSON.stringify(["plans"]);
+  const after = decodeKeysetCursor<{ name: string; id: string }>(context, filter);
+  const rows = await context.db.rows<{ name: string; id: string }>(
     `
     SELECT p.id,p.name,p.description,p.active,p.version,
       coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r."versionNo") FROM
         (SELECT ${versionFields} FROM forge.plan_versions v WHERE v.plan_id=p.id) r),'[]') AS versions
-    FROM forge.plans p WHERE p.branch_id=$1 ORDER BY p.name,p.id LIMIT $2
+    FROM forge.plans p WHERE p.branch_id=$1 AND ($2::text IS NULL OR (p.name,p.id) > ($2::text,$3::text))
+    ORDER BY p.name,p.id LIMIT $4
   `,
-    [branchId, limit(context, 100)],
+    [branchId, after?.name ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { items, nextCursor: null };
+  return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({ name: row.name, id: row.id }));
 }
 
 async function newPlanVersion(context: Context, d: Data, planId: string, versionNo: number, initial: boolean) {
@@ -155,7 +168,7 @@ async function createPlan(context: Context) {
     const version = await newPlanVersion(context, input, planId, 1, true);
     await audit(context, "plan.created", "plan", planId);
     etag(context, 1);
-    return created(context, `/plans/${planId}`, {
+    return created(context, "/plans", {
       id: planId,
       name,
       active: true,
@@ -178,11 +191,15 @@ export const catalogRoutes: Route[] = [
     access: desk,
     async handler(context) {
       queryKeys(context, ["cursor", "limit"]);
-      const items = await context.db.rows(
-        "SELECT id,name,specialty,phone,email,status,version FROM forge.trainers WHERE branch_id=$1 ORDER BY name,id LIMIT $2",
-        [identify(context).branchId, limit(context, 100)],
+      const pageSize = limit(context, 100);
+      const filter = JSON.stringify(["trainers"]);
+      const after = decodeKeysetCursor<{ name: string; id: string }>(context, filter);
+      const rows = await context.db.rows<{ name: string; id: string }>(
+        `SELECT id,name,specialty,phone,email,status,version FROM forge.trainers
+         WHERE branch_id=$1 AND ($2::text IS NULL OR (name,id) > ($2::text,$3::text)) ORDER BY name,id LIMIT $4`,
+        [identify(context).branchId, after?.name ?? null, after?.id ?? null, pageSize + 1],
       );
-      return { items, nextCursor: null };
+      return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({ name: row.name, id: row.id }));
     },
   },
   {
@@ -195,70 +212,9 @@ export const catalogRoutes: Route[] = [
       return { ...result, availability: await availability(context) };
     },
   },
-  { method: "POST", path: "/trainers", access: management, handler: (context) => upsertTrainer(context, false) },
-  { method: "PATCH", path: "/trainers/{id}", access: management, handler: (context) => upsertTrainer(context, true) },
-  {
-    method: "GET",
-    path: "/trainers/{id}/availability",
-    access: staff,
-    async handler(context) {
-      await trainer(context);
-      return { items: await availability(context) };
-    },
-  },
-  {
-    method: "POST",
-    path: "/trainers/{id}/availability",
-    access: management,
-    async handler(context) {
-      const { branchId } = identify(context);
-      const input = await json(context);
-      const startsAt = instant(input.startsAt, "startsAt");
-      const endsAt = instant(input.endsAt, "endsAt");
-      if (endsAt <= startsAt) invalid("Availability must end after it starts.");
-      return context.db.transaction(async () => {
-        const t = await trainer(context, true);
-        const recordId = id("av");
-        await insert(context.db, "trainer_availability", {
-          id: recordId,
-          branch_id: branchId,
-          trainer_id: t.id,
-          starts_at: startsAt,
-          ends_at: endsAt,
-          created_at: new Date(),
-        });
-        return created(context, `/trainers/${t.id}/availability`, { id: recordId, startsAt, endsAt });
-      });
-    },
-  },
-  {
-    method: "DELETE",
-    path: "/trainers/{id}/availability/{availabilityId}",
-    access: management,
-    async handler(context) {
-      const result = await context.db.one(
-        "DELETE FROM forge.trainer_availability WHERE id=$1 AND trainer_id=$2 AND branch_id=$3 RETURNING id",
-        [context.params.availabilityId, context.params.id, identify(context).branchId],
-      );
-      if (!result) missing("Availability window not found.");
-      return context.respond(undefined, 204);
-    },
-  },
+  { method: "POST", path: "/trainers", access: management, handler: createTrainer },
+  { method: "PATCH", path: "/trainers/{id}", access: management, handler: updateTrainer },
   { method: "GET", path: "/plans", access: desk, handler: listPlans },
-  {
-    method: "GET",
-    path: "/plans/{id}",
-    access: desk,
-    async handler(context) {
-      const p = await plan(context);
-      const versions = await context.db.rows(
-        `SELECT ${versionFields} FROM forge.plan_versions v WHERE v.plan_id=$1 ORDER BY v.version_no`,
-        [p.id],
-      );
-      etag(context, p.version);
-      return { ...p, versions };
-    },
-  },
   { method: "POST", path: "/plans", access: owners, handler: createPlan },
   {
     method: "PATCH",
@@ -267,18 +223,23 @@ export const catalogRoutes: Route[] = [
     async handler(context) {
       const input = await json(context);
       return context.db.transaction(async () => {
-        const p = await plan(context, true);
+        const p = await lockPlan(context);
         matchVersion(context, p.version);
         const name = input.name == null ? p.name : string(input.name, "name");
         const description =
           input.description == null ? p.description : (optional(input.description, "description", 1000) ?? "");
-        await context.db.rows("UPDATE forge.plans SET name=$2,description=$3,version=version+1 WHERE id=$1", [
-          p.id,
-          name,
-          description,
-        ]);
+        // Archiving is one way: a plan is taken off sale, never put back.
+        if (input.active != null && input.active !== false) invalid("active can only be set to false.");
+        const archive = input.active === false;
+        await context.db.rows(
+          "UPDATE forge.plans SET name=$2,description=$3,active=active AND NOT $4::bool,version=version+1 WHERE id=$1",
+          [p.id, name, description, archive],
+        );
+        if (!archive || input.name != null || input.description != null)
+          await audit(context, "plan.updated", "plan", p.id);
+        if (archive) await audit(context, "plan.archived", "plan", p.id);
         etag(context, p.version + 1);
-        return { ...p, name, description, version: p.version + 1 };
+        return { ...p, name, description, active: archive ? false : p.active, version: p.version + 1 };
       });
     },
   },
@@ -289,27 +250,14 @@ export const catalogRoutes: Route[] = [
     async handler(context) {
       const input = await json(context);
       return context.db.transaction(async () => {
-        const p = await plan(context, true);
+        const p = await lockPlan(context);
         const latest = await context.db.one<{ number: number }>(
           "SELECT coalesce(max(version_no),0) AS number FROM forge.plan_versions WHERE plan_id=$1",
           [p.id],
         );
         const version = await newPlanVersion(context, input, p.id, (latest?.number ?? 0) + 1, false);
         await audit(context, "plan.version_created", "plan", p.id, { versionNo: version.versionNo });
-        return created(context, `/plans/${p.id}`, version);
-      });
-    },
-  },
-  {
-    method: "POST",
-    path: "/plans/{id}/archive",
-    access: owners,
-    async handler(context) {
-      return context.db.transaction(async () => {
-        const p = await plan(context, true);
-        await context.db.rows("UPDATE forge.plans SET active=false,version=version+1 WHERE id=$1", [p.id]);
-        await audit(context, "plan.archived", "plan", p.id);
-        return { id: p.id, active: false };
+        return created(context, "/plans", version);
       });
     },
   },

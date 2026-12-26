@@ -1,12 +1,14 @@
 // Counter API (round 8 workflows): cash desk opening and closing, product sales and overdue reminders.
 import type { components } from "@/generated/api-schema";
+import { toQueryString } from "@/shared/api/query";
+import { readAllPages } from "@/shared/api/read-all-pages";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import { withWriteAttempt } from "@/shared/api/write-attempt";
 
 type Schemas = components["schemas"];
 export type CashDesk = Schemas["CashDeskDto"];
 export type CashSession = Schemas["CashSessionDto"];
-export type SaleCatalogItem = Schemas["SaleCatalogItemDto"];
+export type SaleItem = Schemas["InventoryItemDto"];
 export type SaleCreated = Schemas["SaleCreatedDto"];
 export type SaleLine = Schemas["SaleLineRequest"];
 
@@ -16,9 +18,9 @@ export async function getCashDesk(apiFetch: ApiFetch): Promise<CashDesk> {
 }
 
 export async function openCashDesk(apiFetch: ApiFetch, openingFloatMinor: number): Promise<CashSession> {
-  const { data } = await apiFetch<CashSession>("/api/v1/cash-desk/open", {
-    method: "POST",
-    body: { openingFloatMinor },
+  const { data } = await apiFetch<CashSession>("/api/v1/cash-desk", {
+    method: "PUT",
+    body: { status: "open", openingFloatMinor },
   });
   return data;
 }
@@ -28,21 +30,30 @@ export async function closeCashDesk(
   countedMinor: number,
   note: string | null,
 ): Promise<CashSession> {
-  const { data } = await apiFetch<CashSession>("/api/v1/cash-desk/close", {
-    method: "POST",
-    body: { countedMinor, note },
+  const { data } = await apiFetch<CashSession>("/api/v1/cash-desk", {
+    method: "PUT",
+    body: { status: "closed", countedMinor, note },
   });
   return data;
 }
 
-export async function getSaleCatalog(apiFetch: ApiFetch): Promise<SaleCatalogItem[]> {
-  const { data } = await apiFetch<Schemas["SaleCatalogDto"]>("/api/v1/sales/catalog", { fresh: true });
-  return data.items;
+/** Every stock item with its price and quantity: the inventory list, read page by page. */
+export async function listSaleItems(apiFetch: ApiFetch): Promise<SaleItem[]> {
+  return readAllPages(async (cursor) => {
+    const query = toQueryString({ limit: "100", cursor });
+    const { data } = await apiFetch<Schemas["InventoryPageDto"]>(`/api/v1/inventory${query}`, { fresh: true });
+    return data;
+  });
 }
 
-export async function setSalePrice(apiFetch: ApiFetch, itemId: string, salePriceMinor: number | null): Promise<void> {
-  await apiFetch(`/api/v1/inventory/${encodeURIComponent(itemId)}/sale-price`, {
+export async function setSalePrice(
+  apiFetch: ApiFetch,
+  item: Pick<SaleItem, "id" | "version">,
+  salePriceMinor: number | null,
+): Promise<void> {
+  await apiFetch(`/api/v1/inventory/${encodeURIComponent(item.id)}/sale-price`, {
     method: "PUT",
+    ifMatch: item.version,
     body: { salePriceMinor },
   });
 }

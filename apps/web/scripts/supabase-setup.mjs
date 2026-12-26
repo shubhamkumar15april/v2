@@ -11,6 +11,10 @@ if (!url) {
   console.error("Set FORGE_MIGRATION_DATABASE_URL to the Supabase session pooler or local admin URI.");
   process.exit(1);
 }
+if (new URL(url).port === "6543") {
+  console.error("FORGE_MIGRATION_DATABASE_URL must not use the transaction pooler (port 6543). Use port 5432.");
+  process.exit(1);
+}
 
 const configureRuntime = process.argv.includes("--configure-runtime");
 const configureImport = process.argv.includes("--configure-import");

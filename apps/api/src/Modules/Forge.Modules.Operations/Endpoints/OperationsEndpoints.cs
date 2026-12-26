@@ -1,5 +1,6 @@
 using Forge.Modularity;
 using Forge.Modules.Operations.Application.Assets;
+using Forge.Modules.Operations.Application.Complaints;
 using Forge.Modules.Operations.Application.Expenses;
 using Forge.Modules.Operations.Application.Inventory;
 using Forge.Modules.Operations.Application.Maintenance;
@@ -7,7 +8,7 @@ using Forge.Modules.Operations.Domain;
 
 namespace Forge.Modules.Operations.Endpoints;
 
-/// <summary>HTTP surface for expenses, inventory, assets and maintenance: request in, one use case, response out.</summary>
+/// <summary>HTTP surface for expenses, inventory, assets, maintenance and complaints: request in, one use case, response out.</summary>
 internal static class OperationsEndpoints
 {
     private static readonly ForgeAccess MaintenanceAccess = ForgeAccess.Custom("maintenanceAccess", [.. OperationsRules.MaintenanceRoles]);
@@ -18,6 +19,7 @@ internal static class OperationsEndpoints
         MapInventory(api);
         MapAssets(api);
         MapMaintenance(api);
+        MapComplaints(api);
     }
 
     private static void MapExpenses(RouteGroupBuilder api)
@@ -75,6 +77,15 @@ internal static class OperationsEndpoints
             })
             .Produces<InventoryMovementCreated>(StatusCodes.Status201Created)
             .Describe("RecordInventoryMovement", "Record a stock movement.", ForgeAccess.Management);
+
+        api.MapPut("/inventory/{id}/sale-price", async (string id, HttpContext http, SetSalePrice useCase, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                var (result, version) = await useCase.ExecuteAsync(id, input, http.Request.IfMatch(), ct).ConfigureAwait(false);
+                http.Response.SetVersion(version);
+                return TypedResults.Ok(result);
+            })
+            .Describe("SetInventorySalePrice", "Set an item's sale price, or null to take it off sale (requires If-Match).", ForgeAccess.Management);
     }
 
     private static void MapAssets(RouteGroupBuilder api)
@@ -121,6 +132,29 @@ internal static class OperationsEndpoints
                 return TypedResults.Ok(task);
             })
             .Describe("UpdateMaintenanceTask", "Update a maintenance task's status or assignee (requires If-Match).", MaintenanceAccess);
+    }
+
+    private static void MapComplaints(RouteGroupBuilder api)
+    {
+        api.MapGet("/complaints", async (HttpRequest request, ComplaintDesk complaints, CancellationToken ct) =>
+                TypedResults.Ok(await complaints.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))
+            .Describe("ListComplaints", "Complaints, open ones first.", ForgeAccess.Desk);
+
+        api.MapPost("/complaints", async (HttpRequest request, ComplaintDesk complaints, CancellationToken ct) =>
+            {
+                var complaint = await complaints.CreateAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                return TypedResults.Created($"{ApiPaths.Prefix}/complaints/{complaint.Id}", complaint);
+            })
+            .Describe("CreateComplaint", "Log a complaint.", ForgeAccess.Desk);
+
+        api.MapPatch("/complaints/{id}", async (string id, HttpContext http, ComplaintDesk complaints, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                var complaint = await complaints.UpdateAsync(id, http.Request.IfMatch(), input, ct).ConfigureAwait(false);
+                http.Response.SetVersion(complaint.Version);
+                return TypedResults.Ok(complaint);
+            })
+            .Describe("UpdateComplaint", "Move, assign or resolve a complaint (requires If-Match). Only management closes one.", ForgeAccess.Desk);
     }
 
     private static RouteHandlerBuilder Describe(this RouteHandlerBuilder builder, string operationId, string summary, ForgeAccess access) =>

@@ -89,4 +89,33 @@ describe("Architecture scalability & resilience checks", () => {
       expect(res.headers.get("set-cookie")).toContain("forge_auth=refreshed_jwt_token");
     }
   });
+
+  it("never keeps the Supabase cookie longer than the Forge session", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "pk_test");
+    getClaimsMock.mockImplementation(
+      async (setAll: (vals: { name: string; value: string; options: { maxAge?: number } }[]) => void) => {
+        setAll([
+          { name: "forge_auth.0", value: "refreshed", options: { maxAge: 400 * 24 * 60 * 60 } },
+          { name: "forge_auth.1", value: "", options: { maxAge: 0 } },
+        ]);
+        return { data: { claims: { sub: "auth_usr_1", session_id: "auth_sess_1" } }, error: null };
+      },
+    );
+    const cookiesAfterRefresh = async (cookie: string) => {
+      const request = new NextRequest("http://127.0.0.1:3000/api/v1/overview", { headers: { cookie } });
+      const context = makeContext(request, {} as never, {});
+      await verifiedAuthClaims(context);
+      return context.finalize(new Response(null, { status: 200 })).headers.getSetCookie();
+    };
+
+    vi.stubEnv("FORGE_SESSION_ABSOLUTE_HOURS", undefined);
+    const [kept, removed] = await cookiesAfterRefresh("forge_auth.0=stale; forge_auth.1=old");
+    expect(kept).toContain("Max-Age=43200");
+    expect(removed).toContain("Max-Age=0");
+
+    vi.stubEnv("FORGE_SESSION_ABSOLUTE_HOURS", "2");
+    const [shorter] = await cookiesAfterRefresh("forge_auth.0=stale-2");
+    expect(shorter).toContain("Max-Age=7200");
+  });
 });

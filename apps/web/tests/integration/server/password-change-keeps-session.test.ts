@@ -39,6 +39,7 @@ describe("POST /auth/change-password", () => {
       one: vi.fn(async (text: string, values: unknown[]) => {
         calls.push({ text, values });
         if (text.includes("SELECT b.id FROM forge.branches")) return { id: "br_1" };
+        if (text.includes("locked_until>now()")) return null;
         if (text.startsWith("SELECT * FROM forge.users"))
           return { id: "usr_1", display_name: "Mira", role: "manager", must_change_password: false };
         return { id: "x" };

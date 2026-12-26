@@ -22,7 +22,8 @@ internal sealed class PlanStore(ISqlExecutor sql) : IPlanStore
         SELECT p.id,p.name,p.description,p.active,p.version,
           coalesce((SELECT jsonb_agg(to_jsonb(r) ORDER BY r."versionNo") FROM
             (SELECT {VersionFields} FROM forge.plan_versions v WHERE v.plan_id=p.id) r),'[]') AS versions
-        FROM forge.plans p WHERE p.branch_id=$1 ORDER BY p.name,p.id LIMIT $2
+        FROM forge.plans p WHERE p.branch_id=$1 AND ($2::text IS NULL OR (p.name,p.id) > ($2::text,$3::text))
+        ORDER BY p.name,p.id LIMIT $4
         """;
 
     private const string InsertSql = """
@@ -34,10 +35,10 @@ internal sealed class PlanStore(ISqlExecutor sql) : IPlanStore
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10)
         """;
 
-    public Task<IReadOnlyList<PlanListItem>> ListAsync(string branchId, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<PlanListItem>> ListAsync(string branchId, PlanCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             ListSql,
-            [branchId, limit],
+            [branchId, after?.Name, after?.Id, take],
             row =>
             {
                 using var versions = JsonDocument.Parse(row.GetString(5));
@@ -46,26 +47,11 @@ internal sealed class PlanStore(ISqlExecutor sql) : IPlanStore
             },
             cancellationToken);
 
-    public Task<PlanRecord?> GetAsync(string id, string branchId, bool forUpdate, CancellationToken cancellationToken) =>
+    public Task<PlanRecord?> LockAsync(string id, string branchId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
-            $"SELECT {PlanFields} FROM forge.plans WHERE id=$1 AND branch_id=$2{(forUpdate ? " FOR UPDATE" : string.Empty)}",
+            $"SELECT {PlanFields} FROM forge.plans WHERE id=$1 AND branch_id=$2 FOR UPDATE",
             [id, branchId],
             MapPlan,
-            cancellationToken);
-
-    public Task<IReadOnlyList<PlanVersionItem>> ListVersionsAsync(string planId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            $"SELECT {VersionFields} FROM forge.plan_versions v WHERE v.plan_id=$1 ORDER BY v.version_no",
-            [planId],
-            row => new PlanVersionItem(
-                row.GetString(0),
-                row.GetInt32(1),
-                row.GetInt32(2),
-                row.GetDouble(3),
-                row.GetString(4),
-                row.GetBoolean(5),
-                row.GetInt32(6),
-                LocalDatePattern.Iso.Format(row.GetFieldValue<LocalDate>(7))),
             cancellationToken);
 
     public async Task<int> LatestVersionNoAsync(string planId, CancellationToken cancellationToken) =>
@@ -94,11 +80,11 @@ internal sealed class PlanStore(ISqlExecutor sql) : IPlanStore
             cancellationToken);
     }
 
-    public Task UpdateAsync(string id, string name, string description, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("UPDATE forge.plans SET name=$2,description=$3,version=version+1 WHERE id=$1", [id, name, description], cancellationToken);
-
-    public Task ArchiveAsync(string id, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("UPDATE forge.plans SET active=false,version=version+1 WHERE id=$1", [id], cancellationToken);
+    public Task UpdateAsync(string id, string name, string description, bool archive, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            "UPDATE forge.plans SET name=$2,description=$3,active=active AND NOT $4::bool,version=version+1 WHERE id=$1",
+            [id, name, description, archive],
+            cancellationToken);
 
     private static PlanRecord MapPlan(DbDataReader row) =>
         new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetBoolean(3), row.GetInt32(4));

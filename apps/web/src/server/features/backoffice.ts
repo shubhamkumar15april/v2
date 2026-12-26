@@ -2,11 +2,12 @@
 // WF-43 staff shifts, WF-57/58 daily opening and closing (cash desk), WF-50 product sale.
 import { branch } from "./branches";
 import { desk, management, staff } from "../domain/access";
-import { instant, integer, json, object, optional, queryKeys, string } from "../api/input";
+import { choice, instant, integer, json, limit, object, optional, queryKeys, string, type Data } from "../api/input";
+import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { idempotent } from "../services/idempotency";
 import { conflict, invalid, missing } from "../api/problem";
-import { created, identify, type Context, type Route } from "../api/context";
+import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { addDays, gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
@@ -19,7 +20,7 @@ const shiftFields = `s.id,s.user_id AS "userId",u.display_name AS "userName",u.r
   s.ends_at AS "endsAt",s.note,s.created_by AS "createdBy",s.created_at AS "createdAt"`;
 
 async function listShifts(context: Context) {
-  queryKeys(context, ["from", "to"]);
+  queryKeys(context, ["from", "to", "cursor", "limit"]);
   const a = identify(context);
   const fromRaw = context.query.get("from");
   const toRaw = context.query.get("to");
@@ -27,12 +28,21 @@ async function listShifts(context: Context) {
   const to = toRaw ? instant(toRaw, "to") : new Date(Date.parse(from) + 14 * 86_400_000).toISOString();
   if (Date.parse(to) <= Date.parse(from)) invalid("to must be after from.");
   if (Date.parse(to) - Date.parse(from) > 62 * 86_400_000) invalid("A shift range can cover at most 62 days.");
-  const items = await context.db.rows(
+  const pageSize = limit(context, 100, 200);
+  const filter = JSON.stringify(["shifts", fromRaw, toRaw]);
+  const after = decodeKeysetCursor<{ startsAt: string; id: string }>(context, filter);
+  const rows = await context.db.rows<{ startsAt: Date; id: string }>(
     `SELECT ${shiftFields} FROM forge.staff_shifts s JOIN forge.users u ON u.id=s.user_id
-     WHERE s.branch_id=$1 AND s.ends_at>$2 AND s.starts_at<$3 ORDER BY s.starts_at,s.id LIMIT 500`,
-    [a.branchId, from, to],
+     WHERE s.branch_id=$1 AND s.ends_at>$2 AND s.starts_at<$3
+       AND ($4::timestamptz IS NULL OR (date_trunc('milliseconds',s.starts_at),s.id) > ($4::timestamptz,$5::text))
+     ORDER BY date_trunc('milliseconds',s.starts_at),s.id LIMIT $6`,
+    [a.branchId, from, to, after?.startsAt ?? null, after?.id ?? null, pageSize + 1],
   );
-  return { from, to, items };
+  const page = finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({
+    startsAt: row.startsAt.toISOString(),
+    id: row.id,
+  }));
+  return { from, to, ...page };
 }
 
 async function createShift(context: Context) {
@@ -75,13 +85,19 @@ async function createShift(context: Context) {
 async function deleteShift(context: Context) {
   const a = identify(context);
   await context.db.transaction(async () => {
+    // No FOR UPDATE: forge_runtime cannot update staff_shifts, and a row lock needs that right. The delete itself
+    // tells whether another request was first.
     const shift = await context.db.one<{ id: string; user_id: string; ends_at: Date }>(
-      "SELECT id,user_id,ends_at FROM forge.staff_shifts WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+      "SELECT id,user_id,ends_at FROM forge.staff_shifts WHERE id=$1 AND branch_id=$2",
       [context.params.id, a.branchId],
     );
     if (!shift) missing("Shift not found.");
     if (shift.ends_at <= new Date()) conflict("A shift that has ended cannot be deleted.");
-    await context.db.rows("DELETE FROM forge.staff_shifts WHERE id=$1", [shift.id]);
+    const deleted = await context.db.rows("DELETE FROM forge.staff_shifts WHERE id=$1 AND branch_id=$2 RETURNING id", [
+      shift.id,
+      a.branchId,
+    ]);
+    if (deleted.length === 0) missing("Shift not found.");
     await audit(context, "shift.deleted", "staff_shift", shift.id, { userId: shift.user_id });
   });
   return context.respond(undefined, 204);
@@ -153,9 +169,8 @@ async function cashDesk(context: Context) {
   return { current, recent: rows.filter((row) => row.status === "closed").map((row) => cashView(row)) };
 }
 
-async function openCash(context: Context) {
+async function openCash(context: Context, input: Data) {
   const a = identify(context);
-  const input = await json(context);
   const float = integer(input.openingFloatMinor, "openingFloatMinor", 0, 1_000_000_000);
   const b = await branch(context);
   const row = await context.db.transaction(async () => {
@@ -178,12 +193,11 @@ async function openCash(context: Context) {
     return context.db.one<CashSession>("SELECT * FROM forge.cash_sessions WHERE id=$1", [sessionId]);
   });
   if (!row) throw new Error("Cash session was not created");
-  return created(context, "/cash-desk", cashView(row, { cashIn: 0, cashOut: 0 }));
+  return cashView(row, { cashIn: 0, cashOut: 0 });
 }
 
-async function closeCash(context: Context) {
+async function closeCash(context: Context, input: Data) {
   const a = identify(context);
-  const input = await json(context);
   const counted = integer(input.countedMinor, "countedMinor", 0, 10_000_000_000);
   const note = optional(input.note, "note", 500);
   return context.db.transaction(async () => {
@@ -211,19 +225,12 @@ async function closeCash(context: Context) {
 
 // ---- WF-50 product sale -------------------------------------------------------------------------
 
-async function saleCatalog(context: Context) {
-  queryKeys(context, []);
-  const a = identify(context);
-  const items = await context.db.rows(
-    `SELECT i.id,i.name,i.category,i.unit,i.sale_price_minor::float8 AS "salePriceMinor",i.currency,
-       coalesce(on_hand.qty,0)::float8 AS "onHand"
-     FROM forge.inventory_items i
-     LEFT JOIN LATERAL (SELECT sum(delta) AS qty FROM forge.inventory_movements
-       WHERE item_id=i.id AND branch_id=i.branch_id) on_hand ON true
-     WHERE i.branch_id=$1 ORDER BY i.name,i.id LIMIT 500`,
-    [a.branchId],
-  );
-  return { items };
+/** PUT /cash-desk: `status: "open"` with the opening float, or `status: "closed"` with the counted cash. */
+async function setCashDesk(context: Context) {
+  const input = await json(context);
+  return choice(input.status, "status", ["open", "closed"]) === "open"
+    ? openCash(context, input)
+    : closeCash(context, input);
 }
 
 async function setSalePrice(context: Context) {
@@ -231,12 +238,17 @@ async function setSalePrice(context: Context) {
   const input = await json(context);
   const price = input.salePriceMinor == null ? null : integer(input.salePriceMinor, "salePriceMinor", 0, 1_000_000_000);
   return context.db.transaction(async () => {
-    const item = await context.db.one<{ id: string; sale_price_minor: string | null }>(
-      "SELECT id,sale_price_minor FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
+    const item = await context.db.one<{ id: string; sale_price_minor: string | null; version: number }>(
+      "SELECT id,sale_price_minor,version FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
       [context.params.id, a.branchId],
     );
     if (!item) missing("Inventory item not found.");
-    await context.db.rows("UPDATE forge.inventory_items SET sale_price_minor=$2 WHERE id=$1", [item.id, price]);
+    matchVersion(context, item.version);
+    await context.db.rows("UPDATE forge.inventory_items SET sale_price_minor=$2,version=version+1 WHERE id=$1", [
+      item.id,
+      price,
+    ]);
+    etag(context, item.version + 1);
     await audit(context, "inventory.sale_price", "inventory_item", item.id, {
       from: item.sale_price_minor == null ? null : Number(item.sale_price_minor),
       to: price,
@@ -328,9 +340,7 @@ export const backOfficeRoutes: Route[] = [
   { method: "POST", path: "/shifts", access: management, handler: createShift },
   { method: "DELETE", path: "/shifts/{id}", access: management, handler: deleteShift },
   { method: "GET", path: "/cash-desk", access: desk, handler: cashDesk },
-  { method: "POST", path: "/cash-desk/open", access: desk, handler: openCash },
-  { method: "POST", path: "/cash-desk/close", access: desk, handler: closeCash },
-  { method: "GET", path: "/sales/catalog", access: desk, handler: saleCatalog },
+  { method: "PUT", path: "/cash-desk", access: desk, handler: setCashDesk },
   { method: "PUT", path: "/inventory/{id}/sale-price", access: management, handler: setSalePrice },
   { method: "POST", path: "/sales", access: desk, handler: createSale },
 ];

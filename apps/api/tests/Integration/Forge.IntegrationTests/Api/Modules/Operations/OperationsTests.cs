@@ -266,4 +266,42 @@ public sealed class OperationsTests(ApiDatabase database) : IAsyncLifetime
         (await SendAsync(HttpMethod.Get, "/api/v1/maintenance", owner.RawToken)).Body.GetProperty("items").EnumerateArray().Single()
             .GetProperty("overdue").GetBoolean().Should().BeFalse("done tasks are never overdue");
     }
+
+    [Fact]
+    public async Task Maintenance_lists_unfinished_tasks_first_and_pages_to_the_end()
+    {
+        var owner = await database.SeedSessionAsync();
+        var token = owner.RawToken;
+        var asset = await SendAsync(HttpMethod.Post, "/api/v1/assets", token, """{"assetTag":"PG-01","name":"Rower"}""");
+        var assetId = asset.Body.GetProperty("id").GetString();
+        async Task<string> AddAsync(string dueOn, bool done)
+        {
+            var task = await SendAsync(HttpMethod.Post, "/api/v1/maintenance", token, $$"""{"assetId":"{{assetId}}","description":"Service","dueOn":"{{dueOn}}"}""");
+            var id = task.Body.GetProperty("id").GetString()!;
+            if (done)
+            {
+                (await SendAsync(HttpMethod.Patch, $"/api/v1/maintenance/{id}", token, """{"status":"done"}""", "1")).Status.Should().Be(HttpStatusCode.OK);
+            }
+
+            return id;
+        }
+
+        var doneOld = await AddAsync("2019-01-01", true);
+        var doneNew = await AddAsync("2020-01-01", true);
+        var overdue = await AddAsync("2021-01-01", false);
+        var future = await AddAsync("2099-01-01", false);
+
+        var seen = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var page = await SendAsync(HttpMethod.Get, "/api/v1/maintenance?limit=1" + (cursor is null ? string.Empty : $"&cursor={cursor}"), token);
+            page.Status.Should().Be(HttpStatusCode.OK);
+            seen.AddRange(page.Body.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("id").GetString()!));
+            cursor = page.Body.GetProperty("nextCursor").GetString();
+        }
+        while (cursor is not null && seen.Count < 10);
+
+        seen.Should().Equal(overdue, future, doneOld, doneNew);
+    }
 }

@@ -10,7 +10,10 @@ internal sealed class ReconciliationIncidentStore(ISqlExecutor sql) : IReconcili
 {
     private const string ListSql = """
         SELECT id,detected_at,category,entity_type,entity_id,details::text,status,resolution_note
-        FROM forge.reconciliation_incidents WHERE branch_id=$1 ORDER BY detected_at DESC,id LIMIT 500
+        FROM forge.reconciliation_incidents WHERE branch_id=$1
+          AND ($2::timestamptz IS NULL OR date_trunc('milliseconds',detected_at) < $2::timestamptz
+            OR (date_trunc('milliseconds',detected_at) = $2::timestamptz AND id > $3::text))
+        ORDER BY date_trunc('milliseconds',detected_at) DESC,id LIMIT $4
         """;
 
     private const string ResolveSql = """
@@ -18,10 +21,11 @@ internal sealed class ReconciliationIncidentStore(ISqlExecutor sql) : IReconcili
         WHERE id=$1 AND branch_id=$2 AND status='open' RETURNING id,status,resolution_note
         """;
 
-    public async Task<IReadOnlyList<ReconciliationIncident>> ListAsync(string branchId, CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyList<ReconciliationIncident>> ListAsync(
+        string branchId, ReconciliationIncidentCursor? after, int take, CancellationToken cancellationToken) =>
         await sql.QueryAsync(
                 ListSql,
-                [branchId],
+                [branchId, after?.DetectedAt, after?.Id, take],
                 row => new ReconciliationIncident(
                     row.GetString(0),
                     JsTimestamp.Format(row.GetFieldValue<Instant>(1)),

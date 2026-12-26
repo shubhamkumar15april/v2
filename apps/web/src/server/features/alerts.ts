@@ -9,7 +9,7 @@ import { gymDay } from "../domain/dates";
 
 /** Items listed per alert; the counts are always complete. */
 const SAMPLE = 5;
-/** Payment events older than this are not alerted on (they stay in Settings → Integrations). */
+/** Payment events older than this are not alerted on (they stay on Payments → Online payments). */
 const FAILED_PAYMENT_DAYS = 7;
 
 const renewalWindow = `coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings
@@ -55,14 +55,24 @@ async function alerts(context: Context) {
            FROM (SELECT * FROM overdue ORDER BY "dueDate","invoiceId" LIMIT $3) o),'[]') AS items`,
       [b.id, today, SAMPLE],
     ),
-    // Members without a plan covering today, by the access status the Members list filters on.
+    // Members without a plan covering today, by the access status the Members list filters on. One pass over the
+    // branch's memberships: asking member_access_status() about each member took a second for 5,000 members.
     context.db.one<{ expired: number; frozen: number; none: number }>(
       `SELECT count(*) FILTER (WHERE a.status='expired')::int AS expired,
          count(*) FILTER (WHERE a.status='frozen')::int AS frozen,
          count(*) FILTER (WHERE a.status='none')::int AS none
-       FROM forge.members m
-       CROSS JOIN LATERAL (SELECT forge.member_access_status(m.branch_id,m.id,$2::date) AS status) a
-       WHERE m.branch_id=$1 AND m.status<>'anonymized'`,
+       FROM (
+         SELECT CASE
+           WHEN bool_or(s.status='active' AND s.start_date<=$2::date AND s.end_date+grace.days>=$2::date) THEN 'active'
+           WHEN bool_or(s.status='frozen') THEN 'frozen'
+           WHEN bool_or(s.status='scheduled' AND s.start_date>$2::date) THEN 'scheduled'
+           WHEN count(s.id)>0 THEN 'expired'
+           ELSE 'none' END AS status
+         FROM forge.members m
+         CROSS JOIN (SELECT greatest(coalesce((SELECT (value->>'graceDays')::int FROM forge.settings
+           WHERE branch_id=$1 AND key='policies'),0),0) AS days) grace
+         LEFT JOIN forge.memberships s ON s.branch_id=m.branch_id AND s.member_id=m.id
+         WHERE m.branch_id=$1 AND m.status NOT IN ('anonymized','inactive') GROUP BY m.id) a`,
       [b.id, today],
     ),
     // Gateway payment events in the last week that failed or matched no open invoice.
@@ -70,9 +80,12 @@ async function alerts(context: Context) {
       `WITH failed AS (
          SELECT id,event_type AS "eventType",reconciliation_status AS "reconciliationStatus",
            amount_minor::float8 AS "amountMinor",currency,received_at AS "receivedAt"
-         FROM forge.payment_webhook_events
+         FROM forge.payment_webhook_events e
          WHERE branch_id=$1 AND received_at >= now() - make_interval(days => $2)
-           AND (event_type ILIKE '%fail%' OR reconciliation_status='unmatched'))
+           AND (event_type ILIKE '%fail%' OR reconciliation_status='unmatched')
+           -- An authorised or failed attempt whose payment was recorded after all needs nobody's attention.
+           AND NOT EXISTS (SELECT 1 FROM forge.payments p WHERE p.branch_id=$1 AND p.method=e.provider
+             AND p.external_reference=e.payload_summary_json->>'externalRef'))
        SELECT (SELECT count(*)::int FROM failed) AS count,
          coalesce((SELECT jsonb_agg(f ORDER BY f."receivedAt" DESC,f.id)
            FROM (SELECT * FROM failed ORDER BY "receivedAt" DESC,id LIMIT $3) f),'[]') AS items`,

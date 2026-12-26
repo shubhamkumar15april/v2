@@ -84,22 +84,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/announcements/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch: operations["UpdateAnnouncement"];
-        trace?: never;
-    };
     "/api/v1/assets": {
         parameters: {
             query?: never;
@@ -244,22 +228,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/mfa/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMfaStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/mfa/verify": {
         parameters: {
             query?: never;
@@ -340,6 +308,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/branches/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetBranchOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/branches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateBranch"];
+        trace?: never;
+    };
+    "/api/v1/branches/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListBranchHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/check-ins": {
         parameters: {
             query?: never;
@@ -350,22 +366,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["CheckIn"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/check-ins/overrides": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["OverrideCheckIn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -395,6 +395,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** Get a class with its bookings and waitlist. */
         get: operations["GetClass"];
         put?: never;
         post?: never;
@@ -402,38 +403,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["UpdateClass"];
-        trace?: never;
-    };
-    "/api/v1/classes/{id}/bookings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListClassBookings"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/classes/{id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CancelClass"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/consents/{id}/withdraw": {
@@ -549,22 +518,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/insights/attention-list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetInsightsAttentionList"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/insights/summary": {
         parameters: {
             query?: never;
@@ -573,22 +526,6 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetInsightsSummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/integrations/accounting/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ExportAccountingJournal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -807,22 +744,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/integrations/payments/webhooks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListPaymentWebhooks"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/integrations/providers": {
         parameters: {
             query?: never;
@@ -862,7 +783,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["ListReminders"];
+        get?: never;
         put?: never;
         post: operations["EnqueueReminder"];
         delete?: never;
@@ -928,7 +849,7 @@ export interface paths {
         };
         get: operations["ListInvoices"];
         put?: never;
-        post: operations["CreateInvoice"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -945,6 +866,23 @@ export interface paths {
         get: operations["GetInvoice"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invoices/{id}/online-payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, check or stop an online payment of an invoice. */
+        post: operations["OnlinePayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1031,22 +969,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/leads/{id}/stage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["TransitionLeadStage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/maintenance": {
         parameters: {
             query?: never;
@@ -1089,7 +1011,7 @@ export interface paths {
         get: operations["GetMyPreferences"];
         put: operations["UpdateMyPreferences"];
         post?: never;
-        delete: operations["ResetMyPreferences"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1246,7 +1168,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["ListMemberConsents"];
+        get?: never;
         put?: never;
         post: operations["GrantConsent"];
         delete?: never;
@@ -1310,7 +1232,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["GetMemberMessagingConsent"];
+        get?: never;
         put: operations["UpdateMemberMessagingConsent"];
         post?: never;
         delete?: never;
@@ -1335,22 +1257,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/members/{id}/trainer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AssignTrainer"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/members/{id}/workout-plans": {
         parameters: {
             query?: never;
@@ -1361,23 +1267,6 @@ export interface paths {
         get: operations["ListMemberWorkoutPlans"];
         put?: never;
         post: operations["CreateWorkoutPlan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/workspace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Member screen in one request: GET /members/{id} plus trainers, plans, messaging consent, biometric state and the member's biometric mappings, each subject to its own role rule. */
-        get: operations["GetMemberWorkspace"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1448,38 +1337,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/freeze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["FreezeMembership"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memberships/{id}/freezes/{freezeId}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CancelScheduledFreeze"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/memberships/{id}/renew": {
         parameters: {
             query?: never;
@@ -1490,22 +1347,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["RenewMembership"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/memberships/{id}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ResumeMembership"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1528,15 +1369,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/overview/workspace": {
+    "/api/v1/enroll/workspace": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Overview screen in one request: GET /overview plus insights summary (30d), renewals due, open invoices, classes, plans and recent audit, each subject to its own role rule. */
-        get: operations["GetOverviewWorkspace"];
+        /** Enroll and pay in one request: plans, trainers and the member or lead named by memberId or leadId, each subject to its own role rule. */
+        get: operations["GetEnrollWorkspace"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1571,22 +1412,6 @@ export interface paths {
         get: operations["GetPayment"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/payments/{id}/allocate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["AllocatePayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1632,29 +1457,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["GetPlan"];
+        get?: never;
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        /** Rename a plan, change its description, or archive it (requires If-Match). */
         patch: operations["UpdatePlan"];
-        trace?: never;
-    };
-    "/api/v1/plans/{id}/archive": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ArchivePlan"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/plans/{id}/versions": {
@@ -1667,22 +1477,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["CreatePlanVersion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/portal/member": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetMemberPortal"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1714,38 +1508,6 @@ export interface paths {
         };
         get: operations["ExportOwnMemberPortalData"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/portal/trainer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetTrainerPortal"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetWorkspacePreferences"];
-        put: operations["UpdateWorkspacePreferences"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1897,22 +1659,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/setup/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetSetupStatus"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/trainers": {
         parameters: {
             query?: never;
@@ -1942,39 +1688,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Change a trainer's name, specialty or contact details (requires If-Match). */
         patch: operations["UpdateTrainer"];
-        trace?: never;
-    };
-    "/api/v1/trainers/{id}/availability": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListTrainerAvailability"];
-        put?: never;
-        post: operations["CreateTrainerAvailability"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/trainers/{id}/availability/{availabilityId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete: operations["DeleteTrainerAvailability"];
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/users": {
@@ -2006,6 +1721,7 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Rename an account, change its role, or enable or disable it (requires If-Match). */
         patch: operations["UpdateUser"];
         trace?: never;
     };
@@ -2089,23 +1805,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/users/{id}/status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Enable an account, or disable it and revoke its sessions (status: active | disabled). */
-        put: operations["SetUserStatus"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/webhooks/media/{token}": {
         parameters: {
             query?: never;
@@ -2180,70 +1879,6 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["CheckOut"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/occupancy": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetOccupancy"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/suspensions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["ListMemberSuspensions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/suspend": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["SuspendMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/members/{id}/reactivate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["ReactivateMember"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2338,55 +1973,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetCashDesk"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cash-desk/open": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["OpenCashDesk"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/cash-desk/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["CloseCashDesk"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/sales/catalog": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["GetSaleCatalog"];
-        put?: never;
+        put: operations["SetCashDesk"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2442,22 +2029,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/memberships/{id}/auto-renew": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put: operations["SetMembershipAutoRenew"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/renewals/auto-run": {
         parameters: {
             query?: never;
@@ -2490,13 +2061,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/members/{id}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SetMemberSuspension"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TransferMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/memberships/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["UpdateMembership"];
+        trace?: never;
+    };
+    "/api/v1/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetPortal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The branch's API keys with their use, and the scopes a key can be given. */
+        get: operations["ListApiKeys"];
+        put?: never;
+        /** Create an API key for this branch; the key is shown once (own password required). */
+        post: operations["CreateApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-keys/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calling API key: its branch, scopes, limits and requests today. */
+        get: operations["GetCurrentApiKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-keys/{id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace an API key; the old one can keep working for up to 72 hours (own password required). */
+        post: operations["RotateApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-keys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop an API key at once. */
+        delete: operations["RevokeApiKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        AllocatePaymentRequest: {
-            allocations: components["schemas"]["PaymentAllocationInput"][];
-        };
         AnonymizeMemberRequest: {
             reason: string;
             currentPassword: string;
@@ -2513,12 +2214,9 @@ export interface components {
             /** Format: int32 */
             expectedValidRowCount: number | string;
         };
-        AssignTrainerRequest: {
-            trainerId: string;
-        };
         CancelMembershipRequest: {
             effectiveDate: null | string;
-            reason: null | string;
+            reason: string;
         };
         ChangePasswordRequest: {
             currentPassword: string;
@@ -2528,6 +2226,8 @@ export interface components {
             memberId: string;
             /** @default desk */
             source: string;
+            /** @description Owner and Manager only: lets a member in without an active membership, and records why. Audited. */
+            overrideReason?: string | null;
         };
         ConfirmRetentionDeleteRequest: {
             memberIds: string[];
@@ -2556,10 +2256,6 @@ export interface components {
             location: string;
             purchaseDate: null | string;
             warrantyUntil: null | string;
-        };
-        CreateAvailabilityRequest: {
-            startsAt: string;
-            endsAt: string;
         };
         CreateBookingRequest: {
             classId: string;
@@ -2610,19 +2306,6 @@ export interface components {
             /** Format: int64 */
             unitCostMinor: number | string;
         };
-        CreateInvoiceLineRequest: {
-            description: string;
-            /** Format: int32 */
-            quantity: number | string;
-            /** Format: int64 */
-            unitPriceMinor: number | string;
-            planVersionId: null | string;
-        };
-        CreateInvoiceRequest: {
-            memberId: string;
-            dueDate: null | string;
-            lines: components["schemas"]["CreateInvoiceLineRequest"][];
-        };
         CreateLeadRequest: {
             firstName: string;
             lastName: string;
@@ -2631,6 +2314,8 @@ export interface components {
             /** @default walk_in */
             source: string;
             followUpOn?: null | string;
+            /** @description Left out or null: unchanged (or none, on a new record). */
+            details?: null | components["schemas"]["PersonDetailsInput"];
         };
         CreateLegalHoldRequest: {
             memberId: string;
@@ -2648,6 +2333,8 @@ export interface components {
             phone: null | string;
             email: null | string;
             notes: null | string;
+            /** @description Left out or null: unchanged (or none, on a new record). */
+            details?: null | components["schemas"]["PersonDetailsInput"];
             legacyReference: null | string;
             /** @default false */
             allowDuplicatePhone: boolean;
@@ -2700,6 +2387,9 @@ export interface components {
             memberId: null | string;
             trainerId: null | string;
             branchIds?: null | string[];
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
         };
         CreateWorkoutPlanRequest: {
             title: string;
@@ -2740,15 +2430,18 @@ export interface components {
             delta: number | string;
             reason: string;
             note: null | string;
+            /** @description What the delivery cost, recorded as an expense with the movement. Only for stock coming in. */
+            cost?: null | {
+                /** Format: int64 */
+                amountMinor: number;
+                /** @description Defaults to the item's supplier. */
+                supplier?: null | string;
+                reference?: null | string;
+            };
         };
         LeadActivityRequest: {
             type: string;
             note: string;
-        };
-        LeadStageRequest: {
-            stage: string;
-            lostReason: null | string;
-            trialAt: null | string;
         };
         LoginRequest: {
             email: string;
@@ -2758,15 +2451,6 @@ export interface components {
             challengeToken: string;
             code: null | string;
             recoveryCode: null | string;
-        };
-        OverrideCheckInRequest: {
-            memberId: string;
-            reason: string;
-        };
-        PatchAnnouncementRequest: {
-            title: null | string;
-            body: null | string;
-            expiresAt: null | string;
         };
         PatchAssetRequest: {
             name: null | string;
@@ -2783,6 +2467,17 @@ export interface components {
             deliveryMode?: null | string;
             meetingUrl?: null | string;
             location?: null | string;
+            /**
+             * @description Cancels the class and its open bookings; the other details are left alone.
+             * @enum {string}
+             */
+            status?: "cancelled";
+            /** @description Who came to the class, once it has started; booked takes a mark back. Sent alone: nothing else in the class changes, its version included. */
+            attendance?: null | {
+                bookingId: string;
+                /** @enum {string} */
+                status: "attended" | "no_show" | "booked";
+            }[];
         };
         PatchLeadRequest: {
             firstName: null | string;
@@ -2791,6 +2486,12 @@ export interface components {
             email: null | string;
             source: null | string;
             followUpOn: null | string;
+            /** @description Left out or null: unchanged (or none, on a new record). */
+            details?: null | components["schemas"]["PersonDetailsInput"];
+            /** @description Moves the lead along the funnel; the other details are left alone. */
+            stage?: string;
+            lostReason?: null | string;
+            trialAt?: null | string;
         };
         PatchMaintenanceRequest: {
             status: null | string;
@@ -2802,23 +2503,36 @@ export interface components {
             phone: null | string;
             email: null | string;
             notes: null | string;
+            /** @description Left out or null: unchanged (or none, on a new record). */
+            details?: null | components["schemas"]["PersonDetailsInput"];
             allowDuplicatePhone: null | boolean;
             duplicatePhoneReason: null | string;
+            /** @description Assigns this trainer from today. */
+            trainerId?: string;
+            /**
+             * @description Owners and Managers only. inactive marks a member who has left; refused with membership-active while a membership is running. Taking a plan again makes them active.
+             * @enum {null|string}
+             */
+            status?: "active" | "inactive" | null;
         };
         PatchPlanRequest: {
-            name: null | string;
-            description: null | string;
-        };
-        PatchTrainerRequest: {
-            name: null | string;
-            specialty: null | string;
-            phone: null | string;
-            email: null | string;
-            status: null | string;
+            name?: null | string;
+            description?: null | string;
+            /** @description Only false is accepted: archives the plan so it can no longer be sold. */
+            active?: null | boolean;
         };
         PatchUserRequest: {
-            displayName: null | string;
-            role: null | string;
+            displayName?: null | string;
+            role?: null | string;
+            /**
+             * @description Enable the account, or disable it and revoke its sessions. Also clears a sign-in lock.
+             * @enum {null|string}
+             */
+            status?: "active" | "disabled" | null;
+            /** @description Required when `role` is sent. */
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
         };
         PaymentAllocationInput: {
             invoiceId: string;
@@ -2832,12 +2546,16 @@ export interface components {
             status?: null | number | string;
             detail?: null | string;
             instance?: null | string;
+            /** @description Request id, also in X-Correlation-ID; the server log line for a failure carries the same id. */
+            traceId?: null | string;
         };
         RefundPaymentRequest: {
             /** Format: int64 */
             amountMinor: number | string;
             reason: string;
             deallocations: null | components["schemas"]["PaymentAllocationInput"][];
+            /** @description Razorpay sends the money back. Without it, only a refund already made by hand is recorded. */
+            throughProvider?: boolean;
             currentPassword: string;
             totpCode?: string;
         };
@@ -2851,18 +2569,26 @@ export interface components {
         ResolveIncidentRequest: {
             resolutionNote: string;
         };
-        ResumeMembershipRequest: {
-            reason: null | string;
-        };
         /** @description `GET /session`. */
         SessionResponseDto: {
+            /** @description False until the first branch and Owner exist. */
+            initialized: boolean;
             authenticated: boolean;
             user: null | components["schemas"]["SessionUserDto"];
             branchId: null | string;
             branchName: null | string;
+            /** @description The active branch's currency. */
+            branchCurrency: null | string;
+            /** @description The active branch's IANA time zone. */
+            branchTimeZone: null | string;
+            /** @description The Owner closed the active branch: it takes no new business. False when signed out. */
+            branchClosed: boolean;
             expiresAt: null | string;
             csrfToken: string;
             mustChangePassword: boolean;
+            /** @description The signed-in user's two-step sign-in; null when signed out. */
+            mfa: null | components["schemas"]["MfaStatusDto"];
+            included?: components["schemas"]["SessionIncludedDto"];
         };
         SessionUserDto: {
             id: string;
@@ -2892,7 +2618,8 @@ export interface components {
             branchId: string;
         };
         UpdatePreferencesRequest: {
-            preferencesJson: string;
+            /** @description A JSON object as text; null returns to the branch preferences. */
+            preferencesJson: null | string;
         };
         UpdateSettingsRequest: {
             name: null | string;
@@ -2903,9 +2630,22 @@ export interface components {
             financialYearStartMonth: null | number | string;
             policiesJson: null | string;
             preferencesJson?: null | string;
+            /** @description Postal address printed on invoices. Blank clears it. */
+            address?: null | string;
+            /** @description UPI ID (VPA) for the desk's payment QR, such as gym@okbank. Blank clears it. */
+            upiVpa?: null | string;
+            /** @description Payee name shown by the payer's UPI app. Blank clears it. */
+            upiPayeeName?: null | string;
+            /** @description The Owner's own password; required when `upiVpa` or `upiPayeeName` changes. */
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
         };
         UpdateUserBranchesRequest: {
             branchIds: string[];
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
         };
         VerifyMfaRequest: {
             code: string;
@@ -2960,6 +2700,11 @@ export interface components {
             supplier: string;
             /** Format: int64 */
             unitCostMinor: number;
+            /**
+             * Format: int64
+             * @description Counter sale price; null when the item is not for sale.
+             */
+            salePriceMinor: null | number;
             currency: string;
             /** Format: int32 */
             version: number;
@@ -2986,6 +2731,8 @@ export interface components {
             /** Format: int64 */
             onHand: number;
             status: string;
+            /** @description The expense recorded for the delivery's cost. */
+            expenseId: null | string;
         };
         AssetSummaryDto: {
             id: string;
@@ -3024,6 +2771,7 @@ export interface components {
         MaintenanceTaskPageDto: {
             items: components["schemas"]["MaintenanceTaskDto"][];
             nextCursor: null | string;
+            included?: components["schemas"]["AssetsIncludedDto"];
         };
         MaintenanceTaskCreatedDto: {
             id: string;
@@ -3070,9 +2818,7 @@ export interface components {
             /** Format: int32 */
             version: number;
             availability: components["schemas"]["TrainerAvailabilityDto"][];
-        };
-        TrainerAvailabilityListDto: {
-            items: components["schemas"]["TrainerAvailabilityDto"][];
+            included?: components["schemas"]["TrainerIncludedDto"];
         };
         PlanDto: {
             id: string;
@@ -3109,15 +2855,6 @@ export interface components {
             items: components["schemas"]["PlanSummaryDto"][];
             nextCursor: null | string;
         };
-        PlanDetailDto: {
-            id: string;
-            name: string;
-            description: string;
-            active: boolean;
-            /** Format: int32 */
-            version: number;
-            versions: components["schemas"]["PlanVersionDto"][];
-        };
         PlanVersionSummaryDto: {
             id: string;
             /** Format: int32 */
@@ -3150,10 +2887,6 @@ export interface components {
             /** Format: int64 */
             maxFreezeDays: number;
             effectiveFrom: string;
-        };
-        PlanArchivedDto: {
-            id: string;
-            active: boolean;
         };
         LeadSummaryDto: {
             id: string;
@@ -3204,6 +2937,8 @@ export interface components {
             version: number;
             lostReason: null | string;
             trialAt: null | string;
+            /** @description The optional details given with the enquiry; they move to the member on conversion. `null` while the database is still waiting for the update that stores them. */
+            details: null | components["schemas"]["PersonDetailsDto"];
             activities: components["schemas"]["LeadActivityDto"][];
             matchingExistingMembers: components["schemas"]["LeadMemberMatchDto"][];
         };
@@ -3214,12 +2949,6 @@ export interface components {
             phone: string;
             email: null | string;
             source: string;
-            stage: string;
-            /** Format: int32 */
-            version: number;
-        };
-        LeadStageChangedDto: {
-            id: string;
             stage: string;
             /** Format: int32 */
             version: number;
@@ -3249,6 +2978,7 @@ export interface components {
         RenewalPageDto: {
             items: components["schemas"]["RenewalDto"][];
             nextCursor: null | string;
+            included?: components["schemas"]["RenewalsIncludedDto"];
         };
         RenewalFollowUpDto: {
             id: string;
@@ -3278,6 +3008,23 @@ export interface components {
             meetingUrl: null | string;
             location: null | string;
         };
+        /** @description GET /classes/{id}: the class with its bookings and waitlist in queue order (at most 500; a member sees only their own). */
+        ClassDetailDto: {
+            id: string;
+            name: string;
+            trainerId: null | string;
+            startsAt: string;
+            endsAt: string;
+            /** Format: int32 */
+            capacity: number;
+            status: string;
+            /** Format: int32 */
+            version: number;
+            deliveryMode: string;
+            meetingUrl: null | string;
+            location: null | string;
+            bookings: components["schemas"]["BookingDto"][];
+        };
         ClassSummaryDto: {
             id: string;
             name: string;
@@ -3300,11 +3047,7 @@ export interface components {
         ClassPageDto: {
             items: components["schemas"]["ClassSummaryDto"][];
             nextCursor: null | string;
-        };
-        ClassCancelledDto: {
-            id: string;
-            status: string;
-            affectedMemberIds: string[];
+            included?: components["schemas"]["ClassesIncludedDto"];
         };
         BookingDto: {
             id: string;
@@ -3321,9 +3064,6 @@ export interface components {
             cancelledAt: null | string;
             memberCode: null | string;
             memberName: null | string;
-        };
-        BookingListDto: {
-            items: components["schemas"]["BookingDto"][];
         };
         BookingCancelledDto: {
             id: string;
@@ -3344,6 +3084,9 @@ export interface components {
         AttendancePageDto: {
             items: components["schemas"]["AttendanceDto"][];
             nextCursor: null | string;
+            /** @description Who is in the gym now. Sent with the first page only; null when a cursor is given, or while the database cannot record check-outs yet. */
+            occupancy: null | components["schemas"]["OccupancyDto"];
+            included?: components["schemas"]["AttendanceIncludedDto"];
         };
         AnnouncementDto: {
             id: string;
@@ -3364,12 +3107,6 @@ export interface components {
             title: string;
             audience: string;
             publishAt: string;
-            /** Format: int32 */
-            version: number;
-        };
-        AnnouncementUpdatedDto: {
-            id: string;
-            title: string;
             /** Format: int32 */
             version: number;
         };
@@ -3396,6 +3133,7 @@ export interface components {
             attendanceSeries: components["schemas"]["AttendancePointDto"][];
             source: string;
             limitations: string;
+            attention: components["schemas"]["AttentionListDto"];
         };
         AttentionListDto: {
             ruleLabel: string;
@@ -3408,6 +3146,7 @@ export interface components {
         };
         ReconciliationIncidentPageDto: {
             items: components["schemas"]["ReconciliationIncidentDto"][];
+            nextCursor: null | string;
         };
         ReconciliationRunDto: {
             /** Format: int32 */
@@ -3420,6 +3159,7 @@ export interface components {
         };
         RetentionDuePageDto: {
             items: components["schemas"]["RetentionDueDto"][];
+            nextCursor: null | string;
         };
         LegalHoldDto: {
             id: string;
@@ -3512,6 +3252,7 @@ export interface components {
             /** Format: int32 */
             totalBranches: number;
             limitations: string;
+            included?: components["schemas"]["OverviewIncludedDto"];
         };
         /** @description GET /branches response. */
         BranchListDto: {
@@ -3529,24 +3270,12 @@ export interface components {
             preferencesJson: string;
             integrations: components["schemas"]["IntegrationStatusDto"][];
         };
-        /** @description GET/PUT /preferences: the branch's workspace preferences. */
-        WorkspacePreferencesDto: {
-            branchId: string;
-            preferencesJson: string;
-        };
-        /** @description GET/DELETE /me/preferences: the user's effective preferences and the branch default beneath them. */
+        /** @description GET/PUT /me/preferences: the user's effective preferences and the branch default beneath them. */
         MyPreferencesDto: {
             branchId: string;
             userId: string;
             hasPersonalOverride: boolean;
             branchPreferencesJson: string;
-            preferencesJson: string;
-        };
-        /** @description PUT /me/preferences response. */
-        MyPreferencesSavedDto: {
-            branchId: string;
-            userId: string;
-            hasPersonalOverride: boolean;
             preferencesJson: string;
         };
         /** @description GET /audit response. */
@@ -3567,10 +3296,23 @@ export interface components {
             /** Format: int32 */
             version: number;
             isCurrent: boolean;
-            /** Format: int32 */
-            activeMembers: number;
-            /** Format: int32 */
-            staffCount: number;
+            /**
+             * Format: int32
+             * @description Only with `counts=true`, and never for members and trainers.
+             */
+            activeMembers?: number;
+            /**
+             * Format: int32
+             * @description Only with `counts=true`, and never for members and trainers.
+             */
+            staffCount?: number;
+            address: null | string;
+            upiVpa: null | string;
+            upiPayeeName: null | string;
+            /** @description When the Owner closed the branch; null while it is open. */
+            closedAt: null | string;
+            /** @description Razorpay is connected, so the desk can start online payments. */
+            onlinePayments: boolean;
         };
         /** @description The branch created by POST /branches. */
         CreatedBranchDto: {
@@ -3599,6 +3341,9 @@ export interface components {
             financialYearStartMonth: number;
             /** Format: int32 */
             version: number;
+            address: null | string;
+            upiVpa: null | string;
+            upiPayeeName: null | string;
         };
         /** @description A connector's status line in settings. */
         IntegrationStatusDto: {
@@ -3611,6 +3356,8 @@ export interface components {
             id: string;
             occurredAt: string;
             actorUserId: null | string;
+            /** @description The account's present name. Null for the system. */
+            actorName: null | string;
             actorRole: string;
             action: string;
             entityType: string;
@@ -3623,22 +3370,6 @@ export interface components {
             membership: components["schemas"]["MembershipSummaryDto"];
             invoice: components["schemas"]["RecordedInvoiceDto"];
         };
-        FreezeCreatedDto: {
-            id: string;
-            status: string;
-            startDate: string;
-            plannedResumeDate: string;
-            /** Format: int32 */
-            remainingDays: number;
-        };
-        MembershipResumedDto: {
-            membership: components["schemas"]["ResumedMembershipDto"];
-            freeze: components["schemas"]["ResumedFreezeDto"];
-        };
-        FreezeCancelledDto: {
-            id: string;
-            status: string;
-        };
         MembershipCancelledDto: {
             id: string;
             status: string;
@@ -3648,6 +3379,7 @@ export interface components {
         MemberListDto: {
             items: components["schemas"]["MemberListItemDto"][];
             nextCursor: null | string;
+            included?: components["schemas"]["MembersIncludedDto"];
         };
         /** @description A member created by Task&lt;CreatedMember&gt; IMemberRecords.CreateAsync(JsonElement input, CancellationToken cancellationToken) (the 201 body of POST /members). */
         CreatedMemberDto: {
@@ -3664,6 +3396,7 @@ export interface components {
         };
         DeletionRequestListDto: {
             items: components["schemas"]["DeletionRequestDto"][];
+            nextCursor: null | string;
         };
         /** @description GET /members/{id}. Trainers do not receive the two balances. */
         MemberDetailDto: {
@@ -3671,9 +3404,14 @@ export interface components {
             memberCode: string;
             firstName: string;
             lastName: string;
+            /** @description The member's phone. `null` for trainers, who do not see a member's contact details or notes. */
             phone: null | string;
+            /** @description The member's email. `null` for trainers, who do not see a member's contact details or notes. */
             email: null | string;
+            /** @description The member's notes. `null` for trainers, who do not see a member's contact details or notes. */
             notes: null | string;
+            /** @description The member's optional details. `null` for trainers, like the contact details, and while the database is still waiting for the update that stores them. */
+            details: null | components["schemas"]["PersonDetailsDto"];
             status: string;
             /** Format: int32 */
             version: number;
@@ -3684,12 +3422,22 @@ export interface components {
             recentAttendance: components["schemas"]["MemberAttendanceDto"][];
             trainerHistory: components["schemas"]["MemberTrainerHistoryDto"][];
             upcomingBookings: components["schemas"]["MemberUpcomingBookingDto"][];
-            /** Format: int64 */
-            outstandingMinor: null | number;
-            /** Format: int64 */
-            unallocatedMinor: null | number;
+            /**
+             * Format: int64
+             * @description Left out for trainers.
+             */
+            outstandingMinor?: null | number;
+            /**
+             * Format: int64
+             * @description Left out for trainers.
+             */
+            unallocatedMinor?: null | number;
+            /** @description The newest 50 suspensions; the member is suspended while one has no `liftedAt`. `null` for trainers. */
+            suspensions: null | components["schemas"]["MemberSuspensionDto"][];
+            messagingConsent: components["schemas"]["MessagingConsentDto"];
             currency: string;
             memberships: components["schemas"]["MemberMembershipDto"][];
+            included?: components["schemas"]["MemberIncludedDto"];
         };
         MemberUpdatedDto: {
             id: string;
@@ -3757,12 +3505,6 @@ export interface components {
             status: string;
             memberCode: string;
         };
-        /** @description A trainer assignment (the 201 body of POST /members/{id}/trainer). */
-        TrainerAssignmentDto: {
-            id: string;
-            trainerId: string;
-            assignedFrom: string;
-        };
         EnrolledMemberDto: {
             id: string;
             memberCode: string;
@@ -3773,7 +3515,7 @@ export interface components {
             endDate: string;
             status: string;
         };
-        /** @description The invoice summary returned to callers (enrollment and renewal bodies). */
+        /** @description The invoice summary returned to callers (enrollment, renewal, plan change and sale bodies). */
         RecordedInvoiceDto: {
             id: string;
             number: string;
@@ -3782,21 +3524,11 @@ export interface components {
             currency: string;
             status: string;
         };
-        ResumedMembershipDto: {
-            id: string;
-            status: string;
-            endDate: string;
-        };
-        ResumedFreezeDto: {
-            id: string;
-            status: string;
-            resumedOn: string;
-            newEndDate: string;
-        };
         MemberListItemDto: {
             id: string;
             memberCode: string;
             displayName: string;
+            /** @description The member's phone. `null` for trainers, who do not see a member's contact details or notes. */
             phone: null | string;
             accessStatus: string;
             /** Format: int32 */
@@ -3839,10 +3571,17 @@ export interface components {
             planName: string;
             /** Format: int32 */
             versionNo: number;
-            /** Format: int64 */
-            priceMinor: number;
+            /**
+             * Format: int64
+             * @description Left out for trainers.
+             */
+            priceMinor?: number;
             currency: string;
             cancelEffectiveDate: null | string;
+            /** @description Renews itself: the next invoice is raised inside the renewal window; nothing is charged. */
+            autoRenew: boolean;
+            /** @description The freeze running now (active) or planned for later (scheduled). */
+            freeze: null | components["schemas"]["MembershipOpenFreezeDto"];
         };
         MembershipEventDto: {
             id: string;
@@ -3858,6 +3597,8 @@ export interface components {
             lastName: string;
             phone: null | string;
             email: null | string;
+            /** @description The member's optional details. */
+            details: null | components["schemas"]["PersonDetailsDto"];
             status: string;
         };
         ExportedInvoiceDto: {
@@ -3899,6 +3640,10 @@ export interface components {
             version: number;
             voidReason: null | string;
             lines: components["schemas"]["InvoiceLineDto"][];
+            discount: null | components["schemas"]["InvoiceDiscountDto"];
+            payments: components["schemas"]["InvoicePaymentDto"][];
+            /** @description A payment link still waiting to be paid; always null for members. */
+            onlinePayment: null | components["schemas"]["WaitingOnlinePaymentDto"];
         };
         /** @description `POST /invoices/{id}/void`. */
         InvoiceVoidedDto: {
@@ -3938,12 +3683,10 @@ export interface components {
             allocations: components["schemas"]["PaymentAllocationDto"][];
             refunds: components["schemas"]["PaymentRefundDto"][];
             disclaimer: string;
-        };
-        /** @description `POST /payments/{id}/allocate`. */
-        PaymentAllocatedDto: {
-            paymentId: string;
-            /** Format: int64 */
-            unallocatedMinor: number;
+            /** @description Refunds asked of Razorpay, oldest first. A processed one is also in `refunds`. */
+            refundRequests: components["schemas"]["PaymentRefundRequestDto"][];
+            /** @description Paid through Razorpay, and Razorpay is connected now. */
+            canRefundOnline: boolean;
         };
         /** @description `POST /payments/{id}/refunds`. */
         PaymentRefundedDto: {
@@ -4044,6 +3787,18 @@ export interface components {
             reason: string;
             createdAt: string;
         };
+        /** @description A refund asked of Razorpay. `review`: the money went back but no longer fits the payment. */
+        PaymentRefundRequestDto: {
+            id: string;
+            /** Format: int64 */
+            amountMinor: number;
+            reason: string;
+            /** @enum {string} */
+            status: "pending" | "processed" | "failed" | "review";
+            failureReason: null | string;
+            refundId: null | string;
+            createdAt: string;
+        };
         /** @description The refund part of `POST /payments/{id}/refunds`. */
         RefundDto: {
             id: string;
@@ -4051,10 +3806,6 @@ export interface components {
             /** Format: int64 */
             amountMinor: number;
             reason: string;
-        };
-        /** @description `GET /setup/status`. */
-        SetupStatusDto: {
-            initialized: boolean;
         };
         /** @description `POST /setup`. */
         SetupCompletedDto: {
@@ -4086,7 +3837,7 @@ export interface components {
             currency: string;
             timeZone: string;
         };
-        /** @description `GET /auth/mfa/status`. */
+        /** @description Two-step sign-in state, part of `GET /session`. */
         MfaStatusDto: {
             mfaEnabled: boolean;
             verifiedAt: null | string;
@@ -4124,6 +3875,8 @@ export interface components {
         UserCreatedDto: {
             user: components["schemas"]["CreatedUserDto"];
             temporaryPassword: string;
+            /** @description Until when the temporary password works. Null once the person has chosen their own, or on a database without this update. */
+            temporaryPasswordExpiresAt: null | string;
         };
         /** @description `PUT /users/{id}/branches`. */
         UserBranchesChangedDto: {
@@ -4141,15 +3894,12 @@ export interface components {
             /** Format: int32 */
             version: number;
         };
-        /** @description `POST /users/{id}/disable|enable`. */
-        UserStatusChangedDto: {
-            id: string;
-            status: string;
-        };
         /** @description `POST /users/{id}/reset-password`. */
         UserPasswordResetDto: {
             id: string;
             temporaryPassword: string;
+            /** @description Until when the temporary password works. Null once the person has chosen their own, or on a database without this update. */
+            temporaryPasswordExpiresAt: null | string;
             mustChangePassword: boolean;
         };
         /** @description `GET /users/{id}/sessions`. */
@@ -4183,6 +3933,8 @@ export interface components {
             version: number;
             createdAt: string;
             branchIds: string[];
+            /** @description Until when the temporary password works. Null once the person has chosen their own, or on a database without this update. */
+            temporaryPasswordExpiresAt: null | string;
         };
         CreatedUserDto: {
             id: string;
@@ -4213,7 +3965,7 @@ export interface components {
             /** Format: int32 */
             waitlistPosition: null | number;
         };
-        /** @description The 201 body of `POST /check-ins` and `POST /check-ins/overrides`. */
+        /** @description The 201 body of `POST /check-ins`. */
         CheckInDto: {
             id: string;
             memberId: string;
@@ -4255,9 +4007,6 @@ export interface components {
             published: boolean;
             publishedAt: string;
         };
-        ConsentListDto: {
-            items: components["schemas"]["ConsentDto"][];
-        };
         ConsentGrantedDto: {
             id: string;
             memberId: string;
@@ -4272,6 +4021,7 @@ export interface components {
             hasActiveConsent: boolean;
             disclaimer: string;
             items: components["schemas"]["AssessmentDto"][];
+            consents: components["schemas"]["ConsentDto"][];
         };
         AssessmentCreatedDto: {
             id: string;
@@ -4342,6 +4092,8 @@ export interface components {
             priceMinor: number;
             currency: string;
             cancelEffectiveDate: null | string;
+            autoRenew: boolean;
+            freeze: null | components["schemas"]["PortalFreezeDto"];
         };
         PortalInvoiceDto: {
             id: string;
@@ -4413,48 +4165,18 @@ export interface components {
             publishedAt: null | string;
             createdAt: string;
         };
-        /** @description Overview screen in one request. */
-        OverviewWorkspaceDto: {
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /overview) */
-            overview: null | components["schemas"]["OverviewDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /insights/summary) */
-            insights: null | components["schemas"]["InsightsSummaryDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members) */
-            renewals: null | components["schemas"]["MemberListDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /invoices) */
-            openInvoices: null | components["schemas"]["InvoicePageDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /classes) */
-            classes: null | components["schemas"]["ClassPageDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /plans) */
-            plans: null | components["schemas"]["PlanPageDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /audit) */
-            audit: null | components["schemas"]["AuditEventPageDto"];
-            /** @description Optional feeds that failed and are null. */
-            unavailable: string[];
-        };
-        /** @description Member screen in one request. */
-        MemberWorkspaceDto: {
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members/{id}) */
-            member: null | components["schemas"]["MemberDetailDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /trainers) */
-            trainers: null | components["schemas"]["TrainerPageDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /plans) */
-            plans: null | components["schemas"]["PlanPageDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /members/{id}/messaging-consent) */
-            messagingConsent: null | components["schemas"]["MessagingConsentDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /integrations/biometrics) */
-            biometrics: null | components["schemas"]["BiometricStateDto"];
-            /** @description Same body as the underlying operation, or null when the caller's role may not read it or it failed. (GET /integrations/biometrics/mappings) */
-            biometricMappings: null | components["schemas"]["BiometricMappingListDto"];
-            /** @description Optional feeds that failed and are null. */
-            unavailable: string[];
-        };
+        /** @description Connectors with the first page of reminder messages and of payment webhook events. Asked with remindersCursor or eventsCursor it continues that list, and the parts not asked for are empty. */
         ProviderConnectorListDto: {
             items: components["schemas"]["ProviderConnectorDto"][];
+            reminders: components["schemas"]["ReminderJobDto"][];
+            paymentEvents: components["schemas"]["PaymentWebhookEventDto"][];
+            nextRemindersCursor: null | string;
+            nextEventsCursor: null | string;
         };
         ProviderConnectorSavedDto: {
             item: components["schemas"]["ProviderConnectorDto"];
         };
+        /** @description A member's messaging opt-ins; a member who was never asked is opted out of every channel. */
         MessagingConsentDto: {
             smsOptIn: boolean;
             whatsappOptIn: boolean;
@@ -4468,9 +4190,6 @@ export interface components {
             whatsappOptIn: boolean;
             emailOptIn: boolean;
             updatedSource: string;
-        };
-        ReminderJobListDto: {
-            items: components["schemas"]["ReminderJobDto"][];
         };
         ReminderDeduplicatedDto: {
             deduplicated: boolean;
@@ -4491,6 +4210,8 @@ export interface components {
             retried: number;
             /** Format: int32 */
             failed: number;
+            /** Format: int32 */
+            skipped: number;
         };
         /** @description A replayed webhook event (already ingested). */
         PaymentWebhookDuplicateDto: {
@@ -4498,14 +4219,15 @@ export interface components {
             duplicate: boolean;
             externalEventId: string;
         };
-        PaymentWebhookEventListDto: {
-            items: components["schemas"]["PaymentWebhookEventDto"][];
-        };
         ProviderConnectorDto: {
             category: string;
             provider: string;
             endpointUrl: null | string;
             secretMask: null | string;
+            /** @description Razorpay Key ID (payment only). */
+            keyId: null | string;
+            keySecretMask: null | string;
+            /** @description Messaging: `sendFrom` and `sendTo` (HH:MM, branch time) limit when queued messages go out by themselves; neither means any time. */
             config: {
                 [key: string]: unknown;
             };
@@ -4582,6 +4304,7 @@ export interface components {
         };
         BiometricMappingListDto: {
             items: components["schemas"]["BiometricMappingDto"][];
+            nextCursor: null | string;
         };
         BiometricMappingEnrolledDto: {
             mapping: components["schemas"]["BiometricMappingDto"];
@@ -4601,6 +4324,8 @@ export interface components {
         };
         BiometricPunchListDto: {
             items: components["schemas"]["BiometricPunchDto"][];
+            nextCursor: null | string;
+            included?: components["schemas"]["PunchesIncludedDto"];
         };
         BiometricIngestSummaryDto: {
             message: string;
@@ -4767,13 +4492,6 @@ export interface components {
             expires: number;
             signature: string;
         };
-        UserStatusRequest: {
-            /**
-             * @description disabled also revokes the account's sessions.
-             * @enum {string}
-             */
-            status: "active" | "disabled";
-        };
         BiometricDeviceCommandRequest: {
             /** @enum {string} */
             command: "sync-time" | "pull-logs";
@@ -4809,23 +4527,6 @@ export interface components {
             inside: number;
             present: components["schemas"]["OccupantDto"][];
         };
-        SuspendMemberRequest: {
-            reason: string;
-        };
-        ReactivateMemberRequest: {
-            note?: null | string;
-        };
-        MemberSuspendedDto: {
-            id: string;
-            memberId: string;
-            reason: string;
-            suspendedAt: string;
-        };
-        MemberReactivatedDto: {
-            id: string;
-            memberId: string;
-            liftedAt: string;
-        };
         MemberSuspensionDto: {
             id: string;
             reason: string;
@@ -4834,11 +4535,6 @@ export interface components {
             liftedAt: null | string;
             liftedBy: null | string;
             liftNote: null | string;
-        };
-        MemberSuspensionsDto: {
-            memberId: string;
-            suspended: boolean;
-            items: components["schemas"]["MemberSuspensionDto"][];
         };
         InactiveMemberDto: {
             memberId: string;
@@ -4853,6 +4549,7 @@ export interface components {
             /** Format: int32 */
             days: number;
             items: components["schemas"]["InactiveMemberDto"][];
+            nextCursor: null | string;
         };
         ComplaintDto: {
             id: string;
@@ -4876,6 +4573,7 @@ export interface components {
         };
         ComplaintPageDto: {
             items: components["schemas"]["ComplaintDto"][];
+            nextCursor: null | string;
         };
         CreateComplaintRequest: {
             memberId?: null | string;
@@ -4906,6 +4604,8 @@ export interface components {
             from: string;
             to: string;
             items: components["schemas"]["ShiftDto"][];
+            nextCursor: null | string;
+            included?: components["schemas"]["ShiftsIncludedDto"];
         };
         CreateShiftRequest: {
             userId: string;
@@ -4939,29 +4639,6 @@ export interface components {
             current: null | components["schemas"]["CashSessionDto"];
             recent: components["schemas"]["CashSessionDto"][];
         };
-        OpenCashDeskRequest: {
-            /** Format: int64 */
-            openingFloatMinor: number;
-        };
-        CloseCashDeskRequest: {
-            /** Format: int64 */
-            countedMinor: number;
-            note?: null | string;
-        };
-        SaleCatalogItemDto: {
-            id: string;
-            name: string;
-            category: string;
-            unit: string;
-            /** Format: int64 */
-            salePriceMinor: null | number;
-            currency: string;
-            /** Format: int64 */
-            onHand: number;
-        };
-        SaleCatalogDto: {
-            items: components["schemas"]["SaleCatalogItemDto"][];
-        };
         SetSalePriceRequest: {
             /** Format: int64 */
             salePriceMinor: null | number;
@@ -4980,16 +4657,8 @@ export interface components {
             memberId: string;
             lines: components["schemas"]["SaleLineRequest"][];
         };
-        SaleInvoiceDto: {
-            id: string;
-            number: string;
-            /** Format: int64 */
-            totalMinor: number;
-            currency: string;
-            status: string;
-        };
         SaleCreatedDto: {
-            invoice: components["schemas"]["SaleInvoiceDto"];
+            invoice: components["schemas"]["RecordedInvoiceDto"];
             memberId: string;
         };
         ChangePlanRequest: {
@@ -5007,13 +4676,6 @@ export interface components {
             previousMembership: components["schemas"]["PreviousMembershipDto"];
             membership: components["schemas"]["MembershipSummaryDto"];
             invoice: components["schemas"]["RecordedInvoiceDto"];
-        };
-        SetAutoRenewRequest: {
-            autoRenew: boolean;
-        };
-        AutoRenewDto: {
-            id: string;
-            autoRenew: boolean;
         };
         AutoRenewedDto: {
             membershipId: string;
@@ -5106,6 +4768,547 @@ export interface components {
             inactiveMembers: components["schemas"]["InactiveMembersAlertDto"];
             failedPayments: components["schemas"]["FailedPaymentsAlertDto"];
         };
+        /** @description The discount given when the membership on this invoice was sold (WF-22); the line already carries the discounted price. */
+        InvoiceDiscountDto: {
+            /** Format: int64 */
+            listPriceMinor: number;
+            /** Format: int64 */
+            discountMinor: number;
+            reason: null | string;
+        };
+        /** @description A payment applied to an invoice: its net allocation to the invoice (refunds and reallocations deducted). */
+        InvoicePaymentDto: {
+            paymentId: string;
+            receivedAt: string;
+            method: string;
+            externalReference: null | string;
+            /** Format: int64 */
+            allocatedMinor: number;
+        };
+        SetMemberSuspensionRequest: {
+            suspended: boolean;
+            /** @description Required when suspending. */
+            reason?: null | string;
+            /** @description Optional note when lifting. */
+            note?: null | string;
+        };
+        MemberSuspensionChangedDto: {
+            id: string;
+            memberId: string;
+            suspended: boolean;
+            changedAt: string;
+        };
+        /** @description Exactly one of the two. */
+        UpdateMembershipRequest: {
+            /** @description Starts a freeze; null ends the current freeze today, or calls off one planned for later. */
+            freeze?: null | components["schemas"]["FreezeMembershipRequest"];
+            autoRenew?: boolean;
+        };
+        MembershipFreezeDto: {
+            id: string;
+            status: string;
+            startDate: string;
+            plannedResumeDate: string;
+            /** Format: int32 */
+            remainingDays: number;
+            resumedOn: null | string;
+            newEndDate: null | string;
+        };
+        MembershipChangedDto: {
+            id: string;
+            status: string;
+            endDate: string;
+            autoRenew: boolean;
+            /** @description The freeze this change started or ended. */
+            freeze: null | components["schemas"]["MembershipFreezeDto"];
+        };
+        SetCashDeskRequest: {
+            /** @enum {string} */
+            status: "open" | "closed";
+            /**
+             * Format: int64
+             * @description Required when opening.
+             */
+            openingFloatMinor?: number;
+            /**
+             * Format: int64
+             * @description Required when closing.
+             */
+            countedMinor?: number;
+            note?: null | string;
+        };
+        /** @description `GET /portal`: a trainer gets the trainer half, a member the member half; the other is null. */
+        PortalDto: {
+            member: null | components["schemas"]["MemberPortalDto"];
+            trainer: null | components["schemas"]["TrainerPortalDto"];
+            included?: components["schemas"]["PortalIncludedDto"];
+        };
+        /** @description The signed-in person's own password, plus an authenticator or recovery code when their MFA is on. */
+        StepUpRequest: {
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        SetupMfaRequest: {
+            currentPassword: string;
+        };
+        UpsertBiometricConnectorRequest: {
+            baseUrl: string;
+            apiKey?: null | string;
+            allowLanHttp?: boolean;
+            enabled?: boolean;
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        UpdateBranchRequest: {
+            name?: null | string;
+            timeZone?: null | string;
+            currency?: null | string;
+            defaultCountryCode?: null | string;
+            /** Format: int16 */
+            financialYearStartMonth?: null | number | string;
+            /** @description Postal address printed on invoices. Blank clears it. */
+            address?: null | string;
+            /** @description UPI ID (VPA) for the desk's payment QR, such as gym@okbank. Blank clears it. */
+            upiVpa?: null | string;
+            /** @description Payee name shown by the payer's UPI app. Blank clears it. */
+            upiPayeeName?: null | string;
+            /** @description `true` closes the branch and `false` opens it again. At least one branch stays open. */
+            closed?: null | boolean;
+            /** @description Why the branch closes, kept in its history; required when closing. */
+            closeReason?: null | string;
+            /** @description The Owner's own password; required to close or reopen the branch and when `upiVpa` or `upiPayeeName` changes. */
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        /** @description One change to a branch or its set-up; metadata is the stored jsonb as text. */
+        BranchHistoryItemDto: {
+            id: string;
+            occurredAt: string;
+            action: string;
+            actorName: null | string;
+            actorRole: string;
+            metadataJson: string;
+        };
+        /** @description GET /branches/{id}/history response. */
+        BranchHistoryPageDto: {
+            items: components["schemas"]["BranchHistoryItemDto"][];
+            nextCursor: null | string;
+        };
+        /** @description One branch's figures for the period. Money is in the branch's own currency. */
+        BranchOverviewItemDto: {
+            branchId: string;
+            name: string;
+            currency: string;
+            isCurrent: boolean;
+            closedAt: null | string;
+            /** @description First day of the period, in the branch's own time zone. */
+            fromDay: string;
+            toDay: string;
+            /** Format: int32 */
+            activeMembers: number;
+            /** Format: int32 */
+            checkIns: number;
+            /** Format: double */
+            paymentsMinor: number;
+            /** Format: double */
+            refundsMinor: number;
+            /** Format: double */
+            expensesMinor: number;
+            /** Format: int32 */
+            newMembers: number;
+            /** Format: int32 */
+            renewals: number;
+            /**
+             * Format: int32
+             * @description Memberships ending within the branch's own renewal window that are not renewed yet.
+             */
+            expiringSoon: number;
+            /** Format: int32 */
+            classBooked: number;
+            /** Format: int32 */
+            classCapacity: number;
+            /** Format: int32 */
+            openIncidents: number;
+        };
+        /** @description The sum of the branches that share a currency. Money is never added up across currencies. */
+        BranchOverviewTotalDto: {
+            currency: string;
+            /**
+             * Format: int32
+             * @description How many branches use this currency.
+             */
+            branches: number;
+            /** Format: int32 */
+            activeMembers: number;
+            /** Format: int32 */
+            checkIns: number;
+            /** Format: double */
+            paymentsMinor: number;
+            /** Format: double */
+            refundsMinor: number;
+            /** Format: double */
+            expensesMinor: number;
+            /** Format: int32 */
+            newMembers: number;
+            /** Format: int32 */
+            renewals: number;
+            /** Format: int32 */
+            expiringSoon: number;
+            /** Format: int32 */
+            classBooked: number;
+            /** Format: int32 */
+            classCapacity: number;
+            /** Format: int32 */
+            openIncidents: number;
+        };
+        /** @description GET /branches/overview response. */
+        BranchOverviewDto: {
+            period: string;
+            generatedAt: string;
+            /** @description `rollup`: the period's figures come from the daily summaries. `live`: from the records themselves. Active members, memberships expiring soon and open incidents are always live. */
+            source: string;
+            /** @description Until when the period's figures count; the same as `generatedAt` when live. */
+            asOf: string;
+            items: components["schemas"]["BranchOverviewItemDto"][];
+            /** @description One for each currency. */
+            totals: components["schemas"]["BranchOverviewTotalDto"][];
+        };
+        OnlinePaymentRequest: {
+            /**
+             * Format: int64
+             * @description Start: what to collect now, at most what is still due. Needed from staff; ignored from a member, who always pays all that is due.
+             */
+            amountMinor?: number;
+            /** @description Check this request instead of starting one. */
+            requestId?: string;
+            /** @description With requestId: stop it, so it can no longer be paid. */
+            cancel?: boolean;
+        };
+        OnlinePaymentDto: {
+            id: string;
+            /** @description open, paid, review (paid, but no longer fits the invoice), cancelled or expired. */
+            status: string;
+            /** Format: int64 */
+            amountMinor: number;
+            currency: string;
+            /** @description Razorpay's payment page, to show as a QR code or open. Only while open. */
+            payUrl: null | string;
+            expiresAt: string;
+            /** @description The recorded payment, once paid. */
+            paymentId: null | string;
+            /** @description The connected key is a Razorpay test key: no real money moves. */
+            testMode: boolean;
+        };
+        WaitingOnlinePaymentDto: {
+            id: string;
+            /** Format: int64 */
+            amountMinor: number;
+            expiresAt: string;
+        };
+        MembershipOpenFreezeDto: {
+            /** @enum {string} */
+            status: "active" | "scheduled";
+            startDate: string;
+            plannedResumeDate: string;
+        };
+        PortalFreezeDto: {
+            /** @enum {string} */
+            status: "active" | "scheduled";
+            startDate: string;
+            plannedResumeDate: string;
+        };
+        TransferMemberRequest: {
+            branchId: string;
+            reason: string;
+        };
+        MemberTransferredDto: {
+            previousMemberId: string;
+            memberId: string;
+            memberCode: string;
+            branchId: string;
+            branchName: string;
+            memberships: components["schemas"]["MembershipSummaryDto"][];
+        };
+        /** @description Optional details of a member or an enquiry; null where not given. */
+        PersonDetailsDto: {
+            /** @description Calendar day (YYYY-MM-DD), 1900-01-01 or later and not in the future. */
+            dateOfBirth: null | string;
+            /** @description `female`, `male` or `other`. */
+            gender: null | string;
+            /** @description At most 300 characters. */
+            address: null | string;
+            /** @description A parent, husband, wife or guardian. At most 120 characters. */
+            relativeName: null | string;
+            /** @description At most 40 characters. */
+            relativeRelation: null | string;
+            /** @description At most 120 characters. */
+            emergencyName: null | string;
+            /** @description At most 40 characters. */
+            emergencyRelation: null | string;
+            /** @description Stored in international format, like the member's own number. */
+            emergencyPhone: null | string;
+            /** @description What the person wants from the gym. At most 200 characters. */
+            goal: null | string;
+        };
+        /** @description Replaces all of the details: a field left out or empty is cleared. */
+        PersonDetailsInput: {
+            /** @description Calendar day (YYYY-MM-DD), 1900-01-01 or later and not in the future. */
+            dateOfBirth?: null | string;
+            /** @description `female`, `male` or `other`. */
+            gender?: null | string;
+            /** @description At most 300 characters. */
+            address?: null | string;
+            /** @description A parent, husband, wife or guardian. At most 120 characters. */
+            relativeName?: null | string;
+            /** @description At most 40 characters. */
+            relativeRelation?: null | string;
+            /** @description At most 120 characters. */
+            emergencyName?: null | string;
+            /** @description At most 40 characters. */
+            emergencyRelation?: null | string;
+            /** @description Stored in international format, like the member's own number. */
+            emergencyPhone?: null | string;
+            /** @description What the person wants from the gym. At most 200 characters. */
+            goal?: null | string;
+        };
+        /** @description A field left out or null keeps its value; an empty specialty, phone or email clears it. */
+        PatchTrainerRequest: {
+            name?: null | string;
+            specialty?: null | string;
+            phone?: null | string;
+            email?: null | string;
+        };
+        /** @description A new webhook event and what it did. */
+        PaymentWebhookProcessedDto: {
+            accepted: boolean;
+            duplicate: boolean;
+            id: string;
+            status: string;
+            paymentId: null | string;
+            invoiceId: null | string;
+        };
+        BiometricPunchResolvedDto: {
+            id: string;
+            ingestStatus: string;
+            memberId: string;
+            attendanceId: string;
+        };
+        /** @description Enroll and pay in one request. */
+        EnrollWorkspaceDto: {
+            /** @description Same body as the underlying operation. (GET /plans) */
+            plans: components["schemas"]["PlanPageDto"];
+            /** @description Same body as the underlying operation. (GET /trainers) */
+            trainers: components["schemas"]["TrainerPageDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it, it was not asked for or it failed. (GET /members/{id}) */
+            member: null | components["schemas"]["MemberDetailDto"];
+            /** @description Same body as the underlying operation, or null when the caller's role may not read it, it was not asked for or it failed. (GET /leads/{id}) */
+            lead: null | components["schemas"]["LeadDetailDto"];
+            /** @description Optional feeds that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description `POST /api-keys`. */
+        CreateApiKeyRequest: {
+            name: string;
+            /** @description From the scopes of GET /api-keys. Without any, the key can only call GET /api-keys/current. */
+            scopes?: null | string[];
+            /** @default 60 */
+            requestsPerMinute: null | number;
+            /** @default 10000 */
+            requestsPerDay: null | number;
+            /** @default 365 */
+            expiresInDays: null | number;
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        /** @description `POST /api-keys/{id}/rotate`. */
+        RotateApiKeyRequest: {
+            /**
+             * @description How long the old key goes on working. 0 stops it at once.
+             * @default 24
+             */
+            keepOldForHours: null | number;
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        /** @description `GET /api-keys`: the branch's keys and the scopes a key can be given. */
+        ApiKeyListDto: {
+            items: components["schemas"]["ApiKeyDto"][];
+            scopes: components["schemas"]["ApiScopeDto"][];
+        };
+        /** @description `POST /api-keys` and `POST /api-keys/{id}/rotate`. Secret is shown this once. */
+        ApiKeyIssuedDto: {
+            key: components["schemas"]["ApiKeyDto"];
+            secret: string;
+        };
+        /** @description `GET /api-keys/current`: what the calling key is and may do. */
+        CurrentApiKeyDto: {
+            id: string;
+            name: string;
+            scopes: string[];
+            /** Format: int32 */
+            requestsPerMinute: number;
+            /** Format: int32 */
+            requestsPerDay: number;
+            /** Format: int32 */
+            requestsToday: number;
+            branchId: string;
+            branchName: string;
+            currency: string;
+            timeZone: string;
+            expiresAt: string;
+        };
+        /** @description An API key as its owner sees it. The key itself is never stored, only its hash. */
+        ApiKeyDto: {
+            id: string;
+            name: string;
+            keyHint: string;
+            scopes: string[];
+            /** Format: int32 */
+            requestsPerMinute: number;
+            /** Format: int32 */
+            requestsPerDay: number;
+            createdAt: string;
+            expiresAt: string;
+            revokedAt: null | string;
+            previousKeyUntil: null | string;
+            status: string;
+            lastUsedAt: null | string;
+            /** Format: int32 */
+            requestsToday: number;
+            /** Format: int32 */
+            refusedToday: number;
+            /** Format: int32 */
+            requestsLast30Days: number;
+        };
+        ApiScopeDto: {
+            name: string;
+            description: string;
+        };
+        /** @description What GET /session adds when asked to include it. Only the parts asked for are present. */
+        SessionIncludedDto: {
+            /** @description Answer of GET /branches. Null when the caller's role may not read it, there is none or it failed. */
+            branches?: null | components["schemas"]["BranchListDto"];
+            /** @description Answer of GET /me/preferences. Null when the caller's role may not read it, there is none or it failed. */
+            preferences?: null | components["schemas"]["MyPreferencesDto"];
+            /** @description Answer of GET /overview. Null when the caller's role may not read it, there is none or it failed. */
+            overview?: null | components["schemas"]["OverviewDto"];
+            /** @description Answer of GET /alerts. Null when the caller's role may not read it, there is none or it failed. */
+            alerts?: null | components["schemas"]["OwnerAlertsDto"];
+            /** @description Answer of GET /insights/summary (30 days). Null when the caller's role may not read it, there is none or it failed. */
+            insights?: null | components["schemas"]["InsightsSummaryDto"];
+            /** @description Answer of GET /members (members due to renew, first 10). Null when the caller's role may not read it, there is none or it failed. */
+            renewals?: null | components["schemas"]["MemberListDto"];
+            /** @description Answer of GET /classes. Null when the caller's role may not read it, there is none or it failed. */
+            classes?: null | components["schemas"]["ClassPageDto"];
+            /** @description Answer of GET /audit (last 20 events). Null when the caller's role may not read it, there is none or it failed. */
+            audit?: null | components["schemas"]["AuditEventPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /overview adds when asked to include it. Only the parts asked for are present. */
+        OverviewIncludedDto: {
+            /** @description Answer of GET /insights/summary (30 days). Null when the caller's role may not read it, there is none or it failed. */
+            insights?: null | components["schemas"]["InsightsSummaryDto"];
+            /** @description Answer of GET /members (members due to renew, first 10). Null when the caller's role may not read it, there is none or it failed. */
+            renewals?: null | components["schemas"]["MemberListDto"];
+            /** @description Answer of GET /classes. Null when the caller's role may not read it, there is none or it failed. */
+            classes?: null | components["schemas"]["ClassPageDto"];
+            /** @description Answer of GET /audit (last 20 events). Null when the caller's role may not read it, there is none or it failed. */
+            audit?: null | components["schemas"]["AuditEventPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /members adds when asked to include it. Only the parts asked for are present. */
+        MembersIncludedDto: {
+            /** @description Answer of GET /trainers. Null when the caller's role may not read it, there is none or it failed. */
+            trainers?: null | components["schemas"]["TrainerPageDto"];
+            /** @description Answer of GET /overview. Null when the caller's role may not read it, there is none or it failed. */
+            overview?: null | components["schemas"]["OverviewDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /members/{id} adds when asked to include it. Only the parts asked for are present. */
+        MemberIncludedDto: {
+            /** @description Answer of GET /trainers. Null when the caller's role may not read it, there is none or it failed. */
+            trainers?: null | components["schemas"]["TrainerPageDto"];
+            /** @description Answer of GET /plans. Null when the caller's role may not read it, there is none or it failed. */
+            plans?: null | components["schemas"]["PlanPageDto"];
+            /** @description Answer of GET /integrations/biometrics. Null when the caller's role may not read it, there is none or it failed. */
+            biometrics?: null | components["schemas"]["BiometricStateDto"];
+            /** @description Answer of GET /integrations/biometrics/mappings. Null when the caller's role may not read it, there is none or it failed. */
+            biometricMappings?: null | components["schemas"]["BiometricMappingListDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /attendance adds when asked to include it. Only the parts asked for are present. */
+        AttendanceIncludedDto: {
+            /** @description Answer of GET /integrations/biometrics. Null when the caller's role may not read it, there is none or it failed. */
+            biometrics?: null | components["schemas"]["BiometricStateDto"];
+            /** @description Answer of GET /members. Null when the caller's role may not read it, there is none or it failed. */
+            members?: null | components["schemas"]["MemberListDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /integrations/biometrics/punches adds when asked to include it. Only the parts asked for are present. */
+        PunchesIncludedDto: {
+            /** @description Answer of GET /integrations/biometrics. Null when the caller's role may not read it, there is none or it failed. */
+            biometrics?: null | components["schemas"]["BiometricStateDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /classes adds when asked to include it. Only the parts asked for are present. */
+        ClassesIncludedDto: {
+            /** @description Answer of GET /trainers. Null when the caller's role may not read it, there is none or it failed. */
+            trainers?: null | components["schemas"]["TrainerPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /renewals adds when asked to include it. Only the parts asked for are present. */
+        RenewalsIncludedDto: {
+            /** @description Answer of GET /members/inactive (no visit for 14 days, first 50). Null when the caller's role may not read it, there is none or it failed. */
+            inactive?: null | components["schemas"]["InactiveMembersDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /maintenance adds when asked to include it. Only the parts asked for are present. */
+        AssetsIncludedDto: {
+            /** @description Answer of GET /assets (first 200). Null when the caller's role may not read it, there is none or it failed. */
+            assets?: null | components["schemas"]["AssetPageDto"];
+            /** @description Answer of GET /users (first 100). Null when the caller's role may not read it, there is none or it failed. */
+            staff?: null | components["schemas"]["UserPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /shifts adds when asked to include it. Only the parts asked for are present. */
+        ShiftsIncludedDto: {
+            /** @description Answer of GET /users (first 100). Null when the caller's role may not read it, there is none or it failed. */
+            staff?: null | components["schemas"]["UserPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /trainers/{id} adds when asked to include it. Only the parts asked for are present. */
+        TrainerIncludedDto: {
+            /** @description Answer of GET /members. Null when the caller's role may not read it, there is none or it failed. */
+            members?: null | components["schemas"]["MemberListDto"];
+            /** @description Answer of GET /classes. Null when the caller's role may not read it, there is none or it failed. */
+            classes?: null | components["schemas"]["ClassPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description What GET /portal adds when asked to include it. Only the parts asked for are present. */
+        PortalIncludedDto: {
+            /** @description Answer of GET /members/{id}/workout-plans. Null when the caller's role may not read it, there is none or it failed. */
+            workouts?: null | components["schemas"]["WorkoutPlanListDto"];
+            /** @description Answer of GET /members/{id}/assessments. Null when the caller's role may not read it, there is none or it failed. */
+            assessments?: null | components["schemas"]["AssessmentListDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -5117,7 +5320,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     ListReconciliationIncidents: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5203,7 +5409,10 @@ export interface operations {
     };
     ListAnnouncements: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5245,35 +5454,12 @@ export interface operations {
             };
         };
     };
-    UpdateAnnouncement: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PatchAnnouncementRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AnnouncementUpdatedDto"];
-                };
-            };
-        };
-    };
     ListAssets: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5343,7 +5529,17 @@ export interface operations {
     };
     ListAttendance: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+                source?: string;
+                memberId?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("biometrics" | "members")[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5363,7 +5559,15 @@ export interface operations {
     };
     ListAuditEvents: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+                actor?: string;
+                entity?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5480,7 +5684,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetupMfaRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5489,26 +5697,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MfaSetupDto"];
-                };
-            };
-        };
-    };
-    GetMfaStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MfaStatusDto"];
                 };
             };
         };
@@ -5618,7 +5806,10 @@ export interface operations {
     };
     ListBranches: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `true` adds the active member and staff counts (desk roles). */
+                counts?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5660,6 +5851,80 @@ export interface operations {
             };
         };
     };
+    GetBranchOverview: {
+        parameters: {
+            query?: {
+                /** @description `this-month` (default), `last-month` or `last-30-days`, in each branch's own time zone. */
+                period?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOverviewDto"];
+                };
+            };
+        };
+    };
+    UpdateBranch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateBranchRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchSummaryDto"];
+                };
+            };
+        };
+    };
+    ListBranchHistory: {
+        parameters: {
+            query?: {
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchHistoryPageDto"];
+                };
+            };
+        };
+    };
     CheckIn: {
         parameters: {
             query?: never;
@@ -5684,33 +5949,17 @@ export interface operations {
             };
         };
     };
-    OverrideCheckIn: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OverrideCheckInRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CheckInDto"];
-                };
-            };
-        };
-    };
     ListClasses: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+                trainerId?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: "trainers"[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5769,7 +6018,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ClassDto"];
+                    "application/json": components["schemas"]["ClassDetailDto"];
                 };
             };
         };
@@ -5796,50 +6045,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClassDto"];
-                };
-            };
-        };
-    };
-    ListClassBookings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BookingListDto"];
-                };
-            };
-        };
-    };
-    CancelClass: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClassCancelledDto"];
                 };
             };
         };
@@ -5892,7 +6097,14 @@ export interface operations {
     };
     ListExpenses: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+                category?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5984,7 +6196,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProblemDetails"];
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };
@@ -6035,29 +6247,11 @@ export interface operations {
             };
         };
     };
-    GetInsightsAttentionList: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AttentionListDto"];
-                };
-            };
-        };
-    };
     GetInsightsSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                period?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6072,24 +6266,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InsightsSummaryDto"];
                 };
-            };
-        };
-    };
-    ExportAccountingJournal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -6120,7 +6296,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertBiometricConnectorRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -6135,7 +6315,10 @@ export interface operations {
     };
     ListBiometricCommands: {
         parameters: {
-            query?: never;
+            query?: {
+                executed?: string;
+                serial?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6247,7 +6430,14 @@ export interface operations {
     };
     ListBiometricMappings: {
         parameters: {
-            query?: never;
+            query?: {
+                serial?: string;
+                memberId?: string;
+                status?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6287,7 +6477,9 @@ export interface operations {
     };
     DeleteBiometricMapping: {
         parameters: {
-            query?: never;
+            query?: {
+                force?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6327,7 +6519,14 @@ export interface operations {
     };
     ListBiometricPunches: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: string;
+                serial?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: "biometrics"[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6360,7 +6559,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BiometricPunchDismissedDto"];
+                    "application/json": components["schemas"]["BiometricPunchResolvedDto"] | components["schemas"]["BiometricPunchDismissedDto"];
                 };
             };
         };
@@ -6405,29 +6604,13 @@ export interface operations {
             };
         };
     };
-    ListPaymentWebhooks: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentWebhookEventListDto"];
-                };
-            };
-        };
-    };
     ListProviders: {
         parameters: {
-            query?: never;
+            query?: {
+                remindersCursor?: string;
+                eventsCursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6461,26 +6644,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProviderConnectorSavedDto"];
-                };
-            };
-        };
-    };
-    ListReminders: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReminderJobListDto"];
                 };
             };
         };
@@ -6536,7 +6699,11 @@ export interface operations {
     };
     ListInventory: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6606,7 +6773,15 @@ export interface operations {
     };
     ListInvoices: {
         parameters: {
-            query?: never;
+            query?: {
+                status?: string;
+                memberId?: string;
+                q?: string;
+                from?: string;
+                to?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6620,30 +6795,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoicePageDto"];
-                };
-            };
-        };
-    };
-    CreateInvoice: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateInvoiceRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecordedInvoiceDto"];
                 };
             };
         };
@@ -6666,6 +6817,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InvoiceDetailDto"];
+                };
+            };
+        };
+    };
+    OnlinePayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnlinePaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlinePaymentDto"];
                 };
             };
         };
@@ -6698,7 +6875,15 @@ export interface operations {
     };
     ListLeads: {
         parameters: {
-            query?: never;
+            query?: {
+                stage?: string;
+                source?: string;
+                ownerId?: string;
+                followUpDue?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6840,35 +7025,14 @@ export interface operations {
             };
         };
     };
-    TransitionLeadStage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LeadStageRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LeadStageChangedDto"];
-                };
-            };
-        };
-    };
     ListMaintenanceTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("assets" | "staff")[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6968,26 +7132,6 @@ export interface operations {
                 "application/json": components["schemas"]["UpdatePreferencesRequest"];
             };
         };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MyPreferencesSavedDto"];
-                };
-            };
-        };
-    };
-    ResetMyPreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description OK */
             200: {
@@ -7140,7 +7284,16 @@ export interface operations {
     };
     ListMembers: {
         parameters: {
-            query?: never;
+            query?: {
+                q?: string;
+                status?: string;
+                trainerId?: string;
+                renewalDue?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("trainers" | "overview")[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7184,7 +7337,10 @@ export interface operations {
     };
     GetMember: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("trainers" | "plans" | "biometrics" | "biometricMappings")[];
+            };
             header?: never;
             path: {
                 id: string;
@@ -7330,28 +7486,6 @@ export interface operations {
             };
         };
     };
-    ListMemberConsents: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConsentListDto"];
-                };
-            };
-        };
-    };
     GrantConsent: {
         parameters: {
             query?: never;
@@ -7420,6 +7554,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberExportDto"];
+                    "text/csv": string;
                 };
             };
         };
@@ -7442,26 +7577,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberHistoryDto"];
-                };
-            };
-        };
-    };
-    GetMemberMessagingConsent: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessagingConsentDto"];
                 };
             };
         };
@@ -7504,32 +7619,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrivacyExportDto"];
-                };
-            };
-        };
-    };
-    AssignTrainer: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AssignTrainerRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainerAssignmentDto"];
                 };
             };
         };
@@ -7582,31 +7671,12 @@ export interface operations {
             };
         };
     };
-    GetMemberWorkspace: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberWorkspaceDto"];
-                };
-            };
-        };
-    };
     ListDeletionRequests: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7699,55 +7769,6 @@ export interface operations {
             };
         };
     };
-    FreezeMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FreezeMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FreezeCreatedDto"];
-                };
-            };
-        };
-    };
-    CancelScheduledFreeze: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                freezeId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FreezeCancelledDto"];
-                };
-            };
-        };
-    };
     RenewMembership: {
         parameters: {
             query?: never;
@@ -7774,35 +7795,12 @@ export interface operations {
             };
         };
     };
-    ResumeMembership: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResumeMembershipRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MembershipResumedDto"];
-                };
-            };
-        };
-    };
     GetOverview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("insights" | "renewals" | "classes" | "audit")[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7820,9 +7818,14 @@ export interface operations {
             };
         };
     };
-    GetOverviewWorkspace: {
+    GetEnrollWorkspace: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The member to enroll. */
+                memberId?: string;
+                /** @description The lead who joins. */
+                leadId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7835,14 +7838,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OverviewWorkspaceDto"];
+                    "application/json": components["schemas"]["EnrollWorkspaceDto"];
                 };
             };
         };
     };
     ListPayments: {
         parameters: {
-            query?: never;
+            query?: {
+                memberId?: string;
+                q?: string;
+                from?: string;
+                to?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7906,32 +7916,6 @@ export interface operations {
             };
         };
     };
-    AllocatePayment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AllocatePaymentRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaymentAllocatedDto"];
-                };
-            };
-        };
-    };
     CreateRefund: {
         parameters: {
             query?: never;
@@ -7956,11 +7940,23 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentRefundedDto"];
                 };
             };
+            /** @description Asked of Razorpay (`throughProvider`); `status` says how far it is. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRefundRequestDto"];
+                };
+            };
         };
     };
     ListPlans: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8002,28 +7998,6 @@ export interface operations {
             };
         };
     };
-    GetPlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanDetailDto"];
-                };
-            };
-        };
-    };
     UpdatePlan: {
         parameters: {
             query?: never;
@@ -8050,28 +8024,6 @@ export interface operations {
             };
         };
     };
-    ArchivePlan: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PlanArchivedDto"];
-                };
-            };
-        };
-    };
     CreatePlanVersion: {
         parameters: {
             query?: never;
@@ -8094,26 +8046,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanVersionCreatedDto"];
-                };
-            };
-        };
-    };
-    GetMemberPortal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberPortalDto"];
                 };
             };
         };
@@ -8169,70 +8101,6 @@ export interface operations {
             };
         };
     };
-    GetTrainerPortal: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainerPortalDto"];
-                };
-            };
-        };
-    };
-    GetWorkspacePreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspacePreferencesDto"];
-                };
-            };
-        };
-    };
-    UpdateWorkspacePreferences: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdatePreferencesRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspacePreferencesDto"];
-                };
-            };
-        };
-    };
     DownloadPrivacyExportArtifact: {
         parameters: {
             query?: never;
@@ -8255,7 +8123,14 @@ export interface operations {
     };
     ListRenewals: {
         parameters: {
-            query?: never;
+            query?: {
+                window?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: "inactive"[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8275,7 +8150,11 @@ export interface operations {
     };
     GenerateReport: {
         parameters: {
-            query?: never;
+            query?: {
+                from?: string;
+                to?: string;
+                format?: string;
+            };
             header?: never;
             path: {
                 name: string;
@@ -8319,7 +8198,10 @@ export interface operations {
     };
     ListRetentionDue: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8363,7 +8245,10 @@ export interface operations {
     };
     GetSession: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. Ignored while signed out or with a temporary password. */
+                include?: ("branches" | "preferences" | "overview" | "alerts" | "insights" | "renewals" | "classes" | "audit")[];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8449,29 +8334,12 @@ export interface operations {
             };
         };
     };
-    GetSetupStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SetupStatusDto"];
-                };
-            };
-        };
-    };
     ListTrainers: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8515,7 +8383,10 @@ export interface operations {
     };
     GetTrainer: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("members" | "classes")[];
+            };
             header?: never;
             path: {
                 id: string;
@@ -8561,78 +8432,14 @@ export interface operations {
             };
         };
     };
-    ListTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainerAvailabilityListDto"];
-                };
-            };
-        };
-    };
-    CreateTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateAvailabilityRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrainerAvailabilityDto"];
-                };
-            };
-        };
-    };
-    DeleteTrainerAvailability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                availabilityId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No Content */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
     ListUsers: {
         parameters: {
-            query?: never;
+            query?: {
+                scope?: string;
+                q?: string;
+                cursor?: string;
+                limit?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -8735,7 +8542,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -8757,7 +8568,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -8815,32 +8630,6 @@ export interface operations {
             };
         };
     };
-    SetUserStatus: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserStatusRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserStatusChangedDto"];
-                };
-            };
-        };
-    };
     ReceiveMediaWebhook: {
         parameters: {
             query?: never;
@@ -8876,7 +8665,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaymentWebhookDuplicateDto"];
+                    "application/json": components["schemas"]["PaymentWebhookProcessedDto"] | components["schemas"]["PaymentWebhookDuplicateDto"];
                 };
             };
         };
@@ -8952,104 +8741,12 @@ export interface operations {
             };
         };
     };
-    GetOccupancy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OccupancyDto"];
-                };
-            };
-        };
-    };
-    ListMemberSuspensions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberSuspensionsDto"];
-                };
-            };
-        };
-    };
-    SuspendMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SuspendMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberSuspendedDto"];
-                };
-            };
-        };
-    };
-    ReactivateMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReactivateMemberRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberReactivatedDto"];
-                };
-            };
-        };
-    };
     ListInactiveMembers: {
         parameters: {
             query?: {
                 days?: string;
+                cursor?: string;
+                limit?: string;
             };
             header?: never;
             path?: never;
@@ -9072,6 +8769,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string;
+                cursor?: string;
                 limit?: string;
             };
             header?: never;
@@ -9146,6 +8844,10 @@ export interface operations {
             query?: {
                 from?: string;
                 to?: string;
+                cursor?: string;
+                limit?: string;
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: "staff"[];
             };
             header?: never;
             path?: never;
@@ -9228,7 +8930,7 @@ export interface operations {
             };
         };
     };
-    OpenCashDesk: {
+    SetCashDesk: {
         parameters: {
             query?: never;
             header?: never;
@@ -9237,31 +8939,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OpenCashDeskRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CashSessionDto"];
-                };
-            };
-        };
-    };
-    CloseCashDesk: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloseCashDeskRequest"];
+                "application/json": components["schemas"]["SetCashDeskRequest"];
             };
         };
         responses: {
@@ -9272,26 +8950,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CashSessionDto"];
-                };
-            };
-        };
-    };
-    GetSaleCatalog: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SaleCatalogDto"];
                 };
             };
         };
@@ -9372,32 +9030,6 @@ export interface operations {
             };
         };
     };
-    SetMembershipAutoRenew: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetAutoRenewRequest"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutoRenewDto"];
-                };
-            };
-        };
-    };
     RunAutoRenewals: {
         parameters: {
             query?: never;
@@ -9438,6 +9070,239 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverdueRemindersDto"];
+                };
+            };
+        };
+    };
+    SetMemberSuspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMemberSuspensionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSuspensionChangedDto"];
+                };
+            };
+        };
+    };
+    TransferMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferMemberRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberTransferredDto"];
+                };
+            };
+        };
+    };
+    UpdateMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMembershipRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipChangedDto"];
+                };
+            };
+        };
+    };
+    GetPortal: {
+        parameters: {
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("workouts" | "assessments")[];
+                /** @description With include, for a trainer: the assigned member whose records to read. The first one when left out. */
+                memberId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalDto"];
+                };
+            };
+        };
+    };
+    ListApiKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyListDto"];
+                };
+            };
+        };
+    };
+    CreateApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateApiKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyIssuedDto"];
+                };
+            };
+        };
+    };
+    GetCurrentApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentApiKeyDto"];
+                };
+            };
+            /** @description No API key, or one that is not valid (unauthenticated, invalid-api-key). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description The key's limit a minute or its daily quota is used up (rate-limit-exceeded); see Retry-After. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RotateApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateApiKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyIssuedDto"];
+                };
+            };
+        };
+    };
+    RevokeApiKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiKeyDto"];
                 };
             };
         };

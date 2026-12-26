@@ -211,7 +211,7 @@ apps/api/
 | `infra/supabase/migrations/…0700_schedule_jobs.sql` (pg_cron) | `Forge.Worker/Jobs/MaintenanceJob` (Hangfire recurring) |
 | `infra/supabase/recovery/replay-tombstones.sql` | `database/recovery/` + `Forge.Tools restore` |
 | `apps/web/scripts/supabase-setup.mjs` | `Forge.Tools setup` (roles + setup token) |
-| `apps/web/scripts/backup.mjs` | `Forge.Tools backup create|verify|restore|tombstones` (same `FRGBKP01` format) |
+| `apps/web/scripts/backup.mjs` | `Forge.Tools backup create | verify | restore | tombstones`(same`FRGBKP01` format) |
 | `apps/web/scripts/cloudflare.mjs` | Retired (or kept for a web-only edge deployment) |
 | `apps/web/tests/{unit,integration}/server/*` | Restated as xUnit in `Forge.UnitTests` / `Forge.IntegrationTests` |
 | `apps/web/e2e/*` | Moved to `tests/e2e` (Playwright framework); runs against either backend |

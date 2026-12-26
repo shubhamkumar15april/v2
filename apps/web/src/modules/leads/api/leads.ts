@@ -1,5 +1,6 @@
 // Leads API for the leads module. Types come from the generated contract.
 import type { components } from "@/generated/api-schema";
+import type { PersonDetails } from "@/shared/lib/person-details";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
 export type Lead = components["schemas"]["LeadSummaryDto"];
@@ -21,6 +22,19 @@ export interface NewLead {
   email: string | null;
   source: string;
   followUpOn: string | null;
+  /** Left out when nothing was typed. */
+  details?: PersonDetails;
+}
+
+/** What Edit mode saves. An empty email or follow-up date clears it. */
+export interface LeadEdit {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  source: string;
+  followUpOn: string;
+  details?: PersonDetails;
 }
 
 export interface LeadStageMove {
@@ -61,8 +75,18 @@ export async function setLeadEmail(apiFetch: ApiFetch, id: string, version: numb
   await apiFetch(`/api/v1/leads/${encodeURIComponent(id)}`, { method: "PATCH", ifMatch: version, body: { email } });
 }
 
-export async function moveLeadStage(apiFetch: ApiFetch, id: string, move: LeadStageMove): Promise<void> {
-  await apiFetch(`/api/v1/leads/${encodeURIComponent(id)}/stage`, { method: "POST", body: move });
+/** PATCH /leads/{id} with who is asking and how to reach them; needs the lead's version. */
+export async function updateLead(apiFetch: ApiFetch, id: string, version: number, edit: LeadEdit): Promise<void> {
+  await apiFetch(`/api/v1/leads/${encodeURIComponent(id)}`, { method: "PATCH", ifMatch: version, body: edit });
+}
+
+export async function moveLeadStage(
+  apiFetch: ApiFetch,
+  id: string,
+  version: number,
+  move: LeadStageMove,
+): Promise<void> {
+  await apiFetch(`/api/v1/leads/${encodeURIComponent(id)}`, { method: "PATCH", ifMatch: version, body: move });
 }
 
 export async function addLeadActivity(apiFetch: ApiFetch, id: string, type: string, note: string): Promise<void> {
@@ -81,4 +105,20 @@ export async function convertLead(
     body: { confirmExistingMemberId, planVersionId: null, startDate: null },
   });
   return data;
+}
+
+/**
+ * Makes the lead a member (or links the confirmed one) and returns the member's id. A member needs an email, so a lead
+ * without one gets it first. Reads the lead again, so calling it once more after a failure never sends an old version,
+ * and a lead that was already converted just answers with its member.
+ */
+export async function convertLeadToMember(
+  apiFetch: ApiFetch,
+  id: string,
+  { email, confirmExistingMemberId }: { email: string; confirmExistingMemberId: string | null },
+): Promise<string> {
+  const lead = await getLead(apiFetch, id);
+  if (lead.convertedMemberId) return lead.convertedMemberId;
+  if (!lead.email && email && !confirmExistingMemberId) await setLeadEmail(apiFetch, id, lead.version, email);
+  return (await convertLead(apiFetch, id, confirmExistingMemberId)).memberId;
 }

@@ -6,15 +6,19 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Search, X } from "lucide-react";
 import { Card } from "@/shared/ui/card";
-import { Button } from "@/shared/ui/button";
 import { MemberStatusBadge } from "../../components/member-status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useDemoStore } from "@/demo/demo-store";
-import type { DerivedMemberStatus } from "@/demo/types";
 import { diffDaysIso, formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
-import { MembersHubFrame } from "./shared";
+import { LapsedMemberAction } from "../../components/lapsed-member-action";
+import { NotVisitingMembers } from "../../components/not-visiting-members";
+import { StatusFilterSelect } from "../../components/status-filter-select";
+import { DEFAULT_STATUS_OPTIONS, NOT_VISITING, matchesStatus } from "../../lib/status-filter";
+import { MembersHubFrame, QuickViewActions } from "./shared";
+import { memberSearchPlaceholder, seesContactDetails } from "../../lib/contact-details";
+import { Button } from "@/shared/ui/button";
 
 /* -------------------------------------------------------------------------- */
 /* DEMO MODE DIRECTORY + HUB WRAPPER                                          */
@@ -35,13 +39,12 @@ export function DemoMembersContent() {
     getInvoiceOutstandingMinor,
   } = useDemoStore();
 
+  const showContact = seesContactDetails(state.activeRole);
+
   const urlQuery = searchParams.get("q") ?? "";
   const urlStatusParam = searchParams.get("status");
   const defaultMemFilter = memView.defaultFilter;
-  const urlStatus = useMemo(
-    () => (urlStatusParam ?? defaultMemFilter ?? "all") as DerivedMemberStatus | "all",
-    [urlStatusParam, defaultMemFilter],
-  );
+  const urlStatus = useMemo(() => urlStatusParam ?? defaultMemFilter ?? "all", [urlStatusParam, defaultMemFilter]);
   const urlTrainer = searchParams.get("trainerId") ?? "all";
   const urlRenewalDue = searchParams.get("renewalDue") === "true";
   const previewId = searchParams.get("preview");
@@ -91,7 +94,9 @@ export function DemoMembersContent() {
     return state.members.filter((m) => {
       if (m.status === "anonymized") return false;
       const derived = getDerivedMemberStatus(m.id);
-      if (urlStatus !== "all" && derived !== urlStatus) return false;
+      if (!matchesStatus(urlStatus, derived)) return false;
+      // As on the server: members who left show up in a search or under their own filter.
+      if (m.status === "inactive" && urlStatus === "all" && !q) return false;
 
       const trainer = getCurrentTrainerForMember(m.id);
       if (urlTrainer !== "all" && trainer?.id !== urlTrainer) return false;
@@ -107,13 +112,13 @@ export function DemoMembersContent() {
       return (
         `${m.firstName} ${m.lastName}`.toLowerCase().includes(q) ||
         m.memberCode.toLowerCase().includes(q) ||
-        (m.phone ?? "").toLowerCase().includes(q) ||
-        (m.email ?? "").toLowerCase().includes(q)
+        (showContact && ((m.phone ?? "").toLowerCase().includes(q) || (m.email ?? "").toLowerCase().includes(q)))
       );
     });
   }, [
     state.members,
     state.todayGymDay,
+    showContact,
     urlQuery,
     urlStatus,
     urlTrainer,
@@ -135,20 +140,13 @@ export function DemoMembersContent() {
       sectionKey="members"
       title="Members"
       columns={[
-        { id: "phone", label: "Phone & code" },
+        { id: "phone", label: showContact ? "Phone & code" : "Code" },
         { id: "status", label: "Access status" },
         { id: "membershipEnd", label: "Membership end" },
         { id: "trainer", label: "Trainer" },
         { id: "outstanding", label: "Outstanding" },
       ]}
-      filterOptions={[
-        { value: "all", label: "All statuses" },
-        { value: "active", label: "Active only" },
-        { value: "frozen", label: "Frozen only" },
-        { value: "scheduled", label: "Scheduled only" },
-        { value: "expired", label: "Expired only" },
-        { value: "none", label: "No plan" },
-      ]}
+      filterOptions={DEFAULT_STATUS_OPTIONS}
       onApplyFilter={(f) => updateFilter("status", f === "all" ? null : f)}
     />
   );
@@ -156,8 +154,8 @@ export function DemoMembersContent() {
   const directoryContent = (
     <div className="space-y-4">
       <Card>
-        <div className="grid gap-3 md:grid-cols-4">
-          <div className="relative md:col-span-2">
+        <div className="grid gap-3 @2xl:grid-cols-4">
+          <div className="relative @2xl:col-span-2">
             <Search
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]"
               aria-hidden="true"
@@ -165,39 +163,31 @@ export function DemoMembersContent() {
             <input
               type="search"
               aria-label="Search members"
-              placeholder="Search name, phone, email, or code (e.g. M-000001)..."
+              placeholder={memberSearchPlaceholder(state.activeRole)}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="min-h-11 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] py-2 pr-3 pl-9 text-sm text-[var(--color-text-primary)]"
+              className="field w-full pr-3 pl-9"
             />
           </div>
 
-          <select
-            aria-label="Filter by status"
+          <StatusFilterSelect
             value={urlStatus}
-            onChange={(e) => {
-              const val = e.target.value;
+            isDesk={state.activeRole !== "trainer"}
+            onChange={(val) => {
               const next = new URLSearchParams(searchParams.toString());
               if (val === "all" && memView.defaultFilter === "all") next.delete("status");
               else next.set("status", val);
               const qs = next.toString();
               router.push(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
             }}
-            className="min-h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="frozen">Frozen</option>
-            <option value="scheduled">Scheduled</option>
-            <option value="expired">Expired</option>
-            <option value="none">No plan</option>
-          </select>
+          />
 
           <select
             aria-label="Filter by trainer"
+            disabled={urlStatus === NOT_VISITING}
             value={urlTrainer}
             onChange={(e) => updateFilter("trainerId", e.target.value)}
-            className="min-h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 text-sm text-[var(--color-text-primary)]"
+            className="field"
           >
             <option value="all">All trainers</option>
             {state.trainers.map((t) => (
@@ -212,6 +202,7 @@ export function DemoMembersContent() {
           <label className="inline-flex min-h-11 cursor-pointer items-center gap-2">
             <input
               type="checkbox"
+              disabled={urlStatus === NOT_VISITING}
               checked={urlRenewalDue}
               onChange={(e) => updateFilter("renewalDue", e.target.checked ? "true" : null)}
             />
@@ -231,7 +222,9 @@ export function DemoMembersContent() {
         </div>
       </Card>
 
-      {filtered.length === 0 ? (
+      {urlStatus === NOT_VISITING ? (
+        <NotVisitingMembers query={urlQuery} />
+      ) : filtered.length === 0 ? (
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">No members matched the active filters.</p>
         </Card>
@@ -241,43 +234,29 @@ export function DemoMembersContent() {
             tabIndex={0}
             role="region"
             aria-label="Members table"
-            className="hidden overflow-x-auto rounded-xl border border-[var(--color-border)] glass-panel @2xl:block"
+            className="hidden overflow-x-auto rounded-2xl border border-[var(--color-border)] glass-panel @2xl:block"
           >
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
+            <table className="data-table data-table-flush">
+              <thead>
                 <tr>
-                  <th className={cn("px-5 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Member</th>
-                  {!memView.hiddenColumns.includes("status") ? (
-                    <th className={cn("px-4 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Status</th>
-                  ) : null}
-                  {!memView.hiddenColumns.includes("membershipEnd") ? (
-                    <th className={cn("px-4 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>
-                      Membership end
-                    </th>
-                  ) : null}
-                  {!memView.hiddenColumns.includes("trainer") ? (
-                    <th className={cn("px-4 font-medium", memView.density === "compact" ? "py-2" : "py-3")}>Trainer</th>
-                  ) : null}
-                  {!memView.hiddenColumns.includes("outstanding") ? (
-                    <th className={cn("px-4 text-right font-medium", memView.density === "compact" ? "py-2" : "py-3")}>
-                      Outstanding
-                    </th>
-                  ) : null}
-                  <th className={cn("px-5 text-right font-medium", memView.density === "compact" ? "py-2" : "py-3")}>
-                    Actions
-                  </th>
+                  <th>Member</th>
+                  {!memView.hiddenColumns.includes("status") ? <th>Status</th> : null}
+                  {!memView.hiddenColumns.includes("membershipEnd") ? <th>Membership end</th> : null}
+                  {!memView.hiddenColumns.includes("trainer") ? <th>Trainer</th> : null}
+                  {!memView.hiddenColumns.includes("outstanding") ? <th className="text-right">Outstanding</th> : null}
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
+              <tbody>
                 {filtered.slice(0, memView.pageSize).map((m) => {
                   const status = getDerivedMemberStatus(m.id);
                   const ms = getMemberActiveMembership(m.id);
                   const trainer = getCurrentTrainerForMember(m.id);
                   const outstanding = getMemberOutstandingMinor(m.id);
-                  const cellPad = memView.density === "compact" ? "py-2" : "py-3.5";
+                  const cellPad = memView.density === "compact" ? "py-2" : "";
                   return (
-                    <tr key={m.id} className="hover:bg-[var(--color-bg-subtle)]/40">
-                      <td className={cn("px-5", cellPad)}>
+                    <tr key={m.id}>
+                      <td className={cellPad}>
                         <Link
                           href={`/members/view?id=${m.id}`}
                           className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] hover:underline"
@@ -286,43 +265,47 @@ export function DemoMembersContent() {
                         </Link>
                         {!memView.hiddenColumns.includes("phone") ? (
                           <p className="text-xs text-[var(--color-text-secondary)]">
-                            {m.memberCode} · {m.phone ?? "No phone"}
+                            {m.memberCode}
+                            {showContact ? ` · ${m.phone ?? "No phone"}` : ""}
                           </p>
                         ) : null}
                       </td>
                       {!memView.hiddenColumns.includes("status") ? (
-                        <td className={cn("px-4", cellPad)}>
+                        <td className={cellPad}>
                           <MemberStatusBadge status={status} />
                         </td>
                       ) : null}
                       {!memView.hiddenColumns.includes("membershipEnd") ? (
-                        <td className={cn("tabular-nums whitespace-nowrap px-4 text-xs", cellPad)}>
+                        <td className={cn("tabular-nums whitespace-nowrap", cellPad)}>
                           {ms ? formatDate(ms.endDate) : "—"}
                         </td>
                       ) : null}
                       {!memView.hiddenColumns.includes("trainer") ? (
-                        <td className={cn("px-4 text-xs", cellPad)}>{trainer?.name ?? "Unassigned"}</td>
+                        <td className={cellPad}>{trainer?.name ?? "Unassigned"}</td>
                       ) : null}
                       {!memView.hiddenColumns.includes("outstanding") ? (
-                        <td className={cn("tabular-nums px-4 text-right font-medium", cellPad)}>
+                        <td className={cn("tabular-nums text-right font-medium", cellPad)}>
                           {formatMoneyMinor(outstanding, state.branch.currency)}
                         </td>
                       ) : null}
-                      <td className={cn("px-5 text-right", cellPad)}>
+                      <td className={cn("text-right", cellPad)}>
                         <div className="inline-flex items-center justify-end gap-2">
-                          <Link
-                            href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}
-                            className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-accent-text)] hover:bg-[var(--color-bg-subtle)]"
-                          >
-                            Account
-                          </Link>
-                          <button
+                          {state.activeRole !== "trainer" ? (
+                            <LapsedMemberAction memberId={m.id} status={status} />
+                          ) : null}
+                          <Button asChild size="sm" variant="secondary">
+                            <Link href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}>Account</Link>
+                          </Button>
+                          <Button
                             type="button"
+                            size="sm"
+                            variant="secondary"
+                            allowOffline
+                            className="whitespace-nowrap"
                             onClick={() => openPreview(m.id)}
-                            className="min-h-11 whitespace-nowrap rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
                           >
                             Quick view
-                          </button>
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -337,7 +320,7 @@ export function DemoMembersContent() {
               const status = getDerivedMemberStatus(m.id);
               const outstanding = getMemberOutstandingMinor(m.id);
               return (
-                <Card key={m.id} className={memView.density === "compact" ? "space-y-1.5 p-3.5" : "space-y-2"}>
+                <Card key={m.id} className={memView.density === "compact" ? "space-y-1.5 p-4" : "space-y-2"}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <Link
@@ -348,7 +331,8 @@ export function DemoMembersContent() {
                       </Link>
                       {!memView.hiddenColumns.includes("phone") ? (
                         <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                          {m.memberCode} · {m.phone ?? "No phone"}
+                          {m.memberCode}
+                          {showContact ? ` · ${m.phone ?? "No phone"}` : ""}
                         </p>
                       ) : null}
                     </div>
@@ -362,6 +346,7 @@ export function DemoMembersContent() {
                     ) : (
                       <span />
                     )}
+                    {state.activeRole !== "trainer" ? <LapsedMemberAction memberId={m.id} status={status} /> : null}
                     <button
                       type="button"
                       onClick={() => openPreview(m.id)}
@@ -387,7 +372,7 @@ export function DemoMembersContent() {
           <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--color-scrim)]/40" />
           <Dialog.Content
             aria-label="Member quick view"
-            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)] shadow-xl"
+            className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)]"
           >
             <Dialog.Description className="sr-only">
               Member quick view showing profile status, membership details, and balance summary.
@@ -417,14 +402,18 @@ export function DemoMembersContent() {
                     <span className="shrink-0 text-[var(--color-text-secondary)]">Access status</span>
                     <MemberStatusBadge status={getDerivedMemberStatus(previewMember.id)} />
                   </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0 text-[var(--color-text-secondary)]">Phone</span>
-                    <span className="truncate">{previewMember.phone ?? "—"}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="shrink-0 text-[var(--color-text-secondary)]">Email</span>
-                    <span className="truncate">{previewMember.email ?? "—"}</span>
-                  </div>
+                  {showContact ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[var(--color-text-secondary)]">Phone</span>
+                        <span className="truncate">{previewMember.phone ?? "—"}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="shrink-0 text-[var(--color-text-secondary)]">Email</span>
+                        <span className="truncate">{previewMember.email ?? "—"}</span>
+                      </div>
+                    </>
+                  ) : null}
                   <div className="flex items-center justify-between gap-3">
                     <span className="shrink-0 text-[var(--color-text-secondary)]">Outstanding balance</span>
                     <span className="tabular-nums font-semibold">
@@ -433,14 +422,12 @@ export function DemoMembersContent() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-4">
-                  <Button asChild variant="secondary" className="flex-1">
-                    <Link href={`/members/new?memberId=${encodeURIComponent(previewMember.id)}`}>Enroll</Link>
-                  </Button>
-                  <Button asChild className="flex-1">
-                    <Link href={`/members/view?id=${previewMember.id}`}>Open full profile</Link>
-                  </Button>
-                </div>
+                <QuickViewActions
+                  memberId={previewMember.id}
+                  accessStatus={getDerivedMemberStatus(previewMember.id)}
+                  outstandingMinor={getMemberOutstandingMinor(previewMember.id)}
+                  canCollect={state.activeRole !== "trainer"}
+                />
               </>
             ) : (
               <div className="space-y-3">

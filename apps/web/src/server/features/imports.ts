@@ -6,6 +6,7 @@ import { identify, type Context, type Route } from "../api/context";
 import { integer, json } from "../api/input";
 import { idempotent } from "../services/idempotency";
 import { createSupabaseFetch } from "../platform/supabase-fetch";
+import { throttle } from "./identity/credentials";
 
 const fileLimit = 5 * 1024 * 1024;
 const wireLimit = fileLimit + 65536;
@@ -19,6 +20,7 @@ async function previewImport(context: Context) {
   const limit = isForm ? wireLimit : fileLimit;
   if (!context.request.body) invalid("CSV file upload required.");
   if (Number(context.request.headers.get("content-length")) > limit) invalid("CSV exceeds 5 MiB limit.");
+  await throttle(context, "import-preview", session.userId, 10, "global");
   let size = 0;
   let exceeded = false;
   const body = context.request.body.pipeThrough(
@@ -69,6 +71,7 @@ async function applyImport(context: Context) {
   const input = await json(context);
   if (input.confirm !== true) invalid("Explicit confirmation (confirm: true) is required.");
   const expected = integer(input.expectedValidRowCount, "expectedValidRowCount", 0, 2_147_483_647);
+  await throttle(context, "import-apply", session.userId, 10, "global");
   return idempotent(context, input, async () => {
     const record = await context.db.one<{
       result: {

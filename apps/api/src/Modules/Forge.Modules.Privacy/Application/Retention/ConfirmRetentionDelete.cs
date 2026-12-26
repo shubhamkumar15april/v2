@@ -3,7 +3,6 @@ using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Privacy.Domain;
 using Forge.SharedKernel.Common;
-using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
 
@@ -11,7 +10,8 @@ namespace Forge.Modules.Privacy.Application.Retention;
 
 /// <summary>
 /// <c>POST /retention/confirm-delete</c> (owners, step-up): wipes the assessments of the selected members that are
-/// still retention candidates without a legal hold, with a tombstone and an audit row per member.
+/// still retention candidates without a legal hold, with a tombstone and an audit row per member
+/// (the tombstones in one statement, AR-05).
 /// </summary>
 public sealed class ConfirmRetentionDelete(
     ICurrentSession currentSession,
@@ -41,9 +41,10 @@ public sealed class ConfirmRetentionDelete(
                         .Select(c => c.MemberId)
                         .ToList();
                     var wiped = eligible.Count == 0 ? [] : await store.WipeAssessmentsAsync(branch.Id, eligible, ct).ConfigureAwait(false);
+                    // One tombstone statement for every wiped member; the audit rows join the unit of work's single save.
+                    await store.InsertTombstonesAsync(branch.Id, wiped.Select(w => w.MemberId).ToList(), session.UserId, now, ct).ConfigureAwait(false);
                     foreach (var (memberId, count) in wiped)
                     {
-                        await store.InsertTombstoneAsync(ForgeId.New("tmb"), branch.Id, memberId, session.UserId, now, ct).ConfigureAwait(false);
                         await audit.WriteAsync(
                                 "retention.assessments_deleted", "member", memberId, new Dictionary<string, object?> { ["wipedCount"] = count }, cancellationToken: ct)
                             .ConfigureAwait(false);

@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { useApiPages } from "@/shared/api/use-api-read";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
@@ -16,14 +18,14 @@ import {
   listRetentionDue,
   preparePrivacyExport,
   privacyExportUrl,
-  type RetentionCandidate,
 } from "../api/retention";
 import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function RetentionScreen() {
   const demo = isDemoMode();
-  const { authenticated, apiFetch } = useSession();
-  const [items, setItems] = useState<RetentionCandidate[]>([]);
+  const { apiFetch } = useSession();
+  const due = useApiPages("retention/due", listRetentionDue, "Retention review requires Owner role.");
+  const items = due.items;
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [stepUpPassword, setStepUpPassword] = useState("");
@@ -38,31 +40,6 @@ export default function RetentionScreen() {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    if (demo || !authenticated) return;
-    try {
-      setItems(await listRetentionDue(apiFetch));
-      setError(null);
-    } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Retention review requires Owner role.");
-    }
-  }, [apiFetch, authenticated, demo]);
-
-  useEffect(() => {
-    if (demo || !authenticated) return;
-    let active = true;
-    void listRetentionDue(apiFetch)
-      .then((due) => {
-        if (active) setItems(due);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Retention review requires Owner role.");
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiFetch, authenticated, demo]);
 
   const toggleSelect = (memberId: string) => {
     setSelectedIds((prev) => (prev.includes(memberId) ? prev.filter((x) => x !== memberId) : [...prev, memberId]));
@@ -89,7 +66,7 @@ export default function RetentionScreen() {
       setStepUpTotp("");
       setSelectedIds([]);
       setFeedback(`Retention deletion complete: ${wipedCount} assessment(s) wiped and tombstoned.`);
-      await load();
+      await due.reload();
     } catch (err) {
       setDialogError(err instanceof ApiProblemError ? err.message : "Failed to wipe assessments.");
     }
@@ -110,7 +87,7 @@ export default function RetentionScreen() {
       setHoldMemberId("");
       setHoldReason("");
       setFeedback("Legal hold activated.");
-      await load();
+      await due.reload();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to create legal hold.");
     } finally {
@@ -193,7 +170,7 @@ export default function RetentionScreen() {
           </div>
           <Button
             type="button"
-            variant="danger"
+            variant="dangerOutline"
             disabled={eligibleSelected.length === 0}
             onClick={() => setConfirmOpen(true)}
           >
@@ -201,55 +178,60 @@ export default function RetentionScreen() {
           </Button>
         </div>
 
-        {items.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            No members currently due for 3-year health retention erasure.
-          </p>
-        ) : (
-          <div tabIndex={0} role="region" aria-label="Retention erasure table" className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] text-xs text-[var(--color-text-secondary)]">
-                  <th className="py-2 pr-3">Select</th>
-                  <th className="py-2 pr-3">Member</th>
-                  <th className="py-2 pr-3">Last Membership End</th>
-                  <th className="py-2 pr-3">Assessments</th>
-                  <th className="py-2">Hold Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((c) => (
-                  <tr key={c.memberId} className="border-b border-[var(--color-border)]">
-                    <td className="py-2.5 pr-3">
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${c.displayName}`}
-                        disabled={c.hasLegalHold}
-                        checked={selectedIds.includes(c.memberId)}
-                        onChange={() => toggleSelect(c.memberId)}
-                        className="h-4 w-4"
-                      />
-                    </td>
-                    <td className="py-2.5 pr-3 font-medium">
-                      {c.displayName} ({c.memberCode})
-                    </td>
-                    <td className="py-2.5 pr-3 text-xs tabular-nums">{formatDate(c.lastMembershipEndDate)}</td>
-                    <td className="tabular-nums py-2.5 pr-3">{c.assessmentCount}</td>
-                    <td className="py-2.5">
-                      <StatusBadge
-                        tone={c.hasLegalHold ? "danger" : "warning"}
-                        label={c.hasLegalHold ? "Legal Hold" : "Due"}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <ReadSection read={due} label="members due for erasure">
+          {() =>
+            items.length === 0 ? (
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                No members currently due for 3-year health retention erasure.
+              </p>
+            ) : (
+              <div tabIndex={0} role="region" aria-label="Retention erasure table" className="overflow-x-auto">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Select</th>
+                      <th>Member</th>
+                      <th>Last Membership End</th>
+                      <th>Assessments</th>
+                      <th>Hold Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {items.map((c) => (
+                      <tr key={c.memberId}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${c.displayName}`}
+                            disabled={c.hasLegalHold}
+                            checked={selectedIds.includes(c.memberId)}
+                            onChange={() => toggleSelect(c.memberId)}
+                            className="h-4 w-4"
+                          />
+                        </td>
+                        <td className="font-medium">
+                          {c.displayName} ({c.memberCode})
+                        </td>
+                        <td className="tabular-nums">{formatDate(c.lastMembershipEndDate)}</td>
+                        <td className="tabular-nums">{c.assessmentCount}</td>
+                        <td>
+                          <StatusBadge
+                            tone={c.hasLegalHold ? "danger" : "warning"}
+                            label={c.hasLegalHold ? "Legal Hold" : "Due"}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
+          }
+        </ReadSection>
+        <LoadMore read={due} label="Load more members" />
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 @3xl:grid-cols-2">
         <Card>
           <CardTitle className="mb-3">Place legal hold</CardTitle>
           <form onSubmit={handleCreateHold} className="space-y-3">
@@ -271,7 +253,7 @@ export default function RetentionScreen() {
                 required
                 value={holdReason}
                 onChange={(e) => setHoldReason(e.target.value)}
-                className="min-h-11 w-full rounded-md border border-[var(--color-border)] px-3 py-2 text-sm"
+                className="field w-full"
               />
             </div>
             <Button type="submit" variant="secondary">
@@ -329,7 +311,7 @@ export default function RetentionScreen() {
           {dialogError ? (
             <p
               role="alert"
-              className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-2.5 text-xs text-[var(--color-danger-text)]"
+              className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
             >
               {dialogError}
             </p>
@@ -346,7 +328,7 @@ export default function RetentionScreen() {
               placeholder="Confirm your current password"
               value={stepUpPassword}
               onChange={(e) => setStepUpPassword(e.target.value)}
-              className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm"
+              className="field field-sm w-full"
             />
           </div>
           <div>
@@ -362,7 +344,7 @@ export default function RetentionScreen() {
               placeholder="6-digit TOTP or XXXXX-XXXXX-... recovery code"
               value={stepUpTotp}
               onChange={(e) => setStepUpTotp(e.target.value)}
-              className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 font-mono text-sm"
+              className="field field-sm w-full"
             />
           </div>
         </div>

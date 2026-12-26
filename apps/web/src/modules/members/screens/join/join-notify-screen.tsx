@@ -195,7 +195,7 @@ function JoinNotifyContent() {
           description="The activation message is sent after a plan is saved."
           action={
             <Button asChild size="sm">
-              <Link href="/members/new">Add member</Link>
+              <Link href="/members/new">Enroll and pay</Link>
             </Button>
           }
         />
@@ -223,13 +223,13 @@ function JoinNotifyContent() {
       ) : !membership ? (
         <JoinAlert>The plan saved in this flow was not found on the member&apos;s account.</JoinAlert>
       ) : (
-        <form onSubmit={handleSend} className="grid gap-5 xl:grid-cols-12">
-          <Card className="space-y-4 xl:col-span-8">
+        <form onSubmit={handleSend} className="grid gap-6 @5xl:grid-cols-12">
+          <Card className="space-y-4 @5xl:col-span-8">
             <div className="flex items-center gap-2">
               <MessageSquare className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
               <CardTitle>Plan is active</CardTitle>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 @xl:grid-cols-2">
               <div>
                 <label htmlFor="join-msg-channel" className={joinLabelClass}>
                   Channel
@@ -270,7 +270,7 @@ function JoinNotifyContent() {
               </p>
             </div>
             {!optedIn && outcome == null ? (
-              <div className="space-y-2 rounded-xl border border-[var(--color-warning)]/45 bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning-text)]">
+              <div className="space-y-2 rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-xs text-[var(--color-warning-text)]">
                 <p>
                   The member has not agreed to {channelInfo.label} messages. Without consent the message is recorded as
                   skipped, not sent.
@@ -293,7 +293,7 @@ function JoinNotifyContent() {
             ) : null}
           </Card>
 
-          <Card className="space-y-3 self-start xl:col-span-4">
+          <Card className="space-y-4 self-start @5xl:col-span-4">
             <CardTitle className="text-sm">Plan</CardTitle>
             <dl className="space-y-2 text-xs">
               {(

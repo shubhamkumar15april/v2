@@ -27,6 +27,8 @@ export interface NewInventoryMovement {
   delta: number;
   reason?: string | null;
   note?: string | null;
+  /** What a delivery cost: recorded as an expense with the movement (WF-51). */
+  cost?: { amountMinor: number; reference?: string | null } | null;
 }
 
 export async function listInventory(apiFetch: ApiFetch, query: InventoryQuery): Promise<InventoryPage> {

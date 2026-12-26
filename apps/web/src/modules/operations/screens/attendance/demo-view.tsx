@@ -1,17 +1,19 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { MemberStatusBadge } from "@/modules/members";
+import { joinHref, MemberStatusBadge } from "@/modules/members";
 import { useDemoStore } from "@/demo/demo-store";
-import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
+import { exactLookup } from "../../lib/check-in-lookup";
 import { overrideReasonProblem } from "../../lib/override-reason";
 
 export function DemoAttendanceView() {
@@ -76,13 +78,10 @@ export function DemoAttendanceView() {
       />
 
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
-        <div className="grid gap-6 xl:grid-cols-2">
-          <Card id="check-in" className="flex scroll-mt-24 flex-col justify-between space-y-5">
+        <div className="grid gap-6 @5xl:grid-cols-2">
+          <Card id="check-in" className="flex scroll-mt-24 flex-col justify-between space-y-4">
             <div className="space-y-4">
               <div className="flex items-start gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
-                  <Fingerprint className="h-5 w-5" aria-hidden="true" />
-                </span>
                 <div>
                   <CardTitle>Member check-in</CardTitle>
                   <p className="text-xs text-[var(--color-text-secondary)]">Find a member to verify access.</p>
@@ -99,8 +98,18 @@ export function DemoAttendanceView() {
                   aria-label="Lookup member for check-in"
                   placeholder="Name, member code, or phone..."
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="min-h-11 w-full rounded-lg border border-[var(--color-border)] py-2 pr-3 pl-9 text-sm"
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    const exact = exactLookup(
+                      e.target.value,
+                      state.members.filter((m) => m.status !== "anonymized"),
+                    );
+                    if (exact) {
+                      setSelectedId(exact.id);
+                      setFeedback(null);
+                    }
+                  }}
+                  className="field w-full pr-3 pl-9"
                 />
               </div>
 
@@ -153,10 +162,16 @@ export function DemoAttendanceView() {
                   {selectedBalance > 0 ? (
                     <p
                       role="alert"
-                      className="rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning-bg)] p-2 text-xs font-medium text-[var(--color-warning-text)]"
+                      className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]"
                     >
                       Unpaid balance warning: {formatMoneyMinor(selectedBalance, state.branch.currency)} open. Check-in
-                      remains allowed if active.
+                      remains allowed if active.{" "}
+                      <Link
+                        href={joinHref("payment", { memberId: selectedMember.id })}
+                        className="font-semibold underline underline-offset-2"
+                      >
+                        Collect payment
+                      </Link>
                     </p>
                   ) : null}
 
@@ -185,7 +200,7 @@ export function DemoAttendanceView() {
                         placeholder="Required override reason..."
                         value={overrideReason}
                         onChange={(e) => setOverrideReason(e.target.value)}
-                        className="min-h-11 w-full rounded-lg border border-[var(--color-border)] px-3 text-sm"
+                        className="field w-full"
                       />
                       <Button
                         type="button"
@@ -253,7 +268,7 @@ export function DemoAttendanceView() {
                 aria-label="Filter attendance source"
                 value={sourceFilter}
                 onChange={(e) => setManualSourceFilter(e.target.value as "all" | "desk" | "manual_override")}
-                className="min-h-11 rounded-lg border border-[var(--color-border)] px-2.5 text-xs"
+                className="field field-sm"
               >
                 <option value="all">All activity</option>
                 <option value="desk">Desk</option>
@@ -293,7 +308,9 @@ export function DemoAttendanceView() {
                           </p>
                           {!attView.hiddenColumns.includes("source") ? (
                             <p className="truncate text-xs text-[var(--color-text-secondary)]">
-                              {att.overrideReason ? `Override: ${att.overrideReason}` : `Checked in · ${att.source}`}
+                              {att.overrideReason
+                                ? `Override: ${att.overrideReason}`
+                                : `Checked in · ${formatStatus(att.source)}`}
                             </p>
                           ) : null}
                         </div>

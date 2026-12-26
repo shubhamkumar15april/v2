@@ -1,3 +1,4 @@
+using Forge.Application.Jobs;
 using Forge.Modularity;
 using Forge.Modules.Biometrics.Application;
 using Forge.Modules.Biometrics.Endpoints;
@@ -20,7 +21,10 @@ public sealed class BiometricsModule : IForgeModule
         services.AddScoped<BiometricConnectors>();
         services.AddScoped<BiometricDevices>();
         services.AddScoped<BiometricMappings>();
+        services.AddScoped<BiometricPunchFetcher>();
         services.AddScoped<BiometricPunches>();
+        services.AddScoped<PunchFetchTask>();
+        services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<PunchFetchTask>());
     }
 
     public void MapEndpoints(RouteGroupBuilder api)

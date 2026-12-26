@@ -30,7 +30,8 @@ export class AppShell {
     await this.page.getByRole("button", { name: "Account menu" }).click();
   }
 
-  accountMenuLink(name: string | RegExp): Locator {
-    return this.page.getByRole("link", { name });
+  /** The gear in the header: the only link to Settings on a page that is not a setting itself. */
+  get settingsLink(): Locator {
+    return this.page.getByRole("link", { name: "Settings", exact: true });
   }
 }

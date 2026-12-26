@@ -17,7 +17,7 @@ tests/performance/
 │   └── journeys/
 │       ├── desk.ts          front-desk shift: overview, member search, lists, insights (read-only)
 │       └── anonymous.ts     health and session probes
-├── scenarios/               smoke · load · stress · spike · soak
+├── scenarios/               smoke · load · stress · spike · soak · mixed
 └── scripts/run-k6.mjs       local k6 if installed, otherwise the grafana/k6 Docker image
 ```
 
@@ -40,6 +40,7 @@ $env:FORGE_PERF_EMAIL = "owner@example.test"; $env:FORGE_PERF_PASSWORD = "<passw
 | `stress` | steps of 1×, 2×, 3×, 4× the peak | reported, not aborted; finds the breaking point |
 | `spike` | quiet → 3× peak in 15 s → quiet | reported; checks recovery |
 | `soak` | the peak for `FORGE_PERF_SOAK_DURATION` (30m) | all budgets for the whole run |
+| `mixed` | 45 seconds of desk work, readers, API keys and one flooding key, in up to two branches. **It writes** | budgets for reads, writes and key calls |
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -50,6 +51,8 @@ $env:FORGE_PERF_EMAIL = "owner@example.test"; $env:FORGE_PERF_PASSWORD = "<passw
 | `FORGE_PERF_VUS` | `20` | Peak virtual users |
 | `FORGE_PERF_SOAK_DURATION` | `30m` | Soak hold time |
 | `FORGE_PERF_SEARCH_TERMS` | `a,an,ra,sh,ku,98,M0` | Member search fragments |
+| `FORGE_PERF_FLOOD_RATE` | `40` | `mixed`: requests a second from the flooding key; 0 turns it off |
+| `FORGE_PERF_ALLOW_WRITES` | – | `mixed`: `true` allows a server that is not on this machine. Only for a disposable database |
 | `FORGE_K6_IMAGE` | `grafana/k6:2.4.0` | k6 image when k6 is not installed |
 
 ## Budgets (A10.2, proposed — OV-06)
@@ -61,14 +64,15 @@ $env:FORGE_PERF_EMAIL = "owner@example.test"; $env:FORGE_PERF_PASSWORD = "<passw
 | `health` | ≤ 200 ms |
 | every other read (`kind:read`) | ≤ 800 ms (p99 ≤ 2 s), working budget until the owner sets one |
 
-Write budgets (check-in, payment, booking ≤ 500 ms) need a write journey on a disposable database; add one under
-`src/journeys/` when a seeded performance environment exists.
+`mixed` measures adding a member, enrolling, payment and check-in against a working budget of 800 ms. The proposed write
+budgets (check-in, payment, booking ≤ 500 ms) still need a seeded performance environment.
 
 ## Reading results honestly
 
-- **Rate limits are part of the app.** Each session may make 180 reads a minute and each address 10 sign-ins a minute.
+- **Rate limits are part of the app.** Each session may make 180 reads and 120 searches a minute, a branch has a shared
+  budget on top (`docs/architecture/api-platform.md`, "Request limits"), and each address 10 sign-ins a minute.
   A run with 429s measures the limiter, not the server: add sessions (`FORGE_PERF_SESSIONS_PER_USER`) or accounts.
 - **Data volume matters.** Budgets apply to the A10.1 dataset (5,000 members, a year of attendance). A run against an
   empty database proves the scripts, not the budgets. Record hardware, data volume and concurrency with every result
   (AC-130).
-- The desk journey is read-only, so it is safe for staging. Never load-test production.
+- The desk journey is read-only, so it is safe for staging; `mixed` is not. Never load-test production.

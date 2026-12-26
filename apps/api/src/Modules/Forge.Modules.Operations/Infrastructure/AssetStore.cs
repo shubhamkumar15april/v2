@@ -13,10 +13,13 @@ internal sealed class AssetStore(ISqlExecutor sql) : IAssetStore
         VALUES ($1,$2,$3,$4,$5,$6,1,$7,$8,$9,$10)
         """;
 
-    public Task<IReadOnlyList<AssetListItem>> ListAsync(string branchId, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<AssetListItem>> ListAsync(string branchId, AssetCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            $"SELECT {AssetFields},serial_number AS \"serialNumber\" FROM forge.assets WHERE branch_id=$1 ORDER BY asset_tag,id LIMIT $2",
-            [branchId, limit],
+            $"""
+            SELECT {AssetFields},serial_number AS "serialNumber" FROM forge.assets
+            WHERE branch_id=$1 AND ($2::text IS NULL OR (asset_tag,id) > ($2::text,$3::text)) ORDER BY asset_tag,id LIMIT $4
+            """,
+            [branchId, after?.AssetTag, after?.Id, take],
             row => new AssetListItem(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5),
                 row.IsDBNull(6) ? null : row.GetString(6)),

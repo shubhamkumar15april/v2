@@ -28,8 +28,11 @@ public sealed partial class ApiSecurityContractTests(ApiDatabase database)
         "UserListItemDto.mustChangePassword", "CreatedUserDto.mustChangePassword", "UserPasswordResetDto.mustChangePassword", // flags
         "MfaSetupDto.secretBase32", "MfaSetupDto.otpauthUri", // shown once during enrolment to the account owner only
         "UserCreatedDto.temporaryPassword", "UserPasswordResetDto.temporaryPassword", // one-time, forced change at first sign-in
-        "BiometricConnectorDto.apiKeyMask", "ProviderConnectorDto.secretMask", "MediaLibraryDto.apiKeyMask", "MediaLibraryDto.tokenKeyMask", // masked
+        // A date, not a secret: until when that one-time password works. Only for those who manage accounts.
+        "UserCreatedDto.temporaryPasswordExpiresAt", "UserPasswordResetDto.temporaryPasswordExpiresAt", "UserListItemDto.temporaryPasswordExpiresAt",
+        "BiometricConnectorDto.apiKeyMask", "ProviderConnectorDto.secretMask", "ProviderConnectorDto.keySecretMask", "MediaLibraryDto.apiKeyMask", "MediaLibraryDto.tokenKeyMask", // masked
         "PaymentWebhookEventDto.signatureVerified", // flag
+        "ApiKeyIssuedDto.secret", // the new API key, shown this once to the Owner who made it
         "MediaUploadTicketDto.signature", // expiring TUS upload signature for one video
         "PrivacyExportDto.token", // expiring, single-use export download token
     };

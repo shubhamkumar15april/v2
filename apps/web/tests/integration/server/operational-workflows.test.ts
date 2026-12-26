@@ -5,6 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/server/features/identity/credentials", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/features/identity/credentials")>()),
+  throttle: vi.fn(async () => 1),
+}));
 vi.mock("@/server/services/idempotency", () => ({
   idempotent: vi.fn(async (_context: unknown, _input: unknown, action: () => Promise<{ body: unknown }>) => {
     const result = await action();
@@ -95,6 +99,7 @@ async function call(
 
 describe("check-out (WF-26)", () => {
   const attendance = (checkedOut: boolean) => (sql: string) => {
+    if (sql.includes("to_regclass(")) return { ready: true };
     if (sql.includes("FROM forge.attendance WHERE id=$1"))
       return { id: "att_1", member_id: "mem_1", checked_in_at: new Date(Date.now() - 3_600_000) };
     if (sql.includes("INSERT INTO forge.attendance_checkouts"))
@@ -109,6 +114,8 @@ describe("check-out (WF-26)", () => {
     });
     expect(result?.attendanceId).toBe("att_1");
     expect(calls.some((c) => c.sql.includes("ON CONFLICT (attendance_id) DO NOTHING"))).toBe(true);
+    // forge_runtime may not UPDATE attendance, so a row lock would be refused with "permission denied".
+    expect(calls.some((c) => c.sql.includes("FOR UPDATE"))).toBe(false);
   });
 
   it("refuses a second check-out", async () => {
@@ -127,9 +134,9 @@ describe("suspension (WF-13/14)", () => {
 
   it("refuses to suspend twice", async () => {
     const { db } = fakeDb(suspended);
-    const { error } = await call(frontDeskRoutes, "POST", "/members/{id}/suspend", db, {
+    const { error } = await call(frontDeskRoutes, "PUT", "/members/{id}/suspension", db, {
       params: { id: "mem_1" },
-      body: { reason: "Unpaid" },
+      body: { suspended: true, reason: "Unpaid" },
     });
     expect(error?.code).toBe("already-suspended");
   });
@@ -152,8 +159,24 @@ describe("suspension (WF-13/14)", () => {
 
   it("reactivation needs an open suspension", async () => {
     const { db } = fakeDb(() => undefined);
-    const { error } = await call(frontDeskRoutes, "POST", "/members/{id}/reactivate", db, { params: { id: "mem_1" } });
+    const { error } = await call(frontDeskRoutes, "PUT", "/members/{id}/suspension", db, {
+      params: { id: "mem_1" },
+      body: { suspended: false },
+    });
     expect(error?.code).toBe("not-suspended");
+  });
+
+  it("refuses a request that does not say which way to switch", async () => {
+    for (const suspended of [undefined, null, "true", 1]) {
+      const { db, calls } = fakeDb(() => undefined);
+      const { error } = await call(frontDeskRoutes, "PUT", "/members/{id}/suspension", db, {
+        params: { id: "mem_1" },
+        body: { suspended, reason: "x" },
+      });
+      expect(error?.status).toBe(422);
+      expect(error?.message).toBe("suspended must be true or false.");
+      expect(calls.some((c) => /^(INSERT|UPDATE)/.test(c.sql.trim()))).toBe(false);
+    }
   });
 });
 
@@ -239,7 +262,9 @@ describe("cash desk (WF-57/58)", () => {
 
   it("expects float + cash in - cash refunds and records the variance", async () => {
     const { db, calls } = fakeDb(open);
-    const { result } = await call(backOfficeRoutes, "POST", "/cash-desk/close", db, { body: { countedMinor: 150000 } });
+    const { result } = await call(backOfficeRoutes, "PUT", "/cash-desk", db, {
+      body: { status: "closed", countedMinor: 150000 },
+    });
     const update = calls.find((c) => c.sql.includes("UPDATE forge.cash_sessions"));
     expect(update?.values.slice(1, 6)).toEqual([120000, 20000, 150000, 150000, 0]);
     expect(result?.varianceMinor).toBe(0);
@@ -247,14 +272,53 @@ describe("cash desk (WF-57/58)", () => {
 
   it("needs a note when the count is off", async () => {
     const { db } = fakeDb(open);
-    const { error } = await call(backOfficeRoutes, "POST", "/cash-desk/close", db, { body: { countedMinor: 149000 } });
+    const { error } = await call(backOfficeRoutes, "PUT", "/cash-desk", db, {
+      body: { status: "closed", countedMinor: 149000 },
+    });
     expect(error?.message).toBe("note is required when the counted cash differs from the expected cash.");
   });
 
   it("opens only once", async () => {
     const { db } = fakeDb((sql) => (sql.includes("status='open' FOR UPDATE") ? { "?column?": 1 } : undefined));
-    const { error } = await call(backOfficeRoutes, "POST", "/cash-desk/open", db, { body: { openingFloatMinor: 0 } });
+    const { error } = await call(backOfficeRoutes, "PUT", "/cash-desk", db, {
+      body: { status: "open", openingFloatMinor: 0 },
+    });
     expect(error?.code).toBe("cash-session-open");
+  });
+
+  it("refuses an unknown status", async () => {
+    const { db } = fakeDb(() => undefined);
+    const { error } = await call(backOfficeRoutes, "PUT", "/cash-desk", db, { body: { openingFloatMinor: 0 } });
+    expect(error?.message).toBe("Invalid status.");
+  });
+});
+
+describe("staff shifts (WF-43)", () => {
+  const remove = (endsAt: Date, deleted: unknown[]) => {
+    const { db, calls } = fakeDb((sql) =>
+      sql.includes("SELECT id,user_id,ends_at FROM forge.staff_shifts")
+        ? { id: "shf_1", user_id: "usr_2", ends_at: endsAt }
+        : sql.startsWith("DELETE FROM forge.staff_shifts")
+          ? deleted
+          : undefined,
+    );
+    return { calls, outcome: call(backOfficeRoutes, "DELETE", "/shifts/{id}", db, { params: { id: "shf_1" } }) };
+  };
+  const later = () => new Date(Date.now() + 3_600_000);
+
+  it("deletes an upcoming shift without a row lock", async () => {
+    const { calls, outcome } = remove(later(), [{ id: "shf_1" }]);
+    expect((await outcome).error).toBeUndefined();
+    // forge_runtime may not UPDATE staff_shifts, so a row lock would be refused with "permission denied".
+    expect(calls.some((c) => c.sql.includes("FOR UPDATE"))).toBe(false);
+  });
+
+  it("answers 404 when another request deleted it first", async () => {
+    expect((await remove(later(), []).outcome).error?.status).toBe(404);
+  });
+
+  it("keeps a shift that has ended", async () => {
+    expect((await remove(new Date(Date.now() - 1000), []).outcome).error?.status).toBe(409);
   });
 });
 

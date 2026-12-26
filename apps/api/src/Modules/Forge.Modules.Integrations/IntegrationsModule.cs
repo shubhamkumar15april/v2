@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Forge.Application.Jobs;
 using Forge.Modularity;
 using Forge.Modules.Integrations.Application;
@@ -7,8 +8,8 @@ using Forge.Modules.Integrations.Infrastructure;
 namespace Forge.Modules.Integrations;
 
 /// <summary>
-/// Port of apps/web/src/server/features/integrations.ts: provider connectors, messaging consent, reminders, payment
-/// webhooks and the accounting export (10 operations). Enabled by <c>Forge:Migration:Modules:Integrations</c>.
+/// Port of apps/web/src/server/features/integrations.ts and online-payments.ts: provider connectors, messaging consent,
+/// reminders, online payments and payment webhooks (7 operations). Enabled by <c>Forge:Migration:Modules:Integrations</c>.
 /// </summary>
 public sealed class IntegrationsModule : IForgeModule
 {
@@ -23,8 +24,12 @@ public sealed class IntegrationsModule : IForgeModule
         services.AddScoped<ReminderDispatcher>();
         services.AddScoped<ReminderDispatchTask>();
         services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<ReminderDispatchTask>());
+        services.AddScoped<IOnlinePaymentStore, OnlinePaymentStore>();
+        services.AddScoped<IPaymentKeys, PaymentKeys>();
+        services.AddScoped<CaptureSettlement>();
+        services.AddScoped<OnlinePayments>();
+        services.AddScoped<IOnlinePaymentCloser>(sp => sp.GetRequiredService<OnlinePayments>());
         services.AddScoped<PaymentWebhooks>();
-        services.AddScoped<AccountingExports>();
     }
 
     public void MapEndpoints(RouteGroupBuilder api)

@@ -53,6 +53,9 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
               api_key_mask = excluded.api_key_mask,
               allow_lan_http = excluded.allow_lan_http,
               enabled = excluded.enabled,
+              last_tested_at = CASE WHEN biometric_connectors.base_url = excluded.base_url
+                AND biometric_connectors.api_key_ciphertext = excluded.api_key_ciphertext
+                THEN biometric_connectors.last_tested_at END,
               last_error = NULL,
               version = biometric_connectors.version + 1,
               updated_by = excluded.updated_by,
@@ -185,16 +188,23 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
             [branchId, serial],
             cancellationToken);
 
-    public Task<IReadOnlyList<BiometricMappingItem>> MappingsAsync(string branchId, string? serial, string? memberId, CancellationToken cancellationToken) =>
+    // Sorted by milliseconds, the precision of the cursor: bulk updates give many rows the same microsecond timestamp.
+    public Task<IReadOnlyList<BiometricMappingItem>> MappingsAsync(
+        BiometricMappingFilter filter, BiometricMappingCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             MappingSelect + """
 
             WHERE mp.branch_id = $1
               AND ($2::text IS NULL OR mp.device_serial = $2)
               AND ($3::text IS NULL OR mp.member_id = $3)
-            ORDER BY mp.updated_at DESC, mp.id
+              AND ($4::text IS NULL OR mp.sync_status = $4)
+              AND ($5::text IS NULL OR (m.first_name || ' ' || m.last_name || ' ' || m.member_code || ' ' || mp.external_user_id) ILIKE $5)
+              AND ($6::timestamptz IS NULL OR date_trunc('milliseconds', mp.updated_at) < $6::timestamptz
+                OR (date_trunc('milliseconds', mp.updated_at) = $6::timestamptz AND mp.id > $7::text))
+            ORDER BY date_trunc('milliseconds', mp.updated_at) DESC, mp.id
+            LIMIT $8
             """,
-            [branchId, serial, memberId],
+            [filter.BranchId, filter.Serial, filter.MemberId, filter.Status, filter.Pattern, after?.UpdatedAt, after?.Id, take],
             ReadMapping,
             cancellationToken);
 
@@ -261,6 +271,41 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
             row => row.GetString(0),
             cancellationToken);
 
+    public async Task<IReadOnlySet<(string Serial, string User, string Time)>> StoredPunchesAsync(
+        string branchId, IReadOnlyList<string> serials, IReadOnlyList<string> users, IReadOnlyList<string> times, CancellationToken cancellationToken) =>
+        (await sql.QueryAsync(
+            """
+            SELECT e.device_serial AS s, e.external_user_id AS u, e.punch_time_raw AS t
+            FROM unnest($2::text[], $3::text[], $4::text[]) AS k(s, u, t)
+            JOIN forge.biometric_punch_events e
+              ON e.branch_id=$1 AND e.device_serial=k.s AND e.external_user_id=k.u AND e.punch_time_raw=k.t
+            """,
+            [branchId, serials.ToArray(), users.ToArray(), times.ToArray()],
+            row => (row.GetString(0), row.GetString(1), row.GetString(2)),
+            cancellationToken).ConfigureAwait(false)).ToHashSet();
+
+    public Task<IReadOnlyList<BranchInfo>> BranchesWithGatewayAsync(CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            SELECT b.id,b.name,b.time_zone,b.currency,b.default_country_code,b.financial_year_start_month,b.is_default,b.version
+            FROM forge.branches b JOIN forge.biometric_connectors c ON c.branch_id=b.id AND c.enabled
+            WHERE NOT EXISTS (SELECT 1 FROM forge.settings s WHERE s.branch_id=b.id AND s.key='closure')
+            ORDER BY b.id
+            """,
+            [],
+            row => new BranchInfo(
+                row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetBoolean(6), row.GetInt32(7)),
+            cancellationToken);
+
+    public Task ConfirmConnectorAsync(string branchId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            """
+            UPDATE forge.biometric_connectors SET last_tested_at=now(), last_error=NULL
+            WHERE branch_id=$1 AND (last_error IS NOT NULL OR last_tested_at IS NULL OR last_tested_at < now() - interval '1 hour')
+            """,
+            [branchId],
+            cancellationToken);
+
     public Task LockIngestAsync(string branchId, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("SELECT pg_advisory_xact_lock(hashtextextended('bio-ingest:'||$1::text,0))", [branchId], cancellationToken);
 
@@ -325,7 +370,8 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
             row => new MappingTarget(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4)),
             cancellationToken);
 
-    public Task<IReadOnlyList<BiometricPunchItem>> PunchesAsync(string branchId, string? status, string? serial, int limit, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<BiometricPunchItem>> PunchesAsync(
+        string branchId, string? status, string? serial, BiometricPunchCursor? after, int take, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
             SELECT p.id, p.device_serial, coalesce(d.device_name, p.device_name), p.external_user_id, p.punch_time_raw, p.punch_at,
@@ -338,10 +384,12 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
             WHERE p.branch_id = $1
               AND ($2::text IS NULL OR $2 = 'all' OR ($2 = 'needs_review' AND p.ingest_status IN ('unmapped','clock_skew_review','rejected_policy','revoked_device')) OR p.ingest_status = $2)
               AND ($3::text IS NULL OR p.device_serial = $3)
-            ORDER BY p.punch_at DESC, p.created_at DESC, p.id DESC
-            LIMIT $4
+              AND ($4::timestamptz IS NULL
+                OR (date_trunc('milliseconds', p.punch_at), date_trunc('milliseconds', p.created_at), p.id) < ($4::timestamptz, $5::timestamptz, $6::text))
+            ORDER BY date_trunc('milliseconds', p.punch_at) DESC, date_trunc('milliseconds', p.created_at) DESC, p.id DESC
+            LIMIT $7
             """,
-            [branchId, status, serial, limit],
+            [branchId, status, serial, after?.PunchAt, after?.CreatedAt, after?.Id, take],
             row => new BiometricPunchItem(
                 row.GetString(0),
                 row.GetString(1),

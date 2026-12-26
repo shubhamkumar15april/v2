@@ -78,7 +78,15 @@ public sealed class ConvertLead(
     private async Task<(string Id, string? Phone)> CreateAsync(LeadRecord lead, CancellationToken ct)
     {
         var body = JsonSerializer.SerializeToElement(
-            new Dictionary<string, string?> { ["firstName"] = lead.FirstName, ["lastName"] = lead.LastName, ["phone"] = lead.Phone, ["email"] = lead.Email });
+            new Dictionary<string, object?>
+            {
+                ["firstName"] = lead.FirstName,
+                ["lastName"] = lead.LastName,
+                ["phone"] = lead.Phone,
+                ["email"] = lead.Email,
+                ["details"] = lead.Details,
+            },
+            JsonSerializerOptions.Web);
         var member = await members.CreateAsync(body, ct).ConfigureAwait(false);
         return (member.Id, member.Phone);
     }

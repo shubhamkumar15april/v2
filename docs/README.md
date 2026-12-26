@@ -28,7 +28,7 @@ Forge is a multi-branch gym management system. Today the Next.js app in `apps/we
 | [architecture/role-access.md](architecture/role-access.md) | Who sees what: roles, screens and branches |
 | [architecture/navigation.md](architecture/navigation.md) | Navigation as built (`shared/navigation`); [navigation-review.md](architecture/navigation-review.md) records the applied review |
 | [architecture/member-onboarding.md](architecture/member-onboarding.md) | Enroll and pay (new member, existing member or lead) and the enquiry form |
-| [architecture/paper-form-scanning.md](architecture/paper-form-scanning.md) | Plan, not built: filling the new member form from a photo of a paper form |
+| [architecture/paper-form-scanning.md](architecture/paper-form-scanning.md) | Plan, not built: moving old paper forms into Forge, and filling the new member form from a photo |
 | [architecture/payments-and-integrations.md](architecture/payments-and-integrations.md) | Pay now through Razorpay: design, rules, set-up; what every connection really does; open decisions |
 | [architecture/all-branches-view.md](architecture/all-branches-view.md) | The owner's Branches page: managing, closing and comparing branches |
 | [architecture/project-size.md](architecture/project-size.md) | Generated files (what makes them, what is safe to delete), what uses disk and tokens, and which documents are implemented |

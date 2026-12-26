@@ -1,0 +1,31 @@
+﻿form_no,first_name,last_name,phone,email,date_of_birth,gender,address,photo
+1,Aarav,Solanki,5570308350,aarav.solanki@example.com,14/03/1974,Male,"65B, Lake Road, Bhopal 462001",Clear
+2,Ishita,Bose,5555627357,ishitab39@example.org,02/01/2001,Female,"139B, Station Road, Patna 800001",Clear
+3,Vivek,Uppal,5347160991,uppal_vivek@example.net,15/07/1982,Male,"215C, MG Road, Indore 452001",Clear
+4,Zoya,Qureshi,5767789618,zoya1991@example.com,14/02/1993,Female,"53B, Civil Lines, Jaipur 302006",Tilted
+5,Gaurav,Goswami,5951491763,gaurav.goswami@example.org,26/07/1982,Male,"32A, Gandhi Nagar, Nagpur 440010",Dim light
+6,Lily,Illath,5708419124,lilyi89@example.net,15/05/2000,Female,"126A, Lake Road, Bhopal 462001",Clear
+7,Omprakash,Dubey,5592172002,dubey_omprakash@example.com,04/02/1997,Male,"28C, Station Road, Patna 800001",Clear
+8,Bhavna,Sisodia,5029977064,bhavna2001@example.org,28/03/1997,Female,"141A, MG Road, Indore 452001",Clear
+9,Farhan,Siddiqui,5081910525,farhan.siddiqui@example.net,23/08/1989,Male,"60A, Civil Lines, Jaipur 302006",Tilted
+10,Jijo,Jacob,5693932778,jijoj18@example.com,02/12/1989,Male,"170C, Gandhi Nagar, Nagpur 440010",Dim light
+11,Harpreet,Gill,5605020223,gill_harpreet@example.org,04/11/1971,Male,"17B, Lake Road, Bhopal 462001",Clear
+12,Uma,Venkatesan,5445997833,uma1991@example.net,19/04/1990,Female,"171A, Station Road, Patna 800001",Clear
+13,Kritika,Oberoi,5890192788,kritika.oberoi@example.com,21/08/2005,Female,"214A, MG Road, Indore 452001",Clear
+14,Nikhil,Kulkarni,5040390897,nikhilk40@example.org,28/03/1975,Male,"141C, Civil Lines, Jaipur 302006",Tilted
+15,Sushila,Bisht,5830108181,bisht_sushila@example.net,27/02/1978,Female,"129C, Gandhi Nagar, Nagpur 440010",Dim light
+16,Tenzin,Dolma,5930284933,tenzin1983@example.com,18/07/2000,Female,"102B, Lake Road, Bhopal 462001",Clear
+17,Wasim,Ansari,5099845984,wasim.ansari@example.org,26/01/1977,Male,"110A, Station Road, Patna 800001",Clear
+18,Yuvraj,Vyas,5464879060,yuvrajv58@example.net,01/01/1986,Male,"85C, MG Road, Indore 452001",Clear
+19,Pooja,Popli,5570672202,popli_pooja@example.com,15/10/2006,Female,"23A, Civil Lines, Jaipur 302006",Tilted
+20,Debolina,Ghosh,5592595152,debolina1982@example.org,11/12/1982,Female,"56A, Gandhi Nagar, Nagpur 440010",Dim light
+21,Rituraj,Baruah,5167131140,rituraj.baruah@example.net,11/02/1977,Male,"167B, Lake Road, Bhopal 462001",Clear
+22,Mohammed,Zubair,5313002931,mohammedz63@example.com,19/08/1984,Male,"169C, Station Road, Patna 800001",Clear
+23,Xavier,Lobo,5645046484,lobo_xavier@example.org,27/08/2003,Male,"159A, MG Road, Indore 452001",Clear
+24,Chitra,Iyer,5708727170,chitra1999@example.net,26/03/1979,Female,"32C, Civil Lines, Jaipur 302006",Tilted
+25,सुनीता,वर्मा,5201442338,sunita.verma@example.com,21/07/1981,महिला,"28C, स्टेशन रोड, पटना 800001",Dim light
+26,रमेश,यादव,5250858025,ramesh_yadav@example.org,27/03/1988,पुरुष,"30C, गांधी नगर, भोपाल 462001",Clear
+27,कविता,जोशी,5699188086,kavita.j@example.net,12/04/1982,महिला,"174C, स्टेशन रोड, पटना 800001",Clear
+28,मोहन,तिवारी,5068933890,mohan.tiwari5@example.com,02/05/2006,पुरुष,"131B, गांधी नगर, भोपाल 462001",Clear
+29,प्रिया,ठाकुर,5489784857,priya-thakur@example.org,27/05/2003,महिला,"145C, स्टेशन रोड, पटना 800001",Tilted
+30,अजय,चौहान,5467056118,ajay.chauhan@example.net,22/08/1984,पुरुष,"18B, गांधी नगर, भोपाल 462001",Dim light

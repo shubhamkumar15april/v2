@@ -144,6 +144,11 @@ describe.skipIf(!hasTestServer())("temporary passwords and views of health data"
     const blocked = await trainer.send("GET", `/members/${memberId}/assessments`);
     await database.admin("GRANT INSERT ON forge.audit_events TO forge_runtime");
     expect(blocked.status).toBe(500);
-    expect(blocked.text).not.toContain("70");
+    const allowed = await trainer.send("GET", `/members/${memberId}/assessments`);
+    // Not the weight itself: the ids in the error can contain any two digits.
+    for (const detail of ["weightKg", "Knee pain"]) {
+      expect(allowed.text).toContain(detail);
+      expect(blocked.text).not.toContain(detail);
+    }
   });
 });

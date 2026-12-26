@@ -2,15 +2,39 @@
 
 **Status: proposed, 2026-12-26. The printed form is designed ([below](#the-printed-form)); nothing is built in the app.** Each phase needs the owner's yes.
 
-## What it does
+**Main need (owner, 2026-12-26): old forms already filled in.** Do [that job](#old-filled-forms) first. There are more than 300, so test computer reading before typing them all. It needs no new app feature. The rest of this plan is for new forms at the desk and waits.
+
+## Old filled forms
+
+A one-time job: turn the pile into one spreadsheet, check it, and load it with the member import Forge already has.
+
+1. **Count and sample.** Count the forms and the different layouts. Take one blank form of each layout.
+2. **Time ten by hand.** Type ten forms into the import's template and note the minutes. If the whole pile is a day or two of typing, type it: no reading errors, and no details leave the gym.
+3. **Test reading**, only if typing takes too long. Copy the 30 **made-up** people in [test-people.pdf](../product/paper-form/test-people.pdf) onto blank old forms, in different handwriting; numbers 25 to 30 are in Hindi. The right answers for scoring are in [test-people.csv](../product/paper-form/test-people.csv). Their mobile numbers lie outside every Indian number range, so they belong to nobody. **Never import this file:** Forge's phone check is looser and would accept it. Try Claude first, because it can read any layout and return named fields; compare Google on the same copies. The bar is the one in [Phases](#phases).
+4. **Read in batches of about 50** into a spreadsheet, one row per form. Write a number on each form and in its row, so a row can be traced to its paper. Unclear values stay empty.
+5. **Check every row against its form.** A wrong digit in a mobile number still looks valid, so the import cannot find it.
+6. **Import** with **Import CSV**: check the rows, correct them, then the owner applies. Start with one small batch, because there is no undo button for an import.
+
+**What the import takes today:** first name, last name, mobile, email, notes, old member number.
+
+- **Name, mobile and email are all required.** Old forms without an email are refused. Count these in step 1; making email optional would be a separate decision.
+- **Each mobile number can be used once per branch.** Family members who share a number are refused after the first. The owner can add them by hand, giving the reason the number is shared.
+- **Date of birth, gender, address, relative, emergency contact and goal are not imported.** Add them when the member next visits, or extend the import first (contract, both backends and the database).
+- **Plans, payments and dues are not imported.** Active members still need their membership added.
+
+**Consent:** members who filled an old form probably never agreed to an outside service reading it. Ask a legal adviser before sending any real one. Cover ID numbers, health answers, signatures and photos first. Claude's model keeps data for 30 days; Google says it does not store it.
+
+Keep the photos and the spreadsheet only until the import is checked, then delete them.
+
+## What it does at the desk
 
 The desk photographs a filled paper form. Forge reads it and fills the normal Add new member form. A person checks every value and saves as today. Nothing is saved from a scan on its own.
 
 It helps when many paper forms wait to be typed, such as after an event or an open day. For someone standing at the desk, typing the details once is as quick and has no reading errors.
 
-**Old forms already filled in have their own layout**, so the Forge form does not help with them. If they are the main need, test some of them too, with real details covered; Claude is then the likelier choice.
+The Forge form does not help with old forms, which have their own layout: see [Old filled forms](#old-filled-forms).
 
-## Recommendation
+## Recommendation for new forms
 
 1. Print a **Forge form** with one box per field and capital letters in separate squares. Fixed boxes are much easier to read than free layouts.
 2. Read it with **Google Cloud Vision**, called from the server.
@@ -81,7 +105,7 @@ Left out: PDF files, many forms at once, keeping scans, automatic saving, ID doc
 2. **Decide.** Go on only if mobile numbers are right on at least 95% of forms, unclear values come back empty rather than wrong, and checking a form is faster than typing it. The 95% is a suggested bar.
 3. **Build** for Add new member, switched off, with demo mode and tests.
 4. **Try** at one branch for two weeks. Count corrections per field, never the values.
-5. **Extend** to enquiries or old forms if the trial is good.
+5. **Extend** to enquiries if the trial is good.
 
 If phase 1 fails, stop there and keep the printed form: it still makes typing faster.
 

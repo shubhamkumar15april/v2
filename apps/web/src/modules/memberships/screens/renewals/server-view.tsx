@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
+import { Avatar } from "@/shared/ui/avatar";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
@@ -21,9 +22,12 @@ import {
   renewalsWorkspaceUrl,
   type RenewalsWorkspace,
 } from "@/modules/leads";
-import { getInitials } from "./shared";
 import { RetentionTools } from "./retention-tools";
 import { formatStatus, formatDate } from "@/shared/lib/format";
+import { TableRegion } from "@/shared/ui/table-region";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { CalendarCheck } from "lucide-react";
+import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
 
 export function ServerRenewalsView() {
   const { apiFetch } = useSession();
@@ -88,47 +92,15 @@ export function ServerRenewalsView() {
     }
   };
 
+  const clearFilters = () => {
+    setSearchQuery("");
+    setManualWindowDays(14);
+  };
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Renewals"
-        subtitle="A daily follow-up queue for expired and expiring memberships."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ViewCustomizer
-              sectionKey="renewals"
-              title="Renewals"
-              columns={[
-                { id: "memberCode", label: "Member code" },
-                { id: "expiry", label: "Expiry date" },
-              ]}
-            />
-          </div>
-        }
-      />
+      <PageHeader title="Renewals" subtitle="A daily follow-up queue for expired and expiring memberships." />
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <input
-            type="text"
-            aria-label="Search renewals by member"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search member name or code…"
-            className="field field-sm w-full sm:w-64"
-          />
-          <label className="flex items-center gap-2 text-xs font-medium text-[var(--color-text-secondary)]">
-            <span>Window</span>
-            <select
-              value={windowDays}
-              onChange={(e) => setManualWindowDays(Number(e.target.value))}
-              className="field field-sm"
-            >
-              <option value={7}>±7 days</option>
-              <option value={14}>±14 days</option>
-              <option value={30}>±30 days</option>
-            </select>
-          </label>
-        </div>
         {error ? (
           <p
             role="alert"
@@ -146,16 +118,57 @@ export function ServerRenewalsView() {
           </p>
         ) : null}
 
-        <ReadSection read={renewals} label="renewals" placeholderClassName="min-h-64">
-          {({ items }) =>
-            items.length === 0 ? (
-              <Card>
-                <p className="text-sm text-[var(--color-text-secondary)]">No renewals currently due in this window.</p>
-              </Card>
-            ) : (
-              <Card className="p-0">
-                <div tabIndex={0} role="region" aria-label="Renewals due table" className="overflow-x-auto">
-                  <table className="data-table data-table-flush">
+        <Card className="space-y-4">
+          <FilterBar
+            active={Boolean(searchQuery) || windowDays !== 14}
+            onClear={clearFilters}
+            view={
+              <ViewCustomizer
+                sectionKey="renewals"
+                title="Renewals"
+                columns={[
+                  { id: "memberCode", label: "Member code" },
+                  { id: "expiry", label: "Expiry date" },
+                ]}
+                filterOptions={[
+                  { value: "7", label: "±7 days" },
+                  { value: "14", label: "±14 days" },
+                  { value: "30", label: "±30 days" },
+                ]}
+                onApplyFilter={(f) => setManualWindowDays(Number(f) || 14)}
+              />
+            }
+          >
+            <SearchField
+              label="Search renewals by member"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search member name or code…"
+            />
+            <FilterSelect
+              label="Window"
+              value={windowDays}
+              neutral={14}
+              onChange={(value) => setManualWindowDays(Number(value))}
+            >
+              <option value={7}>±7 days</option>
+              <option value={14}>±14 days</option>
+              <option value={30}>±30 days</option>
+            </FilterSelect>
+          </FilterBar>
+          <ReadSection read={renewals} label="renewals" placeholderClassName="min-h-64">
+            {({ items }) =>
+              items.length === 0 ? (
+                <NoMatches
+                  what="renewals"
+                  empty="No renewals due in this window"
+                  active={Boolean(searchQuery) || windowDays !== 14}
+                  onClear={clearFilters}
+                  icon={CalendarCheck}
+                />
+              ) : (
+                <TableRegion label="Renewals due table">
+                  <table className="data-table">
                     <thead>
                       <tr>
                         <th>Member</th>
@@ -170,12 +183,10 @@ export function ServerRenewalsView() {
                         const cellPad = renView.density === "compact" ? "py-2" : "";
                         return (
                           <React.Fragment key={r.membershipId}>
-                            <tr>
-                              <td className={cellPad}>
+                            <tr className="stack-row">
+                              <td className={cn("cell-lead", cellPad)}>
                                 <div className="flex items-center gap-3">
-                                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-bold text-[var(--color-accent-text)]">
-                                    {getInitials(r.memberName)}
-                                  </span>
+                                  <Avatar name={r.memberName} />
                                   <div>
                                     <Link
                                       href={`/members/view?id=${r.memberId}`}
@@ -192,27 +203,32 @@ export function ServerRenewalsView() {
                                 </div>
                               </td>
                               {!renView.hiddenColumns.includes("expiry") ? (
-                                <td className={cn("tabular-nums text-[var(--color-text-primary)]", cellPad)}>
+                                <td
+                                  data-label="Expires"
+                                  className={cn("cell-detail tabular-nums text-[var(--color-text-primary)]", cellPad)}
+                                >
                                   {formatDate(r.endDate)}
                                 </td>
                               ) : null}
-                              <td className={cellPad}>
+                              <td className={cn("cell-figure", cellPad)}>
                                 <StatusBadge
-                                  tone={r.status === "active" ? "active" : "warning"}
+                                  tone={
+                                    r.status === "active" ? "active" : r.status === "expired" ? "danger" : "warning"
+                                  }
                                   label={formatStatus(r.status)}
                                 />
                               </td>
-                              <td className={cn("text-[var(--color-text-secondary)]", cellPad)}>
+                              <td className={cn("cell-note text-[var(--color-text-secondary)]", cellPad)}>
                                 {r.openFollowUp ? (
                                   <span className="capitalize text-[var(--color-text-primary)]">
                                     {formatStatus(r.openFollowUp.outcome)}
-                                    {r.openFollowUp.followUpOn ? ` · ${r.openFollowUp.followUpOn}` : ""}
+                                    {r.openFollowUp.followUpOn ? ` · ${formatDate(r.openFollowUp.followUpOn)}` : ""}
                                   </span>
                                 ) : (
                                   "Not contacted"
                                 )}
                               </td>
-                              <td className={cn("text-right", cellPad)}>
+                              <td className={cn("cell-action text-right", cellPad)}>
                                 <div className="inline-flex flex-wrap justify-end gap-2">
                                   {r.openFollowUp ? (
                                     <Button
@@ -329,16 +345,12 @@ export function ServerRenewalsView() {
                       })}
                     </tbody>
                   </table>
-                </div>
-                <LoadMore
-                  read={renewals}
-                  label="Load more renewals"
-                  className="border-t border-[var(--color-border)] p-4"
-                />
-              </Card>
-            )
-          }
-        </ReadSection>
+                </TableRegion>
+              )
+            }
+          </ReadSection>
+          <LoadMore read={renewals} label="Load more renewals" count={renewals.items.length} />
+        </Card>
 
         <RetentionTools screen={screen} />
       </SecondaryLayout>

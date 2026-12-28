@@ -201,7 +201,7 @@ export function ThemeControls({ status }: { status?: React.ReactNode }) {
 
         <fieldset>
           <legend className={blockTitle}>Color mode</legend>
-          <div className="grid gap-3 @xl:grid-cols-3">
+          <div className="grid grid-cols-3 gap-2 @xl:gap-3">
             {MODES.map((option) => (
               <label
                 key={option.value}
@@ -222,7 +222,10 @@ export function ThemeControls({ status }: { status?: React.ReactNode }) {
                 />
                 <ModeSketch modes={option.sketch} preset={prefs.accentPreset} />
                 <span className="mt-2 flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
-                  <option.icon className="size-4 text-[var(--color-text-secondary)]" aria-hidden="true" />
+                  <option.icon
+                    className="hidden size-4 @xl:block text-[var(--color-text-secondary)]"
+                    aria-hidden="true"
+                  />
                   <span className="flex-1">{option.label}</span>
                   {mode === option.value ? (
                     <Check className="size-4 text-[var(--color-accent-text)]" aria-hidden="true" />
@@ -259,7 +262,7 @@ export function ThemeControls({ status }: { status?: React.ReactNode }) {
                         className="size-5 shrink-0 rounded-full"
                         style={{ backgroundColor: preset.swatch }}
                       />
-                      <span className="min-w-0 flex-1 truncate">{preset.label}</span>
+                      <span className="min-w-0 flex-1 wrap-anywhere">{preset.label}</span>
                       {active ? (
                         <Check className="size-4 shrink-0 text-[var(--color-accent-text)]" aria-hidden="true" />
                       ) : null}

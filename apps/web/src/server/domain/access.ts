@@ -1,6 +1,18 @@
 export const roles = ["owner", "manager", "reception", "trainer", "member"] as const;
 export type Role = (typeof roles)[number];
 
+/** A branch as most operations need it. */
+export interface Branch {
+  id: string;
+  name: string;
+  timeZone: string;
+  currency: string;
+  defaultCountryCode: string;
+  financialYearStartMonth: number;
+  isDefault: boolean;
+  version: number;
+}
+
 export interface Session {
   id: string;
   userId: string;
@@ -11,6 +23,8 @@ export interface Session {
   branchTimeZone: string;
   /** The Owner closed this branch: it takes no new business (`api/closed-branch.ts`). */
   branchClosed: boolean;
+  /** The whole branch, read with the sign-in so that a save needs no second trip for it; `branch()` hands it out. */
+  branch?: Branch;
   displayName: string;
   email: string;
   expiresAt: Date;

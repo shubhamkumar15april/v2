@@ -30,7 +30,10 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams("id=trn_1"),
 }));
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => {
   const branches = [{ id: "br_1", name: "Main", timeZone: "Asia/Kolkata", currency: "INR", isCurrent: true }];
   return {
@@ -204,7 +207,7 @@ describe("Biometric gateway", () => {
     expect(await screen.findByText(/Member b/)).toBeInTheDocument();
     expect(screen.getByText("2 linked")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search linked members"), { target: { value: "zed" } });
-    expect(await screen.findByText("No linked members match this search.")).toBeInTheDocument();
+    expect(await screen.findByText("No linked members match")).toBeInTheDocument();
     // Punches have their own page.
     expect(sent("/integrations/biometrics/punches")).toBe(0);
   });

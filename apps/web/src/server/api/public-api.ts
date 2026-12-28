@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import type { Session } from "../domain/access";
 import { hash } from "../platform/crypto";
 import type { Context, Route } from "./context";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
 
 /**
  * The public API: the operations of /api/v1 that a program may call with an API key (docs/architecture/api-platform.md).

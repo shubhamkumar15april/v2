@@ -7,7 +7,11 @@ using Forge.SharedKernel.Problems;
 namespace Forge.Infrastructure.Outbound;
 
 /// <summary>How to reach a branch's TimeWatch iDMS gateway (decrypted API key).</summary>
-public sealed record IdmsConnection(string BaseUrl, string ApiKey, bool AllowLanHttp);
+public sealed record IdmsConnection(string BaseUrl, string ApiKey, bool AllowLanHttp)
+{
+    /// <summary>How long a call may take.</summary>
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+}
 
 /// <summary>An iDMS reply: its message and the <c>Data</c> payload (an empty array when absent).</summary>
 public sealed record IdmsReply(string Message, JsonElement Data);
@@ -75,7 +79,7 @@ public sealed class IdmsClient(IHttpClientFactory httpClientFactory)
         await OutboundGuard.AssertSafeTargetAsync(url, connection.AllowLanHttp, cancellationToken).ConfigureAwait(false);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        timeout.CancelAfter(connection.Timeout);
         using var request = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json"),

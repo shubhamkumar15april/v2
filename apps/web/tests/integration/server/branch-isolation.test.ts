@@ -18,7 +18,7 @@ vi.mock("@/server/platform/supabase-auth", () => ({
 }));
 
 import { makeContext, type Context } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { routes } from "@/server/api/registry";
 import plan from "../../../../../packages/api-contract/branch-isolation.json";
 import contract from "../../../../../packages/api-contract/openapi.json";

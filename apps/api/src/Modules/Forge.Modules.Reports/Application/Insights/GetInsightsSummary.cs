@@ -11,43 +11,84 @@ namespace Forge.Modules.Reports.Application.Insights;
 public sealed class GetInsightsSummary(
     ICurrentSession currentSession, IBranchDirectory branches, IInsightsStore store, IAnalyticsReports analytics, IClock clock)
 {
+    private const string Source = "payments, refunds, expenses, attendance";
+    private const string Limitations = "As recorded in Forge; excludes external bank reconciliation.";
+
     public async Task<InsightsSummary> ExecuteAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Allow("period");
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var session = currentSession.Require();
         var requested = query.Get("period");
         var period = Input.Choice(
             JsonSerializer.SerializeToElement(string.IsNullOrEmpty(requested) ? "30d" : requested), "period", InsightsPeriod.All);
-        var toDay = GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant());
-        var fromDay = InsightsPeriod.FromDay(period, toDay, branch.FinancialYearStartMonth);
+        var toDay = GymCalendar.GymDay(session.BranchTimeZone, clock.GetCurrentInstant());
+        // Only this period needs more of the branch than the session has.
+        var financialYearStart = period == "ytd"
+            ? (await branches.CurrentAsync(cancellationToken).ConfigureAwait(false)).FinancialYearStartMonth
+            : 1;
+        var fromDay = InsightsPeriod.FromDay(period, toDay, financialYearStart);
 
         // ADR 0009: from the daily rollups when they are on; any failure falls back to the ledgers.
         var rollup = analytics.InsightsEnabled
-            ? await analytics.DailyTotalsAsync(currentSession.Require(), fromDay, toDay, cancellationToken).ConfigureAwait(false)
+            ? await analytics.DailyTotalsAsync(session, fromDay, toDay, cancellationToken).ConfigureAwait(false)
             : null;
-        var cash = rollup?.Cash
-            ?? await store.CashAsync(branch.Id, fromDay, toDay, branch.TimeZone, cancellationToken).ConfigureAwait(false);
-        var attendance = rollup?.AttendanceSeries
-            ?? await store.AttendanceAsync(branch.Id, fromDay, toDay, cancellationToken).ConfigureAwait(false);
-        var expenses = rollup?.NetExpensesMinor
-            ?? await store.ExpensesAsync(branch.Id, fromDay, toDay, cancellationToken).ConfigureAwait(false);
-        // Always live: it is about today, not about the period.
-        var attention = await store.AttentionAsync(branch.Id, toDay, cancellationToken).ConfigureAwait(false);
+        if (rollup is not null)
+        {
+            var cash = rollup.Cash;
+            return new InsightsSummary(
+                period,
+                fromDay,
+                toDay,
+                session.BranchCurrency,
+                cash.GrossPaymentsMinor,
+                cash.RefundsMinor,
+                cash.GrossPaymentsMinor - cash.RefundsMinor,
+                rollup.NetExpensesMinor,
+                rollup.CheckInsCount,
+                rollup.AttendanceSeries,
+                MoneySeries: null,
+                Previous: null,
+                Source,
+                $"{Limitations} From analytics rollups refreshed at {rollup.RolledUpAt}.",
+                // What needs attention is always live: it is about today, not about the period.
+                await store.AttentionAsync(session.BranchId, toDay, cancellationToken).ConfigureAwait(false));
+        }
+
+        // One statement for the period and the one before it. A financial year is not compared: it would read two years.
+        var previousFrom = InsightsPeriod.PreviousFromDay(period, fromDay);
+        var live = await store.LiveAsync(
+            session.BranchId, previousFrom ?? fromDay, toDay, session.BranchTimeZone, period != "7d", cancellationToken).ConfigureAwait(false);
+        var current = live.Days.Where(day => string.CompareOrdinal(day.Day, fromDay) >= 0).ToList();
+        var totals = Totals(current, fromDay, toDay);
         return new InsightsSummary(
             period,
             fromDay,
             toDay,
-            branch.Currency,
-            cash.GrossPaymentsMinor,
-            cash.RefundsMinor,
-            cash.GrossPaymentsMinor - cash.RefundsMinor,
-            expenses,
-            rollup?.CheckInsCount ?? attendance.Sum(point => point.Count),
-            attendance,
-            "payments, refunds, expenses, attendance",
-            "As recorded in Forge; excludes external bank reconciliation."
-                + (rollup is null ? string.Empty : $" From analytics rollups refreshed at {rollup.RolledUpAt}."),
-            attention);
+            session.BranchCurrency,
+            totals.GrossPaymentsMinor,
+            totals.RefundsMinor,
+            totals.NetCashCollectedMinor,
+            totals.NetExpensesMinor,
+            totals.CheckInsCount,
+            [.. current.Where(day => day.Visits > 0).Select(day => new AttendancePoint(day.Day, day.Visits))],
+            [.. current.Where(day => day.Payments != 0 || day.Refunds != 0).Select(day => new MoneyPoint(day.Day, day.Payments - day.Refunds))],
+            previousFrom is null
+                ? null
+                : Totals(
+                    live.Days.Where(day => string.CompareOrdinal(day.Day, fromDay) < 0), previousFrom, GymCalendar.AddDays(fromDay, -1)),
+            Source,
+            Limitations,
+            live.Attention);
     }
+
+    private static InsightsPrevious Totals(IEnumerable<InsightsDay> days, string fromDay, string toDay) =>
+        days.Aggregate(new InsightsPrevious(fromDay, toDay, 0, 0, 0, 0, 0), (sum, day) => sum with
+        {
+            GrossPaymentsMinor = sum.GrossPaymentsMinor + day.Payments,
+            RefundsMinor = sum.RefundsMinor + day.Refunds,
+            NetCashCollectedMinor = sum.NetCashCollectedMinor + day.Payments - day.Refunds,
+            NetExpensesMinor = sum.NetExpensesMinor + day.Expenses,
+            CheckInsCount = sum.CheckInsCount + day.Visits,
+        });
 }

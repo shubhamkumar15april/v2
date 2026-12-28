@@ -18,6 +18,12 @@ public static class BaselineScripts
         "20261207000700_schedule_jobs.sql",
     };
 
+    /// <summary>Timestamp of the newest migration in this build; that migration writes it on the schema.</summary>
+    public static string NewestVersion { get; } = typeof(BaselineScripts).Assembly.GetManifestResourceNames()
+        .Where(n => n.StartsWith(ScriptPrefix, StringComparison.Ordinal))
+        .Select(n => n[ScriptPrefix.Length..].Split('_')[0])
+        .Max(StringComparer.Ordinal)!;
+
     public static IReadOnlyList<(string Name, string Sql)> Load()
     {
         var assembly = typeof(BaselineScripts).Assembly;

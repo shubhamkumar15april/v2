@@ -178,6 +178,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         await SeedMembershipAsync(branchId, userId, ids[4], "cancelled", "2000-01-01", "2000-01-31");
 
         var listed = new Dictionary<string, string>();
+        var ends = new Dictionary<string, string?>();
         string? cursor = null;
         var pages = 0;
         do
@@ -188,6 +189,9 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
             {
                 listed[item.GetProperty("id").GetString()!] = item.GetProperty("accessStatus").GetString()!;
                 item.GetProperty("displayName").GetString().Should().EndWith(" Test");
+                ends[item.GetProperty("id").GetString()!] = item.GetProperty("membershipEndsOn").GetString();
+                item.GetProperty("trainerName").ValueKind.Should().Be(JsonValueKind.Null);
+                item.GetProperty("outstandingMinor").GetInt64().Should().Be(0);
             }
 
             cursor = page.Body.GetProperty("nextCursor").ValueKind == JsonValueKind.Null ? null : page.Body.GetProperty("nextCursor").GetString();
@@ -203,6 +207,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
             detail.Body.GetProperty("accessStatus").GetString().Should().Be(listed[id], "the list's SQL expression and IMemberAccessStatusReader agree");
         }
 
+        ids.Select(id => ends[id]).Should().Equal(["2999-12-31", "2999-12-31", "2999-12-31", "2000-01-31", null, null], "a cancelled plan has no end date to show");
         listed[ids[0]].Should().Be("active");
         listed[ids[1]].Should().Be("frozen");
         listed[ids[2]].Should().Be("scheduled");
@@ -279,6 +284,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
             "INSERT INTO forge.trainers (id,branch_id,name,specialty,status,version,created_at) VALUES (@t,@b,'Coach','Strength','active',1,now())",
             ("t", trainerId), ("b", owner.BranchId));
         await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner.RawToken, $$"""{"trainerId":"{{trainerId}}"}""", "\"1\"");
+        await database.ExecuteAsync("UPDATE forge.members SET duplicate_phone_reason='Phone of Sunita Kumar' WHERE id=@m", ("m", id));
         var actor = await database.SeedSessionAsync(new SessionSeed { Role = role, ActiveBranch = owner.BranchId, ExtraBranches = [owner.BranchId] });
         if (role == "trainer")
         {
@@ -305,6 +311,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
             Contact(member, "phone", phone);
             Contact(member, "email", "ravi.private@example.com");
             Contact(member, "notes", "Pays late");
+            Contact(member, "duplicatePhoneReason", "Phone of Sunita Kumar");
             member.GetProperty("details").ValueKind.Should().Be(visible ? JsonValueKind.Object : JsonValueKind.Null);
         }
 
@@ -315,7 +322,10 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
 
         foreach (var text in new[] { "Ravi", "Ravi Kumar", code })
         {
-            Contact((await SearchAsync(text)).Should().ContainSingle(text).Subject, "phone", phone);
+            var row = (await SearchAsync(text)).Should().ContainSingle(text).Subject;
+            Contact(row, "phone", phone);
+            row.GetProperty("trainerName").GetString().Should().Be("Coach");
+            row.GetProperty("outstandingMinor").ValueKind.Should().Be(visible ? JsonValueKind.Number : JsonValueKind.Null, $"{role} reading the balance");
         }
 
         foreach (var text in new[] { phone, phone[^6..], "ravi.private", "example.com" })
@@ -405,12 +415,21 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
             HttpMethod.Delete, $"/api/v1/members/{id}", owner, $$"""{"reason":"duplicate record","confirmationText":"DELETE {{code}}","currentPassword":"correct horse"}""", "\"1\"");
         Code(blocked.Body).Should().Be("member-has-ledger-history");
         await database.ExecuteAsync("DELETE FROM forge.memberships WHERE member_id=@m", ("m", id));
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.biometric_devices (id,branch_id,serial_number,device_name,last_synced_at,created_at) VALUES (@b,@b,@b,'Door',now(),now());
+            INSERT INTO forge.biometric_member_mappings (id,branch_id,member_id,device_serial,external_user_id,sync_status,created_at,updated_at)
+              VALUES (@m,@b,@m,@b,'77','synced',now(),now());
+            """,
+            ("b", branchId), ("m", id));
 
         var deleted = await SendAsync(
             HttpMethod.Delete, $"/api/v1/members/{id}", owner, $$"""{"reason":"duplicate record","confirmationText":"DELETE {{code}}","currentPassword":"correct horse"}""", "\"1\"");
         deleted.Status.Should().Be(HttpStatusCode.OK);
         deleted.Body.GetProperty("deleted").GetBoolean().Should().BeTrue();
         (await database.ScalarAsync<long>("SELECT count(*) FROM forge.members WHERE id=@m", null, ("m", id))).Should().Be(0);
+        (await database.ScalarAsync<string>("SELECT external_user_id FROM forge.biometric_user_removals WHERE branch_id=@b", null, ("b", branchId)))
+            .Should().Be("77", "nobody else remembers that this person is still on the door");
         (await database.ScalarAsync<string>("SELECT action_type FROM forge.privacy_action_tombstones WHERE target_id=@m", null, ("m", id))).Should().Be("delete_member");
         (await database.ScalarAsync<string>("SELECT metadata->>'memberCode' FROM forge.audit_events WHERE action='member.deleted' AND entity_id=@m", null, ("m", id)))
             .Should().Be(code);
@@ -480,6 +499,12 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         var held = await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/anonymize", owner, """{"reason":"request","currentPassword":"correct horse"}""");
         Code(held.Body).Should().Be("legal-hold-active");
         await database.ExecuteAsync("UPDATE forge.legal_holds SET active=false WHERE member_id=@m", ("m", id));
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.invoices (id,branch_id,member_id,number,status,issue_date,due_date,total_minor,currency,version,created_by,created_at,billed_to_name)
+            VALUES ('inv_' || md5(random()::text),@b,@m,'INV-ANON','open',current_date,current_date,1,'INR',1,@u,now(),'Anon Me')
+            """,
+            ("b", branchId), ("m", id), ("u", userId));
 
         var done = await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/anonymize", owner, """{"reason":"request","currentPassword":"correct horse"}""");
         done.Status.Should().Be(HttpStatusCode.OK);
@@ -487,6 +512,7 @@ public sealed class MembersTests(ApiDatabase database) : IAsyncLifetime
         (await database.ScalarAsync<string>("SELECT first_name||' '||last_name||coalesce(phone,'-') FROM forge.members WHERE id=@m", null, ("m", id)))
             .Should().Be("Anonymized Member-");
         (await database.ScalarAsync<string>("SELECT details::text FROM forge.members WHERE id=@m", null, ("m", id))).Should().Be("{}");
+        (await database.ScalarAsync<string>("SELECT billed_to_name FROM forge.invoices WHERE member_id=@m", null, ("m", id))).Should().Be("Anonymized Member");
         var again = await SendAsync(HttpMethod.Post, $"/api/v1/members/{id}/anonymize", owner, """{"reason":"request","currentPassword":"correct horse"}""");
         Detail(again.Body).Should().Be("Member is already anonymized.");
         (await SendAsync(HttpMethod.Patch, $"/api/v1/members/{id}", owner, """{"notes":"x"}""", "\"2\"")).Status.Should().Be(HttpStatusCode.NotFound);

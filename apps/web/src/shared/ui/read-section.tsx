@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef } from "react";
-import type { ApiPage, ApiPagedRead, ApiRead } from "../api/use-api-read";
+import type { ApiRead } from "../api/use-api-read";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 
@@ -73,36 +73,5 @@ export function ReadSection<T>({
   );
 }
 
-/** "Load more" for a `useApiPages` list; a failed page keeps the rows already shown and can be tried again. */
-export function LoadMore({
-  read,
-  label,
-  className,
-}: {
-  read: Pick<ApiPagedRead<ApiPage<unknown>>, "hasMore" | "loadingMore" | "moreError" | "loadMore">;
-  /** Button text, such as "Load more invoices". */
-  label: string;
-  className?: string;
-}) {
-  if (!read.hasMore) return null;
-  return (
-    <div
-      className={cn("flex flex-col items-center gap-2 border-t border-[var(--color-border)] pt-3 text-xs", className)}
-    >
-      {read.moreError ? (
-        <p role="alert" className="text-[var(--color-danger-text)]">
-          {read.moreError}
-        </p>
-      ) : null}
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        loading={read.loadingMore}
-        onClick={() => void read.loadMore()}
-      >
-        {label}
-      </Button>
-    </div>
-  );
-}
+/** Lives in list-footer.tsx; most screens take both from here. */
+export { LoadMore } from "./list-footer";

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { invalid } from "../api/problem";
+import { invalid } from "../domain/problem";
 import { decryptApiKey, encryptApiKey, maskApiKey } from "./biometric-idms";
 import { isNonPublicIp } from "./outbound-security";
 

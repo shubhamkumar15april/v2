@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Modularity;
@@ -24,16 +25,33 @@ public sealed partial class PageComposer(EndpointDataSource endpoints, ICurrentS
         ArgumentNullException.ThrowIfNull(http);
         ArgumentNullException.ThrowIfNull(feeds);
         ArgumentNullException.ThrowIfNull(query);
-        var session = currentSession.Require();
         var bodies = new Dictionary<string, JsonElement?>(StringComparer.Ordinal);
         var unavailable = new List<string>();
+        await foreach (var part in ReadAsync(http, feeds, id, query, page, cancellationToken).ConfigureAwait(false))
+        {
+            bodies[part.Key] = part.Body;
+            if (part.Failed)
+            {
+                unavailable.Add(part.Key);
+            }
+        }
+
+        return (bodies, unavailable);
+    }
+
+    /// <summary>The parts one after the other, each as soon as it is read.</summary>
+    internal async IAsyncEnumerable<PagePart> ReadAsync(
+        HttpContext http, IReadOnlyList<PageFeed> feeds, string? id, Func<string, string?> query, JsonElement page,
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var session = currentSession.Require();
         foreach (var feed in feeds)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var feedId = feed.Id is null ? id : feed.Id(query, page);
             if (feed.Id is not null && feedId is null)
             {
-                bodies[feed.Key] = null;
+                yield return new PagePart(feed.Key, null, Failed: false);
                 continue;
             }
 
@@ -46,10 +64,12 @@ public sealed partial class PageComposer(EndpointDataSource endpoints, ICurrentS
                     throw Problem.Forbidden();
                 }
 
-                bodies[feed.Key] = null;
+                yield return new PagePart(feed.Key, null, Failed: false);
                 continue;
             }
 
+            JsonElement? body = null;
+            var failed = false;
             try
             {
                 if (endpoint?.RequestDelegate is null)
@@ -57,17 +77,16 @@ public sealed partial class PageComposer(EndpointDataSource endpoints, ICurrentS
                     throw new InvalidOperationException($"Page feed {feed.Key} points at GET {feed.Path}, which this API does not serve.");
                 }
 
-                bodies[feed.Key] = await RunAsync(http, endpoint, feed, feedId).ConfigureAwait(false);
+                body = await RunAsync(http, endpoint, feed, feedId).ConfigureAwait(false);
             }
             catch (Exception ex) when (!feed.Required && ex is not OperationCanceledException)
             {
                 LogFeedFailed(logger, feed.Key, ex);
-                bodies[feed.Key] = null;
-                unavailable.Add(feed.Key);
+                failed = true;
             }
-        }
 
-        return (bodies, unavailable);
+            yield return new PagePart(feed.Key, body, failed);
+        }
     }
 
     /// <summary>Whether the caller could read the feed on its own. An API key reads only what is part of the public API.</summary>

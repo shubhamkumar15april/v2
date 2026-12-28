@@ -1,13 +1,13 @@
 using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Forge.Infrastructure.Persistence.Migrations;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Forge.Testing.Database;
 
 /// <summary>
-/// PostgreSQL 17 container migrated with the real EF migrations (baseline SQL + owned tables), with known passwords for
+/// PostgreSQL 17 container migrated with the real migrations (baseline SQL + the tables .NET owns), with known passwords for
 /// the restricted <c>forge_runtime</c> and <c>forge_jobs</c> roles. Shared by the Infrastructure, Api and Worker suites.
 /// </summary>
 public class ForgeTestDatabase : IAsyncLifetime
@@ -32,12 +32,10 @@ public class ForgeTestDatabase : IAsyncLifetime
     {
         await _container.StartAsync();
         AdminConnection = _container.GetConnectionString();
-        var options = new DbContextOptionsBuilder<ForgeDbContext>();
-        ForgeDbContextOptions.Configure(options, AdminConnection);
-        await using var db = new ForgeDbContext(options.Options);
-        await db.Database.MigrateAsync();
-        await RolePasswords.SetAsync(db, "forge_runtime", RuntimePassword);
-        await RolePasswords.SetAsync(db, "forge_jobs", JobsPassword);
+        await using var admin = NpgsqlDataSource.Create(AdminConnection);
+        await DatabaseMigrations.MigrateAsync(admin);
+        await RolePasswords.SetAsync(admin, "forge_runtime", RuntimePassword);
+        await RolePasswords.SetAsync(admin, "forge_jobs", JobsPassword);
     }
 
     public async ValueTask DisposeAsync()

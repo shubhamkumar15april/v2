@@ -11,13 +11,13 @@ vi.mock("@/server/services/idempotency", () => ({
     async (_c: unknown, _i: unknown, action: () => Promise<{ body: unknown }>) => (await action()).body,
   ),
 }));
-vi.mock("@/server/features/biometrics", () => ({
-  syncMemberBiometricsBestEffort: vi.fn(async () => undefined),
-  deleteBiometricMappingsBestEffort: vi.fn(async () => undefined),
+vi.mock("@/server/services/door-access", () => ({
+  syncMemberDoorAccess: vi.fn(async () => undefined),
+  removeDoorUsers: vi.fn(async () => undefined),
 }));
 
 import { makeContext, type Route } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { addDays, gymDay } from "@/server/domain/dates";
 import { classRoutes } from "@/server/features/classes";
 import { memberTransferRoutes } from "@/server/features/member-transfer";

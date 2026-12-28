@@ -6,11 +6,13 @@ import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { formatStatus } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
-import { Notice, fieldClass } from "@/shared/ui/notice";
+import { Notice } from "@/shared/ui/notice";
 import type { OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { StepUpPanel } from "@/shared/ui/step-up-panel";
 import type { ManagedBranch } from "../api/branches";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { SearchField } from "@/shared/ui/filter-bar";
 
 /** Who may work in the branch. Changing it takes the Owner's own password, as in Staff accounts. */
 export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onChanged: () => Promise<void> }) {
@@ -53,13 +55,11 @@ export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onCh
 
   return (
     <div className="space-y-3">
-      <input
-        type="search"
-        aria-label="Search staff by name or email"
+      <SearchField
+        label="Search staff by name or email"
         placeholder="Search by name or email"
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className={fieldClass}
+        onChange={setSearch}
       />
       <Notice tone="error">{error}</Notice>
       <Notice tone="success">{saved}</Notice>
@@ -86,9 +86,7 @@ export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onCh
         {() => (
           <div className="space-y-3">
             {staff.length === 0 ? (
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {read.hasMore ? "No staff among the accounts loaded so far." : "No staff accounts match."}
-              </p>
+              <NoMatches what="staff" active={Boolean(search)} more={read.hasMore} onClear={() => setSearch("")} />
             ) : (
               <ul className="divide-y divide-[var(--color-border)]">
                 {staff.map((user) => (

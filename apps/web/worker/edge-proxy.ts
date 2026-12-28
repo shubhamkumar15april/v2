@@ -7,6 +7,7 @@
 // how production runs today (the legacy BFF in apps/web/src/server).
 
 import { apiGate, type GateEnv } from "./api-gate";
+import { compressDownload } from "./compress-download";
 import { problem } from "./problem";
 import { edgeRateLimit, type RateLimitEnv } from "./rate-limit";
 
@@ -120,7 +121,10 @@ export function createEdgeWorker<E extends EdgeEnv>(
       }
       const origin = env.FORGE_API_ORIGIN?.trim();
       if (!isApiPath(url.pathname)) return next.fetch(withoutEdgeHeader(request), env, ctx);
-      if (!origin) return (await edgeRateLimit(request, env)) ?? next.fetch(withoutEdgeHeader(request), env, ctx);
+      if (!origin) {
+        const limited = await edgeRateLimit(request, env);
+        return limited ?? compressDownload(request, await next.fetch(withoutEdgeHeader(request), env, ctx));
+      }
 
       const secret = env.FORGE_EDGE_SECRET ?? "";
       if (secret.length < 32) {
@@ -140,7 +144,10 @@ export function createEdgeWorker<E extends EdgeEnv>(
       if (rejected) return rejected;
 
       try {
-        return await upstream(upstreamRequest(request, { ...env, FORGE_API_ORIGIN: origin }));
+        return compressDownload(
+          request,
+          await upstream(upstreamRequest(request, { ...env, FORGE_API_ORIGIN: origin })),
+        );
       } catch (error) {
         console.error("Forge API unreachable", error instanceof Error ? error.message : String(error));
         return problem(

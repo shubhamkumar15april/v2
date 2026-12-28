@@ -1,9 +1,9 @@
 // Owner and manager alerts (GET /alerts): plan expiries, overdue dues, members without an active plan and failed
-// payments. Read by the app-shell bell and the dashboard; demo mode computes the same shape from the demo store.
+// payments, and daily jobs that did not run. Read by the app-shell bell and the dashboard; demo mode computes the same shape from the demo store.
 import type { components } from "@/generated/api-schema";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import type { DemoState, DerivedMemberStatus } from "@/demo/types";
-import { addDaysIso } from "@/shared/lib/format";
+import { addDaysIso, formatDate } from "@/shared/lib/format";
 
 export type OwnerAlerts = components["schemas"]["OwnerAlertsDto"];
 
@@ -36,7 +36,8 @@ export async function getOwnerAlerts(apiFetch: ApiFetch): Promise<OwnerAlerts> {
 }
 
 export interface AlertLine {
-  kind: AlertKind;
+  /** Daily jobs have no switch: nobody should turn off hearing that memberships are no longer updated. */
+  kind: AlertKind | "backgroundJobs";
   count: number;
   title: string;
   detail: string;
@@ -51,7 +52,19 @@ export function alertLines(
   formatMoney: (minor: number, currency: string) => string,
 ): AlertLine[] {
   const lines: AlertLine[] = [];
-  const { expiringPlans, overdueDues, inactiveMembers, failedPayments } = alerts;
+  const { expiringPlans, overdueDues, inactiveMembers, failedPayments, backgroundJobs } = alerts;
+  for (const { job, state, lastSucceededAt } of backgroundJobs.items) {
+    if (state === "ok") continue;
+    const what = job === "membership_lifecycle" ? "Daily membership update" : "Daily ledger check";
+    lines.push({
+      kind: "backgroundJobs",
+      count: 1,
+      title: `${what} ${state === "late" ? "has stopped" : "is failing"}`,
+      detail: `Last finished ${lastSucceededAt ? formatDate(lastSucceededAt) : "never"}. Tell whoever runs Forge for you.`,
+      href: job === "membership_lifecycle" ? "/renewals" : "/billing",
+      tone: "danger",
+    });
+  }
   if (enabled.planExpiries && expiringPlans.count > 0)
     lines.push({
       kind: "planExpiries",
@@ -168,5 +181,6 @@ export function demoOwnerAlerts(
       noPlan: counts.none,
     },
     failedPayments: { count: 0, days: 7, items: [] },
+    backgroundJobs: { count: 0, items: [] },
   };
 }

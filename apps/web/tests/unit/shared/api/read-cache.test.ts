@@ -18,6 +18,45 @@ describe("read cache", () => {
     cache.dispose();
   });
 
+  it("keeps trend figures for two minutes, until something is saved", () => {
+    const time = clock();
+    const cache = createReadCache({ ttlMs: 10_000, now: time.now });
+    const insights = "/api/v1/insights/summary?period=30d";
+    cache.set(insights, 1);
+    time.advance(119_999);
+    expect(cache.get(insights)).toBe(1);
+    time.advance(1);
+    expect(cache.get(insights)).toBeUndefined();
+    cache.set(insights, 2);
+    cache.clear();
+    expect(cache.get(insights)).toBeUndefined();
+    cache.dispose();
+  });
+
+  it("still shows a list for five minutes while its new answer loads, but never money or check-ins", () => {
+    const time = clock();
+    const cache = createReadCache({ ttlMs: 10_000, now: time.now });
+    const paths = [
+      "/api/v1/members?limit=50",
+      "/api/v1/members/m1",
+      "/api/v1/invoices?status=due",
+      "/api/v1/check-ins",
+    ];
+    for (const path of paths) cache.set(path, path);
+    expect(cache.peek(paths[0]!)).toBeUndefined();
+    time.advance(10_000);
+    expect(cache.get(paths[0]!)).toBeUndefined();
+    expect(paths.map((path) => cache.peek(path))).toEqual([paths[0], undefined, undefined, undefined]);
+    time.advance(5 * 60_000);
+    expect(cache.peek(paths[0]!)).toBeUndefined();
+
+    cache.set(paths[0]!, 1);
+    time.advance(10_000);
+    cache.clear();
+    expect(cache.peek(paths[0]!)).toBeUndefined();
+    cache.dispose();
+  });
+
   it("returns copies, so a caller mutating its data cannot change the next read", () => {
     const cache = createReadCache();
     const stored = { items: [{ name: "Riya" }] };

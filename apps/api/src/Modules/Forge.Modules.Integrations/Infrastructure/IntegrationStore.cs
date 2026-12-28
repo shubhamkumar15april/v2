@@ -129,8 +129,8 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             FROM forge.reminder_jobs r
             JOIN forge.members m ON m.id = r.member_id
             WHERE r.branch_id = $1
-              AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at), r.id) < ($2::timestamptz, $3::text))
-            ORDER BY date_trunc('milliseconds', r.created_at) DESC, r.id DESC
+              AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'), r.id) < ($2::timestamptz AT TIME ZONE 'UTC', $3::text))
+            ORDER BY date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC, r.id DESC
             LIMIT $4::int
             """,
             [branchId, after?.At, after?.Id, take],
@@ -223,6 +223,12 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             [id, status, attempt, delaySeconds, lastError],
             cancellationToken);
 
+    public Task ReleaseRemindersAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            "UPDATE forge.reminder_jobs SET next_attempt_at=now() WHERE id=ANY($1::text[]) AND status IN ('queued','retry_scheduled')",
+            [ids.ToArray()],
+            cancellationToken);
+
     public async Task<bool> InsertWebhookEventAsync(WebhookEventWrite write, CancellationToken cancellationToken) =>
         await sql.QuerySingleAsync(
             """
@@ -238,9 +244,20 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             row => row.GetString(0),
             cancellationToken).ConfigureAwait(false) is not null;
 
-    /// <summary>Locks, then reads: totals read after the lock count a payment the desk recorded a moment ago.</summary>
+    /// <summary>
+    /// Locks, then reads: totals read after the lock count a payment the desk recorded a moment ago. The member is locked
+    /// before the invoice, as the desk does: saving the payment touches the member too, and the other order could leave
+    /// the desk and this waiting for each other.
+    /// </summary>
     public async Task<WebhookInvoice?> LockInvoiceAsync(string branchId, string invoiceId, string invoiceNumber, CancellationToken cancellationToken)
     {
+        await sql.ExecuteAsync(
+            """
+            SELECT m.id FROM forge.members m WHERE m.branch_id=$1 AND m.id=(SELECT member_id FROM forge.invoices
+              WHERE branch_id=$1 AND (($2<>'' AND id=$2) OR ($2='' AND number=$3))) FOR KEY SHARE
+            """,
+            [branchId, invoiceId, invoiceNumber],
+            cancellationToken).ConfigureAwait(false);
         var id = await sql.QuerySingleAsync(
             """
             SELECT id FROM forge.invoices

@@ -169,10 +169,13 @@ public sealed class OperationsParityTests(ParityDatabase database) : ParityHarne
             var member = await SeedMemberAsync(owner.BranchId);
             await ExecAsync(
                 """
+                WITH consent AS (
+                  INSERT INTO forge.consents (id,branch_id,member_id,purpose,granted_at,evidence_note,recorded_by,created_at)
+                  VALUES (@c,@b,@m,'health_data',now(),'Form',@u,now()))
                 INSERT INTO forge.assessments (id,branch_id,member_id,assessed_on,assessor_user_id,measures,consent_id,deleted_at,created_at)
-                VALUES (@a,@b,@m,'2020-01-01',@u,'{}','con_1',CASE WHEN @d THEN now() END,now())
+                VALUES (@a,@b,@m,'2020-01-01',@u,'{}',@c,CASE WHEN @d THEN now() END,now())
                 """,
-                ("a", NewId("asm")), ("b", owner.BranchId), ("m", member), ("u", owner.UserId), ("d", deleted));
+                ("a", NewId("asm")), ("c", NewId("con")), ("b", owner.BranchId), ("m", member), ("u", owner.UserId), ("d", deleted));
             return member;
         }
 

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Npgsql;
 
 namespace Forge.IntegrationTests.Api.Modules.Billing;
 
@@ -53,6 +54,45 @@ public sealed class CashDeskTests(ApiDatabase database) : ApiModuleTest(database
         after.GetProperty("current").ValueKind.Should().Be(JsonValueKind.Null);
         after.GetProperty("recent")[0].GetRawText().Should().Be(closed.Body.GetRawText());
         (await CountAsync("forge.audit_events WHERE branch_id=@b AND action IN ('cash.opened','cash.closed')", ("b", owner.BranchId))).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Cash_saved_while_the_desk_closes_counts_after_it()
+    {
+        var owner = await Database.SeedSessionAsync();
+        var member = await SeedMemberAsync(owner.BranchId);
+        (await SendAsync(HttpMethod.Put, "/cash-desk", owner, """{"status":"open","openingFloatMinor":0}""")).Status.Should().Be(HttpStatusCode.OK);
+
+        await using var closing = new NpgsqlConnection(Database.AdminConnection);
+        await closing.OpenAsync();
+        await using var transaction = await closing.BeginTransactionAsync();
+        await using (var hold = new NpgsqlCommand("SELECT id FROM forge.cash_sessions WHERE branch_id=$1 FOR UPDATE", closing, transaction))
+        {
+            hold.Parameters.Add(new NpgsqlParameter { Value = owner.BranchId });
+            await hold.ExecuteNonQueryAsync();
+        }
+
+        var body = $$"""{"memberId":"{{member}}","amountMinor":20000,"currency":"INR","method":"cash"}""";
+        var paying = PostAsync("/payments", owner, body, NewId("k"));
+        (await Task.WhenAny(paying, Task.Delay(TimeSpan.FromMilliseconds(500)))).Should().NotBeSameAs(paying, "the desk is being closed");
+        await using (var close = new NpgsqlCommand(
+            """
+            UPDATE forge.cash_sessions SET status='closed',cash_in_minor=0,cash_out_minor=0,expected_minor=0,counted_minor=0,variance_minor=0,
+              closed_by='seed',closed_at=$2 WHERE branch_id=$1
+            """, closing, transaction))
+        {
+            close.Parameters.Add(new NpgsqlParameter { Value = owner.BranchId });
+
+            // The app's clock, as the app itself uses: the database's may be a little ahead of it.
+            close.Parameters.Add(new NpgsqlParameter { Value = DateTime.UtcNow.AddMilliseconds(-2) });
+            await close.ExecuteNonQueryAsync();
+        }
+
+        await transaction.CommitAsync();
+        (await paying).Status.Should().Be(HttpStatusCode.Created);
+        (await CountAsync(
+            "forge.payments p JOIN forge.cash_sessions s ON s.branch_id=p.branch_id AND p.received_at>s.closed_at WHERE p.branch_id=@b", ("b", owner.BranchId)))
+            .Should().Be(1);
     }
 
     [Fact]

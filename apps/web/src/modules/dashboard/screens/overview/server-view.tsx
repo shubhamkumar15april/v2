@@ -8,7 +8,7 @@ import {
   type ScheduleItem,
 } from "../../components/command-center";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { formatDate, formatTime, formatDateTime } from "@/shared/lib/format";
+import { formatDate, formatTime, formatDateTime, formatStatus } from "@/shared/lib/format";
 import { checkInMember } from "@/modules/classes";
 import { listMembers } from "@/modules/members";
 import type { AttentionLine } from "@/shared/api/attention";
@@ -45,11 +45,6 @@ interface InsightsSummaryApiResponse {
   attendanceSeries: { day: string; count: number }[];
 }
 
-interface RenewalMemberItem {
-  id: string;
-  displayName: string;
-}
-
 interface ClassApiItem {
   id: string;
   name: string;
@@ -68,26 +63,31 @@ interface AuditApiItem {
   occurredAt: string;
 }
 
+/** A part that is still on its way is absent; one that was refused or failed is null. */
 interface OverviewWorkspaceResponse {
   overview: OverviewApiResponse;
-  insights: InsightsSummaryApiResponse | null;
-  renewals: { items: RenewalMemberItem[] } | null;
-  classes: { items: ClassApiItem[] } | null;
-  audit: { items: AuditApiItem[] } | null;
+  insights?: InsightsSummaryApiResponse | null;
+  classes?: { items: ClassApiItem[] } | null;
+  audit?: { items: AuditApiItem[] } | null;
   unavailable: string[];
 }
 
 const overviewFeedLabels: Record<string, string> = { insights: "revenue" };
+const NO_CLASSES: ClassApiItem[] = [];
+const NO_EVENTS: AuditApiItem[] = [];
 
 export function ServerOverviewView() {
-  const { authenticated, user, branchId, branches, apiFetch } = useSession();
+  const { authenticated, user, branchId, branches, apiFetch, peekFetch } = useSession();
   const timeZone = useBranchTimeZone();
   const isOwnerOrManager = user?.role === "owner" || user?.role === "manager";
   const [overview, setOverview] = useState<OverviewApiResponse | null>(null);
-  const [insights, setInsights] = useState<InsightsSummaryApiResponse | null>(null);
-  const [renewals, setRenewals] = useState<RenewalMemberItem[]>([]);
-  const [classes, setClasses] = useState<ClassApiItem[]>([]);
-  const [auditItems, setAuditItems] = useState<AuditApiItem[]>([]);
+  // Undefined until the part has arrived.
+  const [insightsPart, setInsights] = useState<InsightsSummaryApiResponse | null>();
+  const [classesPart, setClasses] = useState<ClassApiItem[]>();
+  const [auditPart, setAuditItems] = useState<AuditApiItem[]>();
+  const insights = insightsPart ?? null;
+  const classes = classesPart ?? NO_CLASSES;
+  const auditItems = auditPart ?? NO_EVENTS;
   const [quickQuery, setQuickQuery] = useState("");
   const [quickMatches, setQuickMatches] = useState<
     {
@@ -108,27 +108,61 @@ export function ServerOverviewView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
+    let showsEarlier = false;
+    let showsPart = false;
+    /** After a reload each part keeps its last figures until its new ones arrive. */
+    const show = (workspace: OverviewWorkspaceResponse) => {
+      const failedFeeds = workspace.unavailable.map((key) => overviewFeedLabels[key] ?? key);
+      setOverview(workspace.overview);
+      if (workspace.insights !== undefined) setInsights(workspace.insights);
+      if (workspace.classes !== undefined) {
+        setClasses((workspace.classes?.items ?? []).filter((c) => c.status !== "cancelled"));
+      }
+      if (workspace.audit !== undefined) setAuditItems(workspace.audit?.items ?? []);
+      setError(null);
+      setPartialWarning(
+        failedFeeds.length > 0 ? `Some live desk feeds (${failedFeeds.join(", ")}) could not refresh cleanly.` : null,
+      );
+      setLoading(false);
+    };
+
+    // Coming back within a few minutes: what the desk showed last time, until the new answer is in.
+    let answered = false;
+    if (peekFetch) {
+      getOverviewWorkspace(peekFetch).then(
+        (workspace) => {
+          if (!active || answered) return;
+          showsEarlier = true;
+          show({ insights: null, classes: null, audit: null, ...workspace } as OverviewWorkspaceResponse);
+        },
+        () => undefined,
+      );
+    }
 
     // One request for the whole screen, and none when the app has just opened here: the app start brought it.
-    // Feeds the role may not read come back null; failed optional feeds are listed.
-    getOverviewWorkspace(apiFetch)
+    // Feeds the role may not read come back null; failed optional feeds are listed. The counters come first, and every
+    // section fills in when its part arrives.
+    getOverviewWorkspace(apiFetch, (soFar) => {
+      answered = true;
+      showsPart = true;
+      if (active) show(soFar as OverviewWorkspaceResponse);
+    })
       .then((workspace) => {
-        const data = workspace as OverviewWorkspaceResponse;
-        if (!active) return;
-        const failedFeeds = data.unavailable.map((key) => overviewFeedLabels[key] ?? key);
-        setOverview(data.overview);
-        setInsights(data.insights);
-        setRenewals(data.renewals?.items ?? []);
-        setClasses((data.classes?.items ?? []).filter((c) => c.status !== "cancelled"));
-        setAuditItems(data.audit?.items ?? []);
-        setError(null);
-        setPartialWarning(
-          failedFeeds.length > 0 ? `Some live desk feeds (${failedFeeds.join(", ")}) could not refresh cleanly.` : null,
-        );
-        setLoading(false);
+        answered = true;
+        if (active) show({ insights: null, classes: null, audit: null, ...workspace } as OverviewWorkspaceResponse);
       })
       .catch((err) => {
+        answered = true;
         if (active) {
+          setInsights((shown) => (showsEarlier && !showsPart ? null : (shown ?? null)));
+          setClasses((shown) => (showsEarlier && !showsPart ? [] : (shown ?? [])));
+          setAuditItems((shown) => (showsEarlier && !showsPart ? [] : (shown ?? [])));
+          if (showsPart) {
+            // The connection broke off after the counters: they stay, and the page says that the rest is missing.
+            setPartialWarning("Some live desk feeds could not refresh cleanly.");
+            return;
+          }
+          if (showsEarlier) setOverview(null);
           setError(err instanceof ApiProblemError ? err.message : "Failed to load overview.");
           setPartialWarning(null);
           setLoading(false);
@@ -137,7 +171,7 @@ export function ServerOverviewView() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, branchId, isOwnerOrManager, reloadTick, user?.role]);
+  }, [apiFetch, peekFetch, authenticated, branchId, isOwnerOrManager, reloadTick, user?.role]);
 
   const normalizedQuickQuery = quickQuery.trim();
 
@@ -203,7 +237,7 @@ export function ServerOverviewView() {
 
   const unassignedClasses = classes.filter((c) => !c.trainerId && !c.trainerName);
   const openInvoicesTotal = overview?.openInvoicesCount ?? 0;
-  const renewalsTotal = overview?.renewalsDueCount ?? renewals.length;
+  const renewalsTotal = overview?.renewalsDueCount ?? 0;
   const effectivePlansCount = overview?.plansCount ?? 0;
   const deskAttention: AttentionLine[] =
     unassignedClasses.length > 0
@@ -225,17 +259,16 @@ export function ServerOverviewView() {
     name: c.name,
     bookedCount: c.bookedCount,
     capacity: c.capacity,
-    trainerName: c.trainerName ?? null,
+    // The answer can name the trainer's id only; then the class still has one.
+    trainerName: c.trainerName ?? (c.trainerId ? "Trainer assigned" : null),
   }));
-
-  const formatAuditLabel = (raw: string) => raw.replace(/[._-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 
   // Who looked at health data belongs in the audit log; here it would push out what happened in the gym.
   const activity = auditItems.filter((a) => a.entityType !== "health_record").slice(0, 6);
   const activityFeed: ActivityFeedItem[] = activity.map((a) => ({
     id: a.id,
     timeAgo: formatRelativeMinutes(a.occurredAt, nowMs),
-    title: `${formatAuditLabel(a.action)} · ${formatAuditLabel(a.entityType)}`,
+    title: formatStatus(a.action.replace(/\./g, " ")),
     detail: formatDateTime(a.occurredAt, timeZone),
     href: "/audit",
   }));
@@ -243,6 +276,8 @@ export function ServerOverviewView() {
   const isFreshWorkspace =
     !loading &&
     overview !== null &&
+    insightsPart !== undefined &&
+    classesPart !== undefined &&
     activeMembers === 0 &&
     classes.length === 0 &&
     monthlyRevenueMinor === 0 &&
@@ -265,6 +300,13 @@ export function ServerOverviewView() {
       renewalsDueCount={renewalsTotal}
       paymentIssuesCount={openInvoicesTotal}
       checkInSeries={checkInSeries}
+      showsAttendanceHistory={insights !== null}
+      waitingFor={{
+        // Reception may not read the figures: its desk has no place for them.
+        figures: insightsPart === undefined && isOwnerOrManager,
+        classes: classesPart === undefined,
+        activity: auditPart === undefined,
+      }}
       desk={
         overview && {
           currency,

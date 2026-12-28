@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** Parses JSON with comments and trailing commas (wrangler.jsonc; Prettier adds trailing commas). Strings are kept as is. */
@@ -38,6 +38,9 @@ function parseJsonc(text) {
 const projectPath = (path) => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const adapter = "node_modules/@opennextjs/cloudflare/dist/cli/index.js";
 const compiledEnv = projectPath(".open-next/cloudflare/next-env.mjs");
+/** Pages made at build time, and where open-next.config.ts looks for them. Visitors cannot open cdn-cgi paths. */
+const builtPages = projectPath(".open-next/cache");
+const servedPages = projectPath(".open-next/assets/cdn-cgi/_next_cache");
 const emptyEnv = "export const production = {};\nexport const development = {};\nexport const test = {};\n";
 
 function runCli(path, args) {
@@ -60,12 +63,26 @@ function build(args) {
     // OpenNext copies dotenv values into this module. Forge gets them from Worker bindings.
     if (existsSync(compiledEnv)) writeFileSync(compiledEnv, emptyEnv);
   }
-  if (status === 0) requireCleanEnvironment();
+  if (status === 0) {
+    requireCleanEnvironment();
+    cpSync(builtPages, servedPages, { recursive: true });
+  }
   return status;
+}
+
+/** The cloud region of the database, such as aws:ap-south-1, so the Worker runs next to it. */
+function databaseRegion() {
+  const region = process.env.FORGE_DATABASE_REGION?.trim();
+  if (region && !/^(aws|gcp|azure):[a-z0-9-]+$/.test(region)) {
+    throw new Error("Set FORGE_DATABASE_REGION to the database's cloud region, such as aws:ap-south-1.");
+  }
+  return region;
 }
 
 function deploy(dryRun) {
   requireCleanEnvironment();
+  if (!existsSync(servedPages)) throw new Error("Run npm run cf:build: the bundle has no ready-made pages.");
+  const region = databaseRegion();
   const hyperdrive = process.env.FORGE_HYPERDRIVE_ID;
   if ((!dryRun || hyperdrive) && !/^[a-f0-9]{32}$/i.test(hyperdrive ?? "")) {
     throw new Error("Set FORGE_HYPERDRIVE_ID to the cache-disabled Cloudflare Hyperdrive configuration ID.");
@@ -73,6 +90,7 @@ function deploy(dryRun) {
 
   const config = parseJsonc(readFileSync(projectPath("wrangler.jsonc"), "utf8"));
   if (hyperdrive) config.hyperdrive = [{ binding: "HYPERDRIVE", id: hyperdrive }];
+  if (region) config.placement = { region };
   const target = projectPath(".wrangler-deploy.json");
   if (existsSync(target)) unlinkSync(target);
   writeFileSync(target, JSON.stringify(config, null, 2), { flag: "wx" });

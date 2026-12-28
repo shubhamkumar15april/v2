@@ -2,25 +2,25 @@ import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined), systemUserPrefix: "system:" }));
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_flagship", name: "Forge Flagship", timeZone: "UTC", currency: "INR" })),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},
 }));
-vi.mock("@/server/features/members", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/features/members")>()),
+vi.mock("@/server/services/member-records", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/member-records")>()),
   member: vi.fn(async (_context: unknown, memberId: string) => ({ id: memberId, status: "active" })),
   memberAccess: vi.fn(async () => "active"),
 }));
-vi.mock("@/server/features/memberships", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/features/memberships")>()),
+vi.mock("@/server/services/membership-lifecycle", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/membership-lifecycle")>()),
   reconcileMember: vi.fn(async () => undefined),
 }));
 
 import { makeContext, type Route } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
-import { biometricRoutes } from "@/server/features/biometrics";
+import { Problem } from "@/server/domain/problem";
+import { biometricPunchRoutes } from "@/server/features/biometric-punches";
 import { privacyRoutes } from "@/server/features/privacy";
 
 type Call = { sql: string; values: unknown[]; inTransaction: boolean };
@@ -129,7 +129,7 @@ describe("POST /integrations/biometrics/punches/{id}/resolve with memberId (F-11
         : undefined,
     );
     const { result, error } = await call(
-      biometricRoutes,
+      biometricPunchRoutes,
       "POST",
       "/integrations/biometrics/punches/{id}/resolve",
       "/integrations/biometrics/punches/bpe_1/resolve",

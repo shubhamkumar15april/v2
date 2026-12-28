@@ -78,9 +78,13 @@ public sealed class PrivacyTests(ApiDatabase database) : IAsyncLifetime
         {
             await database.ExecuteAsync(
                 """
+                WITH consent AS (
+                  INSERT INTO forge.consents (id,branch_id,member_id,purpose,granted_at,evidence_note,recorded_by,created_at)
+                  VALUES (@c,@b,@m,'health_data',now(),'Form',@u,now()))
                 INSERT INTO forge.assessments (id,branch_id,member_id,assessed_on,assessor_user_id,measures,notes,consent_id,created_at)
-                VALUES (@a,@b,@m,'2020-01-01',@u,'{"weightKg":70}','note','con_1',now())
+                VALUES (@a,@b,@m,'2020-01-01',@u,'{"weightKg":70}','note',@c,now())
                 """,
+                ("c", "con_" + Guid.NewGuid().ToString("N")),
                 ("a", "asm_" + Guid.NewGuid().ToString("N")), ("b", branchId), ("m", memberId), ("u", userId));
         }
 

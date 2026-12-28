@@ -233,6 +233,23 @@ public interface IBiometricStore
     /// <summary>Branches whose gateway is switched on, for the scheduled fetch (every branch, no session).</summary>
     Task<IReadOnlyList<BranchInfo>> BranchesWithGatewayAsync(CancellationToken cancellationToken);
 
+    /// <summary>Every branch whose gateway is switched on, closed ones included.</summary>
+    Task<IReadOnlyList<BranchInfo>> BranchesWithDoorsAsync(CancellationToken cancellationToken);
+
+    /// <summary>The member's users on this device under another number than <paramref name="externalUserId"/>.</summary>
+    Task<IReadOnlyList<BiometricDeviceUser>> OtherDeviceUsersAsync(
+        string branchId, string serial, string memberId, string externalUserId, CancellationToken cancellationToken);
+
+    /// <summary>Drops removals whose device user belongs to somebody again, then returns those due.</summary>
+    Task<IReadOnlyList<BiometricDeviceUser>> DueRemovalsAsync(string branchId, int limit, CancellationToken cancellationToken);
+
+    Task CompleteRemovalAsync(string branchId, BiometricDeviceUser user, CancellationToken cancellationToken);
+
+    Task PostponeRemovalAsync(string branchId, BiometricDeviceUser user, string reason, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<MappingTarget>> OutdatedMappingsAsync(
+        string branchId, string today, string timeZone, int limit, CancellationToken cancellationToken);
+
     /// <summary>Records a working gateway, at most once an hour unless it was failing.</summary>
     Task ConfirmConnectorAsync(string branchId, CancellationToken cancellationToken);
 

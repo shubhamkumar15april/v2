@@ -122,6 +122,7 @@ public static class ForgeApiHostingExtensions
         builder.Services.AddHealthChecks().AddCheck<DatabaseReadinessCheck>("database", tags: ["ready"]);
 
         builder.Services.AddHostedService<Forge.Infrastructure.Capacity.CapacityMonitorService>();
+        builder.Services.AddForgeDoorWorkQueue();
         builder.Services.AddForgeObservability(configuration, "forge-api");
 
         return builder;

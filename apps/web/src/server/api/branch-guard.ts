@@ -1,6 +1,6 @@
 import type { Session } from "../domain/access";
 import type { Route } from "./context";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
 
 /**
  * Request header carrying the branch a screen was loaded for (architecture review P-1, AR-01).

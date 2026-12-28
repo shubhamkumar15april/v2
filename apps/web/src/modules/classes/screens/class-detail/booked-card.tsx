@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { Avatar } from "@/shared/ui/avatar";
+import { cn } from "@/shared/lib/utils";
 
 export type SeatStatus = "booked" | "attended" | "no_show";
 
@@ -79,13 +81,16 @@ export function BookedCard({
       {seats.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is booked yet.</p>
       ) : null}
-      <ul className="mt-3 space-y-2 text-sm">
+      <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
         {seats.map((seat) => (
           <li
             key={seat.id}
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+            className={cn("flex items-center justify-between gap-2 py-2.5", canEdit && started && "flex-wrap")}
           >
-            <span>{seat.name}</span>
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Avatar name={seat.name} className="h-8 w-8" />
+              <span className="min-w-0 break-words">{seat.name}</span>
+            </span>
             {canEdit && started ? (
               <span className="flex gap-1.5" role="group" aria-label={`Attendance of ${seat.name}`}>
                 {MARKS.map((mark) => {

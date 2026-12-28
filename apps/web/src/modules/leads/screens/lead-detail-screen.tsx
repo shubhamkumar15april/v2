@@ -10,20 +10,25 @@ import { Button } from "@/shared/ui/button";
 import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 import { describeLeadActivity } from "../lib/activity-text";
 import { addLeadActivity, getLead, moveLeadStage, updateLead, type LeadDetail } from "../api/leads";
 import { LeadProfileCard } from "../components/lead-profile-card";
 import { formatStatus, formatDateTime } from "@/shared/lib/format";
 import { useBranchTimeZone, useBranchToday } from "@/shared/lib/use-branch-time-zone";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { DemoData } from "@/shared/auth/demo-data";
+import { LoadingCard } from "@/shared/ui/loading-card";
+import { Notice } from "@/shared/ui/notice";
 
 export default function LeadDetailScreen() {
-  return <WithQueryId>{(id) => <LeadDetailView id={id} />}</WithQueryId>;
+  return (
+    <DemoData>
+      <WithQueryId>{(id) => <LeadDetailView id={id} />}</WithQueryId>
+    </DemoData>
+  );
 }
 
 function LeadDetailView({ id }: { id: string }) {
-  const demo = isDemoMode();
   const { authenticated, apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
   const today = useBranchToday();
@@ -37,17 +42,17 @@ function LeadDetailView({ id }: { id: string }) {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     try {
       setLead(await getLead(apiFetch, id));
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load lead.");
     }
-  }, [apiFetch, authenticated, demo, id]);
+  }, [apiFetch, authenticated, id]);
 
   useEffect(() => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     let active = true;
     void getLead(apiFetch, id)
       .then((data) => {
@@ -59,7 +64,7 @@ function LeadDetailView({ id }: { id: string }) {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, id]);
+  }, [apiFetch, authenticated, id]);
 
   const allowedStages =
     lead?.stage === "new"
@@ -104,31 +109,11 @@ function LeadDetailView({ id }: { id: string }) {
     }
   };
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Lead detail" backHref="/leads" />
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">Leads run in server mode.</p>
-        </Card>
-      </div>
-    );
-  }
-
   if (!lead) {
     return (
       <div className="space-y-6">
         <PageHeader title="Lead detail" backHref="/leads" />
-        {error ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-          >
-            {error}
-          </p>
-        ) : (
-          <p className="text-sm">Loading lead...</p>
-        )}
+        {error ? <Notice tone="error">{error}</Notice> : <LoadingCard label="lead" />}
       </div>
     );
   }
@@ -239,7 +224,7 @@ function LeadDetailView({ id }: { id: string }) {
         }}
       />
 
-      <div className="grid gap-6 @3xl:grid-cols-2">
+      <div className="grid items-start gap-6 @3xl:grid-cols-2 @7xl:grid-cols-3">
         {allowedNextStages.length > 0 ? (
           <Card>
             <CardTitle className="mb-3">Transition stage</CardTitle>
@@ -331,24 +316,26 @@ function LeadDetailView({ id }: { id: string }) {
             </Button>
           </form>
         </Card>
+        <Card className={allowedNextStages.length > 0 ? "@3xl:col-span-2 @7xl:col-span-1" : undefined}>
+          <CardTitle className="mb-3">Activity timeline</CardTitle>
+          {lead.activities.length === 0 ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">Nothing logged yet.</p>
+          ) : null}
+          <ul className="divide-y divide-[var(--color-border)] text-sm">
+            {lead.activities.map((a) => (
+              <li key={a.id} className="flex flex-wrap justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                <div>
+                  <span className="font-semibold">{formatStatus(a.type)}: </span>
+                  <span>{describeLeadActivity(a.type, a.note)}</span>
+                </div>
+                <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
+                  {formatDateTime(a.occurredAt, timeZone)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
       </div>
-
-      <Card>
-        <CardTitle className="mb-3">Activity timeline</CardTitle>
-        <ul className="space-y-2 text-sm">
-          {lead.activities.map((a) => (
-            <li key={a.id} className="flex flex-wrap justify-between gap-2 border-b border-[var(--color-border)] pb-2">
-              <div>
-                <span className="font-semibold">{formatStatus(a.type)}: </span>
-                <span>{describeLeadActivity(a.type, a.note)}</span>
-              </div>
-              <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
-                {formatDateTime(a.occurredAt, timeZone)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </Card>
     </div>
   );
 }

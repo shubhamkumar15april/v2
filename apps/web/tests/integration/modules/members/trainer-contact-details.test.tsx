@@ -25,6 +25,9 @@ const summary = () => ({
   phone: contact().phone,
   accessStatus: "active",
   version: 1,
+  membershipEndsOn: "2027-01-31",
+  trainerName: "Asha",
+  outstandingMinor: role === "trainer" ? null : 50000,
 });
 const detail = () => ({
   id: "mem_1",
@@ -125,6 +128,8 @@ describe("a member's contact details by role", () => {
     expect(text).toContain("M-000001");
     expect(text.includes("+919812345678")).toBe(visible);
     expect(text).not.toMatch(/No phone|NaN/);
+    expect(text).toContain("31 Jan 2027Asha");
+    expect(text.includes("Balance: ₹500.00")).toBe(visible);
     expect(document.querySelector<HTMLInputElement>('input[aria-label="Search members"]')!.placeholder).toBe(
       visible ? "Search name, phone, email, or code (e.g. M-000001)..." : "Search name or code (e.g. M-000001)...",
     );

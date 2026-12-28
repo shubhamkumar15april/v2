@@ -85,6 +85,25 @@ public sealed class WorkspacesTests(ApiDatabase database) : IAsyncLifetime
         }
     }
 
+    /// <summary>A line for the page's own fields, one for each part and one for what failed (page-stream.ts).</summary>
+    [Theory]
+    [InlineData("/session?include=branches,preferences,overview", "branches,preferences,overview")]
+    [InlineData("/overview?include=insights,classes,audit", "insights,classes,audit")]
+    public async Task The_app_start_and_the_gym_desk_come_part_by_part(string page, string keys)
+    {
+        var owner = await database.SeedSessionAsync();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1" + page).WithSession(owner.RawToken);
+        using var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var lines = (await response.Content.ReadAsStringAsync()).Split('\n');
+        lines[0].Should().EndWith("\"included\":{");
+        lines[1..^1].Select(line => JsonDocument.Parse($"{{{line[..^1]}}}").RootElement.EnumerateObject().Single().Name)
+            .Should().Equal(keys.Split(','));
+        lines[^1].Should().Be("\"unavailable\":[]}}");
+    }
+
     [Theory]
     [InlineData("/session", "branches=/branches", "preferences=/me/preferences", "overview=/overview", "alerts=/alerts", "insights=/insights/summary?period=30d", "renewals=/members?renewalDue=true&limit=10", "classes=/classes")]
     [InlineData("/members?limit=25", "trainers=/trainers", "overview=/overview")]

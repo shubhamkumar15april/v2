@@ -36,7 +36,8 @@ vi.mock("@/server/platform/capacity", () => ({
   pausedDetail: () => "",
 }));
 
-vi.mock("@/server/platform/postgres", () => ({
+vi.mock("@/server/platform/postgres", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/platform/postgres")>()),
   withDatabase: async (fn: (db: unknown) => unknown) => {
     state.databaseCalls += 1;
     if (state.databaseDown)

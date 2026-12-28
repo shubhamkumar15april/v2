@@ -4,14 +4,14 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_1", timeZone: "Asia/Kolkata", currency: "INR" })),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},
 }));
 
 import { makeContext, type Route } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { biometricRoutes } from "@/server/features/biometrics";
 import { operationRoutes } from "@/server/features/operations";
 

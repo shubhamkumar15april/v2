@@ -4,7 +4,7 @@
 //     which may be in its answer, in a webhook (online-payments.ts) or seen by the five-minute job (scheduled-jobs.ts).
 import { identify, type Context } from "../api/context";
 import { integer, json, string, type Data } from "../api/input";
-import { conflict, invalid, Problem } from "../api/problem";
+import { conflict, invalid, Problem } from "../domain/problem";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import {
@@ -18,6 +18,7 @@ import {
 import { audit } from "../services/audit";
 import { idempotent } from "../services/idempotency";
 import {
+  cashTime,
   amountRows,
   checkRefund,
   insertAllocations,
@@ -83,6 +84,7 @@ async function writeRefund(
   refund: { amountMinor: number; reason: string; deallocations: Allocation[] },
 ) {
   const recorded = { id: id("ref"), paymentId: payment.id, amountMinor: refund.amountMinor, reason: refund.reason };
+  const createdAt = payment.method === "cash" ? await cashTime(context, actor.branchId) : new Date();
   await insert(context.db, "refunds", {
     id: recorded.id,
     branch_id: actor.branchId,
@@ -91,7 +93,7 @@ async function writeRefund(
     reason: refund.reason,
     approved_by: actor.userId,
     created_by: actor.userId,
-    created_at: new Date(),
+    created_at: createdAt,
   });
   const negativeAllocations = await insertAllocations(context, actor, payment.id, refund.deallocations, recorded);
   return { recorded, negativeAllocations };

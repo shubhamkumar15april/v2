@@ -1,9 +1,9 @@
 import { management, desk, owners, roles, type Role } from "../domain/access";
 import { jsonObjectString, queryKeys, limit, choice, day, integer, json, object, optional, string } from "../api/input";
-import { branch, branchProfile } from "./branches";
+import { branch, branchProfile, sessionBranch } from "../services/branches";
 import { branchAdminRoutes, confirmPayeeChange, saveBranchFields, writeSetting } from "./branch-admin";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { gymDay } from "../domain/dates";
@@ -17,7 +17,7 @@ import { startTemporaryPassword, temporaryPasswordDeadline } from "./identity/te
 
 async function settings(context: Context) {
   queryKeys(context, []);
-  const b = await branch(context);
+  const b = await branch(context, false, identify(context).branchId);
   const profile = await branchProfile(context, b.id);
   const [prefs, bio, providers] = await Promise.all([
     context.db.rows<{ key: string; value: string }>(
@@ -95,7 +95,7 @@ async function settings(context: Context) {
 async function overview(context: Context) {
   queryKeys(context, []);
   const a = identify(context);
-  const b = await branch(context);
+  const b = sessionBranch(context);
   const today = gymDay(b.timeZone);
   const totals = await context.db.one(
     `
@@ -132,14 +132,16 @@ async function overview(context: Context) {
       ) AS "openInvoicesCount",
       (
         SELECT count(*)::int
-        FROM (
-          SELECT DISTINCT ON (s.member_id) s.member_id, s.id, s.end_date FROM forge.memberships s
-          WHERE s.branch_id = $1 AND s.status IN ('active', 'expired') AND s.cancel_effective_date IS NULL
-          ORDER BY s.member_id, s.end_date DESC, s.id
-        ) r
+        FROM forge.memberships r
         JOIN forge.members m ON m.branch_id = $1 AND m.id = r.member_id AND m.status NOT IN ('anonymized', 'inactive')
-        WHERE abs(r.end_date - $2) <= coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+        WHERE r.branch_id = $1 AND r.status IN ('active', 'expired') AND r.cancel_effective_date IS NULL
+          AND r.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+            AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
           AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
+          -- Only the member's last plan counts.
+          AND NOT EXISTS (SELECT 1 FROM forge.memberships l WHERE l.branch_id = $1 AND l.member_id = r.member_id
+            AND l.status IN ('active', 'expired') AND l.cancel_effective_date IS NULL
+            AND (l.end_date > r.end_date OR (l.end_date = r.end_date AND l.id < r.id)))
       ) AS "renewalsDueCount",
       (SELECT count(*)::int FROM forge.plans WHERE branch_id=$1 AND active=true) AS "plansCount",
       (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status <> 'done' AND due_on < $2) AS "overdueMaintenanceCount",
@@ -594,7 +596,7 @@ async function revokeSession(context: Context) {
 async function listAudit(context: Context) {
   queryKeys(context, ["from", "to", "actor", "entity", "q", "cursor", "limit"]);
   const a = identify(context);
-  const b = await branch(context);
+  const b = sessionBranch(context);
   const fromParam = context.query.get("from")?.trim() || null;
   const toParam = context.query.get("to")?.trim() || null;
   const fromDay = fromParam ? day(fromParam, "from") : null;

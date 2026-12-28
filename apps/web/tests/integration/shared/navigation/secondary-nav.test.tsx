@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 let pathname = "/members";
@@ -22,7 +22,7 @@ afterEach(() => {
 describe("SecondaryNav", () => {
   it("renders destinations as links with exactly one current entry, and quick actions in a menu", () => {
     pathname = "/members";
-    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: false }} />);
+    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner" }} />);
     const nav = screen.getByRole("navigation", { name: "Members menu" });
     const links = within(nav).getAllByRole("link");
     expect(links.length).toBe(5);
@@ -50,9 +50,7 @@ describe("SecondaryNav", () => {
 
   it("follows the tab the page is on", () => {
     pathname = "/members";
-    render(
-      <SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: false }} tab="issues" />,
-    );
+    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner" }} tab="issues" />);
     expect(screen.getByRole("link", { name: "Issues" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Directory" })).not.toHaveAttribute("aria-current");
   });
@@ -64,7 +62,7 @@ describe("SecondaryNav", () => {
       <SecondaryNav
         menu={SETTINGS_MENU}
         basePath="/settings"
-        audience={{ role: "owner", demo: false }}
+        audience={{ role: "owner" }}
         filterLabel="Filter settings"
         onQueryChange={onQueryChange}
       />,
@@ -78,7 +76,7 @@ describe("SecondaryNav", () => {
 
   it("uses in-page anchors on Attendance and tracks the hash", () => {
     pathname = "/attendance";
-    render(<SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role: "owner", demo: false }} />);
+    render(<SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role: "owner" }} />);
     expect(screen.getByRole("link", { name: "Occupancy" })).toHaveAttribute("aria-current", "location");
     expect(screen.getByRole("link", { name: "Check-in" })).toHaveAttribute("href", "#check-in");
     act(() => {
@@ -90,16 +88,19 @@ describe("SecondaryNav", () => {
   });
 });
 
-describe("SecondaryNav in Demo Mode", () => {
+describe("SecondaryNav in the demo", () => {
+  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_FORGE_MODE", "demo"));
+  afterEach(() => vi.unstubAllEnvs());
+
   it("leaves out the button the header already has", () => {
     pathname = "/members";
-    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner", demo: true }} />);
+    render(<SecondaryNav menu={MEMBERS_MENU} basePath="/members" audience={{ role: "owner" }} />);
     expect(screen.queryByRole("link", { name: "Enroll and pay" })).not.toBeInTheDocument();
   });
 
   it("starts Attendance at the first section the viewer can see", () => {
     pathname = "/attendance";
-    render(<SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role: "owner", demo: true }} />);
+    render(<SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role: "owner" }} />);
     expect(screen.queryByRole("link", { name: "Occupancy" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Check-in" })).toHaveAttribute("aria-current", "location");
   });

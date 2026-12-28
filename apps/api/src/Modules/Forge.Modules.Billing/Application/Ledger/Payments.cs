@@ -161,9 +161,9 @@ public sealed partial class Payments(
         }
 
         var method = Input.Choice(Input.Get(input, "method"), "method", Methods);
-        var receivedAt = Input.IsTruthy(Input.Get(input, "receivedAt"))
+        Instant? receivedAt = Input.IsTruthy(Input.Get(input, "receivedAt"))
             ? JsTimestamp.Parse(Input.Instant(Input.Get(input, "receivedAt"), "receivedAt"))
-            : clock.GetCurrentInstant();
+            : null;
         var externalReference = Input.Optional(Input.Get(input, "externalReference"), "externalReference", 128);
         var explicitRows = Ledgers.AmountRows(Input.Get(input, "allocations"));
         if (receivedAt > clock.GetCurrentInstant() + FutureReceiptTolerance)
@@ -192,10 +192,9 @@ public sealed partial class Payments(
 
                     var paymentId = ForgeId.New("pay");
                     var remaining = amountMinor;
-                    var candidates = explicitRows.Count > 0
-                        ? explicitRows.Select(r => r.InvoiceId).ToList()
-                        : (await store.PayableInvoiceIdsAsync(actor.BranchId, memberId, currency, ct).ConfigureAwait(false)).ToList();
-                    var invoices = await Ledgers.LockInvoicesAsync(store, actor.BranchId, candidates, ct).ConfigureAwait(false);
+                    var invoices = explicitRows.Count > 0
+                        ? await Ledgers.LockInvoicesAsync(store, actor.BranchId, explicitRows.Select(r => r.InvoiceId), ct).ConfigureAwait(false)
+                        : await store.LockPayableInvoicesAsync(actor.BranchId, memberId, currency, ct).ConfigureAwait(false);
                     var requests = new List<AllocationRequest>(explicitRows);
                     if (explicitRows.Count > 0)
                     {
@@ -222,9 +221,14 @@ public sealed partial class Payments(
                         }
                     }
 
+                    if (method == "cash")
+                    {
+                        await store.JoinCashDeskAsync(actor.BranchId, ct).ConfigureAwait(false);
+                    }
+
                     var now = clock.GetCurrentInstant();
                     await store.InsertPaymentAsync(
-                            new NewPayment(paymentId, actor.BranchId, memberId, amountMinor, currency, method, receivedAt, externalReference, actor.UserId, now), ct)
+                            new NewPayment(paymentId, actor.BranchId, memberId, amountMinor, currency, method, receivedAt ?? now, externalReference, actor.UserId, now), ct)
                         .ConfigureAwait(false);
                     var allocations = Ledgers.Rows(requests, refund: false);
                     await store.InsertAllocationsAsync(actor.BranchId, paymentId, allocations, null, null, actor.UserId, ct).ConfigureAwait(false);
@@ -274,6 +278,11 @@ public sealed partial class Payments(
                     var payment = await RefundLedger.LockPaymentAsync(store, actor.BranchId, paymentId, ct).ConfigureAwait(false);
                     await providerRefunds.RefuseWhilePendingAsync(payment.Id, ct).ConfigureAwait(false);
                     var left = await RefundLedger.CheckAsync(store, actor.BranchId, payment, refund, ct).ConfigureAwait(false);
+                    if (payment.Method == "cash")
+                    {
+                        await store.JoinCashDeskAsync(actor.BranchId, ct).ConfigureAwait(false);
+                    }
+
                     var (recorded, negative) = await RefundLedger.WriteAsync(
                         store, actor.BranchId, actor.UserId, payment, refund, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                     await audit.WriteAsync(

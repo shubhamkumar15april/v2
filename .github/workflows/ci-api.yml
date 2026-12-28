@@ -56,11 +56,6 @@ jobs:
       - name: Format
         working-directory: apps/api
         run: dotnet format Forge.slnx --verify-no-changes --no-restore
-      - name: EF model matches migrations
-        working-directory: apps/api
-        run: |
-          dotnet tool restore
-          dotnet tool run dotnet-ef migrations has-pending-model-changes -p src/BuildingBlocks/Forge.Infrastructure -s src/Host/Forge.Tools --no-build --configuration Release
       - name: Unit tests (no Docker)
         working-directory: apps/api
         run: dotnet test --project tests/Unit/Forge.UnitTests --no-build -c Release

@@ -11,6 +11,16 @@ internal sealed class OnlinePaymentStore(ISqlExecutor sql) : IOnlinePaymentStore
     private const string Columns =
         "r.id, r.invoice_id, r.amount_minor, r.currency, r.status, r.provider_link_id, r.pay_url, r.payment_id, r.expires_at";
 
+    /// <summary>
+    /// Which open requests the job asks about: every run for the first hour, when people pay, then once an hour. A link
+    /// lives for a day; one Razorpay still cannot tell about three days after its end is left alone.
+    /// </summary>
+    private const string CheckDue = """
+        (r.last_checked_at IS NULL OR r.last_checked_at <= now() -
+          CASE WHEN r.created_at > now() - interval '1 hour' THEN interval '4 minutes' ELSE interval '1 hour' END)
+          AND r.created_at <= now() - interval '1 minute' AND r.expires_at > now() - interval '3 days'
+        """;
+
     public async Task<(string KeyId, string Ciphertext)?> KeysAsync(string branchId, CancellationToken cancellationToken)
     {
         var row = await sql.QuerySingleAsync(
@@ -113,6 +123,35 @@ internal sealed class OnlinePaymentStore(ISqlExecutor sql) : IOnlinePaymentStore
             [requestId, intervalSeconds],
             row => row.GetString(0),
             cancellationToken).ConfigureAwait(false) is not null;
+
+    public Task<IReadOnlyList<string>> BranchesDueAsync(CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            $"""
+            SELECT b.id FROM forge.branches b
+            WHERE EXISTS (SELECT 1 FROM forge.payment_requests r
+              JOIN forge.provider_connectors c ON c.branch_id=r.branch_id AND c.category='payment' AND c.enabled
+                AND c.api_key_ciphertext IS NOT NULL
+              WHERE r.branch_id=b.id AND r.status='open' AND {CheckDue})
+            ORDER BY random()
+            """,
+            [],
+            row => row.GetString(0),
+            cancellationToken);
+
+    public Task<IReadOnlyList<PaymentRequestRow>> ClaimDueAsync(string branchId, int take, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            $"""
+            WITH due AS (
+              SELECT r.id FROM forge.payment_requests r
+              WHERE r.branch_id=$1 AND r.status='open' AND {CheckDue}
+              ORDER BY r.last_checked_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE forge.payment_requests r SET last_checked_at=now() FROM due WHERE r.id=due.id
+            RETURNING {Columns}
+            """,
+            [branchId, take],
+            Read,
+            cancellationToken);
 
     public Task CloseRequestAsync(string requestId, string status, string? reason, CancellationToken cancellationToken) =>
         sql.ExecuteAsync(

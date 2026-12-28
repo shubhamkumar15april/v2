@@ -39,7 +39,10 @@ public interface IProviderConnectivity
     Task<string?> DeliverAsync(MessagingDelivery delivery, CancellationToken cancellationToken);
 }
 
-/// <summary>A failed relay attempt; the message is stored (redacted) on the reminder job.</summary>
+/// <summary>
+/// A failed relay attempt; the message is stored (redacted) on the reminder job. An inner exception means the relay could not
+/// be reached; without one it answered and refused.
+/// </summary>
 public sealed class MessagingDeliveryException : Exception
 {
     public MessagingDeliveryException()

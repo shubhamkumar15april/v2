@@ -21,35 +21,28 @@ internal sealed class MembershipStore(ISqlExecutor sql) : IMembershipStore
                 row.IsDBNull(6) ? null : Date(row, 6)),
             cancellationToken);
 
-    public Task<PlanVersionRecord?> PlanVersionAsync(string branchId, string planVersionId, CancellationToken cancellationToken) =>
+    public Task<PlanVersionRecord?> PlanVersionAsync(
+        string branchId, string planVersionId, string memberId, LocalDate startDate, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
             """
-            SELECT v.id,v.version_no,v.duration_days,v.price_minor,v.currency,p.name,p.active
+            SELECT v.id,v.version_no,v.duration_days,v.price_minor,v.currency,p.name,p.active,
+              EXISTS (SELECT 1 FROM forge.memberships m WHERE m.branch_id=$1 AND m.member_id=$3 AND m.status<>'cancelled'
+                AND (m.start_date<=$4::date+v.duration_days-1 AND m.end_date>=$4::date OR EXISTS
+                  (SELECT 1 FROM forge.freezes f WHERE f.membership_id=m.id AND f.status IN ('scheduled','active'))))
             FROM forge.plan_versions v JOIN forge.plans p ON p.id=v.plan_id
             WHERE p.branch_id=$1 AND v.id=$2 FOR SHARE OF p
             """,
-            [branchId, planVersionId],
+            [branchId, planVersionId, memberId, Text(startDate)],
             row => (PlanVersionRecord?)new PlanVersionRecord(
-                row.GetString(0), row.GetInt32(1), row.GetInt32(2), row.GetInt64(3), row.GetString(4), row.GetString(5), row.GetBoolean(6)),
+                row.GetString(0), row.GetInt32(1), row.GetInt32(2), row.GetInt64(3), row.GetString(4), row.GetString(5), row.GetBoolean(6), row.GetBoolean(7)),
             cancellationToken);
-
-    public async Task<bool> OverlapsAsync(string branchId, string memberId, LocalDate startDate, LocalDate endDate, CancellationToken cancellationToken) =>
-        await sql.QuerySingleAsync(
-            """
-            SELECT 1 FROM forge.memberships m WHERE m.branch_id=$1 AND m.member_id=$2 AND m.status<>'cancelled'
-              AND (m.start_date<=$4::date AND m.end_date>=$3::date OR EXISTS
-                (SELECT 1 FROM forge.freezes f WHERE f.membership_id=m.id AND f.status IN ('scheduled','active')))
-            LIMIT 1
-            """,
-            [branchId, memberId, Text(startDate), Text(endDate)],
-            _ => true,
-            cancellationToken).ConfigureAwait(false);
 
     public Task InsertAsync(NewMembership membership, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(membership);
         return sql.ExecuteAsync(
             """
+            WITH back AS (UPDATE forge.members SET status='active',version=version+1 WHERE id=$3 AND branch_id=$2 AND status='inactive')
             INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,
               previous_membership_id,created_by,created_at)
             VALUES ($1,$2,$3,$4,$5::date,$6::date,$7,$8,$9,$10,$11,$12)
@@ -131,12 +124,6 @@ internal sealed class MembershipStore(ISqlExecutor sql) : IMembershipStore
 
     public Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("UPDATE forge.freezes SET status='cancelled' WHERE id=$1", [freezeId], cancellationToken);
-
-    public Task ReactivateMemberAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync(
-            "UPDATE forge.members SET status='active',version=version+1 WHERE id=$1 AND branch_id=$2 AND status='inactive'",
-            [memberId, branchId],
-            cancellationToken);
 
     public async Task ResumeAsync(string membershipId, string freezeId, LocalDate resumedOn, LocalDate newEndDate, CancellationToken cancellationToken)
     {

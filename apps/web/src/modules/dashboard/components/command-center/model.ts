@@ -79,6 +79,10 @@ export interface CommandCenterProps {
   renewalsDueCount: number;
   paymentIssuesCount: number;
   checkInSeries: CheckInPoint[];
+  /** False when past check-ins could not be read (reception may not): their charts are left out, not drawn as zero. */
+  showsAttendanceHistory?: boolean;
+  /** Parts of the page's answer that are still on their way: their sections say so instead of showing none or zero. */
+  waitingFor?: { figures: boolean; classes: boolean; activity: boolean };
   /** The overview's counters for "Needs attention"; null until they have loaded. */
   desk: DeskCounts | null;
   /** Things to act on that only this page's own reads show, such as a class without a trainer. */

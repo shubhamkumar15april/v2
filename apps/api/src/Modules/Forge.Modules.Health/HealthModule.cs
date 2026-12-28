@@ -4,7 +4,7 @@ namespace Forge.Modules.Health;
 
 /// <summary>
 /// <c>GET /api/v1/health</c> — public database connectivity check (registry.ts). Response:
-/// <c>{ status: "ok", database: "connected", timestampUtc }</c>; failure: 503 <c>service-unavailable</c>
+/// <c>{ status: "ok", database: "connected", schema: "current" | "behind", timestampUtc }</c>; failure: 503 <c>service-unavailable</c>
 /// "Database connectivity check failed.". Not rate limited, no CSRF, no session.
 /// </summary>
 public sealed class HealthModule : IForgeModule

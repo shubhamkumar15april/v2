@@ -3,10 +3,12 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Ellipsis } from "lucide-react";
 import { backLabelFor, pageTrail, type TrailItem } from "../navigation/nav-model";
-import { RelatedPages } from "../navigation/related-pages";
+import { RelatedPages, SiblingTabs, useRelatedLinks } from "../navigation/related-pages";
 import { useNavAudience } from "../navigation/secondary-layout";
+import { cn } from "../lib/utils";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 
 const EmbeddedScreenContext = React.createContext(false);
 
@@ -22,13 +24,28 @@ export function EmbeddedScreen({ children }: { children: React.ReactNode }) {
 const ACTIONS_CLASS =
   "flex max-w-full flex-wrap items-center gap-2 [&_:is(a,button,select)]:min-h-11 [&_:is(a,button,select)]:rounded-lg [&_:is(a,button,select)]:text-sm sm:[&_:is(a,button,select)]:min-h-10";
 
+/** On phones the actions are one row that scrolls sideways, the main button first; menus they open are dialogs. */
+const PHONE_ROW_CLASS =
+  "scroll-fade max-sm:relative max-sm:-my-1 max-sm:basis-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:py-1 scrollbar-none max-sm:[&_.flex-wrap]:flex-nowrap max-sm:[&>*]:shrink-0 max-sm:[&_.accent-button]:order-first";
+
+function HeaderActions({ children }: { children: React.ReactNode }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  useScrollEdges(ref);
+  return (
+    <div ref={ref} className={`order-4 sm:order-3 ${ACTIONS_CLASS} ${PHONE_ROW_CLASS}`}>
+      {children}
+    </div>
+  );
+}
+
 const BACK_CLASS =
-  "inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-surface)]/60 hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--color-text-primary)] sm:min-h-8";
+  "inline-flex h-11 w-11 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] shadow-xs transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent-text)] sm:h-9 sm:w-9";
 
 /**
- * A page's header: one row of places to go (the page above on the left, related pages on the right), then the title
- * with its actions. The way back comes from the navigation model on every page except the home page, so a screen passes
- * `breadcrumbs` or `backHref` only when its parent is not simply its menu entry.
+ * A page's header in one row: a round arrow to the page above, the title, then related pages and the actions. Pages
+ * whose module has no menu get the tabs of their workflow under it. The
+ * way back comes from the navigation model on every page except the home page, so a screen passes `breadcrumbs` or
+ * `backHref` only when its parent is not simply its menu entry.
  */
 export function PageHeader({
   title,
@@ -63,6 +80,10 @@ export function PageHeader({
   const embedded = React.useContext(EmbeddedScreenContext);
   const pathname = usePathname();
   const audience = useNavAudience();
+  const relatedPage = relatedTo ?? pathname;
+  const related = useRelatedLinks(relatedPage);
+  const relatedId = React.useId();
+  const [moreOpen, setMoreOpen] = React.useState(false);
 
   if (embedded) {
     return actions ? <div className={`no-print mb-4 justify-end ${ACTIONS_CLASS}`}>{actions}</div> : null;
@@ -73,45 +94,71 @@ export function PageHeader({
     .findLast((item) => item.href);
   const backTo = backHref ?? parent?.href;
   const label = backLabel ?? (backHref ? backLabelFor(backHref) : (parent?.label ?? "Back"));
-  const relatedPage = relatedTo ?? pathname;
+  const backText = label === "Back" ? "Back" : `Back to ${label}`;
   const backContent = (
     <>
       <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span className="truncate">{label === "Back" ? "Back" : `Back to ${label}`}</span>
+      <span className="sr-only">{backText}</span>
     </>
   );
 
   return (
     // The header sits on the page's gradient, not on a card, so its quiet text takes the stronger on-canvas colour.
-    // On phones the related links move below the title; the empty line keeps the title off the first row elsewhere.
-    <header className="no-print -mt-2 mb-5 flex flex-wrap items-start gap-x-6 [--color-text-secondary:var(--color-text-on-canvas)] sm:-mt-1">
+    // On phones it is one row and the actions: the related links and the rest of the subtitle open with More.
+    <header className="no-print mb-4 flex flex-wrap items-start gap-x-3 gap-y-2 sm:mb-5 sm:gap-y-3 [--color-text-secondary:var(--color-text-on-canvas)]">
       {onBack || backTo ? (
-        <nav aria-label="Breadcrumb" className="-ml-2 min-w-0">
+        <nav aria-label="Breadcrumb" className="shrink-0">
           {onBack ? (
-            <button type="button" onClick={onBack} className={BACK_CLASS}>
+            <button type="button" onClick={onBack} title={backText} className={BACK_CLASS}>
               {backContent}
             </button>
           ) : (
-            <Link href={backTo!} className={BACK_CLASS}>
+            <Link href={backTo!} title={backText} className={BACK_CLASS}>
               {backContent}
             </Link>
           )}
         </nav>
       ) : null}
-      {relatedPage ? (
-        <RelatedPages page={relatedPage} className="order-3 w-full sm:order-none sm:ml-auto sm:w-auto" />
-      ) : null}
-      <div aria-hidden="true" className="order-1 h-0 w-full sm:h-1" />
-      <div className="order-2 min-w-0 flex-[1_1_16rem]">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h1 className="min-w-0 font-display text-xl leading-tight font-bold tracking-tight wrap-anywhere text-[var(--color-text-primary)] sm:text-2xl">
+      <div className="order-1 min-w-0 flex-[1_1_9rem] sm:flex-[1_1_16rem]">
+        <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 sm:min-h-9">
+          <h1 className="min-w-0 font-display text-xl leading-tight font-semibold tracking-tight wrap-anywhere text-[var(--color-text-primary)] sm:text-2xl">
             {title}
           </h1>
           {status}
         </div>
-        {subtitle ? <p className="mt-1 max-w-3xl text-sm text-[var(--color-text-secondary)]">{subtitle}</p> : null}
+        {subtitle ? (
+          <p
+            className={cn(
+              "max-w-3xl text-sm text-[var(--color-text-secondary)] sm:mt-0.5 sm:line-clamp-none",
+              related.length > 0 && !moreOpen ? "line-clamp-1" : "",
+            )}
+          >
+            {subtitle}
+          </p>
+        ) : null}
       </div>
-      {actions ? <div className={`order-4 mt-3 sm:mt-0 ${ACTIONS_CLASS}`}>{actions}</div> : null}
+      {related.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          aria-controls={relatedId}
+          onClick={() => setMoreOpen((shown) => !shown)}
+          className={cn("order-2 shrink-0 sm:hidden", BACK_CLASS)}
+        >
+          <Ellipsis className="h-4 w-4" aria-hidden="true" />
+          <span className="sr-only">More about this page</span>
+        </button>
+      ) : null}
+      <RelatedPages
+        id={relatedId}
+        links={related}
+        className={cn(
+          "order-3 basis-full sm:order-2 sm:flex sm:min-h-9 sm:basis-auto sm:pr-2",
+          moreOpen ? "" : "max-sm:hidden",
+        )}
+      />
+      {actions ? <HeaderActions>{actions}</HeaderActions> : null}
+      {relatedPage ? <SiblingTabs page={relatedPage} className="order-5 basis-full" /> : null}
     </header>
   );
 }

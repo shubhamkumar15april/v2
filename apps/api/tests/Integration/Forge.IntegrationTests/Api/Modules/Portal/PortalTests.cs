@@ -1,5 +1,7 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Forge.IntegrationTests.Api.Pipeline;
 
 namespace Forge.IntegrationTests.Api.Modules.Portal;
@@ -158,6 +160,87 @@ public sealed class PortalTests(ApiDatabase database) : IAsyncLifetime
         after.GetProperty("consents")[0].GetProperty("id").GetString().Should().Be(consentId);
         after.GetProperty("consents")[0].GetProperty("withdrawnAt").ValueKind.Should().Be(JsonValueKind.String);
         Detail((await SendAsync(HttpMethod.Post, "/api/v1/consents/cns_missing/withdraw", w.Portal.RawToken)).Body).Should().Be("Consent not found.");
+    }
+
+    /// <summary>The lists come out of PostgreSQL as JSON; apps/web/tests/database/page-statements.test.ts expects the same answer.</summary>
+    [Fact]
+    public async Task Portal_start_page_writes_dates_times_and_amounts_as_before()
+    {
+        var w = await SeedAsync();
+        const string today = "(now() AT TIME ZONE 'Asia/Kolkata')::date";
+        await database.ExecuteAsync(
+            $"""
+            UPDATE forge.branches SET time_zone='Asia/Kolkata' WHERE id=@b;
+            INSERT INTO forge.plans (id,branch_id,name,description,active,version,created_at) VALUES (@m||'pl',@b,'Monthly','',true,1,now());
+            INSERT INTO forge.plan_versions (id,plan_id,version_no,duration_days,price_minor,currency,freeze_allowed,max_freeze_days,effective_from,created_at)
+            VALUES (@m||'pv',@m||'pl',1,30,100000,'INR',true,20,current_date-100,now());
+            INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,created_by,created_at,auto_renew)
+            VALUES (@m||'s',@b,@m,@m||'pv',{today}-20,{today}+9,'active',100000,'INR','test',now(),true);
+            INSERT INTO forge.freezes (id,branch_id,membership_id,start_date,planned_resume_date,remaining_days,status,reason,created_by,created_at)
+            VALUES (@m||'f',@b,@m||'s',{today}+2,{today}+5,7,'scheduled','Trip','test',now());
+            INSERT INTO forge.invoices (id,branch_id,member_id,number,status,issue_date,due_date,total_minor,currency,version,created_by,created_at)
+            VALUES (@m||'i',@b,@m,'INV-1','partially_paid',{today},{today},5000,'INR',1,'test',now());
+            INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,recorded_by,created_at)
+            VALUES (@m||'p',@b,@m,2000,'INR','cash',now(),'test',now());
+            INSERT INTO forge.payment_allocations (id,branch_id,payment_id,invoice_id,amount_minor,created_by,created_at)
+            VALUES (@m||'a',@b,@m||'p',@m||'i',2000,'test',now());
+            INSERT INTO forge.attendance (id,branch_id,member_id,checked_in_at,gym_day,source,recorded_by,created_at)
+            VALUES (@m||'v',@b,@m,now(),{today},'desk','test',now());
+            INSERT INTO forge.classes (id,branch_id,name,trainer_id,starts_at,ends_at,capacity,status,version,created_by,created_at)
+            VALUES (@m||'c',@b,'Yoga',@t,'2099-01-01 05:30:00.123456+00','2099-01-01 06:30:00+00',10,'scheduled',1,'test',now());
+            INSERT INTO forge.bookings (id,branch_id,class_id,member_id,status,late_cancel,created_by,created_at)
+            VALUES (@m||'b',@b,@m||'c',@m,'booked',false,'test',now());
+            INSERT INTO forge.announcements (id,branch_id,title,body,audience,publish_at,version,created_by,created_at)
+            VALUES (@m||'n',@b,'News','Text','members',now(),1,'test',now()),(@m||'o',@b,'Staff news','Text','all_staff',now(),1,'test',now());
+            """,
+            ("m", w.MemberId), ("b", w.Owner.BranchId), ("t", w.TrainerId));
+
+        string Day(int offset) => DateTime.UtcNow.AddMinutes(330).AddDays(offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        void Same(JsonElement actual, string expected) =>
+            JsonNode.DeepEquals(JsonNode.Parse(actual.GetRawText()), JsonNode.Parse(expected)).Should().BeTrue($"{actual.GetRawText()} should be {expected}");
+
+        var mine = (await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Portal.RawToken)).Body.GetProperty("member");
+        mine.GetProperty("member").GetProperty("accessStatus").GetString().Should().Be("active");
+        Same(mine.GetProperty("memberships"), $$"""
+            [{"id":"{{w.MemberId}}s","status":"active","startDate":"{{Day(-20)}}","endDate":"{{Day(9)}}","planName":"Monthly","versionNo":1,
+              "priceMinor":100000,"currency":"INR","cancelEffectiveDate":null,"autoRenew":true,
+              "freeze":{"status":"scheduled","startDate":"{{Day(2)}}","plannedResumeDate":"{{Day(5)}}"} }]
+            """);
+        Same(mine.GetProperty("invoices"), $$"""
+            [{"id":"{{w.MemberId}}i","number":"INV-1","status":"partially_paid","totalMinor":5000,"currency":"INR","outstandingMinor":3000}]
+            """);
+        Same(mine.GetProperty("recentAttendance"), $$"""[{"id":"{{w.MemberId}}v","gymDay":"{{Day(0)}}","source":"desk"}]""");
+        Same(mine.GetProperty("upcomingBookings"), $$"""
+            [{"id":"{{w.MemberId}}b","classId":"{{w.MemberId}}c","className":"Yoga","startsAt":"2099-01-01T05:30:00.123Z","status":"booked",
+              "deliveryMode":"in_person","meetingUrl":null,"location":null}]
+            """);
+        Same(mine.GetProperty("announcements"), $$"""[{"id":"{{w.MemberId}}n","title":"News","body":"Text"}]""");
+
+        var coach = (await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Coach.RawToken)).Body.GetProperty("trainer");
+        coach.GetProperty("assignedMembers").GetArrayLength().Should().Be(1);
+        Same(coach.GetProperty("upcomingClasses"), $$"""
+            [{"id":"{{w.MemberId}}c","name":"Yoga","startsAt":"2099-01-01T05:30:00.123456+00:00","endsAt":"2099-01-01T06:30:00+00:00","capacity":10,
+              "deliveryMode":"in_person","meetingUrl":null,"location":null,"status":"scheduled"}]
+            """);
+        Same(coach.GetProperty("announcements"), $$"""[{"id":"{{w.MemberId}}o","title":"Staff news","body":"Text","audience":"all_staff"}]""");
+    }
+
+    [Fact]
+    public async Task Portal_sends_100_invoices_and_never_leaves_out_an_unpaid_one()
+    {
+        var w = await SeedAsync();
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.invoices (id,branch_id,member_id,number,status,issue_date,due_date,total_minor,currency,version,created_by,created_at)
+            SELECT @m||'i'||n,@b,@m,'INV-'||n,CASE WHEN n=1 THEN 'open' ELSE 'paid' END,current_date-200+n,current_date-200+n,5000,'INR',1,'test',now()
+            FROM generate_series(1,120) n
+            """,
+            ("m", w.MemberId), ("b", w.Owner.BranchId));
+
+        var invoices = (await SendAsync(HttpMethod.Get, "/api/v1/portal", w.Portal.RawToken)).Body.GetProperty("member").GetProperty("invoices");
+        invoices.GetArrayLength().Should().Be(100);
+        invoices[0].GetProperty("number").GetString().Should().Be("INV-120");
+        invoices[99].GetProperty("number").GetString().Should().Be("INV-1");
     }
 
     [Fact]

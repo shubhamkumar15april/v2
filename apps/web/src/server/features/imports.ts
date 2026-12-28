@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { management, owners } from "../domain/access";
 import { audit } from "../services/audit";
-import { conflict, invalid, missing, Problem } from "../api/problem";
+import { conflict, invalid, missing, Problem } from "../domain/problem";
 import { identify, type Context, type Route } from "../api/context";
 import { integer, json } from "../api/input";
 import { idempotent } from "../services/idempotency";

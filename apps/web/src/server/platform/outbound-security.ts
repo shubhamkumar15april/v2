@@ -1,5 +1,5 @@
 import "server-only";
-import { invalid, Problem } from "../api/problem";
+import { invalid, Problem } from "../domain/problem";
 
 const RESERVED_V4_RANGES: Array<[number, number]> = [
   [0x00000000, 0x00ffffff], // 0.0.0.0/8 ("this network")

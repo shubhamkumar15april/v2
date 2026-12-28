@@ -84,6 +84,10 @@ public sealed class CapacityTests
     [InlineData("25006", 503, "service-paused")]
     [InlineData("53100", 503, "service-paused")]
     [InlineData("53300", 503, "service-unavailable")]
+    [InlineData("55P03", 503, "service-unavailable")]
+    [InlineData("57014", 503, "service-unavailable")]
+    [InlineData("40P01", 503, "service-unavailable")]
+    [InlineData("40001", 503, "service-unavailable")]
     public void Read_only_and_full_databases_pause_instead_of_failing(string sqlState, int status, string code)
     {
         var problem = ForgeExceptionHandler.Map(new PostgresException("x", "ERROR", "ERROR", sqlState), health: false);

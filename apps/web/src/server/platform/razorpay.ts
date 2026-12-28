@@ -1,5 +1,5 @@
 import "server-only";
-import { Problem } from "../api/problem";
+import { Problem } from "../domain/problem";
 import { readBoundedJsonResponse, redactUpstreamMessage } from "./outbound-security";
 
 /** Fixed host: never taken from a setting, so it needs no SSRF guard. */

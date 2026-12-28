@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/members", () => ({
+vi.mock("@/server/services/member-records", () => ({
   member: vi.fn(async () => ({
     id: "mem_1",
     memberCode: "M-1",
@@ -14,11 +14,14 @@ vi.mock("@/server/features/members", () => ({
     phone: null,
     email: null,
   })),
-  memberAccess: vi.fn(async () => "active"),
-  membershipRows: vi.fn(async () => []),
+  memberAccessSql: "'active'",
 }));
-vi.mock("@/server/features/branches", () => ({
-  branch: vi.fn(async () => ({ id: "br_1", timeZone: "Asia/Kolkata", currency: "INR" })),
+vi.mock("@/server/features/members", () => ({
+  membershipsSql: "SELECT 1",
+}));
+vi.mock("@/server/services/branches", () => ({
+  branch: vi.fn(),
+  sessionBranch: () => ({ id: "br_1", name: "Main", timeZone: "Asia/Kolkata", currency: "INR" }),
 }));
 
 import { makeContext } from "@/server/api/context";
@@ -32,6 +35,11 @@ async function getPortal(session: Record<string, string>) {
       upcomingClasses: [],
       maintenanceTasks: [],
       announcements: [],
+      accessStatus: "active",
+      memberships: [],
+      invoices: [],
+      recentAttendance: [],
+      upcomingBookings: [],
     })),
     rows: vi.fn(async () => []),
     transaction: async <T>(fn: () => Promise<T>) => fn(),

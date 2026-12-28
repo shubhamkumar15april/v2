@@ -167,8 +167,8 @@ internal sealed class MembershipLifecycleStore(ISqlExecutor sql) : IMembershipLi
         return sql.ExecuteAsync(
             RecordRunSql,
             [
-                run.Id, run.BranchId, run.StartedAt, run.CompletedAt, Text(run.From), Text(run.Through), run.Succeeded ? "completed" : "failed",
-                run.Processed, run.Succeeded ? 0 : 1, run.SqlState,
+                run.Id, run.BranchId, run.StartedAt, run.CompletedAt, Text(run.From), Text(run.Through), run.Status,
+                run.Processed, run.Failed, run.Errors,
             ],
             cancellationToken);
     }

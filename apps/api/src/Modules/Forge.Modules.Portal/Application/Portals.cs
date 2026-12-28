@@ -12,7 +12,6 @@ namespace Forge.Modules.Portal.Application;
 public sealed class Portals(
     ICurrentSession currentSession,
     HealthMembers healthMembers,
-    IBranchDirectory branches,
     IMemberAccessStatusReader accessStatuses,
     IPortalStore store,
     IRequestThrottle throttle,
@@ -30,23 +29,19 @@ public sealed class Portals(
     private async Task<MemberPortal> MemberAsync(CancellationToken cancellationToken)
     {
         var m = await healthMembers.OwnAsync(lockRow: false, cancellationToken).ConfigureAwait(false);
-        var b = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var invoices = await store.InvoicesAsync(b.Id, m.Id, cancellationToken).ConfigureAwait(false);
-        var attendance = await store.RecentAttendanceAsync(b.Id, m.Id, cancellationToken).ConfigureAwait(false);
-        var bookings = await store.UpcomingBookingsAsync(b.Id, m.Id, cancellationToken).ConfigureAwait(false);
-        var announcements = await store.MemberAnnouncementsAsync(b.Id, cancellationToken).ConfigureAwait(false);
-        var today = GymCalendar.ParseDate(GymCalendar.GymDay(b.TimeZone, clock.GetCurrentInstant()));
-        var access = await accessStatuses.GetAsync(b.Id, [m.Id], today, cancellationToken).ConfigureAwait(false);
-        var memberships = await store.MembershipsAsync(m.BranchId, m.Id, cancellationToken).ConfigureAwait(false);
+        var session = currentSession.Require();
+        var lists = await store.MemberPortalAsync(session.BranchId, m.Id, cancellationToken).ConfigureAwait(false);
+        var today = GymCalendar.ParseDate(GymCalendar.GymDay(session.BranchTimeZone, clock.GetCurrentInstant()));
+        var access = await accessStatuses.GetAsync(session.BranchId, [m.Id], today, cancellationToken).ConfigureAwait(false);
         return new MemberPortal(
-            new PortalMember(m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, access.GetValueOrDefault(m.Id, "none"), b.Currency),
-            memberships,
-            invoices,
-            attendance,
-            [.. bookings.Select(x => new PortalBooking(
-                x.Id, x.ClassId, x.ClassName, JsTimestamp.Format(x.StartsAt), x.Status, x.DeliveryMode, x.MeetingUrl, x.Location))],
-            announcements,
-            b.TimeZone);
+            new PortalMember(m.Id, m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, access.GetValueOrDefault(m.Id, "none"), session.BranchCurrency),
+            lists.Memberships,
+            lists.Invoices,
+            lists.RecentAttendance,
+            [.. lists.UpcomingBookings.Select(x => new PortalBooking(
+                x.Id, x.ClassId, x.ClassName, JsTimestamp.Format(Instant.FromDateTimeOffset(x.StartsAt)), x.Status, x.DeliveryMode, x.MeetingUrl, x.Location))],
+            lists.Announcements,
+            session.BranchTimeZone);
     }
 
     public async Task<Export> ExportAsync(CancellationToken cancellationToken)
@@ -99,22 +94,17 @@ public sealed class Portals(
             throw Problem.Forbidden("Trainer portal requires a linked Trainer account.");
         }
 
-        var trainerId = session.TrainerId;
-        var members = await store.AssignedMembersAsync(session.BranchId, trainerId, cancellationToken).ConfigureAwait(false);
-        var classes = await store.UpcomingClassesAsync(session.BranchId, trainerId, cancellationToken).ConfigureAwait(false);
-        var tasks = await store.MaintenanceTasksAsync(session.BranchId, session.UserId, cancellationToken).ConfigureAwait(false);
-        var announcements = await store.TrainerAnnouncementsAsync(session.BranchId, cancellationToken).ConfigureAwait(false);
-        var b = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var lists = await store.TrainerPortalAsync(session.BranchId, session.TrainerId, session.UserId, cancellationToken).ConfigureAwait(false);
 
         // The BFF built these lists with jsonb_agg, so timestamps keep PostgreSQL's JSON rendering.
         return new TrainerPortal(
-            trainerId,
-            members,
-            [.. classes.Select(c => new TrainerClass(
-                c.Id, c.Name, PgJsonTimestamp.Format(c.StartsAt), PgJsonTimestamp.Format(c.EndsAt), c.Capacity, c.DeliveryMode, c.MeetingUrl, c.Location,
+            session.TrainerId,
+            lists.AssignedMembers,
+            [.. lists.UpcomingClasses.Select(c => new TrainerClass(
+                c.Id, c.Name, PgJsonTimestamp.Format(Instant.FromDateTimeOffset(c.StartsAt)), PgJsonTimestamp.Format(Instant.FromDateTimeOffset(c.EndsAt)), c.Capacity, c.DeliveryMode, c.MeetingUrl, c.Location,
                 c.Status))],
-            tasks,
-            announcements,
-            b.TimeZone);
+            lists.MaintenanceTasks,
+            lists.Announcements,
+            session.BranchTimeZone);
     }
 }

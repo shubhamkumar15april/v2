@@ -6,6 +6,7 @@
     <ProjectReference Include="..\..\Modules\Forge.Modules.Integrations\Forge.Modules.Integrations.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Members\Forge.Modules.Members.csproj" />
     <ProjectReference Include="..\..\Modules\Forge.Modules.Memberships\Forge.Modules.Memberships.csproj" />
+    <ProjectReference Include="..\..\Modules\Forge.Modules.Reports\Forge.Modules.Reports.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Hangfire.AspNetCore" />

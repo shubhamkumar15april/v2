@@ -1,17 +1,15 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
-using Forge.Infrastructure.Persistence;
-using Forge.Infrastructure.Persistence.Records;
 using Forge.SharedKernel.Identifiers;
 using NodaTime;
 
 namespace Forge.Infrastructure.Audit;
 
 /// <summary>
-/// Port of services/audit.ts. The row is added to the change tracker and persisted by the surrounding
-/// <see cref="ForgeUnitOfWork"/> transaction (or immediately when no transaction is active).
+/// Port of services/audit.ts. The row is part of the surrounding <see cref="IUnitOfWork"/> transaction when there is one.
+/// The database lets the application add audit rows but never change or delete them.
 /// </summary>
-internal sealed class AuditWriter(ForgeDbContext db, ICurrentSession currentSession, IClock clock) : IAuditWriter
+internal sealed class AuditWriter(ISqlExecutor sql, ICurrentSession currentSession, IClock clock) : IAuditWriter
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -32,25 +30,24 @@ internal sealed class AuditWriter(ForgeDbContext db, ICurrentSession currentSess
             _ => new AuditActor(session.UserId, session.Role, session.BranchId),
         };
 
-        db.AuditEvents.Add(new AuditEventRecord
-        {
-            Id = ForgeId.New("aud"),
-            OccurredAt = clock.GetCurrentInstant(),
-            ActorUserId = resolved.UserId,
-            ActorRole = resolved.Role,
-            Action = action,
-            EntityType = entityType,
-            EntityId = entityId,
-            BranchId = resolved.BranchId
-                ?? throw new InvalidOperationException("Audit events require a branch (forge.audit_events.branch_id is NOT NULL)."),
-            RequestId = currentSession.TraceId,
-            IpAddress = null,
-            Metadata = JsonSerializer.Serialize(metadata ?? new Dictionary<string, object?>(), Json),
-        });
-
-        if (db.Database.CurrentTransaction is null)
-        {
-            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO forge.audit_events (id,occurred_at,actor_user_id,actor_role,action,entity_type,entity_id,branch_id,request_id,metadata)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
+            """,
+            [
+                ForgeId.New("aud"),
+                clock.GetCurrentInstant(),
+                resolved.UserId,
+                resolved.Role,
+                action,
+                entityType,
+                entityId,
+                resolved.BranchId
+                    ?? throw new InvalidOperationException("Audit events require a branch (forge.audit_events.branch_id is NOT NULL)."),
+                currentSession.TraceId,
+                JsonSerializer.Serialize(metadata ?? new Dictionary<string, object?>(), Json),
+            ],
+            cancellationToken).ConfigureAwait(false);
     }
 }

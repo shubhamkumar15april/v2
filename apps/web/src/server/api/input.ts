@@ -1,5 +1,5 @@
 import type { Context } from "./context";
-import { invalid, Problem } from "./problem";
+import { invalid, Problem } from "../domain/problem";
 
 export type Data = Record<string, unknown>;
 

@@ -1,15 +1,15 @@
 "use client";
 
+import { markPeek } from "./read-cache";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiProblemError, useSession, type ApiFetch } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 
 export interface ApiRead<T> {
   /** What the server returned; null before the first answer and when the read failed. */
   data: T | null;
   /** Nothing to show for the current key yet. */
   loading: boolean;
-  /** `data` is on screen while a newer copy loads. */
+  /** `data` is on screen while a newer copy loads; after coming back to a page, `data` is what it showed last time. */
   refreshing: boolean;
   error: string | null;
   /** Reads again after a write or a failure. While the read is off, the next opening starts from the server. */
@@ -20,6 +20,8 @@ interface Settled<T> {
   key: string;
   data: T | null;
   error: string | null;
+  /** From an earlier visit: its new answer is on the way. */
+  earlier?: boolean;
 }
 
 interface ReadOptions {
@@ -32,7 +34,7 @@ interface ReadOptions {
  *
  * `key` names what is read, filters included; `null` means "not needed yet" (closed tab, disabled feature) and sends
  * nothing. A key is read once and kept while the component lives, also when it is switched off and on again. Answers
- * that arrive after the key changed or the component left are ignored. Off in demo mode and when signed out.
+ * that arrive after the key changed or the component left are ignored. Off when signed out, which demo mode is outside `DemoData`.
  */
 export function useApiRead<T>(
   key: string | null,
@@ -56,16 +58,16 @@ function useReadState<T>(
   fallbackMessage: string,
   { keepPrevious = false }: ReadOptions,
 ) {
-  const { apiFetch, authenticated, branchId } = useSession();
-  const target = key !== null && authenticated && !isDemoMode() ? `${branchId ?? ""}|${key}` : null;
+  const { apiFetch, peekFetch, authenticated, branchId } = useSession();
+  const target = key !== null && authenticated ? `${branchId ?? ""}|${key}` : null;
   const [settled, setSettled] = useState<Settled<T> | null>(null);
   const [reloading, setReloading] = useState(false);
-  const latest = useRef({ apiFetch, read, fallbackMessage });
+  const latest = useRef({ apiFetch, peekFetch, read, fallbackMessage });
   const sequence = useRef(0);
   const loadedKey = useRef<string | null>(null);
 
   useEffect(() => {
-    latest.current = { apiFetch, read, fallbackMessage };
+    latest.current = { apiFetch, peekFetch, read, fallbackMessage };
   });
 
   const run = useCallback(async (runKey: string) => {
@@ -78,13 +80,33 @@ function useReadState<T>(
     } catch (cause) {
       if (ticket !== sequence.current) return;
       const error = cause instanceof ApiProblemError ? cause.message : latest.current.fallbackMessage;
-      setSettled((current) => ({ key: runKey, data: current?.key === runKey ? current.data : null, error }));
+      setSettled((current) => ({
+        key: runKey,
+        data: current?.key === runKey && !current.earlier ? current.data : null,
+        error,
+      }));
     }
     setReloading(false);
   }, []);
 
   useEffect(() => {
     if (target === null || loadedKey.current === target) return;
+    const { peekFetch: peek, read: readNow } = latest.current;
+    const settledBy = sequence.current + 1;
+    if (peek) {
+      // Usually there is no earlier answer, and this ends at once without a request.
+      readNow(markPeek(peek)).then(
+        (data) => {
+          if (sequence.current !== settledBy || loadedKey.current === target) return;
+          setSettled((current) =>
+            current?.key === target && current.data !== null
+              ? current
+              : { key: target, data, error: null, earlier: true },
+          );
+        },
+        () => undefined,
+      );
+    }
     void run(target);
     return () => {
       sequence.current += 1;
@@ -111,7 +133,7 @@ function useReadState<T>(
   return {
     data,
     loading,
-    refreshing: matches && reloading && data !== null,
+    refreshing: matches && (reloading || settled.earlier === true) && data !== null,
     error: matches && !loading ? (settled?.error ?? null) : null,
     reload,
     update,

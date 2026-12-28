@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { Monitor, Moon, Sun } from "lucide-react";
+import { isDemoMode } from "../../config/mode";
 import { useTheme, type ForgeThemeMode } from "../../theme/theme-context";
 import { OfflineBanner } from "./shell-banners";
 
@@ -10,18 +11,17 @@ import { OfflineBanner } from "./shell-banners";
 export function AuthLayout({
   authenticated,
   homeHref,
-  demo,
   online,
   workspaceName,
   children,
 }: {
   authenticated: boolean;
   homeHref: string;
-  demo: boolean;
   online: boolean;
   workspaceName: string;
   children: React.ReactNode;
 }) {
+  const demo = isDemoMode();
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const ThemeIcon = themeMode === "light" ? Sun : themeMode === "dark" ? Moon : Monitor;
 
@@ -29,7 +29,7 @@ export function AuthLayout({
     <div className="flex min-h-screen flex-col text-[var(--color-text-primary)]">
       {!online ? <OfflineBanner /> : null}
 
-      <header className="border-b border-[var(--color-border)] glass-navigation px-4 py-3 sm:px-6">
+      <header className="border-b border-[var(--color-border)] glass-navigation glass-edgeless px-4 py-3 sm:px-6">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
           <Link href={authenticated ? homeHref : "/login"} className="flex items-center gap-2.5">
             <span className="font-display flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--color-accent)]/40 bg-[var(--color-accent-soft)] text-base font-extrabold text-[var(--color-text-primary)]">
@@ -39,9 +39,7 @@ export function AuthLayout({
               <p className="font-display text-base leading-none font-extrabold tracking-tight">
                 forge<span className="text-[var(--color-accent-text)]">.</span>
               </p>
-              <p className="mt-0.5 text-[9px] font-semibold tracking-[0.16em] text-[var(--color-text-secondary)] uppercase">
-                BUSINESS, IN MOTION
-              </p>
+              <p className="mt-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]">BUSINESS, IN MOTION</p>
             </div>
           </Link>
 

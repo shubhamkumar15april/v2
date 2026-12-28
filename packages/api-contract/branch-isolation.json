@@ -181,6 +181,184 @@
       "body": { "reason": "Duplicate record", "confirmationText": "DELETE" }
     }
   ],
+  "referencesDescription": "Every operation that takes a record id in its body or query. [[name]] is the id under test: another branch's record must be answered exactly like a missing one, and the same request with the branch's own record must be answered differently, unless \"sameWhenOwn\" says why not. {{name}} and the ids in the path are the caller's own.",
+  "references": [
+    { "op": "POST /bookings", "idempotent": true, "body": { "classId": "[[class]]", "memberId": "{{member}}" } },
+    { "op": "POST /bookings", "idempotent": true, "body": { "classId": "{{class}}", "memberId": "[[member]]" } },
+    { "op": "POST /check-ins", "body": { "memberId": "[[member]]" } },
+    {
+      "op": "POST /classes",
+      "body": {
+        "name": "Yoga",
+        "trainerId": "[[trainer]]",
+        "startsAt": "2030-01-05T06:00:00.000Z",
+        "endsAt": "2030-01-05T07:00:00.000Z",
+        "capacity": 10
+      }
+    },
+    { "op": "PATCH /classes/{id}", "ids": ["class"], "ifMatch": true, "body": { "trainerId": "[[trainer]]" } },
+    {
+      "op": "PATCH /classes/{id}",
+      "ids": ["class"],
+      "ifMatch": true,
+      "body": { "attendance": [{ "bookingId": "[[booking]]", "status": "attended" }] }
+    },
+    {
+      "op": "POST /enrollments",
+      "idempotent": true,
+      "body": { "memberId": "[[member]]", "planVersionId": "{{planVersion}}", "startDate": "2030-01-01" }
+    },
+    {
+      "op": "POST /enrollments",
+      "idempotent": true,
+      "body": { "memberId": "{{member}}", "planVersionId": "[[planVersion]]", "startDate": "2031-01-01" }
+    },
+    {
+      "op": "POST /enrollments",
+      "idempotent": true,
+      "body": {
+        "memberId": "{{member}}",
+        "planVersionId": "{{planVersion}}",
+        "startDate": "2032-01-01",
+        "trainerId": "[[trainer]]"
+      }
+    },
+    {
+      "op": "POST /memberships/{id}/renew",
+      "ids": ["membership"],
+      "idempotent": true,
+      "body": { "planVersionId": "[[planVersion]]" }
+    },
+    {
+      "op": "POST /memberships/{id}/change-plan",
+      "ids": ["membership"],
+      "idempotent": true,
+      "body": { "planVersionId": "[[dearerPlanVersion]]" }
+    },
+    {
+      "op": "POST /leads/{id}/convert",
+      "ids": ["lead"],
+      "idempotent": true,
+      "body": { "confirmExistingMemberId": "[[member]]" }
+    },
+    {
+      "op": "PATCH /members/{id}",
+      "ids": ["member"],
+      "ifMatch": true,
+      "body": { "trainerId": "[[trainer]]", "allowDuplicatePhone": false }
+    },
+    {
+      "op": "POST /payments",
+      "idempotent": true,
+      "body": { "memberId": "[[member]]", "amountMinor": 100, "currency": "INR", "method": "cash", "allocations": [] }
+    },
+    {
+      "op": "POST /payments",
+      "idempotent": true,
+      "body": {
+        "memberId": "{{member}}",
+        "amountMinor": 100,
+        "currency": "INR",
+        "method": "cash",
+        "allocations": [{ "invoiceId": "[[invoice]]", "amountMinor": 100 }]
+      }
+    },
+    {
+      "op": "POST /payments/{id}/refunds",
+      "ids": ["payment"],
+      "idempotent": true,
+      "stepUp": true,
+      "body": {
+        "amountMinor": 100,
+        "reason": "Duplicate",
+        "deallocations": [{ "invoiceId": "[[invoice]]", "amountMinor": 100 }]
+      }
+    },
+    {
+      "op": "POST /sales",
+      "idempotent": true,
+      "body": { "memberId": "[[member]]", "lines": [{ "itemId": "{{item}}", "quantity": 1 }] }
+    },
+    {
+      "op": "POST /sales",
+      "idempotent": true,
+      "body": { "memberId": "{{member}}", "lines": [{ "itemId": "[[item]]", "quantity": 1 }] }
+    },
+    { "op": "POST /maintenance", "body": { "assetId": "[[asset]]", "description": "Oil", "dueOn": "2030-01-01" } },
+    {
+      "op": "POST /maintenance",
+      "body": { "assetId": "{{asset}}", "description": "Oil", "dueOn": "2030-01-01", "assigneeUserId": "[[user]]" }
+    },
+    {
+      "op": "PATCH /maintenance/{id}",
+      "ids": ["maintenance"],
+      "ifMatch": true,
+      "body": { "status": "in_progress", "assigneeUserId": "[[user]]" }
+    },
+    {
+      "op": "POST /complaints",
+      "body": { "category": "other", "subject": "Noise", "details": "Loud", "memberId": "[[member]]" }
+    },
+    {
+      "op": "POST /complaints",
+      "body": { "category": "other", "subject": "Noise", "details": "Loud", "assigneeUserId": "[[user]]" }
+    },
+    { "op": "PATCH /complaints/{id}", "ids": ["complaint"], "ifMatch": true, "body": { "assigneeUserId": "[[user]]" } },
+    {
+      "op": "POST /shifts",
+      "body": { "userId": "[[user]]", "startsAt": "2030-01-05T06:00:00.000Z", "endsAt": "2030-01-05T07:00:00.000Z" }
+    },
+    {
+      "op": "POST /users",
+      "stepUp": true,
+      "body": {
+        "email": "linked.member@example.com",
+        "displayName": "Linked",
+        "role": "member",
+        "memberId": "[[member]]"
+      }
+    },
+    {
+      "op": "POST /users",
+      "stepUp": true,
+      "body": {
+        "email": "linked.trainer@example.com",
+        "displayName": "Linked",
+        "role": "trainer",
+        "trainerId": "[[trainer]]"
+      }
+    },
+    { "op": "POST /retention/legal-holds", "body": { "memberId": "[[member]]", "reason": "Court case" } },
+    {
+      "op": "POST /retention/confirm-delete",
+      "sameWhenOwn": "Nothing of this member is old enough to delete.",
+      "stepUp": true,
+      "body": { "memberIds": ["[[member]]"] }
+    },
+    {
+      "op": "POST /integrations/reminders",
+      "body": { "memberId": "[[member]]", "channel": "email", "templateKey": "renewal" }
+    },
+    {
+      "op": "POST /integrations/biometrics/mappings",
+      "sameWhenOwn": "Refused before the member is looked up while no door gateway is connected.",
+      "body": { "memberId": "[[member]]", "serial": "{{device}}", "externalUserId": "77" }
+    },
+    {
+      "op": "POST /integrations/biometrics/punches/{id}/resolve",
+      "ids": ["punch"],
+      "body": { "action": "assign_and_admit", "memberId": "[[member]]" }
+    },
+    { "op": "GET /attendance?memberId=[[member]]" },
+    { "op": "GET /classes?trainerId=[[trainer]]" },
+    { "op": "GET /integrations/biometrics/mappings?memberId=[[member]]" },
+    { "op": "GET /invoices?memberId=[[member]]" },
+    { "op": "GET /leads?ownerId=[[user]]" },
+    { "op": "GET /members?trainerId=[[trainer]]" },
+    { "op": "GET /payments?memberId=[[member]]" },
+    { "op": "GET /enroll/workspace?memberId=[[member]]" },
+    { "op": "GET /enroll/workspace?leadId=[[lead]]" }
+  ],
   "exempt": {
     "PUT /users/{id}/branches": "An Owner assigns accounts across branches by design; no other role may call it.",
     "PATCH /branches/{id}": "An Owner manages every branch by design; no other role may call it.",

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { decryptApiKey, encryptApiKey, normalizeIdmsBaseUrl } from "@/server/platform/biometric-idms";
 import {
   assertSafeOutboundTarget,

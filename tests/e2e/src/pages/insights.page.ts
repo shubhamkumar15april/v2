@@ -10,6 +10,6 @@ export class InsightsPage extends BasePage {
     const metrics = this.page.getByRole("region", { name: "Period metrics" });
     await expect(metrics.getByText("Net collected")).toBeVisible();
     await this.page.getByText("Show figures").click();
-    await expect(this.page.getByRole("table", { name: "Daily check-ins data table" })).toBeVisible();
+    await expect(this.page.getByRole("table", { name: "Daily figures data table" })).toBeVisible();
   }
 }

@@ -12,6 +12,7 @@ import { markAttendance } from "@/demo/demo-desk";
 import { BookedCard, isSeat } from "./booked-card";
 import { ClassDeliveryCard } from "./shared";
 import { formatDateTime } from "@/shared/lib/format";
+import { Notice } from "@/shared/ui/notice";
 
 export function DemoClassDetailView({ id }: { id: string }) {
   const { state, apply, updateClassDelivery, assignClassTrainer, bookClass, cancelBooking, cancelClass } =
@@ -68,131 +69,124 @@ export function DemoClassDetailView({ id }: { id: string }) {
         }
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="success">{feedback}</Notice>
 
-      <ClassDeliveryCard
-        key={editMode.on ? "edit" : "read"}
-        mode={editMode}
-        deliveryMode={cls.deliveryMode ?? "in_person"}
-        meetingUrl={cls.meetingUrl ?? null}
-        location={cls.location ?? null}
-        trainer={{ id: cls.trainerId, name: trainer?.name, options: state.trainers }}
-        scheduled={isDesk && cls.status === "scheduled"}
-        onSave={
-          isDesk
-            ? (next) => {
-                if (next.trainerId !== undefined) {
-                  const assigned = assignClassTrainer(cls.id, next.trainerId || null);
-                  if (!assigned.ok) return assigned.error ?? "The trainer was not saved.";
-                }
-                const res = updateClassDelivery({
-                  classId: cls.id,
-                  deliveryMode: next.deliveryMode,
-                  meetingUrl: next.meetingUrl,
-                  location: next.location,
-                });
-                if (!res.ok) return res.error ?? "Failed to update the class.";
-                setFeedback("Class updated.");
-                return null;
-              }
-            : undefined
-        }
-      />
-
-      {isDesk && cls.status === "scheduled" ? (
-        <Card>
-          <CardTitle>Book member (staff only)</CardTitle>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <select
-              aria-label="Member to book"
-              value={selectedMemberId}
-              onChange={(e) => setSelectedMemberId(e.target.value)}
-              className="field min-w-0 flex-1"
-            >
-              <option value="">Select member...</option>
-              {state.members
-                .filter((m) => m.status === "active")
-                .map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.firstName} {m.lastName} ({m.memberCode})
-                  </option>
-                ))}
-            </select>
-            <Button
-              type="button"
-              onClick={() => {
-                if (!selectedMemberId) return;
-                const res = bookClass(cls.id, selectedMemberId);
-                setFeedback(
-                  res.ok && res.data
-                    ? `Booking status: ${res.data.status}${res.data.waitlistSeq ? ` (#${res.data.waitlistSeq})` : ""}`
-                    : (res.error ?? "Booking failed."),
+      <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] @7xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+        <div className="space-y-6">
+          {isDesk && cls.status === "scheduled" ? (
+            <Card>
+              <CardTitle>Book member (staff only)</CardTitle>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <select
+                  aria-label="Member to book"
+                  value={selectedMemberId}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                  className="field min-w-0 flex-1"
+                >
+                  <option value="">Select member...</option>
+                  {state.members
+                    .filter((m) => m.status === "active")
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.firstName} {m.lastName} ({m.memberCode})
+                      </option>
+                    ))}
+                </select>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedMemberId) return;
+                    const res = bookClass(cls.id, selectedMemberId);
+                    setFeedback(
+                      res.ok && res.data
+                        ? `Booking status: ${res.data.status}${res.data.waitlistSeq ? ` (#${res.data.waitlistSeq})` : ""}`
+                        : (res.error ?? "Booking failed."),
+                    );
+                  }}
+                >
+                  Book seat
+                </Button>
+              </div>
+            </Card>
+          ) : null}
+          <BookedCard
+            seats={booked}
+            startsAt={cls.startsAt}
+            canEdit={isDesk && cls.status === "scheduled"}
+            onCancel={(bookingId) => {
+              cancelBooking(bookingId);
+              setFeedback("Booking cancelled; FIFO waitlist evaluated.");
+            }}
+            onMark={(marks) => {
+              const res = apply((s) => markAttendance(s, cls.id, marks));
+              setFeedback(res.ok ? null : (res.error ?? "Attendance was not saved."));
+            }}
+          />
+        </div>
+        <div className="@container space-y-6">
+          <ClassDeliveryCard
+            key={editMode.on ? "edit" : "read"}
+            mode={editMode}
+            deliveryMode={cls.deliveryMode ?? "in_person"}
+            meetingUrl={cls.meetingUrl ?? null}
+            location={cls.location ?? null}
+            trainer={{ id: cls.trainerId, name: trainer?.name, options: state.trainers }}
+            scheduled={isDesk && cls.status === "scheduled"}
+            onSave={
+              isDesk
+                ? (next) => {
+                    if (next.trainerId !== undefined) {
+                      const assigned = assignClassTrainer(cls.id, next.trainerId || null);
+                      if (!assigned.ok) return assigned.error ?? "The trainer was not saved.";
+                    }
+                    const res = updateClassDelivery({
+                      classId: cls.id,
+                      deliveryMode: next.deliveryMode,
+                      meetingUrl: next.meetingUrl,
+                      location: next.location,
+                    });
+                    if (!res.ok) return res.error ?? "Failed to update the class.";
+                    setFeedback("Class updated.");
+                    return null;
+                  }
+                : undefined
+            }
+          />
+          <Card>
+            <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
+            {waitlisted.length === 0 ? (
+              <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+            ) : null}
+            <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
+              {waitlisted.map((b) => {
+                const m = state.members.find((mem) => mem.id === b.memberId);
+                return (
+                  <li key={b.id} className="flex items-center justify-between py-2.5">
+                    <span>
+                      #{b.waitlistSeq} · {m ? `${m.firstName} ${m.lastName}` : b.memberId}
+                    </span>
+                  </li>
                 );
-              }}
-            >
-              Book seat
-            </Button>
-          </div>
-        </Card>
-      ) : null}
+              })}
+            </ul>
+          </Card>
 
-      <div className="grid gap-6 @3xl:grid-cols-3">
-        <BookedCard
-          seats={booked}
-          startsAt={cls.startsAt}
-          canEdit={isDesk && cls.status === "scheduled"}
-          onCancel={(bookingId) => {
-            cancelBooking(bookingId);
-            setFeedback("Booking cancelled; FIFO waitlist evaluated.");
-          }}
-          onMark={(marks) => {
-            const res = apply((s) => markAttendance(s, cls.id, marks));
-            setFeedback(res.ok ? null : (res.error ?? "Attendance was not saved."));
-          }}
-        />
-
-        <Card>
-          <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
-          {waitlisted.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+          {skipped.length > 0 ? (
+            <Card>
+              <CardTitle>Skipped log ({skipped.length})</CardTitle>
+              <ul className="mt-3 space-y-2 text-sm">
+                {skipped.map((b) => {
+                  const m = state.members.find((mem) => mem.id === b.memberId);
+                  return (
+                    <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
+                      <strong>{m ? `${m.firstName} ${m.lastName}` : b.memberId}</strong>: {b.skipReason}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Card>
           ) : null}
-          <ul className="mt-3 space-y-2 text-sm">
-            {waitlisted.map((b) => {
-              const m = state.members.find((mem) => mem.id === b.memberId);
-              return (
-                <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
-                  <span>
-                    #{b.waitlistSeq} · {m ? `${m.firstName} ${m.lastName}` : b.memberId}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-
-        <Card>
-          <CardTitle>Skipped log ({skipped.length})</CardTitle>
-          {skipped.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody was skipped.</p>
-          ) : null}
-          <ul className="mt-3 space-y-2 text-sm">
-            {skipped.map((b) => {
-              const m = state.members.find((mem) => mem.id === b.memberId);
-              return (
-                <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
-                  <strong>{m ? `${m.firstName} ${m.lastName}` : b.memberId}</strong>: {b.skipReason}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
+        </div>
       </div>
 
       <ConfirmDialog

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, CheckCircle2, Clock, PauseCircle, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, Clock, PauseCircle, XCircle } from "lucide-react";
 import { formatStatus } from "../lib/format";
 import { cn } from "../lib/utils";
 
@@ -25,7 +25,7 @@ function StatusIcon({ tone }: { tone: ForgeStatusTone }) {
     case "scheduled":
       return <Clock className={iconClass} aria-hidden="true" />;
     default:
-      return <AlertTriangle className={iconClass} aria-hidden="true" />;
+      return <Circle className={iconClass} aria-hidden="true" />;
   }
 }
 
@@ -50,14 +50,20 @@ export function StatusBadge({ tone, label, className }: { tone: ForgeStatusTone;
   );
 }
 
-/** Invoice payment status as the desk says it: Paid, Partly paid, Due or Void. */
+/**
+ * Invoice payment status as the desk says it: Paid, Partly paid, Due, Overdue or Void. Overdue needs `due`, and follows
+ * the rule of the owner's "Overdue dues" alert: money still owed after the due date.
+ */
 export function invoicePaymentStatus(
   status: string,
   outstandingMinor?: number | null,
+  due?: { on: string; today: string },
 ): {
   tone: ForgeStatusTone;
   label: string;
 } {
+  if (due && due.on < due.today && status !== "paid" && status !== "void" && outstandingMinor !== 0)
+    return { tone: "danger", label: "Overdue" };
   switch (status) {
     case "paid":
       return { tone: "active", label: "Paid" };
@@ -66,7 +72,9 @@ export function invoicePaymentStatus(
     case "void":
       return { tone: "neutral", label: "Void" };
     default:
-      return outstandingMinor === 0 ? { tone: "active", label: "Paid" } : { tone: "danger", label: "Due" };
+      return outstandingMinor === 0
+        ? { tone: "active", label: "Paid" }
+        : { tone: due ? "warning" : "danger", label: "Due" };
   }
 }
 

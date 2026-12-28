@@ -10,7 +10,7 @@ namespace Forge.Modules.Integrations.Application;
 /// every branch that has an enabled messaging gateway and due reminders. Branches are isolated: one branch's
 /// failure (unsafe target, bad secret) is logged and the others still send. Audited as the system actor.
 /// </summary>
-public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispatcher dispatcher, ILogger<ReminderDispatchTask> logger)
+public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispatcher dispatcher, BranchRuns runs, ILogger<ReminderDispatchTask> logger)
     : IRecurringTask
 {
     public const string JobId = "forge-reminder-dispatch";
@@ -24,24 +24,25 @@ public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispat
 
     public string Queue => "integrations";
 
-    public async Task<int> RunAsync(CancellationToken cancellationToken)
-    {
-        var processed = 0;
-        foreach (var branchId in await store.BranchesWithDueRemindersAsync(MaxAgeHours, cancellationToken).ConfigureAwait(false))
-        {
-            try
-            {
-                var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken, MaxAgeHours).ConfigureAwait(false);
-                processed += result?.Processed ?? 0;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError(ex, "Reminder dispatch failed for branch {BranchId}", branchId);
-                var reason = ex is ForgeProblemException ? ex.Message : "Sending messages failed.";
-                await store.ProviderFailedAsync(branchId, "messaging", reason.Length > 200 ? reason[..200] : reason, cancellationToken).ConfigureAwait(false);
-            }
-        }
+    public async Task<int> RunAsync(CancellationToken cancellationToken) =>
+        await runs.RunAsync<ReminderDispatchTask, string>(
+            await store.BranchesWithDueRemindersAsync(MaxAgeHours, cancellationToken).ConfigureAwait(false),
+            (task, branchId, ct) => task.SendAsync(branchId, ct),
+            cancellationToken).ConfigureAwait(false);
 
-        return processed;
+    private async Task<int> SendAsync(string branchId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken, MaxAgeHours).ConfigureAwait(false);
+            return result?.Processed ?? 0;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Reminder dispatch failed for branch {BranchId}", branchId);
+            var reason = ex is ForgeProblemException ? ex.Message : "Sending messages failed.";
+            await store.ProviderFailedAsync(branchId, "messaging", reason.Length > 200 ? reason[..200] : reason, cancellationToken).ConfigureAwait(false);
+            return 0;
+        }
     }
 }

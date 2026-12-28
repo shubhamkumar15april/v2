@@ -1,6 +1,6 @@
 import { identify, type Context, type Route } from "../api/context";
 import { json, string } from "../api/input";
-import { conflict, invalid } from "../api/problem";
+import { conflict, invalid } from "../domain/problem";
 import { owners } from "../domain/access";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
@@ -9,10 +9,11 @@ import { audit } from "../services/audit";
 import { idempotent } from "../services/idempotency";
 import { personDetails, savePersonDetails } from "../services/person-details";
 import { openSuspension } from "../services/suspensions";
-import { syncMemberBiometricsBestEffort } from "./biometrics";
-import { branch, branchClosedAt, branchProjection, type Branch } from "./branches";
-import { createMemberRecord, member } from "./members";
-import { membershipEvent, reconcileMember } from "./memberships";
+import { syncMemberDoorAccess } from "../services/door-access";
+import { branch, branchClosedAt, branchProjection, type Branch } from "../services/branches";
+import { createMemberRecord } from "./members";
+import { member } from "../services/member-records";
+import { membershipEvent, reconcileMember } from "../services/membership-lifecycle";
 
 const refuse = (message: string): never => conflict(message, "transfer-not-allowed");
 
@@ -196,7 +197,7 @@ async function transferMember(context: Context) {
       },
     };
   });
-  if (movedId) await syncMemberBiometricsBestEffort(context, movedId);
+  if (movedId) await syncMemberDoorAccess(context, movedId);
   return response;
 }
 

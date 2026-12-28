@@ -14,7 +14,7 @@ vi.mock("@/server/features/identity/mfa", async (importOriginal) => ({
 }));
 
 import { makeContext } from "@/server/api/context";
-import type { Problem } from "@/server/api/problem";
+import type { Problem } from "@/server/domain/problem";
 import { adminRoutes } from "@/server/features/admin";
 import { branchProfileInput } from "@/server/features/branch-admin";
 import { billingRoutes } from "@/server/features/billing";

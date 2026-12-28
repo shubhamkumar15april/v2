@@ -10,12 +10,13 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { MemberStatusBadge } from "@/modules/members";
 import type { DerivedMemberStatus } from "@/demo/types";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 import { getPortal, PORTAL_EXPORT_URL, requestMyDeletion } from "../api/portal";
 import { MyInvoices, type MyInvoice } from "../components/my-invoices";
 import { formatDate, formatDateTime, formatStatus } from "@/shared/lib/format";
 import { getDeliveryBadgeTone, getDeliveryLabel, getJoinButtonLabel } from "@/modules/classes";
 import { VideoLibrary } from "@/modules/media";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
 
 interface MemberPortalData {
   member: {
@@ -66,20 +67,19 @@ interface TrainerPortalData {
   timeZone: string;
 }
 
-export default function PortalScreen() {
-  const demo = isDemoMode();
+function PortalView() {
   const { user, authenticated, apiFetch } = useSession();
   const [memberData, setMemberData] = useState<MemberPortalData | null>(null);
   const [trainerData, setTrainerData] = useState<TrainerPortalData | null>(null);
   const [delReason, setDelReason] = useState("");
   const [submittingDel, setSubmittingDel] = useState(false);
-  const [loadingPortal, setLoadingPortal] = useState(!demo);
+  const [loadingPortal, setLoadingPortal] = useState(true);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (demo || !authenticated || !user) return;
+    if (!authenticated || !user) return;
     let active = true;
     void Promise.resolve()
       .then(() => {
@@ -108,7 +108,7 @@ export default function PortalScreen() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, reloads, user]);
+  }, [apiFetch, authenticated, reloads, user]);
 
   const handleRequestDeletion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,22 +127,6 @@ export default function PortalScreen() {
     }
   };
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Self-service portal" subtitle="Member and trainer portals" />
-        <Card>
-          <CardTitle>Self-service portal (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Member and trainer portals run in server mode. There, members can also pay their own invoices online once
-            Razorpay is connected.
-          </p>
-        </Card>
-        <VideoLibrary kind="class" title="On-demand classes" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -154,29 +138,8 @@ export default function PortalScreen() {
         }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
-      {user?.role === "member" ? (
-        <>
-          <VideoLibrary kind="class" title="On-demand classes" emptyText="No on-demand classes yet." />
-          <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos shared yet." />
-        </>
-      ) : null}
-
+      <Notice tone="error">{error}</Notice>
+      <Notice tone="success">{feedback}</Notice>
       {user?.role !== "member" && user?.role !== "trainer" ? (
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">
@@ -219,11 +182,11 @@ export default function PortalScreen() {
               {memberData.memberships.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No active or historical memberships found.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
+                <ul className="divide-y divide-[var(--color-border)] text-sm">
                   {memberData.memberships.map((ms) => (
                     <li
                       key={ms.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <span className="tabular-nums">
                         {formatDate(ms.startDate)} to {formatDate(ms.endDate)}
@@ -244,17 +207,17 @@ export default function PortalScreen() {
             />
           </div>
 
-          <div className="grid gap-6 @3xl:grid-cols-2">
+          <div className="grid items-start gap-6 @3xl:grid-cols-2">
             <Card>
               <CardTitle className="mb-2">Upcoming classes</CardTitle>
               {memberData.upcomingBookings.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No upcoming class bookings.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
+                <ul className="divide-y divide-[var(--color-border)] text-sm">
                   {memberData.upcomingBookings.map((b) => (
                     <li
                       key={b.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <div>
                         <Link
@@ -326,7 +289,7 @@ export default function PortalScreen() {
                     <ul className="divide-y divide-[var(--color-border)]">
                       {memberData.recentAttendance.slice(0, 5).map((att) => (
                         <li key={att.id} className="flex items-center justify-between py-1.5">
-                          <span className="tabular-nums font-mono">{formatDate(att.gymDay)}</span>
+                          <span className="tabular-nums">{formatDate(att.gymDay)}</span>
                           <span className="text-[var(--color-text-secondary)]">{formatStatus(att.source)}</span>
                         </li>
                       ))}
@@ -359,19 +322,26 @@ export default function PortalScreen() {
         </div>
       ) : null}
 
+      {user?.role === "member" ? (
+        <div className="grid gap-6 @3xl:grid-cols-2">
+          <VideoLibrary kind="class" title="On-demand classes" emptyText="No on-demand classes yet." />
+          <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos shared yet." />
+        </div>
+      ) : null}
+
       {trainerData ? (
         <div className="space-y-6">
-          <div className="grid gap-6 @3xl:grid-cols-2">
+          <div className="grid items-start gap-6 @3xl:grid-cols-2">
             <Card>
               <CardTitle className="mb-2">Assigned members</CardTitle>
               {trainerData.assignedMembers.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No members currently assigned.</p>
               ) : (
-                <ul className="space-y-2 text-sm">
+                <ul className="divide-y divide-[var(--color-border)] text-sm">
                   {trainerData.assignedMembers.map((m) => (
                     <li
                       key={m.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <Link
                         href={`/members/view?id=${m.id}`}
@@ -406,11 +376,11 @@ export default function PortalScreen() {
                   No upcoming classes or maintenance tasks assigned.
                 </p>
               ) : (
-                <ul className="space-y-2 text-sm">
+                <ul className="divide-y divide-[var(--color-border)] text-sm">
                   {trainerData.upcomingClasses.map((c) => (
                     <li
                       key={c.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -425,7 +395,7 @@ export default function PortalScreen() {
                             label={getDeliveryLabel(c.deliveryMode)}
                           />
                         </div>
-                        <p className="font-mono text-xs text-[var(--color-text-secondary)]">
+                        <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">
                           {formatDateTime(c.startsAt, trainerData.timeZone)}
                           {c.location ? (
                             <span className="ml-2 inline-flex items-center gap-1 font-sans">
@@ -448,7 +418,7 @@ export default function PortalScreen() {
                   {trainerData.maintenanceTasks.map((t) => (
                     <li
                       key={t.id}
-                      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-2"
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
                     >
                       <Link href="/assets" className="text-[var(--color-accent-text)] hover:underline">
                         {t.description}
@@ -481,5 +451,13 @@ export default function PortalScreen() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+export default function PortalScreen() {
+  return (
+    <DemoData>
+      <PortalView />
+    </DemoData>
   );
 }

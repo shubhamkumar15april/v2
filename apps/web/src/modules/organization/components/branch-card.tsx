@@ -58,25 +58,25 @@ export function BranchCard({
             {branch.activeMembers} members · {branch.staffCount} accounts · {branch.currency} · {branch.timeZone}
           </p>
         </div>
-        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onOpenDesk}>
-          Open gym desk
-          <span className="sr-only"> of {branch.name}</span>
-        </Button>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        {panels.map(({ id, label }) => (
-          <Button
-            key={id}
-            type="button"
-            size="sm"
-            variant={panel === id ? "secondary" : "ghost"}
-            aria-expanded={panel === id}
-            aria-controls={panel === id ? panelId : undefined}
-            onClick={() => setPanel(panel === id ? null : id)}
-          >
-            {label}
+        <div className="flex flex-wrap gap-1.5 @3xl:justify-end">
+          {panels.map(({ id, label }) => (
+            <Button
+              key={id}
+              type="button"
+              size="sm"
+              variant={panel === id ? "secondary" : "ghost"}
+              aria-expanded={panel === id}
+              aria-controls={panel === id ? panelId : undefined}
+              onClick={() => setPanel(panel === id ? null : id)}
+            >
+              {label}
+            </Button>
+          ))}
+          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onOpenDesk}>
+            Open gym desk
+            <span className="sr-only"> of {branch.name}</span>
           </Button>
-        ))}
+        </div>
       </div>
       {panel ? (
         <div id={panelId} className="border-t border-[var(--color-border)] pt-4">

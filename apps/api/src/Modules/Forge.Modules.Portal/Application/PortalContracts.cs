@@ -89,12 +89,27 @@ public sealed record ConsentRow(string Id, string Purpose, string EvidenceNote, 
 public sealed record AssessmentRow(string Id, string AssessedOn, string AssessorUserId, string MeasuresJson, string? Notes, string? ConsentId);
 
 public sealed record BookingRow(
-    string Id, string ClassId, string ClassName, Instant StartsAt, string Status, string DeliveryMode, string? MeetingUrl, string? Location);
+    string Id, string ClassId, string ClassName, DateTimeOffset StartsAt, string Status, string DeliveryMode, string? MeetingUrl, string? Location);
 
 public sealed record TrainerClassRow(
-    string Id, string Name, Instant StartsAt, Instant EndsAt, int Capacity, string DeliveryMode, string? MeetingUrl, string? Location, string Status);
+    string Id, string Name, DateTimeOffset StartsAt, DateTimeOffset EndsAt, int Capacity, string DeliveryMode, string? MeetingUrl, string? Location, string Status);
 
-/// <summary>SQL from portal.ts. Aggregates the BFF built with <c>jsonb_agg</c> are read as rows and shaped in C#.</summary>
+/// <summary>A member's lists on the portal's start page.</summary>
+public sealed record MemberPortalRows(
+    IReadOnlyList<PortalMembership> Memberships,
+    IReadOnlyList<PortalInvoice> Invoices,
+    IReadOnlyList<PortalAttendance> RecentAttendance,
+    IReadOnlyList<BookingRow> UpcomingBookings,
+    IReadOnlyList<PortalAnnouncement> Announcements);
+
+/// <summary>A trainer's lists on the portal's start page.</summary>
+public sealed record TrainerPortalRows(
+    IReadOnlyList<AssignedMember> AssignedMembers,
+    IReadOnlyList<TrainerClassRow> UpcomingClasses,
+    IReadOnlyList<TrainerTask> MaintenanceTasks,
+    IReadOnlyList<TrainerAnnouncement> Announcements);
+
+/// <summary>SQL from portal.ts. The two start pages read their lists in one statement each, as JSON.</summary>
 public interface IPortalStore
 {
     Task<PlanRow?> LockPlanAsync(string id, string branchId, CancellationToken cancellationToken);
@@ -134,28 +149,14 @@ public interface IPortalStore
 
     Task<IReadOnlyList<AssessmentRow>> AssessmentsAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<PortalMembership>> MembershipsAsync(string branchId, string memberId, CancellationToken cancellationToken);
+    Task<MemberPortalRows> MemberPortalAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<PortalInvoice>> InvoicesAsync(string branchId, string memberId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<PortalAttendance>> RecentAttendanceAsync(string branchId, string memberId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<BookingRow>> UpcomingBookingsAsync(string branchId, string memberId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<PortalAnnouncement>> MemberAnnouncementsAsync(string branchId, CancellationToken cancellationToken);
+    Task<TrainerPortalRows> TrainerPortalAsync(string branchId, string trainerId, string userId, CancellationToken cancellationToken);
 
     /// <summary>The oldest pending deletion request of the member, if any.</summary>
     Task<string?> PendingDeletionRequestAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
     Task InsertDeletionRequestAsync(string id, string branchId, string memberId, string requestedBy, string reason, Instant createdAt, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<AssignedMember>> AssignedMembersAsync(string branchId, string trainerId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<TrainerClassRow>> UpcomingClassesAsync(string branchId, string trainerId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<TrainerTask>> MaintenanceTasksAsync(string branchId, string userId, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<TrainerAnnouncement>> TrainerAnnouncementsAsync(string branchId, CancellationToken cancellationToken);
 }
 
 /// <summary><c>GET /portal</c>: a trainer gets the trainer half, a member the member half; the other is null.</summary>

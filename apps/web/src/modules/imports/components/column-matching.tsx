@@ -3,6 +3,7 @@
 import React from "react";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { MEMBER_FIELDS, memberRows, type ColumnMap, type MemberField } from "../lib/member-columns";
+import { TableRegion } from "@/shared/ui/table-region";
 
 const PREVIEW_ROWS = 5;
 
@@ -55,7 +56,7 @@ export function ColumnMatching({
       {left.length > 0 ? (
         <p className="text-xs text-[var(--color-text-secondary)]">Left out: {left.join(", ")}.</p>
       ) : null}
-      <div tabIndex={0} role="region" aria-label="First rows of the file" className="overflow-x-auto">
+      <TableRegion label="First rows of the file">
         <table className="data-table">
           <thead>
             <tr>
@@ -74,7 +75,7 @@ export function ColumnMatching({
             ))}
           </tbody>
         </table>
-      </div>
+      </TableRegion>
       {rows.length > PREVIEW_ROWS ? (
         <p className="text-xs text-[var(--color-text-secondary)]">
           First {PREVIEW_ROWS} of {rows.length} rows.

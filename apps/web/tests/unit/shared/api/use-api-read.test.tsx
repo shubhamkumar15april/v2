@@ -2,11 +2,16 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useApiPages, useApiRead, type ApiPage } from "@/shared/api/use-api-read";
+import type { ApiFetch } from "@/shared/auth/session-context";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { WhenVisible } from "@/shared/ui/when-visible";
 
 const apiFetch = vi.fn();
-const session = { apiFetch, authenticated: true, branchId: "br_1" };
+const session: { apiFetch: typeof apiFetch; peekFetch?: typeof apiFetch; authenticated: boolean; branchId: string } = {
+  apiFetch,
+  authenticated: true,
+  branchId: "br_1",
+};
 vi.mock("@/shared/auth/session-context", () => ({
   useSession: () => session,
   ApiProblemError: class ApiProblemError extends Error {},
@@ -27,6 +32,7 @@ beforeEach(() => {
   session.authenticated = true;
 });
 afterEach(() => {
+  delete session.peekFetch;
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -47,6 +53,26 @@ describe("useApiRead", () => {
     rerender({ open: true });
     expect(result.current).toMatchObject({ data: "rows", loading: false });
     expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the answer of an earlier visit until the new one is in, and drops it when that fails", async () => {
+    session.peekFetch = vi.fn(async () => ({ data: "earlier", etag: null }));
+    const read = async (api: ApiFetch) => (await api<string>("/rows")).data;
+    const now = deferred<{ data: string }>();
+    apiFetch.mockReturnValueOnce(now.promise);
+    const first = renderHook(() => useApiRead<string>("tab", read, "Failed."));
+    await waitFor(() =>
+      expect(first.result.current).toMatchObject({ data: "earlier", loading: false, refreshing: true }),
+    );
+    await act(async () => now.resolve({ data: "now" }));
+    expect(first.result.current).toMatchObject({ data: "now", refreshing: false });
+
+    const late = deferred<{ data: string }>();
+    apiFetch.mockReturnValueOnce(late.promise);
+    const second = renderHook(() => useApiRead<string>("tab", read, "Failed."));
+    await waitFor(() => expect(second.result.current.data).toBe("earlier"));
+    await act(async () => late.reject(new Error("refused")));
+    expect(second.result.current).toMatchObject({ data: null, error: "Failed.", refreshing: false });
   });
 
   it("does not read when signed out", () => {

@@ -1,13 +1,84 @@
 using System.Data.Common;
+using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Modules.Portal.Application;
 using NodaTime;
 
 namespace Forge.Modules.Portal.Infrastructure;
 
-/// <summary>SQL from portal.ts with explicit parameter casts; <c>jsonb_agg</c> aggregates are split into plain row queries.</summary>
+/// <summary>SQL from portal.ts with explicit parameter casts.</summary>
 internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
 {
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>$1 branch, $2 member. At most 100 invoices, unpaid ones first to stay. The columns are in the order of <see cref="MemberPortalRows"/>.</summary>
+    private const string MemberPortalSql = """
+        SELECT
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT s.id,s.status,s.start_date AS "startDate",s.end_date AS "endDate",p.name AS "planName",v.version_no AS "versionNo",
+              s.price_minor AS "priceMinor",s.currency,s.cancel_effective_date AS "cancelEffectiveDate",s.auto_renew AS "autoRenew",
+              (SELECT json_build_object('status',f.status,'startDate',f.start_date,'plannedResumeDate',f.planned_resume_date)
+                FROM forge.freezes f WHERE f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status IN ('active','scheduled')
+                ORDER BY f.status LIMIT 1) AS freeze
+            FROM forge.memberships s
+            JOIN forge.plan_versions v ON v.id=s.plan_version_id
+            JOIN forge.plans p ON p.id=v.plan_id
+            WHERE s.branch_id=$1 AND s.member_id=$2 ORDER BY s.start_date DESC,s.id) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT i.id,i.number,i.status,i.total_minor AS "totalMinor",i.currency,
+              (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::bigint AS "outstandingMinor"
+            FROM (SELECT * FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'
+              ORDER BY status='paid',issue_date DESC,id LIMIT 100) i ORDER BY i.issue_date DESC,i.id) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT id,gym_day AS "gymDay",source FROM forge.attendance
+            WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT b.id,b.class_id AS "classId",c.name AS "className",c.starts_at AS "startsAt",b.status,c.delivery_mode AS "deliveryMode",
+              c.meeting_url AS "meetingUrl",c.location
+            FROM forge.bookings b JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
+            WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now()
+            ORDER BY c.starts_at,b.id) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT id,title,body FROM forge.announcements WHERE branch_id=$1 AND audience='members'
+              AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC) t),'[]')::text
+        """;
+
+    /// <summary>$1 branch, $2 trainer, $3 the trainer's account. The columns are in the order of <see cref="TrainerPortalRows"/>.</summary>
+    private const string TrainerPortalSql = """
+        SELECT
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS "displayName"
+            FROM forge.members m JOIN forge.trainer_assignments a ON a.member_id=m.id AND a.branch_id=m.branch_id
+            WHERE m.branch_id=$1 AND a.trainer_id=$2 AND a.assigned_to IS NULL AND m.status<>'anonymized' ORDER BY m.member_code) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT id,name,starts_at AS "startsAt",ends_at AS "endsAt",capacity,delivery_mode AS "deliveryMode",meeting_url AS "meetingUrl",
+              location,status
+            FROM forge.classes WHERE branch_id=$1 AND trainer_id=$2 AND starts_at>=now() ORDER BY starts_at,id) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT id,description,due_on AS "dueOn",status,version FROM forge.maintenance_tasks
+            WHERE branch_id=$1 AND assignee_user_id=$3 AND status<>'done' ORDER BY due_on,id) t),'[]')::text,
+          coalesce((SELECT json_agg(t) FROM (
+            SELECT id,title,body,audience FROM forge.announcements WHERE branch_id=$1 AND audience IN ('trainers','all_staff')
+              AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC,id) t),'[]')::text
+        """;
+
+    public async Task<MemberPortalRows> MemberPortalAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
+        (await sql.QuerySingleAsync(
+            MemberPortalSql,
+            [branchId, memberId],
+            row => new MemberPortalRows(
+                Items<PortalMembership>(row, 0), Items<PortalInvoice>(row, 1), Items<PortalAttendance>(row, 2), Items<BookingRow>(row, 3),
+                Items<PortalAnnouncement>(row, 4)),
+            cancellationToken).ConfigureAwait(false))!;
+
+    public async Task<TrainerPortalRows> TrainerPortalAsync(string branchId, string trainerId, string userId, CancellationToken cancellationToken) =>
+        (await sql.QuerySingleAsync(
+            TrainerPortalSql,
+            [branchId, trainerId, userId],
+            row => new TrainerPortalRows(
+                Items<AssignedMember>(row, 0), Items<TrainerClassRow>(row, 1), Items<TrainerTask>(row, 2), Items<TrainerAnnouncement>(row, 3)),
+            cancellationToken).ConfigureAwait(false))!;
+
     public Task<PlanRow?> LockPlanAsync(string id, string branchId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
             "SELECT id,title,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE",
@@ -136,66 +207,6 @@ internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
             row => new AssessmentRow(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4), Text(row, 5)),
             cancellationToken);
 
-    public Task<IReadOnlyList<PortalMembership>> MembershipsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT s.id,s.status,s.start_date::text,s.end_date::text,p.name,v.version_no,s.price_minor::float8,s.currency,s.cancel_effective_date::text,s.auto_renew,
-              f.status,f.start_date::text,f.planned_resume_date::text
-            FROM forge.memberships s
-            JOIN forge.plan_versions v ON v.id=s.plan_version_id
-            JOIN forge.plans p ON p.id=v.plan_id
-            LEFT JOIN LATERAL (SELECT status,start_date,planned_resume_date FROM forge.freezes WHERE membership_id=s.id AND branch_id=s.branch_id
-              AND status IN ('active','scheduled') ORDER BY status LIMIT 1) f ON true
-            WHERE s.branch_id=$1 AND s.member_id=$2 ORDER BY s.start_date DESC,s.id
-            """,
-            [branchId, memberId],
-            row => new PortalMembership(
-                row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), (long)row.GetDouble(6),
-                row.GetString(7), Text(row, 8), row.GetBoolean(9),
-                row.IsDBNull(10) ? null : new PortalFreeze(row.GetString(10), row.GetString(11), row.GetString(12))),
-            cancellationToken);
-
-    public Task<IReadOnlyList<PortalInvoice>> InvoicesAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT i.id,i.number,i.status,i.total_minor::float8 AS "totalMinor",i.currency,
-              (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::float8 AS "outstandingMinor"
-            FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void' ORDER BY i.issue_date DESC,i.id
-            """,
-            [branchId, memberId],
-            row => new PortalInvoice(row.GetString(0), row.GetString(1), row.GetString(2), (long)row.GetDouble(3), row.GetString(4), (long)row.GetDouble(5)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<PortalAttendance>> RecentAttendanceAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            "SELECT id,gym_day::text,source FROM forge.attendance WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10",
-            [branchId, memberId],
-            row => new PortalAttendance(row.GetString(0), row.GetString(1), row.GetString(2)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<BookingRow>> UpcomingBookingsAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT b.id,b.class_id,c.name,c.starts_at,b.status,c.delivery_mode,c.meeting_url,c.location
-            FROM forge.bookings b JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
-            WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now() ORDER BY c.starts_at,b.id
-            """,
-            [branchId, memberId],
-            row => new BookingRow(
-                row.GetString(0), row.GetString(1), row.GetString(2), row.GetFieldValue<Instant>(3), row.GetString(4), row.GetString(5), Text(row, 6),
-                Text(row, 7)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<PortalAnnouncement>> MemberAnnouncementsAsync(string branchId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT id,title,body FROM forge.announcements WHERE branch_id=$1 AND audience='members'
-              AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC
-            """,
-            [branchId],
-            row => new PortalAnnouncement(row.GetString(0), row.GetString(1), row.GetString(2)),
-            cancellationToken);
-
     public Task<string?> PendingDeletionRequestAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync<string?>(
             "SELECT id FROM forge.deletion_requests WHERE branch_id=$1 AND member_id=$2 AND status='pending' ORDER BY created_at,id LIMIT 1",
@@ -213,48 +224,7 @@ internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
             [id, branchId, memberId, requestedBy, reason, createdAt],
             cancellationToken);
 
-    public Task<IReadOnlyList<AssignedMember>> AssignedMembersAsync(string branchId, string trainerId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT m.id,m.member_code,m.first_name||' '||m.last_name
-            FROM forge.members m JOIN forge.trainer_assignments a ON a.member_id=m.id AND a.branch_id=m.branch_id
-            WHERE m.branch_id=$1 AND a.trainer_id=$2 AND a.assigned_to IS NULL AND m.status<>'anonymized' ORDER BY m.member_code
-            """,
-            [branchId, trainerId],
-            row => new AssignedMember(row.GetString(0), row.GetString(1), row.GetString(2)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<TrainerClassRow>> UpcomingClassesAsync(string branchId, string trainerId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT id,name,starts_at,ends_at,capacity,delivery_mode,meeting_url,location,status FROM forge.classes
-            WHERE branch_id=$1 AND trainer_id=$2 AND starts_at>=now() ORDER BY starts_at,id
-            """,
-            [branchId, trainerId],
-            row => new TrainerClassRow(
-                row.GetString(0), row.GetString(1), row.GetFieldValue<Instant>(2), row.GetFieldValue<Instant>(3), row.GetInt32(4), row.GetString(5),
-                Text(row, 6), Text(row, 7), row.GetString(8)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<TrainerTask>> MaintenanceTasksAsync(string branchId, string userId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT id,description,due_on::text,status,version FROM forge.maintenance_tasks
-            WHERE branch_id=$1 AND assignee_user_id=$2 AND status<>'done' ORDER BY due_on,id
-            """,
-            [branchId, userId],
-            row => new TrainerTask(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetInt32(4)),
-            cancellationToken);
-
-    public Task<IReadOnlyList<TrainerAnnouncement>> TrainerAnnouncementsAsync(string branchId, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            """
-            SELECT id,title,body,audience FROM forge.announcements WHERE branch_id=$1 AND audience IN ('trainers','all_staff')
-              AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC,id
-            """,
-            [branchId],
-            row => new TrainerAnnouncement(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3)),
-            cancellationToken);
+    private static List<T> Items<T>(DbDataReader row, int ordinal) => JsonSerializer.Deserialize<List<T>>(row.GetString(ordinal), Json)!;
 
     private static string? Text(DbDataReader row, int ordinal) => row.IsDBNull(ordinal) ? null : row.GetString(ordinal);
 

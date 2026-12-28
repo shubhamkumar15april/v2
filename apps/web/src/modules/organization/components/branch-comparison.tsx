@@ -25,13 +25,15 @@ const COLUMNS = [
   "Open money checks",
 ];
 
+const count = (value: number) => value.toLocaleString("en-IN");
+
 function FigureCells({ row, currency }: { row: ComparisonFigures; currency: string }) {
   const fill = classFillPercent(row);
   const cell = "text-right tabular-nums";
   return (
     <>
-      <td className={cell}>{row.activeMembers}</td>
-      <td className={cell}>{row.checkIns}</td>
+      <td className={cell}>{count(row.activeMembers)}</td>
+      <td className={cell}>{count(row.checkIns)}</td>
       <td className={cell}>
         {formatMoneyMinor(row.paymentsMinor - row.refundsMinor, currency)}
         {row.refundsMinor > 0 ? (
@@ -51,7 +53,7 @@ function FigureCells({ row, currency }: { row: ComparisonFigures; currency: stri
           <>
             {fill}%
             <span className="block text-[11px] text-[var(--color-text-secondary)]">
-              {row.classBooked} of {row.classCapacity}
+              {count(row.classBooked)} of {count(row.classCapacity)}
             </span>
           </>
         )}
@@ -91,8 +93,8 @@ export function BranchTotals({ totals }: { totals: readonly BranchOverviewTotal[
           ["Payments less refunds", formatMoneyMinor(received, total.currency)],
           ["Expenses", formatMoneyMinor(total.expensesMinor, total.currency)],
           ["Left after expenses", formatMoneyMinor(received - total.expensesMinor, total.currency)],
-          ["Active members", total.activeMembers],
-          ["Check-ins", total.checkIns],
+          ["Active members", count(total.activeMembers)],
+          ["Check-ins", count(total.checkIns)],
         ];
         return (
           <section key={total.currency} aria-label={`All branches in ${total.currency}`}>
@@ -138,10 +140,12 @@ export function BranchComparisonTable({
     <Card className="space-y-4">
       <CardTitle>Branches side by side</CardTitle>
       <div className="overflow-x-auto">
-        <table className="data-table min-w-[60rem]">
+        <table className="data-table min-w-[66rem]">
           <thead>
             <tr>
-              <th scope="col">Branch</th>
+              <th scope="col" className="min-w-48">
+                Branch
+              </th>
               {COLUMNS.map((column) => (
                 <th key={column} scope="col" className="text-right">
                   {column}
@@ -152,7 +156,7 @@ export function BranchComparisonTable({
           <tbody>
             {items.map((item) => (
               <tr key={item.branchId}>
-                <th scope="row" className="font-normal">
+                <th scope="row" className="text-left font-normal">
                   <span className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -181,7 +185,7 @@ export function BranchComparisonTable({
                   key={total.currency}
                   className="border-t border-[var(--color-border-strong)] bg-[var(--color-bg-subtle)] font-semibold"
                 >
-                  <th scope="row">
+                  <th scope="row" className="text-left">
                     {total.currency} total
                     <span className="block text-[11px] font-normal text-[var(--color-text-secondary)]">
                       {branchCount(total.branches)}

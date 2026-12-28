@@ -25,6 +25,8 @@ public sealed class BiometricsModule : IForgeModule
         services.AddScoped<BiometricPunches>();
         services.AddScoped<PunchFetchTask>();
         services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<PunchFetchTask>());
+        services.AddScoped<DoorAccessTask>();
+        services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<DoorAccessTask>());
     }
 
     public void MapEndpoints(RouteGroupBuilder api)

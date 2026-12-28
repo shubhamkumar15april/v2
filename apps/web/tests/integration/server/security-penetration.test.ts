@@ -30,12 +30,12 @@ vi.mock("@/server/platform/supabase-auth", () => ({
   verifiedAuthClaims: vi.fn(),
 }));
 
-vi.mock("@/server/features/biometrics", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/server/features/biometrics")>();
+vi.mock("@/server/services/door-access", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/services/door-access")>();
   return {
     ...actual,
-    syncMemberBiometricsBestEffort: vi.fn(async () => undefined),
-    deleteBiometricMappingsBestEffort: deleteBioMock,
+    syncMemberDoorAccess: vi.fn(async () => undefined),
+    removeDoorUsers: deleteBioMock,
   };
 });
 
@@ -43,7 +43,7 @@ vi.mock("@/server/services/audit", () => ({
   audit: auditMock,
 }));
 
-vi.mock("@/server/features/branches", async () => ({
+vi.mock("@/server/services/branches", async () => ({
   branch: vi.fn(async () => ({
     id: "br_flagship",
     name: "Forge Flagship",
@@ -71,11 +71,12 @@ import { dispatch } from "@/server/api/dispatch";
 import { identifier, json } from "@/server/api/input";
 import { clearBurstThrottle } from "@/server/features/identity/credentials";
 import { validateCsrfRequest } from "@/server/features/identity/session";
+import { memberPrivacyRoutes } from "@/server/features/member-privacy";
 import { memberRoutes } from "@/server/features/members";
 import { signature } from "@/server/platform/crypto";
 
 function memberRoute(method: string, path: string) {
-  const route = memberRoutes.find((r) => r.method === method && r.path === path);
+  const route = [...memberRoutes, ...memberPrivacyRoutes].find((r) => r.method === method && r.path === path);
   if (!route) throw new Error(`Missing route ${method} ${path}`);
   return route;
 }

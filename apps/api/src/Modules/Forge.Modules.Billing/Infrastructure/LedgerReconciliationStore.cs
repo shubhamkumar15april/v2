@@ -60,6 +60,12 @@ internal sealed class LedgerReconciliationStore(ISqlExecutor sql) : ILedgerRecon
           last_successful_run_id = excluded.last_successful_run_id
         """;
 
+    private const string RecordFailureSql = """
+        INSERT INTO forge.job_runs (id, branch_id, job_type, started_at, completed_at, effective_from_gym_day,
+          effective_through_gym_day, status, processed_count, failed_count, safe_error_summary)
+        VALUES ('jr_' || replace(gen_random_uuid()::text, '-', ''), $1, 'ledger_reconciliation', $2, $3, $4::date, $4::date, 'failed', 0, 1, $5)
+        """;
+
     private static readonly InstantPattern RunIdPattern = InstantPattern.CreateWithInvariantCulture("uuuuMMddHHmmss");
 
     public async Task<IReadOnlyList<string>> ListBranchesAsync(CancellationToken cancellationToken) =>
@@ -86,5 +92,11 @@ internal sealed class LedgerReconciliationStore(ISqlExecutor sql) : ILedgerRecon
         sql.ExecuteAsync(
             SaveCheckpointSql,
             [branchId, now.InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), now, $"reconcile_{RunIdPattern.Format(now)}"],
+            cancellationToken);
+
+    public Task RecordFailureAsync(string branchId, Instant startedAt, Instant completedAt, string sqlState, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            RecordFailureSql,
+            [branchId, startedAt, completedAt, startedAt.InUtc().Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), sqlState],
             cancellationToken);
 }

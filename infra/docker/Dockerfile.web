@@ -7,9 +7,7 @@ WORKDIR /repo/apps/web
 COPY apps/web/package.json apps/web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY apps/web/ ./
-ARG NEXT_PUBLIC_FORGE_MODE=server
-ENV NEXT_PUBLIC_FORGE_MODE=${NEXT_PUBLIC_FORGE_MODE} \
-    FORGE_NEXT_OUTPUT=standalone \
+ENV FORGE_NEXT_OUTPUT=standalone \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

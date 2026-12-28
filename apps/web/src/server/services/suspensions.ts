@@ -1,6 +1,6 @@
 // Member suspension lookups shared by check-in, booking, biometrics and the front-desk routes (WF-13/14).
 import type { Context } from "../api/context";
-import { Problem } from "../api/problem";
+import { Problem } from "../domain/problem";
 import { tableReady } from "./table-ready";
 
 /** False until 20261221000300_operational_workflows.sql is applied; before that nobody can be suspended. */

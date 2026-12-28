@@ -51,7 +51,7 @@ public sealed class Invoices(
         var onlyMember = actor.Role == "member" ? actor.MemberId ?? string.Empty : null;
         var found = await store.InvoiceAsync(actor.BranchId, invoiceId, onlyMember, cancellationToken).ConfigureAwait(false)
             ?? throw Problem.Missing("Invoice not found.");
-        var (i, voidReason) = found;
+        var (i, voidReason, issuedAs) = found;
         var lines = await store.InvoiceLinesAsync(i.Id, cancellationToken).ConfigureAwait(false);
         var payments = await store.InvoicePaymentsAsync(actor.BranchId, i.Id, cancellationToken).ConfigureAwait(false);
         var discount = await store.InvoiceDiscountAsync(actor.BranchId, i.Id, cancellationToken).ConfigureAwait(false);
@@ -60,7 +60,7 @@ public sealed class Invoices(
         var waiting = onlyMember is null ? await store.WaitingOnlinePaymentAsync(actor.BranchId, i.Id, cancellationToken).ConfigureAwait(false) : null;
         return new InvoiceDetail(
             i.Id, i.Number, i.MemberId, i.MemberCode, i.MemberName, i.IssueDate, i.DueDate, i.Status, i.TotalMinor, i.AllocatedMinor, i.OutstandingMinor,
-            i.Currency, i.Version, voidReason, lines, discount, payments, waiting);
+            i.Currency, i.Version, voidReason, issuedAs, lines, discount, payments, waiting);
     }
 
     /// <summary><c>POST /invoices/{id}/void</c> (management): only invoices with no net allocations.</summary>

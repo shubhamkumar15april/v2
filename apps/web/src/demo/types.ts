@@ -130,6 +130,8 @@ export interface DemoInvoice {
   totalMinor: number;
   currency: string;
   voidReason: string | null;
+  /** The names and address it was issued with, as GET /invoices/{id} `issuedAs`; the fixtures have none. */
+  issuedAs?: { memberName: string | null; branchName: string; branchAddress: string | null };
   lines: DemoInvoiceLine[];
   /** A membership discount, as GET /invoices/{id} `discount` reports it from the membership event. */
   discount?: { listPriceMinor: number; discountMinor: number; reason: string | null } | null;

@@ -6,7 +6,8 @@ vi.mock("server-only", () => ({}));
 
 import { makeContext, type Context, type Route } from "@/server/api/context";
 import { pageIncludes, withPageIncludes } from "@/server/api/page-includes";
-import { Problem } from "@/server/api/problem";
+import { PageInParts } from "@/server/api/page-stream";
+import { Problem } from "@/server/domain/problem";
 import { routes } from "@/server/api/registry";
 import { enrollFeeds, workspaceRoutes } from "@/server/api/workspaces";
 import { desk, management, owners, type Role, type Session } from "@/server/domain/access";
@@ -64,8 +65,10 @@ interface Echo {
 }
 type Answer = Echo & { included?: Record<string, Echo | null> & { unavailable: string[] } };
 
-const run = async (list: Route[], path: string, context: Context) =>
-  (await list.find((r) => r.path === path)!.handler(context)) as Answer;
+const run = async (list: Route[], path: string, context: Context) => {
+  const answer = await list.find((r) => r.path === path)!.handler(context);
+  return (answer instanceof PageInParts ? await answer.whole() : answer) as Answer;
+};
 
 describe("what a page's read can include", () => {
   it("is the list the contract names, on routes that exist", () => {
@@ -139,6 +142,52 @@ describe("what a page's read can include", () => {
       unavailable: [],
     });
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("sends the gym desk part by part, as the same JSON, and stops reading when nobody listens", async () => {
+    const started: string[] = [];
+    let release = () => {};
+    const audit = new Promise<void>((resolve) => (release = resolve));
+    const list = withPageIncludes(
+      fakeRoutes({
+        "/classes": async () => {
+          started.push("classes");
+          throw new Problem(500, "internal-error", "boom");
+        },
+        "/audit": async () => {
+          started.push("audit");
+          await audit;
+          return { note: "a\nb" };
+        },
+      }),
+    );
+    const open = async () =>
+      (await list
+        .find((r) => r.path === "/overview")!
+        .handler(ctx("/overview?include=classes,audit", "owner"))) as PageInParts;
+
+    const { body, sent } = (await open()).stream();
+    const reader = body.pipeThrough(new TextDecoderStream() as ReadableWritablePair<string, Uint8Array>).getReader();
+    let text = "";
+    while (!text.includes('"classes":null,\n')) text += (await reader.read()).value ?? "";
+    // The slow part is still being read, and the page itself is already here.
+    expect(text.split("\n")[0]).toBe('{"path":"/overview","query":{},"id":null,"included":{');
+    release();
+    for (let next = await reader.read(); !next.done; next = await reader.read()) text += next.value;
+    await sent;
+    expect(JSON.parse(text)).toEqual({
+      path: "/overview",
+      query: {},
+      id: null,
+      included: { classes: null, audit: { note: "a\nb" }, unavailable: ["classes"] },
+    });
+    expect(text.split("\n")).toHaveLength(4);
+
+    started.length = 0;
+    const left = (await open()).stream();
+    await left.body.cancel();
+    await left.sent;
+    expect(started).toEqual(["classes"]);
   });
 
   it("gives an API key only parts that are in the public API and its scopes", async () => {

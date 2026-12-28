@@ -11,13 +11,22 @@ import {
   upiVpaError,
   type BranchInvoiceProfile,
 } from "../branch-invoice-profile-fields";
-import { DEFAULT_POLICIES, parsePoliciesJson, type BranchPolicyFields, type SettingsPayload } from "./model";
+import {
+  DEFAULT_POLICIES,
+  changedPoliciesJson,
+  parsePoliciesJson,
+  type BranchPolicyFields,
+  type SettingsPayload,
+} from "./model";
 
 /** The branch form's state. The hub holds it, so what was typed stays while another section is open. */
-export function useBranchSettingsForm(isOwnerOrManager: boolean) {
+export function useBranchSettingsForm(wanted: boolean) {
   const demo = isDemoMode();
   const { authenticated, branchId, apiFetch, refreshSession, refreshBranches } = useSession();
 
+  // Read once the form is first shown, and kept from then on: showing it again must not drop what was typed.
+  const [opened, setOpened] = useState(wanted);
+  if (wanted && !opened) setOpened(true);
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [name, setName] = useState("");
   const [timeZone, setTimeZone] = useState("");
@@ -47,7 +56,7 @@ export function useBranchSettingsForm(isOwnerOrManager: boolean) {
 
   // GET /settings is Owner/Manager only; other roles see just their personal sections.
   useEffect(() => {
-    if (demo || !authenticated || !isOwnerOrManager) return;
+    if (demo || !authenticated || !opened) return;
     let active = true;
     void getSettings(apiFetch)
       .then((res) => {
@@ -61,7 +70,7 @@ export function useBranchSettingsForm(isOwnerOrManager: boolean) {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, branchId, demo, isOwnerOrManager, showSaved]);
+  }, [apiFetch, authenticated, branchId, demo, opened, showSaved]);
 
   // The server asks for the Owner's password when who receives UPI payments changes; ask for it before saving.
   const confirmPayee = data !== null && upiPayeeChanged(data.branch, invoiceProfile);
@@ -81,14 +90,7 @@ export function useBranchSettingsForm(isOwnerOrManager: boolean) {
     setError(null);
     setSaved(null);
     setSavingSettings(true);
-    const clampedPolicies: BranchPolicyFields = {
-      graceDays: Math.min(60, Math.max(0, policies.graceDays || 0)),
-      maxFreezeDays: Math.min(180, Math.max(0, policies.maxFreezeDays || 0)),
-      duplicateCheckInMinutes: Math.min(1440, Math.max(0, policies.duplicateCheckInMinutes || 0)),
-      renewalWindowDays: Math.min(90, Math.max(1, policies.renewalWindowDays || 14)),
-      bookingWindowDays: Math.min(90, Math.max(1, policies.bookingWindowDays || 14)),
-    };
-    const finalPoliciesJson = JSON.stringify(clampedPolicies);
+    const policiesJson = changedPoliciesJson(data.policiesJson, policies);
     try {
       const refreshed = await updateSettings(
         apiFetch,
@@ -99,7 +101,7 @@ export function useBranchSettingsForm(isOwnerOrManager: boolean) {
           currency: currency.trim().toUpperCase(),
           defaultCountryCode: defaultCountryCode.trim(),
           financialYearStartMonth: fyStartMonth,
-          policiesJson: finalPoliciesJson,
+          policiesJson,
           address: invoiceProfile.address.trim(),
           upiVpa: invoiceProfile.upiVpa.trim(),
           upiPayeeName: invoiceProfile.upiPayeeName.trim(),
@@ -110,7 +112,7 @@ export function useBranchSettingsForm(isOwnerOrManager: boolean) {
       editMode.finish();
       showSaved(refreshed);
       await Promise.all([refreshSession(), refreshBranches()]);
-      setSaved("Branch settings and policies saved cleanly. Historical attendance dates remain unchanged.");
+      setSaved("Branch settings saved.");
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to save settings.");
     } finally {

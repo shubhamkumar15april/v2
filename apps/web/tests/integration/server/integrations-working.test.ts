@@ -14,7 +14,7 @@ vi.mock("@/server/platform/provider-crypto", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/platform/provider-crypto")>()),
   decryptProviderSecret: vi.fn(() => "relay-signing-secret-for-tests"),
 }));
-vi.mock("@/server/features/branches", async () => ({
+vi.mock("@/server/services/branches", async () => ({
   branch: vi.fn(async () => ({ id: "br_1", timeZone: "Asia/Kolkata", currency: "INR", version: 1 })),
   branchProfile: vi.fn(async () => ({ address: null, upiVpa: null, upiPayeeName: null })),
   branchProjection: "b.id,b.name",
@@ -120,6 +120,22 @@ describe("sending due messages", () => {
     expect(rest).toHaveLength(0);
     expect(write!.sql).not.toContain("last_verified_at");
     expect(write!.values).toEqual(["br_1", "Unknown sender"]);
+  });
+
+  it("stops at the first sign that the gateway is down and gives the other messages back untouched", async () => {
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const db = queueDb([], [job("rem_1"), job("rem_2"), job("rem_3")]);
+    expect(await send(context("/integrations/reminders/dispatch", db, "POST"))).toEqual({
+      processed: 1,
+      sent: 0,
+      retried: 1,
+      failed: 0,
+      skipped: 0,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const back = db.writes.filter((w) => w.sql.includes("next_attempt_at=now() WHERE"));
+    expect(back.map((w) => w.values)).toEqual([[["rem_2", "rem_3"]]]);
+    expect(connectorWrites(db)[0]!.values).toEqual(["br_1", "fetch failed"]);
   });
 
   it("marks the gateway verified and clears the old error once a message is accepted", async () => {

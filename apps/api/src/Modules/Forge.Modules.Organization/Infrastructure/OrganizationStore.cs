@@ -125,14 +125,17 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
               AND i.total_minor > coalesce((
                 SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.branch_id = $1 AND pa.invoice_id = i.id
               ), 0)),
-          (SELECT count(*)::int FROM (
-              SELECT DISTINCT ON (s.member_id) s.member_id, s.id, s.end_date FROM forge.memberships s
-              WHERE s.branch_id = $1 AND s.status IN ('active', 'expired') AND s.cancel_effective_date IS NULL
-              ORDER BY s.member_id, s.end_date DESC, s.id
-            ) r
+          (SELECT count(*)::int
+            FROM forge.memberships r
             JOIN forge.members m ON m.branch_id = $1 AND m.id = r.member_id AND m.status NOT IN ('anonymized', 'inactive')
-            WHERE abs(r.end_date - $2::date) <= coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-              AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)),
+            WHERE r.branch_id = $1 AND r.status IN ('active', 'expired') AND r.cancel_effective_date IS NULL
+              AND r.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+                AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+              AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
+              -- Only the member's last plan counts.
+              AND NOT EXISTS (SELECT 1 FROM forge.memberships l WHERE l.branch_id = $1 AND l.member_id = r.member_id
+                AND l.status IN ('active', 'expired') AND l.cancel_effective_date IS NULL
+                AND (l.end_date > r.end_date OR (l.end_date = r.end_date AND l.id < r.id)))),
           (SELECT count(*)::int FROM forge.plans WHERE branch_id=$1 AND active=true),
           (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status <> 'done' AND due_on < $2::date),
           (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on <= $2::date AND stage NOT IN ('won','lost')),

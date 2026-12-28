@@ -5,16 +5,17 @@ import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
+import { Avatar } from "@/shared/ui/avatar";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { getMember, joinHref, listMembers, MemberStatusBadge } from "@/modules/members";
 import { getBiometricState } from "@/modules/biometrics";
 import type { DerivedMemberStatus } from "@/demo/types";
-import { formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatStatus, formatWhen } from "@/shared/lib/format";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
 import { useScreenRead } from "@/shared/api/use-screen-read";
-import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { useBranchToday, useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
@@ -29,6 +30,8 @@ import {
 import { exactLookup } from "../../lib/check-in-lookup";
 import { overrideReasonProblem } from "../../lib/override-reason";
 import { OccupancyCard } from "./occupancy-card";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
 
 interface ServerLookupMember {
   id: string;
@@ -70,6 +73,7 @@ export function ServerAttendanceView() {
   const [logSearch, setLogSearch] = useState("");
   const [debouncedLogSearch, setDebouncedLogSearch] = useState("");
   const gymDay = useBranchToday();
+  const timeZone = useBranchTimeZone();
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
@@ -174,34 +178,22 @@ export function ServerAttendanceView() {
     }
   };
 
+  const clearFilters = () => {
+    setLogSearch("");
+    setManualSourceFilter("all");
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance"
         subtitle={`Check members in and monitor the front desk in real time · Today, ${formatDate(gymDay)}`}
-        actions={
-          <ViewCustomizer
-            sectionKey="attendance"
-            title="Attendance"
-            columns={[
-              { id: "source", label: "Check-in source / override" },
-              { id: "gymDay", label: "Date" },
-            ]}
-            filterOptions={[
-              { value: "all", label: "All activity" },
-              { value: "desk", label: "Desk check-ins only" },
-              { value: "biometric", label: "Biometric check-ins only" },
-              { value: "manual_override", label: "Manual overrides only" },
-            ]}
-            onApplyFilter={(f) => setManualSourceFilter(f as "all" | "desk" | "manual_override" | "biometric")}
-          />
-        }
       />
 
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
         <section id="occupancy" aria-label="Occupancy" className="scroll-mt-24">
           {log.data || log.loading ? (
-            <OccupancyCard occupancy={log.data?.occupancy} onChanged={log.reload} />
+            <OccupancyCard occupancy={log.data?.occupancy} timeZone={timeZone} onChanged={log.reload} />
           ) : (
             <Card>
               <CardTitle>In the gym now</CardTitle>
@@ -242,22 +234,25 @@ export function ServerAttendanceView() {
                   No members matched &ldquo;{query.trim()}&rdquo;.
                 </p>
               ) : (
-                <ul className="space-y-1.5">
+                <ul className="-mx-2 space-y-0.5">
                   {candidates.map((m) => (
                     <li key={m.id}>
                       <button
                         type="button"
                         onClick={() => void selectMember(m.id)}
                         className={cn(
-                          "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                          "flex min-h-11 w-full items-center gap-3 rounded-xl border px-2 py-1.5 text-left text-sm transition-colors",
                           selected?.id === m.id
                             ? "border-[var(--color-accent-text)] bg-[var(--color-accent-soft)]"
-                            : "border-[var(--color-border)] hover:bg-[var(--color-bg-subtle)]",
+                            : "border-transparent hover:bg-[var(--color-bg-subtle)]",
                         )}
                       >
-                        <span className="min-w-0 truncate">
-                          <strong>{m.displayName}</strong>{" "}
-                          <span className="text-xs text-[var(--color-text-secondary)]">({m.memberCode})</span>
+                        <Avatar name={m.displayName} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-semibold">{m.displayName}</span>
+                          <span className="block text-xs text-[var(--color-text-secondary)] tabular-nums">
+                            {m.memberCode}
+                          </span>
                         </span>
                         <MemberStatusBadge status={m.accessStatus} />
                       </button>
@@ -324,7 +319,7 @@ export function ServerAttendanceView() {
                   </div>
                   <p className="mt-3 text-sm font-medium text-[var(--color-text-primary)]">Ready for the next member</p>
                   <p className="text-xs text-[var(--color-text-secondary)]">
-                    Search or pick a member above to verify access.
+                    Search above or pick a member to check them in.
                   </p>
                 </div>
               )}
@@ -363,57 +358,63 @@ export function ServerAttendanceView() {
           </Card>
 
           <Card id="activity-log" className="scroll-mt-24 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>Activity log</CardTitle>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  {log.data ? `${attendanceLog.length}${log.hasMore ? "+" : ""} recorded entries · ` : ""}Check-in
-                  ledger
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search
-                    className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-text-secondary)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    aria-label="Search attendance log"
-                    value={logSearch}
-                    onChange={(e) => setLogSearch(e.target.value)}
-                    placeholder="Filter member or code"
-                    className="field field-sm w-44 pr-2.5 pl-8"
-                  />
-                </div>
-                <select
-                  aria-label="Filter attendance source"
-                  value={sourceFilter}
-                  onChange={(e) =>
-                    setManualSourceFilter(e.target.value as "all" | "desk" | "manual_override" | "biometric")
-                  }
-                  className="field field-sm"
-                >
-                  <option value="all">All activity</option>
-                  <option value="desk">Desk</option>
-                  <option value="biometric">Biometric</option>
-                  <option value="manual_override">Manual override</option>
-                </select>
-              </div>
-            </div>
+            <CardTitle>Activity log</CardTitle>
+            <FilterBar
+              active={Boolean(logSearch) || sourceFilter !== "all"}
+              onClear={clearFilters}
+              view={
+                <ViewCustomizer
+                  sectionKey="attendance"
+                  title="Attendance"
+                  columns={[
+                    { id: "source", label: "Check-in source / override" },
+                    { id: "gymDay", label: "Time" },
+                  ]}
+                  filterOptions={[
+                    { value: "all", label: "All activity" },
+                    { value: "desk", label: "Desk check-ins only" },
+                    { value: "biometric", label: "Biometric check-ins only" },
+                    { value: "manual_override", label: "Manual overrides only" },
+                  ]}
+                  onApplyFilter={(f) => setManualSourceFilter(f as "all" | "desk" | "manual_override" | "biometric")}
+                />
+              }
+            >
+              <SearchField
+                label="Search attendance log"
+                value={logSearch}
+                onChange={setLogSearch}
+                placeholder="Search member or code"
+                className="sm:max-w-56"
+              />
+              <FilterSelect
+                label="Source"
+                name="Filter attendance source"
+                value={sourceFilter}
+                neutral="all"
+                onChange={(value) => setManualSourceFilter(value as "all" | "desk" | "manual_override" | "biometric")}
+              >
+                <option value="all">All activity</option>
+                <option value="desk">Desk</option>
+                <option value="biometric">Biometric</option>
+                <option value="manual_override">Manual override</option>
+              </FilterSelect>
+            </FilterBar>
 
             <ReadSection read={log} label="attendance" placeholderClassName="min-h-40">
               {() =>
                 attendanceLog.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
-                    No attendance activity matches this filter yet.
-                  </p>
+                  <NoMatches
+                    what="check-ins"
+                    active={Boolean(logSearch) || sourceFilter !== "all"}
+                    onClear={clearFilters}
+                  />
                 ) : (
                   <ul className="divide-y divide-[var(--color-border)] text-sm">
                     {attendanceLog.map((att) => {
                       const displayLabel = att.memberName
                         ? att.memberCode
-                          ? `${att.memberName} (${att.memberCode})`
+                          ? `${att.memberName} · ${att.memberCode}`
                           : att.memberName
                         : att.memberId;
                       return (
@@ -449,7 +450,7 @@ export function ServerAttendanceView() {
                           </div>
                           {!attView.hiddenColumns.includes("gymDay") ? (
                             <span className="tabular-nums shrink-0 text-xs text-[var(--color-text-secondary)]">
-                              {formatDate(att.gymDay)}
+                              {formatWhen(att.checkedInAt, att.gymDay, gymDay, timeZone)}
                             </span>
                           ) : null}
                         </li>
@@ -459,7 +460,7 @@ export function ServerAttendanceView() {
                 )
               }
             </ReadSection>
-            <LoadMore read={log} label="Load more check-ins" />
+            <LoadMore read={log} label="Load more check-ins" count={attendanceLog.length} />
           </Card>
         </div>
       </SecondaryLayout>

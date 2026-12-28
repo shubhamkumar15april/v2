@@ -10,7 +10,6 @@ import { useApiPages } from "@/shared/api/use-api-read";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 import { formatDate } from "@/shared/lib/format";
 import {
   confirmRetentionDelete,
@@ -20,9 +19,14 @@ import {
   privacyExportUrl,
 } from "../api/retention";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { FileDown, ShieldCheck } from "lucide-react";
+import { TableRegion } from "@/shared/ui/table-region";
 
-export default function RetentionScreen() {
-  const demo = isDemoMode();
+function RetentionView() {
   const { apiFetch } = useSession();
   const due = useApiPages("retention/due", listRetentionDue, "Retention review requires Owner role.");
   const items = due.items;
@@ -38,6 +42,7 @@ export default function RetentionScreen() {
   const [exportingSubmit, setExportingSubmit] = useState(false);
   const [exportToken, setExportToken] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [form, setForm] = useState<"hold" | "export" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -116,23 +121,6 @@ export default function RetentionScreen() {
     }
   };
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader
-          title="Health data & privacy"
-          subtitle="Review health records kept 3 years after membership ends, and legal holds"
-        />
-        <Card>
-          <CardTitle>Health data retention (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Owner retention review and tombstones run in server mode.
-          </p>
-        </Card>
-      </div>
-    );
-  }
-
   const eligibleSelected = items.filter((i) => selectedIds.includes(i.memberId) && !i.hasLegalHold);
   const totalSelectedAssessments = eligibleSelected.reduce((sum, i) => sum + i.assessmentCount, 0);
 
@@ -141,24 +129,35 @@ export default function RetentionScreen() {
       <PageHeader
         title="Health data & privacy"
         subtitle="Review health records kept 3 years after membership ends, and legal holds"
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setError(null);
+                setForm("export");
+              }}
+            >
+              <FileDown className="h-4 w-4" aria-hidden="true" />
+              Privacy export
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setForm("hold");
+              }}
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Place legal hold
+            </Button>
+          </>
+        }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{form ? null : error}</Notice>
+      <Notice tone="success">{feedback}</Notice>
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -181,25 +180,23 @@ export default function RetentionScreen() {
         <ReadSection read={due} label="members due for erasure">
           {() =>
             items.length === 0 ? (
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                No members currently due for 3-year health retention erasure.
-              </p>
+              <EmptyState icon={ShieldCheck} title="No members currently due for 3-year health retention erasure." />
             ) : (
-              <div tabIndex={0} role="region" aria-label="Retention erasure table" className="overflow-x-auto">
+              <TableRegion label="Retention erasure table">
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Select</th>
+                      <th className="w-20">Select</th>
                       <th>Member</th>
-                      <th>Last Membership End</th>
+                      <th>Membership ended</th>
                       <th>Assessments</th>
-                      <th>Hold Status</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>
                     {items.map((c) => (
-                      <tr key={c.memberId}>
-                        <td>
+                      <tr key={c.memberId} className="stack-row">
+                        <td className="cell-detail">
                           <input
                             type="checkbox"
                             aria-label={`Select ${c.displayName}`}
@@ -209,12 +206,17 @@ export default function RetentionScreen() {
                             className="h-4 w-4"
                           />
                         </td>
-                        <td className="font-medium">
-                          {c.displayName} ({c.memberCode})
+                        <td className="cell-lead">
+                          <p className="font-medium">{c.displayName}</p>
+                          <p className="text-xs text-[var(--color-text-secondary)] tabular-nums">{c.memberCode}</p>
                         </td>
-                        <td className="tabular-nums">{formatDate(c.lastMembershipEndDate)}</td>
-                        <td className="tabular-nums">{c.assessmentCount}</td>
-                        <td>
+                        <td data-label="Membership ended" className="cell-note tabular-nums">
+                          {formatDate(c.lastMembershipEndDate)}
+                        </td>
+                        <td data-label="Assessments" className="cell-state tabular-nums">
+                          {c.assessmentCount}
+                        </td>
+                        <td className="cell-figure">
                           <StatusBadge
                             tone={c.hasLegalHold ? "danger" : "warning"}
                             label={c.hasLegalHold ? "Legal Hold" : "Due"}
@@ -224,72 +226,79 @@ export default function RetentionScreen() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableRegion>
             )
           }
         </ReadSection>
         <LoadMore read={due} label="Load more members" />
       </Card>
 
-      <div className="grid gap-6 @3xl:grid-cols-2">
-        <Card>
-          <CardTitle className="mb-3">Place legal hold</CardTitle>
-          <form onSubmit={handleCreateHold} className="space-y-3">
-            <MemberCombobox
-              id="lh-mem"
-              label="Member"
+      <FormSheet
+        open={form === "hold"}
+        onOpenChange={(open) => setForm(open ? "hold" : null)}
+        title="Place legal hold"
+        description="Health records on hold are never erased."
+        error={error}
+      >
+        <form onSubmit={handleCreateHold} className="space-y-3">
+          <MemberCombobox
+            id="lh-mem"
+            label="Member"
+            required
+            value={holdMemberId}
+            onChange={(nextId) => setHoldMemberId(nextId)}
+            placeholder="Search member by name, code, or phone…"
+          />
+          <div>
+            <label htmlFor="lh-reason" className="mb-1 block text-xs font-medium">
+              Reason
+              <RequiredMark />
+            </label>
+            <input
+              id="lh-reason"
               required
-              value={holdMemberId}
-              onChange={(nextId) => setHoldMemberId(nextId)}
-              placeholder="Search member by name, code, or phone…"
+              value={holdReason}
+              onChange={(e) => setHoldReason(e.target.value)}
+              className="field w-full"
             />
-            <div>
-              <label htmlFor="lh-reason" className="mb-1 block text-xs font-medium">
-                Reason
-                <RequiredMark />
-              </label>
-              <input
-                id="lh-reason"
-                required
-                value={holdReason}
-                onChange={(e) => setHoldReason(e.target.value)}
-                className="field w-full"
-              />
-            </div>
-            <Button type="submit" variant="secondary">
-              Create legal hold
-            </Button>
-          </form>
-        </Card>
-
-        <Card>
-          <CardTitle className="mb-3">Short-lived privacy export (1h TTL)</CardTitle>
-          <form onSubmit={handlePreparePrivacyExport} className="space-y-3">
-            <MemberCombobox
-              id="px-mem"
-              label="Member"
-              required
-              value={exportMemberId}
-              onChange={(nextId) => setExportMemberId(nextId)}
-              placeholder="Search member by name, code, or phone…"
-            />
-            <Button type="submit" variant="secondary">
-              Prepare export link
-            </Button>
-          </form>
-          {exportToken ? (
-            <div className="mt-3 rounded border border-[var(--color-border)] p-3 text-xs">
-              <a
-                href={privacyExportUrl(exportToken)}
-                download
-                className="font-semibold text-[var(--color-accent-text)] underline"
-              >
-                Download temporary privacy CSV
-              </a>
-            </div>
-          ) : null}
-        </Card>
-      </div>
+          </div>
+          <Button type="submit" className="w-full">
+            Place legal hold
+          </Button>
+        </form>
+      </FormSheet>
+      <FormSheet
+        open={form === "export"}
+        onOpenChange={(open) => setForm(open ? "export" : null)}
+        title="Privacy export"
+        description="Makes a download link that works for one hour."
+        error={error}
+      >
+        <form onSubmit={handlePreparePrivacyExport} className="space-y-3">
+          <MemberCombobox
+            id="px-mem"
+            label="Member"
+            required
+            value={exportMemberId}
+            onChange={(nextId) => setExportMemberId(nextId)}
+            placeholder="Search member by name, code, or phone…"
+          />
+          <Button type="submit" className="w-full">
+            Prepare export link
+          </Button>
+        </form>
+        {exportToken ? (
+          <div className="mt-3 rounded border border-[var(--color-border)] p-3 text-xs">
+            <a
+              href={privacyExportUrl(exportToken)}
+              download
+              className="font-semibold text-[var(--color-accent-text)] underline"
+            >
+              Download temporary privacy CSV
+            </a>
+          </div>
+        ) : null}
+      </FormSheet>
 
       <ConfirmDialog
         open={confirmOpen}
@@ -350,5 +359,13 @@ export default function RetentionScreen() {
         </div>
       </ConfirmDialog>
     </div>
+  );
+}
+
+export default function RetentionScreen() {
+  return (
+    <DemoData>
+      <RetentionView />
+    </DemoData>
   );
 }

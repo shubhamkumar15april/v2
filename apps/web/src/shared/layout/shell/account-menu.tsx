@@ -3,6 +3,7 @@
 import React from "react";
 import { LogOut, Monitor, Moon, Sun } from "lucide-react";
 import { useSession } from "../../auth/session-context";
+import { isDemoMode } from "../../config/mode";
 import { useTheme } from "../../theme/theme-context";
 import { cn } from "../../lib/utils";
 
@@ -13,7 +14,6 @@ export function AccountMenu({
   initials,
   name,
   sub,
-  demo,
   onSignOut,
 }: {
   open: boolean;
@@ -21,9 +21,9 @@ export function AccountMenu({
   initials: string;
   name: string;
   sub: string;
-  demo: boolean;
   onSignOut: () => Promise<void>;
 }) {
+  const demo = isDemoMode();
   const { authenticated } = useSession();
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
 

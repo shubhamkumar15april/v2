@@ -27,9 +27,17 @@ function fakeDb() {
     one: vi.fn(async (text: string) => {
       sql.push(text);
       if (text.includes("FROM forge.branches b")) return branchRow;
-      if (text.includes("grossPaymentsMinor")) return { grossPaymentsMinor: 1000, refundsMinor: 100 };
+      if (text.includes("AS days")) {
+        return {
+          days: [
+            { day: "2026-12-10", payments: 700, refunds: 0, expenses: 20, visits: 3 },
+            { day: "2026-12-20", payments: 1000, refunds: 100, expenses: 50, visits: 2 },
+            { day: "2026-12-21", payments: 0, refunds: 0, expenses: 5, visits: 0 },
+          ],
+          attention: attentionRow,
+        };
+      }
       if (text.includes("overdueMaintenanceCount")) return attentionRow;
-      if (text.includes("FROM forge.expenses")) return { amount: 50 };
       return undefined;
     }),
     rows: vi.fn(async (text: string) => {
@@ -43,7 +51,15 @@ function fakeDb() {
 async function summary(db: unknown, role = "manager") {
   const request = new NextRequest("http://localhost/api/v1/insights/summary?period=7d");
   const context = makeContext(request, db as never, {});
-  context.session = { id: "sess_1", userId: "usr_1", role, branchId: "br_flagship" } as never;
+  context.session = {
+    id: "sess_1",
+    userId: "usr_1",
+    role,
+    branchId: "br_flagship",
+    branchName: "Flagship",
+    branchTimeZone: "UTC",
+    branchCurrency: "INR",
+  } as never;
   const route = reportRoutes.find((r) => r.path === "/insights/summary");
   if (!route) throw new Error("route missing");
   return (await route.handler(context)) as Record<string, unknown>;
@@ -96,7 +112,13 @@ describe("analytics service flag for /insights/summary (ADR 0009)", () => {
     const { db, sql } = fakeDb();
     const result = await summary(db);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(result.grossPaymentsMinor).toBe(1000);
+    expect(result).toMatchObject({
+      grossPaymentsMinor: 1000,
+      netExpensesMinor: 55,
+      attendanceSeries: [{ day: "2026-12-20", count: 2 }],
+      moneySeries: [{ day: "2026-12-20", netCashCollectedMinor: 900 }],
+      previous: { fromDay: "2026-12-08", toDay: "2026-12-14", netCashCollectedMinor: 700, checkInsCount: 3 },
+    });
     expect(result.attention).toMatchObject(attentionRow);
     expect(sql.some((s) => s.includes("FROM forge.payments"))).toBe(true);
   });
@@ -132,8 +154,8 @@ describe("analytics service flag for /insights/summary (ADR 0009)", () => {
       source: "payments, refunds, expenses, attendance",
     });
     expect(result.limitations).toContain("2026-12-21T09:00:00+00:00");
-    // Only the branch lookup and the attention counts ran; no payments, refunds, expenses or attendance query.
-    expect(sql).toHaveLength(2);
+    // Only the attention counts ran; no payments, refunds, expenses or attendance query.
+    expect(sql).toHaveLength(1);
     expect(sql.join()).not.toMatch(/forge\.(payments|refunds|expenses|attendance)/);
     expect(result.attention).toMatchObject(attentionRow);
   });

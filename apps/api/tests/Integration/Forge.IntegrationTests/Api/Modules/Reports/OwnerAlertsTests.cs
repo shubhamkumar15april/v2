@@ -59,6 +59,29 @@ public sealed class OwnerAlertsTests(ApiDatabase database) : ApiModuleTest(datab
         empty.GetProperty("failedPayments").GetProperty("items").GetArrayLength().Should().Be(0);
     }
 
+    [Fact]
+    public async Task Daily_jobs_are_ok_failing_or_late()
+    {
+        var owner = await Database.SeedSessionAsync();
+        async Task<string> StatesAsync()
+        {
+            var jobs = (await GetAsync("/alerts", owner)).Body.GetProperty("backgroundJobs");
+            return jobs.GetProperty("count").GetInt32() + ": " + string.Join(", ", jobs.GetProperty("items").EnumerateArray().Select(j =>
+                $"{j.GetProperty("job").GetString()} {j.GetProperty("state").GetString()} {j.GetProperty("lastError").GetString()}".Trim()));
+        }
+
+        (await StatesAsync()).Should().Be("0: ledger_reconciliation ok, membership_lifecycle ok");
+        await Database.ExecuteAsync(
+            """
+            INSERT INTO forge.job_checkpoints (id,branch_id,job_type,effective_through_gym_day,updated_at,last_successful_run_id)
+            VALUES (@l,@b,'ledger_reconciliation',current_date,now()-interval '27 hours','r'),(@m,@b,'membership_lifecycle',current_date,now()-interval '1 hour','r');
+            INSERT INTO forge.job_runs (id,branch_id,job_type,started_at,completed_at,effective_from_gym_day,effective_through_gym_day,status,processed_count,failed_count,safe_error_summary)
+            VALUES (@r,@b,'membership_lifecycle',now(),now(),current_date,current_date,'partial',3,1,'23514 mem_1');
+            """,
+            ("l", NewId("jc")), ("m", NewId("jc")), ("r", NewId("jr")), ("b", owner.BranchId));
+        (await StatesAsync()).Should().Be("2: ledger_reconciliation late, membership_lifecycle failing 23514 mem_1");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("""{"graceDays":3}""")]

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_flagship", timeZone: "Asia/Kolkata", currency: "INR" })),
 }));
 

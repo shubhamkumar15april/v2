@@ -16,6 +16,7 @@ import {
   minorFromAmountInput,
   type PaymentFormValues,
 } from "../../components/collect-payment-form";
+import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
 
 export { amountInputFromMinor, minorFromAmountInput, type PaymentFormValues, type PaymentMethod };
 
@@ -44,6 +45,8 @@ export interface InvoiceDocumentData {
   currency: string;
   memberName: string | null;
   memberCode: string | null;
+  /** The names and address it was issued with; left out, today's are shown. */
+  issuedAs?: { memberName: string | null; branchName: string; branchAddress: string | null };
   lines: InvoiceDocumentLine[];
   discount: { listPriceMinor: number; discountMinor: number; reason: string | null } | null;
   totalMinor: number;
@@ -62,23 +65,27 @@ export function isCollectable(invoice: Pick<InvoiceDocumentData, "status" | "out
 
 export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
   const branch = useBranchProfile();
+  const today = useBranchToday();
   const money = (minor: number) => formatMoneyMinor(minor, invoice.currency);
   const tz = branch.timeZone;
+  const issuedBy = invoice.issuedAs
+    ? { name: invoice.issuedAs.branchName, address: invoice.issuedAs.branchAddress, details: "ready" }
+    : branch;
   const showUpiQr = isCollectable(invoice) && !invoice.onlinePayment && Boolean(branch.upiVpa);
   return (
     <Card className="invoice-document space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--color-border)] pb-4">
         <div className="min-w-0">
-          <p className="text-lg font-bold text-[var(--color-text-primary)]">{branch.name || "Invoice"}</p>
-          {branch.address ? (
-            <p className="mt-1 whitespace-pre-line text-sm text-[var(--color-text-secondary)]">{branch.address}</p>
+          <p className="text-lg font-bold text-[var(--color-text-primary)]">{issuedBy.name || "Invoice"}</p>
+          {issuedBy.address ? (
+            <p className="mt-1 whitespace-pre-line text-sm text-[var(--color-text-secondary)]">{issuedBy.address}</p>
           ) : null}
-          {branch.details === "loading" ? (
+          {issuedBy.details === "loading" ? (
             <p role="status" className="mt-1 text-xs text-[var(--color-text-secondary)]">
               Loading the branch address…
             </p>
           ) : null}
-          {branch.details === "error" ? (
+          {issuedBy.details === "error" ? (
             <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs">
               <span className="text-[var(--color-danger-text)]">The branch address could not be loaded.</span>
               <Button
@@ -93,11 +100,13 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
             </div>
           ) : null}
         </div>
-        <div className="text-right">
-          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Invoice</p>
+        <div className="@md:text-right">
+          <p className="text-xs font-medium text-[var(--color-text-secondary)]">Invoice</p>
           <p className="tabular-nums text-base font-bold text-[var(--color-text-primary)]">{invoice.number}</p>
-          <div className="mt-1 flex justify-end">
-            <StatusBadge {...invoicePaymentStatus(invoice.status, invoice.outstandingMinor)} />
+          <div className="mt-1 flex @md:justify-end">
+            <StatusBadge
+              {...invoicePaymentStatus(invoice.status, invoice.outstandingMinor, { on: invoice.dueDate, today })}
+            />
           </div>
         </div>
       </div>
@@ -106,7 +115,7 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
         <div>
           <dt className="text-xs text-[var(--color-text-secondary)]">Billed to</dt>
           <dd className="font-medium text-[var(--color-text-primary)]">
-            {invoice.memberName ?? "Member"}
+            {invoice.issuedAs?.memberName ?? invoice.memberName ?? "Member"}
             {invoice.memberCode ? (
               <span className="ml-1 tabular-nums text-xs text-[var(--color-text-secondary)]">{invoice.memberCode}</span>
             ) : null}
@@ -128,33 +137,35 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
         </p>
       ) : null}
 
-      <table className="data-table">
-        <caption className="sr-only">Invoice lines</caption>
-        <thead>
-          <tr>
-            <th scope="col">Item</th>
-            <th scope="col" className="text-right">
-              Qty
-            </th>
-            <th scope="col" className="text-right">
-              Unit price
-            </th>
-            <th scope="col" className="text-right">
-              Amount
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {invoice.lines.map((line) => (
-            <tr key={line.id}>
-              <td>{line.description}</td>
-              <td className="text-right tabular-nums">{line.quantity}</td>
-              <td className="text-right tabular-nums">{money(line.unitPriceMinor)}</td>
-              <td className="text-right tabular-nums">{money(line.amountMinor)}</td>
+      <div className="overflow-x-auto">
+        <table className="data-table">
+          <caption className="sr-only">Invoice lines</caption>
+          <thead>
+            <tr>
+              <th scope="col">Item</th>
+              <th scope="col" className="text-right">
+                Qty
+              </th>
+              <th scope="col" className="text-right">
+                Unit price
+              </th>
+              <th scope="col" className="text-right">
+                Amount
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {invoice.lines.map((line) => (
+              <tr key={line.id}>
+                <td>{line.description}</td>
+                <td className="text-right tabular-nums">{line.quantity}</td>
+                <td className="text-right tabular-nums">{money(line.unitPriceMinor)}</td>
+                <td className="text-right tabular-nums">{money(line.amountMinor)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <dl className="ml-auto max-w-xs space-y-1 text-sm">
         {invoice.discount ? (
@@ -192,28 +203,30 @@ export function InvoiceDocument({ invoice }: { invoice: InvoiceDocumentData }) {
         {invoice.payments.length === 0 ? (
           <p className="text-sm text-[var(--color-text-secondary)]">No payments yet.</p>
         ) : (
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Received</th>
-                <th scope="col">Method</th>
-                <th scope="col">Reference</th>
-                <th scope="col" className="text-right">
-                  Applied
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoice.payments.map((payment) => (
-                <tr key={payment.paymentId}>
-                  <td className="tabular-nums">{formatDateTime(payment.receivedAt, tz)}</td>
-                  <td>{PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}</td>
-                  <td className="tabular-nums">{payment.externalReference ?? "—"}</td>
-                  <td className="text-right tabular-nums">{money(payment.allocatedMinor)}</td>
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Received</th>
+                  <th scope="col">Method</th>
+                  <th scope="col">Reference</th>
+                  <th scope="col" className="text-right">
+                    Applied
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {invoice.payments.map((payment) => (
+                  <tr key={payment.paymentId}>
+                    <td className="tabular-nums">{formatDateTime(payment.receivedAt, tz)}</td>
+                    <td>{PAYMENT_METHOD_LABELS[payment.method] ?? payment.method}</td>
+                    <td className="tabular-nums">{payment.externalReference ?? "—"}</td>
+                    <td className="text-right tabular-nums">{money(payment.allocatedMinor)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
 

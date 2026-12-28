@@ -2,6 +2,7 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { addDaysIso, diffDaysIso } from "@/shared/lib/format";
 import type { DemoActionResult } from "./context";
 import type { DemoInvoice, DemoMembership, DemoState } from "../types";
+import { demoIssuedAs } from "../demo-invoice";
 
 /** Memberships after joining: freeze, resume, cancel and renew. */
 export function useDemoMemberships(state: DemoState, setState: Dispatch<SetStateAction<DemoState>>) {
@@ -189,6 +190,10 @@ export function useDemoMemberships(state: DemoState, setState: Dispatch<SetState
         totalMinor: pv.priceMinor,
         currency: pv.currency,
         voidReason: null,
+        issuedAs: demoIssuedAs(
+          state.branch,
+          state.members.find((m) => m.id === target.memberId),
+        ),
         lines: [
           {
             id: `il_demo_${nextInv}`,
@@ -219,7 +224,7 @@ export function useDemoMemberships(state: DemoState, setState: Dispatch<SetState
       }));
       return { ok: true, data: { membership: renewal, invoice } };
     },
-    [state.memberships, state.plans, state.todayGymDay, state.invoiceSeq, setState],
+    [state.memberships, state.members, state.branch, state.plans, state.todayGymDay, state.invoiceSeq, setState],
   );
 
   return { freezeMembership, resumeMembership, cancelMembership, renewMembership };

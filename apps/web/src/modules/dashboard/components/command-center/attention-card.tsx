@@ -20,14 +20,17 @@ export function AttentionCard({
   lines,
   ownerAlerts,
   deskFailed,
+  waitingForDesk = false,
 }: {
   lines: readonly AttentionLine[];
   ownerAlerts: ReturnType<typeof useOwnerAlerts>;
   /** The page's own read failed (the page says so); the list must not claim there is nothing to do. */
   deskFailed: boolean;
+  /** Something that can add a line is still on its way. */
+  waitingForDesk?: boolean;
 }) {
   const failed = ownerAlerts.enabled && ownerAlerts.status === "error";
-  const waiting = ownerAlerts.enabled && ownerAlerts.status === "loading";
+  const waiting = waitingForDesk || (ownerAlerts.enabled && ownerAlerts.status === "loading");
   return (
     <Card role="region" aria-labelledby="needs-attention-heading">
       <div className="flex items-center justify-between gap-2">

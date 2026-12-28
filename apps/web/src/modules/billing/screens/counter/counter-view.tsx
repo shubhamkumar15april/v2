@@ -11,9 +11,11 @@ import { WholeNumberInput } from "@/shared/ui/whole-number-input";
 import { useBranchProfile } from "@/shared/lib/use-branch-profile";
 import { formatDateTime, formatMoneyMinor } from "@/shared/lib/format";
 import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
+import { cn } from "@/shared/lib/utils";
 import { MemberCombobox } from "@/modules/members";
 import type { CashDesk, SaleCreated, SaleItem, SaleLine } from "../../api/counter";
 import { InvoicePaymentForm } from "../invoice-detail/shared";
+import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
 
 type Read<T> = Pick<ApiRead<T>, "data" | "loading" | "refreshing" | "error" | "reload">;
 
@@ -54,6 +56,9 @@ export function CounterView({ source }: { source: CounterSource }) {
   const [sale, setSale] = useState<SaleCreated | null>(null);
 
   const catalog = catalogRead.data ?? [];
+  // Prices are a saved record: they open for change in Edit mode only, so a sale never shows a price box.
+  const edit = useEditMode(false, () => setPrices({}));
+  const pricing = management && edit.on;
   const profile = useBranchProfile();
   const refresh = () => {
     void deskRead.reload();
@@ -84,9 +89,16 @@ export function CounterView({ source }: { source: CounterSource }) {
     return sum + (item?.salePriceMinor ?? 0) * line.quantity;
   }, 0);
 
+  /** One line per product; the prices and the quantities each keep a column of their own. */
+  const columns = pricing ? "@3xl:grid-cols-[minmax(0,1fr)_12rem_5rem]" : "@3xl:grid-cols-[minmax(0,1fr)_5rem]";
+
   return (
     <div className="space-y-6">
-      <PageHeader title="Counter sales" subtitle="Cash desk and product sales" />
+      <PageHeader
+        title="Counter sales"
+        subtitle="Cash desk and product sales"
+        actions={management ? <EditModeSwitch mode={edit} /> : undefined}
+      />
       <Notice tone="error">{error}</Notice>
       {feedback ? (
         <Notice tone="success">
@@ -136,7 +148,113 @@ export function CounterView({ source }: { source: CounterSource }) {
           }}
         />
       ) : null}
-      <div className="grid gap-6 @3xl:grid-cols-3">
+      <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
+        <Card>
+          <CardTitle className="mb-3">Sell products</CardTitle>
+          <div className="space-y-3">
+            <MemberCombobox id="sale-member" label="Member" required value={memberId} onChange={setMemberId} />
+            <ReadSection read={catalogRead} label="products">
+              {() =>
+                catalog.length === 0 ? (
+                  <p className="text-sm text-[var(--color-text-secondary)]">No inventory items yet.</p>
+                ) : (
+                  <>
+                    <div
+                      aria-hidden="true"
+                      className={cn(
+                        "hidden gap-3 border-b border-[var(--color-border)] pb-2 text-xs font-medium text-[var(--color-text-secondary)] @3xl:grid",
+                        columns,
+                      )}
+                    >
+                      <span>Product</span>
+                      {pricing ? <span>New price</span> : null}
+                      <span>Quantity</span>
+                    </div>
+                    <ul className="divide-y divide-[var(--color-border)]">
+                      {catalog.map((item) => (
+                        <li
+                          key={item.id}
+                          className={cn(
+                            "flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm @3xl:grid @3xl:gap-3",
+                            columns,
+                          )}
+                        >
+                          <span className="min-w-0 max-sm:w-full">
+                            <span className="block font-medium">{item.name}</span>
+                            <span className="block text-xs text-[var(--color-text-secondary)]">
+                              {item.salePriceMinor === null
+                                ? "not for sale"
+                                : formatMoneyMinor(item.salePriceMinor, item.currency)}{" "}
+                              · {item.onHand} {item.unit} in stock
+                            </span>
+                          </span>
+                          {pricing ? (
+                            <span className="flex items-center gap-2">
+                              <input
+                                aria-label={`Sale price for ${item.name}`}
+                                placeholder="Price"
+                                type="number"
+                                min="0"
+                                step={minorUnitStep(currency)}
+                                className="field w-24 bg-transparent"
+                                value={prices[item.id] ?? ""}
+                                onChange={(e) => {
+                                  edit.markDirty();
+                                  setPrices((p) => ({ ...p, [item.id]: e.target.value }));
+                                }}
+                              />
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  void run(async () => {
+                                    const raw = prices[item.id] ?? "";
+                                    await source.setPrice(item, raw === "" ? null : majorToMinor(raw, currency));
+                                    edit.saved();
+                                    return raw === "" ? `${item.name} removed from sale.` : `${item.name} price saved.`;
+                                  })
+                                }
+                              >
+                                Set price
+                              </Button>
+                            </span>
+                          ) : null}
+                          {item.salePriceMinor !== null ? (
+                            <WholeNumberInput
+                              aria-label={`Quantity of ${item.name}`}
+                              className="field w-20 bg-transparent"
+                              value={String(cart[item.id] ?? 0)}
+                              onValueChange={(text) =>
+                                setCart((c) => ({ ...c, [item.id]: Math.min(item.onHand, Number(text)) }))
+                              }
+                            />
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )
+              }
+            </ReadSection>
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-medium">Total {formatMoneyMinor(total, currency)}</span>
+              <Button
+                disabled={!memberId || lines.length === 0}
+                onClick={() =>
+                  void run(async () => {
+                    const created = await source.sell(memberId, lines);
+                    setCart({});
+                    setSale(created);
+                    return `Invoice ${created.invoice.number} raised for ${formatMoneyMinor(created.invoice.totalMinor, created.invoice.currency)}. Collect payment below or later from the invoice.`;
+                  })
+                }
+              >
+                Raise invoice
+              </Button>
+            </div>
+          </div>
+        </Card>
+
         <Card>
           <CardTitle className="mb-3">Cash desk</CardTitle>
           <ReadSection read={deskRead} label="the cash desk" placeholderClassName="min-h-40">
@@ -233,91 +351,6 @@ export function CounterView({ source }: { source: CounterSource }) {
               </>
             )}
           </ReadSection>
-        </Card>
-
-        <Card className="@3xl:col-span-2">
-          <CardTitle className="mb-3">Sell products</CardTitle>
-          <div className="space-y-3">
-            <MemberCombobox id="sale-member" label="Member" required value={memberId} onChange={setMemberId} />
-            <ReadSection read={catalogRead} label="products">
-              {() =>
-                catalog.length === 0 ? (
-                  <p className="text-sm text-[var(--color-text-secondary)]">No inventory items yet.</p>
-                ) : (
-                  <ul className="divide-y divide-[var(--color-border)]">
-                    {catalog.map((item) => (
-                      <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                        <span>
-                          <span className="font-medium">{item.name}</span>{" "}
-                          <span className="text-[var(--color-text-secondary)]">
-                            {item.salePriceMinor === null
-                              ? "not for sale"
-                              : formatMoneyMinor(item.salePriceMinor, item.currency)}{" "}
-                            · {item.onHand} {item.unit} in stock
-                          </span>
-                        </span>
-                        <span className="flex items-center gap-2">
-                          {management ? (
-                            <>
-                              <input
-                                aria-label={`Sale price for ${item.name}`}
-                                placeholder="Price"
-                                type="number"
-                                min="0"
-                                step={minorUnitStep(currency)}
-                                className="field w-24 bg-transparent"
-                                value={prices[item.id] ?? ""}
-                                onChange={(e) => setPrices((p) => ({ ...p, [item.id]: e.target.value }))}
-                              />
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() =>
-                                  void run(async () => {
-                                    const raw = prices[item.id] ?? "";
-                                    await source.setPrice(item, raw === "" ? null : majorToMinor(raw, currency));
-                                    return raw === "" ? `${item.name} removed from sale.` : `${item.name} price saved.`;
-                                  })
-                                }
-                              >
-                                Set price
-                              </Button>
-                            </>
-                          ) : null}
-                          {item.salePriceMinor !== null ? (
-                            <WholeNumberInput
-                              aria-label={`Quantity of ${item.name}`}
-                              className="field w-20 bg-transparent"
-                              value={String(cart[item.id] ?? 0)}
-                              onValueChange={(text) =>
-                                setCart((c) => ({ ...c, [item.id]: Math.min(item.onHand, Number(text)) }))
-                              }
-                            />
-                          ) : null}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )
-              }
-            </ReadSection>
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-medium">Total {formatMoneyMinor(total, currency)}</span>
-              <Button
-                disabled={!memberId || lines.length === 0}
-                onClick={() =>
-                  void run(async () => {
-                    const created = await source.sell(memberId, lines);
-                    setCart({});
-                    setSale(created);
-                    return `Invoice ${created.invoice.number} raised for ${formatMoneyMinor(created.invoice.totalMinor, created.invoice.currency)}. Collect payment below or later from the invoice.`;
-                  })
-                }
-              >
-                Raise invoice
-              </Button>
-            </div>
-          </div>
         </Card>
       </div>
     </div>

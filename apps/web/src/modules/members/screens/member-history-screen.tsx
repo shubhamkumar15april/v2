@@ -9,10 +9,45 @@ import { isDemoMode } from "@/shared/config/mode";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { getMemberHistory } from "../api/members";
 import { formatStatus, formatDate } from "@/shared/lib/format";
+import { Notice } from "@/shared/ui/notice";
+import { membershipEventDetail } from "../lib/membership-event";
+import { StatusBadge, type ForgeStatusTone } from "@/shared/ui/status-badge";
 
 interface ServerHistoryResponse {
-  memberships: { id: string; startDate: string; endDate: string; status: string }[];
+  memberships: { id: string; planName: string; startDate: string; endDate: string; status: string }[];
   events: { id: string; membershipId: string; type: string; occurredOn: string; payloadJson: string }[];
+}
+
+const STATUS_TONE: Record<string, ForgeStatusTone> = {
+  active: "active",
+  frozen: "warning",
+  scheduled: "scheduled",
+  expired: "neutral",
+  cancelled: "danger",
+};
+
+function MembershipLine({
+  planName,
+  startDate,
+  endDate,
+  status,
+}: {
+  planName?: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+}) {
+  return (
+    <>
+      <span className="min-w-0">
+        {planName ? <span className="block font-medium">{planName}</span> : null}
+        <span className="text-[var(--color-text-secondary)] tabular-nums">
+          {formatDate(startDate)} to {formatDate(endDate)}
+        </span>
+      </span>
+      <StatusBadge tone={STATUS_TONE[status] ?? "neutral"} label={formatStatus(status)} />
+    </>
+  );
 }
 
 function ServerMemberHistoryView({ id }: { id: string }) {
@@ -39,31 +74,23 @@ function ServerMemberHistoryView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Membership & event history"
-        subtitle={`Member #${id.slice(0, 8)}`}
+        subtitle="Every membership this member has had, and each change to it"
         backHref={`/members/view?id=${id}`}
         backLabel="Member profile"
       />
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
+      {error ? <Notice tone="error">{error}</Notice> : null}
 
       <Card>
         <CardTitle>Memberships</CardTitle>
         {!history || history.memberships.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No memberships recorded.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            {history ? "No memberships recorded." : error ? "—" : "Loading memberships…"}
+          </p>
         ) : (
-          <ul className="mt-3 space-y-2 text-sm">
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {history.memberships.map((m) => (
-              <li key={m.id} className="flex justify-between rounded bg-[var(--color-bg-subtle)] p-2.5">
-                <span className="tabular-nums">
-                  {formatDate(m.startDate)} → {formatDate(m.endDate)}
-                </span>
-                <span className="font-medium capitalize">{m.status}</span>
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+                <MembershipLine {...m} />
               </li>
             ))}
           </ul>
@@ -71,30 +98,24 @@ function ServerMemberHistoryView({ id }: { id: string }) {
       </Card>
 
       <Card>
-        <CardTitle>Membership events (append-only)</CardTitle>
+        <CardTitle>Changes</CardTitle>
         {!history || history.events.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No lifecycle events recorded.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+            {history ? "No changes recorded yet." : error ? "—" : "Loading events…"}
+          </p>
         ) : (
-          <ul className="mt-3 space-y-2 text-sm">
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {history.events.map((ev) => (
-              <li key={ev.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
+              <li key={ev.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
                 <span>
-                  <strong className="">{formatStatus(ev.type)}</strong>{" "}
+                  <strong className="font-medium">{formatStatus(ev.type)}</strong>{" "}
                   <span className="text-xs text-[var(--color-text-secondary)]">
-                    {(() => {
-                      try {
-                        const parsed = JSON.parse(ev.payloadJson) as Record<string, unknown>;
-                        const parts = Object.entries(parsed)
-                          .filter(([, v]) => v !== null && v !== undefined && v !== "")
-                          .map(([k, v]) => `${k}: ${String(v)}`);
-                        return parts.length > 0 ? `· ${parts.join(" · ")}` : "";
-                      } catch {
-                        return ev.payloadJson === "{}" ? "" : `· ${ev.payloadJson}`;
-                      }
-                    })()}
+                    {membershipEventDetail(ev.payloadJson)}
                   </span>
                 </span>
-                <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">{ev.occurredOn}</span>
+                <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
+                  {formatDate(ev.occurredOn)}
+                </span>
               </li>
             ))}
           </ul>
@@ -130,13 +151,10 @@ function DemoMemberHistoryView({ id }: { id: string }) {
         {memberships.length === 0 ? (
           <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No memberships recorded.</p>
         ) : (
-          <ul className="mt-3 space-y-2 text-sm">
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {memberships.map((m) => (
-              <li key={m.id} className="flex justify-between rounded bg-[var(--color-bg-subtle)] p-2.5">
-                <span className="tabular-nums">
-                  {formatDate(m.startDate)} → {formatDate(m.endDate)}
-                </span>
-                <span className="font-medium capitalize">{m.status}</span>
+              <li key={m.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+                <MembershipLine {...m} />
               </li>
             ))}
           </ul>
@@ -144,17 +162,20 @@ function DemoMemberHistoryView({ id }: { id: string }) {
       </Card>
 
       <Card>
-        <CardTitle>Membership events (append-only)</CardTitle>
+        <CardTitle>Changes</CardTitle>
         {events.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No lifecycle events recorded.</p>
+          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No changes recorded yet.</p>
         ) : (
-          <ul className="mt-3 space-y-2 text-sm">
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {events.map((ev) => (
-              <li key={ev.id} className="flex justify-between border-b border-[var(--color-border)] pb-2">
+              <li key={ev.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
                 <span>
-                  <strong className="capitalize">{ev.type}</strong> — {ev.detail}
+                  <strong className="font-medium">{formatStatus(ev.type)}</strong>{" "}
+                  <span className="text-xs text-[var(--color-text-secondary)]">{ev.detail}</span>
                 </span>
-                <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">{ev.occurredOn}</span>
+                <span className="tabular-nums text-xs text-[var(--color-text-secondary)]">
+                  {formatDate(ev.occurredOn)}
+                </span>
               </li>
             ))}
           </ul>

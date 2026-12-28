@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-vi.mock("@/server/features/branches", async () => ({
+vi.mock("@/server/services/branches", async () => ({
   branch: vi.fn(async () => ({
     id: "br_flagship",
     name: "Forge Flagship",
@@ -14,6 +14,7 @@ vi.mock("@/server/features/branches", async () => ({
     isDefault: true,
     version: 1,
   })),
+  sessionBranch: () => ({ id: "br_flagship", name: "Forge Flagship", timeZone: "Asia/Kolkata", currency: "INR" }),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},
 }));
@@ -26,11 +27,16 @@ function fakeDb() {
   const queries: Array<{ sql: string; values?: unknown[] }> = [];
   const one = vi.fn(async (sql: string, values?: unknown[]) => {
     queries.push({ sql, values });
-    if (sql.includes("WITH due AS")) return { count: 3, window_days: 10, items: [{ membershipId: "ms_1" }] };
-    if (sql.includes("WITH overdue AS")) return { count: 2, outstanding: 4500, items: [] };
-    if (sql.includes("expired")) return { expired: 4, frozen: 1, none: 2 };
-    if (sql.includes("WITH failed AS")) return { count: 1, items: [{ id: "evt_1" }] };
-    return null;
+    return {
+      expiring: { count: 3, window_days: 10, items: [{ membershipId: "ms_1" }] },
+      dues: { count: 2, outstanding: 4500, items: [] },
+      access: { expired: 4, frozen: 1, none: 2 },
+      failed: { count: 1, items: [{ id: "evt_1" }] },
+      jobs: [
+        { job: "ledger_reconciliation", state: "ok", lastSucceededAt: "2026-12-27T00:03:00Z", lastError: null },
+        { job: "membership_lifecycle", state: "failing", lastSucceededAt: null, lastError: "23514 mem_1" },
+      ],
+    };
   });
   return { queries, db: { one, many: vi.fn(async () => []), query: vi.fn() } };
 }
@@ -65,7 +71,7 @@ describe("GET /alerts", () => {
     expect(route.access).toBe(management);
   });
 
-  it("returns the four alert groups, every query scoped to the session's branch", async () => {
+  it("returns every alert group, read in one statement scoped to the session's branch", async () => {
     const { db, queries } = fakeDb();
     const body = (await route.handler(context("http://localhost/api/v1/alerts", db))) as Record<string, unknown>;
     expect(body).toMatchObject({
@@ -74,8 +80,9 @@ describe("GET /alerts", () => {
       overdueDues: { count: 2, outstandingMinor: 4500, items: [] },
       inactiveMembers: { count: 7, expired: 4, frozen: 1, noPlan: 2 },
       failedPayments: { count: 1, days: 7, items: [{ id: "evt_1" }] },
+      backgroundJobs: { count: 1, items: [{ state: "ok" }, { state: "failing", lastError: "23514 mem_1" }] },
     });
-    expect(queries).toHaveLength(4);
+    expect(queries).toHaveLength(1);
     // An attempt whose payment was recorded after all is left out (OwnerAlertsTests proves it on PostgreSQL).
     expect(queries.find((q) => q.sql.includes("WITH failed AS"))!.sql).toMatch(
       /NOT EXISTS \(SELECT 1 FROM forge\.payments/,

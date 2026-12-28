@@ -4,11 +4,11 @@ import { desk } from "../domain/access";
 import { choice, json, limit, optional, queryKeys, string } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing } from "../api/problem";
+import { conflict, forbidden, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
-import { member } from "./members";
+import { member } from "../services/member-records";
 
 const categories = ["facility", "equipment", "staff", "class", "billing", "other"] as const;
 const priorities = ["low", "normal", "high"] as const;

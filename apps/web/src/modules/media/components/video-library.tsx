@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Play, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, type ForgeStatusTone } from "@/shared/ui/status-badge";
 import { useSession } from "@/shared/auth/session-context";
+import { DEMO_VIDEOS } from "@/demo/demo-videos";
 import { isDemoMode } from "@/shared/config/mode";
 import {
   createMediaVideo,
@@ -37,23 +38,6 @@ const STATUS_TONE: Record<string, ForgeStatusTone> = {
   failed: "danger",
 };
 
-const DEMO_VIDEOS: MediaVideo[] = [
-  ["demo-squat", "Goblet squat form", "exercise", 95],
-  ["demo-hinge", "Hip hinge drill", "exercise", 120],
-  ["demo-hiit", "20-minute HIIT class", "class", 1200],
-  ["demo-yoga", "Recovery yoga flow", "class", 1800],
-].map(([id, title, kind, seconds]) => ({
-  id: String(id),
-  title: String(title),
-  kind: String(kind),
-  visibility: "members",
-  status: "ready",
-  durationSeconds: Number(seconds),
-  thumbnailUrl: null,
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z",
-}));
-
 const duration = (seconds: number | null) =>
   seconds == null ? "" : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
@@ -80,8 +64,7 @@ export function VideoLibrary({
   const canDelete = MANAGERS.has(role);
 
   const [loaded, setVideos] = useState<MediaVideo[]>([]);
-  const demoVideos = useMemo(() => DEMO_VIDEOS.filter((video) => video.kind === kind), [kind]);
-  const videos = demo ? demoVideos : loaded;
+  const videos = isDemoMode() ? DEMO_VIDEOS.filter((video) => video.kind === kind) : loaded;
   const [unavailable, setUnavailable] = useState(!demo && isMediaKnownUnavailable());
   const [supported, setSupported] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -212,7 +195,7 @@ export function VideoLibrary({
             />
           ) : (
             <div className="flex aspect-video w-full items-center justify-center bg-[var(--color-bg-subtle)] text-sm text-[var(--color-text-secondary)]">
-              Demo video placeholder
+              {isDemoMode() ? "Demo video placeholder" : null}
             </div>
           )}
         </div>

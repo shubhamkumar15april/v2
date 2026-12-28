@@ -1,22 +1,18 @@
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Forge.IntegrationTests.Database;
 
 /// <summary>
-/// The shared migrated PostgreSQL 17 database (<see cref="ForgeTestDatabase"/>) plus a DbContext on the restricted
-/// runtime role, for the Infrastructure integration suites.
+/// The shared migrated PostgreSQL 17 database (<see cref="ForgeTestDatabase"/>) plus the data access of one
+/// request on the restricted runtime role, for the Infrastructure integration suites.
 /// </summary>
 public sealed class PostgresFixture : ForgeTestDatabase
 {
-    /// <summary>A DbContext on the restricted runtime role, like the API uses.</summary>
-    public ForgeDbContext CreateRuntimeContext()
-    {
-        var options = new DbContextOptionsBuilder<ForgeDbContext>();
-        ForgeDbContextOptions.Configure(options, ForgeDataSources.Build(RuntimeConnection, new DatabaseOptions { PoolMax = 4 }, "forge-tests"));
-        return new ForgeDbContext(options.Options);
-    }
+    /// <summary>The runtime role's pool, like the API's.</summary>
+    public NpgsqlDataSource CreateRuntimeSource(int poolMax = 4) =>
+        ForgeDataSources.Build(RuntimeConnection, new DatabaseOptions { PoolMax = poolMax }, "forge-tests");
 }
 
 [CollectionDefinition(Name)]

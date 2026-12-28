@@ -3,7 +3,7 @@ import { environment } from "./config/environment";
 
 /**
  * Forge browser acceptance. FORGE_E2E_TARGET selects the projects:
- *   demo   – the in-browser demo build; Playwright starts `next start` from apps/web.
+ *   demo   – the in-browser demo build; build it first (`npm run demo:build`); Playwright serves it.
  *   server – a running server-mode stack at FORGE_E2E_BASE_URL. `server-onboarding` (setup wizard, Owner, first
  *            plan and member) runs first; every other server spec depends on it.
  * Run through `npm run test:demo` / `npm run test:server` (scripts/run-suite.mjs sets the target).
@@ -53,11 +53,12 @@ export default defineConfig({
   webServer:
     environment.target === "demo"
       ? {
-          command: `node node_modules/next/dist/bin/next start -p ${environment.demoPort} -H 127.0.0.1`,
+          command: "node --no-warnings scripts/demo.mjs start",
           cwd: environment.webAppDir,
           url: `${environment.baseURL}/overview`,
-          reuseExistingServer: !environment.ci && !process.env.FORGE_DEMO_PORT,
-          env: { NEXT_PUBLIC_FORGE_MODE: "demo" },
+          // Never another program that happens to listen on the port, such as the live app.
+          reuseExistingServer: false,
+          env: { FORGE_DEMO_PORT: String(environment.demoPort) },
           timeout: 120_000,
         }
       : undefined,

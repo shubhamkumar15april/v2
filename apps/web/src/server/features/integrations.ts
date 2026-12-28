@@ -1,10 +1,10 @@
 import { createHmac } from "node:crypto";
-import { branch } from "./branches";
+import { branch } from "../services/branches";
 import { desk, management, owners } from "../domain/access";
 import { created, identify, type Context, type Route } from "../api/context";
 import { choice, json, limit, object, optional, queryKeys, string } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
-import { conflict, invalid, Problem } from "../api/problem";
+import { conflict, invalid, Problem } from "../domain/problem";
 import { id } from "../platform/crypto";
 import {
   assertSafeOutboundTarget,
@@ -22,7 +22,7 @@ import {
 import { audit, type AuditActor } from "../services/audit";
 import { verifyKeys, type RazorpayKeys } from "../platform/razorpay";
 import { throttle } from "./identity/credentials";
-import { member } from "./members";
+import { member } from "../services/member-records";
 import { verifyOwnerStepUp } from "./identity/mfa";
 import { PAYMENT_PROVIDER, paymentKeyAad } from "../services/payment-provider";
 import { requireOnlinePayments } from "./online-payments";
@@ -175,7 +175,7 @@ async function upsertProvider(context: Context) {
 
   return context.db.transaction(async () => {
     const existing = await context.db.one<ProviderConnectorRow>(
-      `SELECT branch_id, category, secret_ciphertext, secret_mask, ${KEY_COLUMNS}, version
+      `SELECT branch_id, category, endpoint_url, secret_ciphertext, secret_mask, ${KEY_COLUMNS}, version
        FROM forge.provider_connectors c WHERE branch_id=$1 AND category=$2 FOR UPDATE`,
       [b.id, category],
     );
@@ -188,6 +188,16 @@ async function upsertProvider(context: Context) {
       !existing?.api_key_ciphertext
     ) {
       invalid(`A webhook/API signing secret is required to enable ${category} integration.`);
+    }
+    // The gateway receives the secret with every message, so a stored one never follows the address to another host.
+    if (
+      category === "messaging" &&
+      endpointUrl &&
+      !validatedSecret &&
+      existing?.secret_ciphertext &&
+      (!existing.endpoint_url || new URL(existing.endpoint_url).origin !== new URL(endpointUrl).origin)
+    ) {
+      invalid("Enter the API secret again when you change the gateway address.");
     }
 
     const aad = `provider:${b.id}:${category}`;
@@ -304,8 +314,8 @@ function newestReminders(context: Context, branchId: string, after: NewestFirst 
      FROM forge.reminder_jobs r
      JOIN forge.members m ON m.id = r.member_id
      WHERE r.branch_id = $1
-       AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at), r.id) < ($2::timestamptz, $3::text))
-     ORDER BY date_trunc('milliseconds', r.created_at) DESC, r.id DESC
+       AND ($2::timestamptz IS NULL OR (date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC'), r.id) < ($2::timestamptz AT TIME ZONE 'UTC', $3::text))
+     ORDER BY date_trunc('milliseconds', r.created_at AT TIME ZONE 'UTC') DESC, r.id DESC
      LIMIT $4`,
     [branchId, after?.at ?? null, after?.id ?? null, take],
   );
@@ -401,9 +411,14 @@ async function dispatchDueReminders(context: Context) {
   return result;
 }
 
+/** No message is started after this, so a gateway that is slow but answers cannot take a whole run for itself. */
+const SENDING_BUDGET_MS = 60_000;
+
 /**
  * Sends one branch's due messages (25 per pass): the desk's button and the scheduled job (scheduled-jobs.ts) share it.
  * `maxAgeHours` leaves messages queued longer ago for a person to send. Null when no gateway is switched on.
+ * A gateway that cannot be reached stops the pass: the message it happened to counts as tried, and the others are due
+ * again at once, untouched.
  */
 export async function sendDueMessages(
   context: Context,
@@ -468,9 +483,11 @@ export async function sendDueMessages(
   let retried = 0;
   let failed = 0;
   let lastError: string | null = null;
+  const stopAt = Date.now() + SENDING_BUDGET_MS;
 
-  for (const job of dueJobs) {
+  for (const [index, job] of dueJobs.entries()) {
     const nextAttempt = job.attempt_count + 1;
+    let answered = false;
     try {
       const payloadBody = JSON.stringify({
         jobId: job.id,
@@ -495,6 +512,7 @@ export async function sendDueMessages(
         redirect: "error",
         signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(8000) : undefined,
       });
+      answered = true;
 
       const body = await readBoundedJsonResponse<{ deliveryId?: string; id?: string; message?: string }>(
         response,
@@ -526,7 +544,16 @@ export async function sendDueMessages(
       if (exhausted) failed += 1;
       else retried += 1;
     }
+    const left = dueJobs.slice(index + 1);
+    if (left.length > 0 && (!answered || Date.now() >= stopAt)) {
+      await context.db.rows(
+        "UPDATE forge.reminder_jobs SET next_attempt_at=now() WHERE id=ANY($1::text[]) AND status IN ('queued','retry_scheduled')",
+        [left.map((unsent) => unsent.id)],
+      );
+      break;
+    }
   }
+  const processed = sent + retried + failed;
 
   // One accepted message proves the gateway works; when none was accepted the connection shows why.
   if (sent > 0)
@@ -544,11 +571,11 @@ export async function sendDueMessages(
     "reminder.batch_dispatched",
     "branch",
     branchId,
-    { processed: dueJobs.length, sent, retried, failed, skipped },
+    { processed, sent, retried, failed, skipped },
     actor,
   );
 
-  return { processed: dueJobs.length, sent, retried, failed, skipped };
+  return { processed, sent, retried, failed, skipped };
 }
 
 function newestPaymentEvents(context: Context, branchId: string, after: NewestFirst | null, take: number) {

@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Forge.Infrastructure.Persistence;
 
@@ -12,33 +12,40 @@ public static class DatabaseWriteLock
 {
     private static readonly string[] Roles = ["forge_runtime", "forge_jobs", "forge_importer"];
 
-    public static async Task SetAsync(ForgeDbContext db, bool locked, CancellationToken cancellationToken = default)
+    public static async Task SetAsync(NpgsqlDataSource admin, bool locked, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(db);
-        foreach (var role in Roles)
+        ArgumentNullException.ThrowIfNull(admin);
+        // Built server-side with format('%I'), so a role name is never concatenated into SQL by the client.
+        var statements = new List<string>();
+        await using (var command = admin.CreateCommand(
+            """
+            SELECT format(CASE WHEN $1 THEN 'ALTER ROLE %I SET default_transaction_read_only = on' ELSE 'ALTER ROLE %I RESET default_transaction_read_only' END, rolname)
+            FROM pg_roles WHERE rolname = ANY ($2) ORDER BY rolname
+            """))
         {
-            var exists = await db.Database
-                .SqlQuery<bool>($"SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = {role}) AS \"Value\"")
-                .SingleAsync(cancellationToken).ConfigureAwait(false);
-            if (!exists)
+            command.Parameters.Add(new NpgsqlParameter { Value = locked });
+            command.Parameters.Add(new NpgsqlParameter { Value = Roles });
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
-                continue;
+                statements.Add(reader.GetString(0));
             }
+        }
 
-            // Built server-side with format('%I'), so the role name is never concatenated into SQL by the client.
-            var statement = await db.Database
-                .SqlQuery<string>($"SELECT format(CASE WHEN {locked} THEN 'ALTER ROLE %I SET default_transaction_read_only = on' ELSE 'ALTER ROLE %I RESET default_transaction_read_only' END, {role}) AS \"Value\"")
-                .SingleAsync(cancellationToken).ConfigureAwait(false);
-            await db.Database.ExecuteSqlRawAsync(statement, cancellationToken).ConfigureAwait(false);
+        foreach (var statement in statements)
+        {
+            await using var alter = admin.CreateCommand(statement);
+            await alter.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         try
         {
-            await db.Database.ExecuteSqlAsync(
-                $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ANY ({Roles}) AND pid <> pg_backend_pid()",
-                cancellationToken).ConfigureAwait(false);
+            await using var reset = admin.CreateCommand(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = ANY ($1) AND pid <> pg_backend_pid()");
+            reset.Parameters.Add(new NpgsqlParameter { Value = Roles });
+            await reset.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (Npgsql.PostgresException ex) when (ex.SqlState == "42501")
+        catch (PostgresException ex) when (ex.SqlState == "42501")
         {
             // Without pg_signal_backend, open connections pick the setting up when the pool recycles them;
             // the API's capacity monitor still pauses writes on its next sample.
@@ -46,26 +53,36 @@ public static class DatabaseWriteLock
     }
 
     /// <summary>Roles that currently carry the read-only setting.</summary>
-    public static async Task<IReadOnlyList<string>> LockedRolesAsync(ForgeDbContext db, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<string>> LockedRolesAsync(NpgsqlDataSource admin, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(db);
-        return await db.Database.SqlQuery<string>($"""
-            SELECT r.rolname AS "Value" FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
+        ArgumentNullException.ThrowIfNull(admin);
+        await using var command = admin.CreateCommand(
+            """
+            SELECT r.rolname FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole
             WHERE 'default_transaction_read_only=on' = ANY (s.setconfig) ORDER BY r.rolname
-            """).ToListAsync(cancellationToken).ConfigureAwait(false);
+            """);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        var roles = new List<string>();
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            roles.Add(reader.GetString(0));
+        }
+
+        return roles;
     }
 
     /// <summary>Database size in bytes and connections in use.</summary>
-    public static async Task<(long Bytes, int Connections, int MaxConnections)> UsageAsync(ForgeDbContext db, CancellationToken cancellationToken = default)
+    public static async Task<(long Bytes, int Connections, int MaxConnections)> UsageAsync(NpgsqlDataSource admin, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(db);
-        var row = await db.Database.SqlQuery<UsageRow>($"""
-            SELECT pg_database_size(current_database()) AS "Bytes",
-                   (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS "Connections",
-                   current_setting('max_connections')::int AS "MaxConnections"
-            """).SingleAsync(cancellationToken).ConfigureAwait(false);
-        return (row.Bytes, row.Connections, row.MaxConnections);
+        ArgumentNullException.ThrowIfNull(admin);
+        await using var command = admin.CreateCommand(
+            """
+            SELECT pg_database_size(current_database()),
+                   (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()),
+                   current_setting('max_connections')::int
+            """);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return (reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2));
     }
-
-    private sealed record UsageRow(long Bytes, int Connections, int MaxConnections);
 }

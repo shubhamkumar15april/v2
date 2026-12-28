@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Download, FileUp } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
+import { EmptyState } from "@/shared/ui/empty-state";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
@@ -23,6 +24,7 @@ import {
   type ColumnMap,
   type MemberField,
 } from "../lib/member-columns";
+import { TableRegion } from "@/shared/ui/table-region";
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -131,12 +133,20 @@ export default function MemberImportScreen() {
 
   if (demo) {
     return (
-      <Card>
-        <CardTitle>Import members (Demo)</CardTitle>
-        <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-          Members are imported from a file on the real system. Demo Mode keeps its own sample members.
-        </p>
-      </Card>
+      <div className="space-y-6">
+        <PageHeader
+          title="Import members"
+          subtitle="Bring members in from a spreadsheet. Nothing is added until an owner confirms."
+          backHref="/members"
+        />
+        <SecondaryLayout menu={MEMBERS_MENU} basePath="/members">
+          <EmptyState
+            icon={FileUp}
+            title="Not available in the demo"
+            description="Members are imported from a file on the real system. Demo Mode keeps its own sample members."
+          />
+        </SecondaryLayout>
+      </div>
     );
   }
 
@@ -290,7 +300,7 @@ export default function MemberImportScreen() {
               </Button>
             ) : null}
             {preview.errors.length > 0 ? (
-              <div tabIndex={0} role="region" aria-label="CSV validation errors table" className="overflow-x-auto">
+              <TableRegion label="CSV validation errors table">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -307,7 +317,7 @@ export default function MemberImportScreen() {
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableRegion>
             ) : (
               <p className="text-sm text-[var(--color-success-text)]">Every row is ready to import.</p>
             )}

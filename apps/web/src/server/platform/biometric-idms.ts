@@ -1,6 +1,6 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
-import { Problem, invalid } from "../api/problem";
+import { Problem, invalid } from "../domain/problem";
 import { secret } from "./crypto";
 import {
   assertSafeOutboundTarget,
@@ -14,6 +14,8 @@ export interface IdmsConnectionConfig {
   baseUrl: string;
   apiKey: string;
   allowLanHttp?: boolean;
+  /** How long a call may take; ten seconds when left out. */
+  timeoutMs?: number;
 }
 
 export interface IdmsDeviceRecord {
@@ -161,7 +163,9 @@ async function callIdms<T>(
   const url = `${base}/TimeWatchAPI/${operation}`;
   await assertSafeOutboundTarget(url, allowLan);
   const signal =
-    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(10000) : undefined;
+    typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+      ? AbortSignal.timeout(config.timeoutMs ?? 10_000)
+      : undefined;
 
   let response: Response;
   try {

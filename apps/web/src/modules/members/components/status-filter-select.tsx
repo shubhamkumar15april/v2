@@ -1,4 +1,5 @@
 import React from "react";
+import { FilterSelect } from "@/shared/ui/filter-bar";
 import { CURRENT_STATUSES, INACTIVE_STATUSES } from "../lib/status-filter";
 
 /** The directory's status dropdown. Inactive members are its second group. */
@@ -12,12 +13,7 @@ export function StatusFilterSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <select
-      aria-label="Filter by status"
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-      className="field"
-    >
+    <FilterSelect label="Status" name="Filter by status" value={value} neutral="all" onChange={onChange}>
       {CURRENT_STATUSES.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
@@ -30,6 +26,6 @@ export function StatusFilterSelect({
           </option>
         ))}
       </optgroup>
-    </select>
+    </FilterSelect>
   );
 }

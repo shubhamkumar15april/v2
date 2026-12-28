@@ -1,3 +1,4 @@
+using Forge.Application.Jobs;
 using Forge.Modularity;
 using Forge.Modules.Reports.Application.Alerts;
 using Forge.Modules.Reports.Application.Analytics;
@@ -27,6 +28,8 @@ public sealed class ReportsModule : IForgeModule
         services.AddScoped<ExportReport>();
         services.AddScoped<IAlertStore, AlertStore>();
         services.AddScoped<GetOwnerAlerts>();
+        services.AddScoped<JobHealthTask>();
+        services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<JobHealthTask>());
     }
 
     public void MapEndpoints(RouteGroupBuilder api)

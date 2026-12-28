@@ -1,16 +1,18 @@
-import { branch, type Branch } from "./branches";
+import { branch, type Branch } from "../services/branches";
 import { desk, management } from "../domain/access";
 import { recordInvoice } from "./billing";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { identify, type Context, type Route } from "../api/context";
 import { day, integer, json, object, optional, string, type Data } from "../api/input";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
-import { assignTrainer, createMemberRecord, member } from "./members";
-import { syncMemberBiometricsBestEffort } from "./biometrics";
+import { assignTrainer, createMemberRecord } from "./members";
+import { member } from "../services/member-records";
+import { membershipEvent, reconcileMember } from "../services/membership-lifecycle";
+import { syncMemberDoorAccess } from "../services/door-access";
 
 type Membership = {
   id: string;
@@ -29,15 +31,6 @@ type PlanVersion = {
   price_minor: string;
   currency: string;
 };
-
-export async function reconcileMember(
-  context: Context,
-  b: Pick<Branch, "id" | "timeZone">,
-  memberId: string,
-  today: string,
-) {
-  await context.db.rows("SELECT forge.reconcile_member($1,$2,$3,$4)", [b.id, memberId, today, b.timeZone]);
-}
 
 async function lockedMembership(context: Context, b: Branch, today: string): Promise<Membership> {
   const current = await context.db.one<Membership>("SELECT * FROM forge.memberships WHERE id=$1 AND branch_id=$2", [
@@ -64,36 +57,22 @@ export function discountInput(context: Context, input: Data): Discount {
   return { minor, reason: string(input.discountReason, "discountReason", 200) };
 }
 
-async function planVersion(context: Context, planVersionId: string): Promise<PlanVersion> {
-  const item = await context.db.one<PlanVersion & { active: boolean }>(
+/** The plan to sell, and whether a membership of it from `startDate` would overlap one the (locked) member has. */
+async function planVersion(context: Context, planVersionId: string, memberId: string, startDate: string) {
+  const item = await context.db.one<PlanVersion & { active: boolean; overlaps: boolean }>(
     `
-    SELECT v.id,v.version_no,v.duration_days,v.price_minor,v.currency,p.name AS plan_name,p.active
+    SELECT v.id,v.version_no,v.duration_days,v.price_minor,v.currency,p.name AS plan_name,p.active,
+      EXISTS (SELECT 1 FROM forge.memberships m WHERE m.branch_id=$1 AND m.member_id=$3 AND m.status<>'cancelled'
+        AND (m.start_date<=$4::date+v.duration_days-1 AND m.end_date>=$4::date OR EXISTS
+          (SELECT 1 FROM forge.freezes f WHERE f.membership_id=m.id AND f.status IN ('scheduled','active')))) AS overlaps
     FROM forge.plan_versions v JOIN forge.plans p ON p.id=v.plan_id
     WHERE p.branch_id=$1 AND v.id=$2 FOR SHARE OF p
   `,
-    [identify(context).branchId, planVersionId],
+    [identify(context).branchId, planVersionId, memberId, startDate],
   );
   if (!item) missing("Plan version not found.");
   if (!item.active) invalid("Archived plans cannot be selected.");
   return item;
-}
-
-export async function membershipEvent(
-  context: Context,
-  membershipId: string,
-  type: string,
-  on: string,
-  payload: Record<string, unknown> = {},
-) {
-  const s = identify(context);
-  await context.db.rows("SELECT forge.append_membership_event($1,$2,$3,$4,$5,$6::jsonb)", [
-    s.branchId,
-    membershipId,
-    type,
-    on,
-    s.userId,
-    JSON.stringify(payload),
-  ]);
 }
 
 export async function createMembership(
@@ -107,40 +86,36 @@ export async function createMembership(
   discount: Discount = null,
 ) {
   const a = identify(context);
-  const plan = await planVersion(context, versionId);
+  const plan = await planVersion(context, versionId, memberId, startDate);
   if (discount && discount.minor > Number(plan.price_minor)) invalid("discountMinor cannot exceed the plan price.");
   const chargedMinor = Number(plan.price_minor) - (discount?.minor ?? 0);
   const endDate = addDays(startDate, plan.duration_days - 1);
-  const conflicting = await context.db.one(
-    `
-    SELECT 1 FROM forge.memberships m WHERE m.branch_id=$1 AND m.member_id=$2 AND m.status<>'cancelled'
-      AND (m.start_date<=$4 AND m.end_date>=$3 OR EXISTS
-        (SELECT 1 FROM forge.freezes f WHERE f.membership_id=m.id AND f.status IN ('scheduled','active')))
-    LIMIT 1
-  `,
-    [b.id, memberId, startDate, endDate],
-  );
-  if (conflicting) conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
+  if (plan.overlaps) conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
   const membership = { id: id("ms"), startDate, endDate, status: startDate > today ? "scheduled" : "active" };
   // WF-04: someone marked inactive who takes a plan again is back.
   await context.db.rows(
-    "UPDATE forge.members SET status='active',version=version+1 WHERE id=$1 AND branch_id=$2 AND status='inactive'",
-    [memberId, b.id],
+    `
+    WITH back AS (UPDATE forge.members SET status='active',version=version+1
+      WHERE id=$1 AND branch_id=$2 AND status='inactive')
+    INSERT INTO forge.memberships (id,branch_id,member_id,plan_version_id,start_date,end_date,status,price_minor,currency,
+      previous_membership_id,created_by,created_at)
+    VALUES ($3,$2,$1,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+  `,
+    [
+      memberId,
+      b.id,
+      membership.id,
+      plan.id,
+      startDate,
+      endDate,
+      membership.status,
+      chargedMinor,
+      plan.currency,
+      previousMembershipId,
+      a.userId,
+      new Date(),
+    ],
   );
-  await insert(context.db, "memberships", {
-    id: membership.id,
-    branch_id: b.id,
-    member_id: memberId,
-    plan_version_id: plan.id,
-    start_date: startDate,
-    end_date: endDate,
-    status: membership.status,
-    price_minor: chargedMinor,
-    currency: plan.currency,
-    previous_membership_id: previousMembershipId,
-    created_by: a.userId,
-    created_at: new Date(),
-  });
   const invoice = await recordInvoice(
     context,
     b,
@@ -209,7 +184,7 @@ async function enroll(context: Context) {
       body: { member: { id: m.id, memberCode: m.memberCode }, ...result },
     };
   });
-  if (affectedMemberId) await syncMemberBiometricsBestEffort(context, affectedMemberId);
+  if (affectedMemberId) await syncMemberDoorAccess(context, affectedMemberId);
   return response;
 }
 
@@ -255,7 +230,7 @@ async function renew(context: Context) {
     renewedMemberId = m.id;
     return { status: 201, location: `/members/${m.id}`, body: result };
   });
-  if (renewedMemberId) await syncMemberBiometricsBestEffort(context, renewedMemberId);
+  if (renewedMemberId) await syncMemberDoorAccess(context, renewedMemberId);
   return response;
 }
 
@@ -358,7 +333,7 @@ async function freeze(context: Context, input: Data) {
       body: await membershipState(context, m.id, { ...data, resumedOn: null, newEndDate: null }),
     };
   });
-  if (out.immediate) await syncMemberBiometricsBestEffort(context, out.memberId);
+  if (out.immediate) await syncMemberDoorAccess(context, out.memberId);
   return out.body;
 }
 
@@ -420,7 +395,7 @@ async function resume(context: Context) {
       }),
     };
   });
-  await syncMemberBiometricsBestEffort(context, out.memberId);
+  await syncMemberDoorAccess(context, out.memberId);
   return out.body;
 }
 
@@ -461,7 +436,7 @@ async function cancelMembership(context: Context) {
       },
     };
   });
-  if (out.immediate) await syncMemberBiometricsBestEffort(context, out.memberId);
+  if (out.immediate) await syncMemberDoorAccess(context, out.memberId);
   return out.body;
 }
 
@@ -530,7 +505,7 @@ async function changePlan(context: Context) {
       body: { previousMembership: { id: current.id, status: "cancelled", endDate: today }, ...result },
     };
   });
-  if (changedMemberId) await syncMemberBiometricsBestEffort(context, changedMemberId);
+  if (changedMemberId) await syncMemberDoorAccess(context, changedMemberId);
   return response;
 }
 

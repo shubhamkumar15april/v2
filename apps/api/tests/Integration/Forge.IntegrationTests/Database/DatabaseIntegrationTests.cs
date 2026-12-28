@@ -5,11 +5,11 @@ using Forge.Infrastructure.Idempotency;
 using Forge.Infrastructure.Jobs;
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
+using Forge.Infrastructure.Persistence.Migrations;
 using Forge.Infrastructure.Security;
 using Forge.Infrastructure.Security.Supabase;
 using Forge.SharedKernel.Problems;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NodaTime;
 using Npgsql;
@@ -80,12 +80,12 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
         (await act.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
     }
 
-    private SessionAuthenticator Authenticator(ForgeDbContext context)
+    private SessionAuthenticator Authenticator(NpgsqlDataSource source)
     {
         var options = TestOptions.Wrap(TestOptions.Create());
         var cookies = new ForgeCookies(options, new TestHostEnvironment());
         var bridge = new SupabaseAuthBridge(new NoHttpClientFactory(), options, cookies, SystemClockAdapter.Instance, NullLogger<SupabaseAuthBridge>.Instance);
-        return new SessionAuthenticator(context, bridge, cookies, options);
+        return new SessionAuthenticator(new SqlExecutor(new ForgeSession(source)), bridge, cookies, options);
     }
 
     private static DefaultHttpContext RequestWith(string? token)
@@ -103,8 +103,8 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     public async Task Session_authenticator_resolves_a_valid_session_with_branch_and_flags()
     {
         var seeded = await Seed.SessionAsync(db, role: "manager", mustChangePassword: true);
-        await using var context = db.CreateRuntimeContext();
-        var session = await Authenticator(context).AuthenticateAsync(RequestWith(seeded.RawToken), CancellationToken.None);
+        await using var source = db.CreateRuntimeSource();
+        var session = await Authenticator(source).AuthenticateAsync(RequestWith(seeded.RawToken), CancellationToken.None);
 
         session.Should().NotBeNull();
         session!.Id.Should().Be(seeded.SessionId);
@@ -120,8 +120,8 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     {
         var other = await Seed.BranchAsync(db, $"Second {Guid.NewGuid():N}", isDefault: false);
         var seeded = await Seed.SessionAsync(db, activeBranch: other, extraBranches: other);
-        await using var context = db.CreateRuntimeContext();
-        var session = await Authenticator(context).AuthenticateAsync(RequestWith(seeded.RawToken), CancellationToken.None);
+        await using var source = db.CreateRuntimeSource();
+        var session = await Authenticator(source).AuthenticateAsync(RequestWith(seeded.RawToken), CancellationToken.None);
         session!.BranchId.Should().Be(other);
     }
 
@@ -139,17 +139,17 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
             "absolute" => await Seed.SessionAsync(db, absoluteExpires: "now() - interval '1 second'"),
             _ => await Seed.SessionAsync(db, status: "disabled"),
         };
-        await using var context = db.CreateRuntimeContext();
+        await using var source = db.CreateRuntimeSource();
         var http = RequestWith(seeded.RawToken);
-        (await Authenticator(context).AuthenticateAsync(http, CancellationToken.None)).Should().BeNull();
+        (await Authenticator(source).AuthenticateAsync(http, CancellationToken.None)).Should().BeNull();
         http.Response.Headers.SetCookie.ToString().Should().Contain("forge_session=;").And.Contain("max-age=0");
     }
 
     [Fact]
     public async Task Malformed_cookie_is_ignored_without_touching_the_database()
     {
-        await using var context = db.CreateRuntimeContext();
-        (await Authenticator(context).AuthenticateAsync(RequestWith("not-a-valid-token"), CancellationToken.None)).Should().BeNull();
+        await using var source = db.CreateRuntimeSource();
+        (await Authenticator(source).AuthenticateAsync(RequestWith("not-a-valid-token"), CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
@@ -157,8 +157,8 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     {
         var fresh = await Seed.SessionAsync(db, idleExpires: "now() + interval '5 minutes'");
         var stale = await Seed.SessionAsync(db, idleExpires: "now() + interval '5 minutes'", lastSeen: "now() - interval '2 minutes'");
-        await using var context = db.CreateRuntimeContext();
-        var authenticator = Authenticator(context);
+        await using var source = db.CreateRuntimeSource();
+        var authenticator = Authenticator(source);
         await authenticator.AuthenticateAsync(RequestWith(fresh.RawToken), CancellationToken.None);
         await authenticator.AuthenticateAsync(RequestWith(stale.RawToken), CancellationToken.None);
 
@@ -171,9 +171,10 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     public async Task Idempotency_replays_stored_response_and_rejects_changed_payload()
     {
         var seeded = await Seed.SessionAsync(db);
-        await using var context = db.CreateRuntimeContext();
+        await using var source = db.CreateRuntimeSource();
         var current = new FakeCurrentSession(FakeCurrentSession.For(seeded.BranchId, seeded.UserId));
-        var service = new IdempotencyService(context, new ForgeUnitOfWork(context), current);
+        var session = new ForgeSession(source);
+        var service = new IdempotencyService(new SqlExecutor(session), new ForgeUnitOfWork(session), current);
         var payload = JsonDocument.Parse("""{"amountMinor":1250,"memberId":"mem_1"}""").RootElement;
         var calls = 0;
         Task<IdempotentResponse> Action(CancellationToken _)
@@ -199,22 +200,82 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     }
 
     [Fact]
+    public async Task A_request_holds_no_connection_between_statements()
+    {
+        // One connection for both: when a request kept its own, the second one waited until the first had finished.
+        await using var source = db.CreateRuntimeSource(poolMax: 1);
+        var first = new SqlExecutor(new ForgeSession(source));
+        var second = new SqlExecutor(new ForgeSession(source));
+
+        (await first.QuerySingleAsync("SELECT 1", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(1);
+        (await second.QuerySingleAsync("SELECT 2", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(2);
+        await foreach (var row in first.StreamAsync("SELECT generate_series(1,3)", [], row => row.GetInt32(0), CancellationToken.None))
+        {
+            row.Should().BePositive();
+            break;
+        }
+
+        (await second.QuerySingleAsync("SELECT 3", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(3);
+    }
+
+    [Fact]
+    public async Task A_transaction_keeps_one_connection_its_limits_and_its_savepoints()
+    {
+        await using var source = db.CreateRuntimeSource(poolMax: 1);
+        var session = new ForgeSession(source);
+        var sql = new SqlExecutor(session);
+        IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
+        Task<string?> SettingAsync(string name) =>
+            sql.QuerySingleAsync("SELECT current_setting($1)", [name], row => row.GetString(0), CancellationToken.None);
+
+        var afterFailedPart = await unitOfWork.InTransactionAsync(async ct =>
+        {
+            (await SettingAsync("lock_timeout")).Should().Be("5s");
+            var part = () => unitOfWork.InTransactionAsync<int>(async inner => await sql.ExecuteAsync("SELECT 1/0", [], inner), ct);
+            (await part.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("22012");
+            return await sql.QuerySingleAsync("SELECT 7", [], row => row.GetInt32(0), ct);
+        });
+
+        afterFailedPart.Should().Be(7, "a failed nested part is undone alone");
+        (await SettingAsync("lock_timeout")).Should().Be("0", "limits end with the transaction");
+    }
+
+    [Fact]
+    public async Task A_lost_connection_reports_the_first_error_and_the_next_statement_works()
+    {
+        await using var source = db.CreateRuntimeSource(poolMax: 1);
+        var session = new ForgeSession(source);
+        var sql = new SqlExecutor(session);
+        IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
+
+        var lost = () => unitOfWork.InTransactionAsync<int>(async ct => await sql.ExecuteAsync("SELECT pg_terminate_backend(pg_backend_pid())", [], ct));
+        (await lost.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("57P01");
+
+        (await sql.QuerySingleAsync("SELECT 1", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Audit_rows_are_written_in_the_surrounding_transaction()
     {
         var seeded = await Seed.SessionAsync(db);
-        await using var context = db.CreateRuntimeContext();
+        await using var source = db.CreateRuntimeSource();
         var current = new FakeCurrentSession(FakeCurrentSession.For(seeded.BranchId, seeded.UserId), traceId: $"trace-{Guid.NewGuid():N}");
-        var writer = new AuditWriter(context, current, SystemClockAdapter.Instance);
-        var unitOfWork = new ForgeUnitOfWork(context);
+        var session = new ForgeSession(source);
+        var writer = new AuditWriter(new SqlExecutor(session), current, SystemClockAdapter.Instance);
+        IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
 
-        var rollback = () => unitOfWork.InTransactionAsync(async ct =>
+        var rollback = () => unitOfWork.InTransactionAsync<int>(async ct =>
         {
             await writer.WriteAsync("test.rolled_back", "test", "x", cancellationToken: ct);
             throw new InvalidOperationException("boom");
         });
         await rollback.Should().ThrowAsync<InvalidOperationException>();
 
-        await unitOfWork.InTransactionAsync(ct => writer.WriteAsync("test.committed", "test", "x", new Dictionary<string, object?> { ["n"] = 1 }, cancellationToken: ct));
+        await unitOfWork.InTransactionAsync(async ct =>
+        {
+            await writer.WriteAsync("test.committed", "test", "x", new Dictionary<string, object?> { ["n"] = 1 }, cancellationToken: ct);
+            return true;
+        });
 
         (await db.ScalarAsync<long>("SELECT count(*) FROM forge.audit_events WHERE request_id=@t", null, ("t", current.TraceId))).Should().Be(1);
         (await db.ScalarAsync<string>("SELECT metadata::text FROM forge.audit_events WHERE request_id=@t", null, ("t", current.TraceId)))
@@ -234,12 +295,11 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
             await command.ExecuteNonQueryAsync();
         }
 
-        var options = new DbContextOptionsBuilder<ForgeDbContext>();
-        ForgeDbContextOptions.Configure(options, target);
-        await using var context = new ForgeDbContext(options.Options);
-        (await BaselineAdoption.AdoptAsync(context)).Should().BeTrue();
-        (await BaselineAdoption.AdoptAsync(context)).Should().BeFalse();
-        (await context.Database.GetAppliedMigrationsAsync()).Should().ContainSingle().Which.Should().EndWith("_ForgeBaseline");
+        await using var admin = NpgsqlDataSource.Create(target);
+        (await DatabaseMigrations.PendingAsync(admin)).Should().Equal(DatabaseMigrations.All);
+        (await DatabaseMigrations.AdoptBaselineAsync(admin)).Should().BeTrue();
+        (await DatabaseMigrations.AdoptBaselineAsync(admin)).Should().BeFalse();
+        (await DatabaseMigrations.AppliedAsync(admin)).Should().Equal(DatabaseMigrations.Baseline);
     }
 }
 

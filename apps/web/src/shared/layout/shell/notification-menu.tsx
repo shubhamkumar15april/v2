@@ -7,10 +7,10 @@ import type { AttentionLine } from "../../api/attention";
 import { cn } from "../../lib/utils";
 import type { useOwnerAlerts } from "../use-owner-alerts";
 
-const EDGE = {
-  danger: "border-l-[var(--color-danger)]",
-  warning: "border-l-[var(--color-warning)]",
-  info: "border-l-[var(--color-info)]",
+const DOT = {
+  danger: "bg-[var(--color-danger)]",
+  warning: "bg-[var(--color-warning)]",
+  info: "bg-[var(--color-info)]",
 } as const;
 
 const note = "rounded-lg bg-[var(--color-bg-subtle)] px-2.5 py-2 text-[var(--color-text-secondary)]";
@@ -60,7 +60,7 @@ export function NotificationMenu({
         {lines.length > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-danger-solid)] px-1 text-[10px] font-bold text-[var(--color-danger-ink)]"
+            className="absolute top-0 right-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--color-danger-solid)] px-1 text-[10px] font-bold text-[var(--color-danger-ink)]"
           >
             {lines.length}
           </span>
@@ -70,15 +70,15 @@ export function NotificationMenu({
       {open ? (
         <div
           className={cn(
-            "z-50 mt-2 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-2xl border border-[var(--color-border-strong)] glass-popover p-3",
-            large ? "fixed inset-x-3 top-14" : "absolute right-0 w-80",
+            "z-50 mt-2 max-h-[calc(100vh-5rem)] overflow-y-auto rounded-2xl border border-[var(--color-border-strong)] glass-popover p-2",
+            large ? "fixed inset-x-3 top-14" : "absolute right-0 w-88",
           )}
         >
-          <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center justify-between px-2.5 pt-1.5 pb-2">
             <p className="text-sm font-semibold text-[var(--color-text-primary)]">Needs attention</p>
-            <span className="text-[11px] text-[var(--color-text-secondary)]">{online ? "Live" : "Offline"}</span>
+            <span className="text-xs text-[var(--color-text-secondary)]">{online ? "Live" : "Offline"}</span>
           </div>
-          <div className="space-y-1.5 text-xs">
+          <div className="space-y-0.5 text-sm">
             {failed ? (
               <div role="alert" className={cn(note, "flex items-center justify-between gap-2")}>
                 <span>Could not load the owner alerts.</span>
@@ -97,13 +97,13 @@ export function NotificationMenu({
                 href={line.href}
                 onClick={onClose}
                 className={cn(
-                  "flex items-center justify-between gap-2 rounded-lg border-l-2 bg-[var(--color-bg-subtle)] px-2.5 py-2 hover:bg-[var(--color-bg-hover)]",
-                  EDGE[line.tone],
+                  "flex min-h-11 items-center gap-3 rounded-xl px-2.5 py-2 transition-colors hover:bg-[var(--color-bg-subtle)]",
                 )}
               >
-                <span className="min-w-0">
-                  <span className="block font-semibold text-[var(--color-text-primary)]">{line.title}</span>
-                  <span className="block text-[11px] text-[var(--color-text-secondary)]">{line.detail}</span>
+                <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[line.tone])} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-[var(--color-text-primary)]">{line.title}</span>
+                  <span className="block text-xs text-[var(--color-text-secondary)]">{line.detail}</span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
               </Link>
@@ -131,7 +131,7 @@ export function NotificationMenu({
             <Link
               href="/settings/desk#alerts"
               onClick={onClose}
-              className="mt-2 flex min-h-9 items-center gap-1.5 border-t border-[var(--color-border)] pt-2 text-xs font-medium text-[var(--color-accent-text)] hover:underline"
+              className="mt-1.5 flex min-h-11 items-center gap-2 border-t border-[var(--color-border)] px-2.5 pt-1.5 text-sm font-medium text-[var(--color-accent-text)] hover:underline"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
               Choose which alerts to show

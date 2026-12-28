@@ -27,4 +27,11 @@ public static class InsightsPeriod
         var days = int.Parse(period[..^1], CultureInfo.InvariantCulture);
         return GymCalendar.AddDays(toDay, 1 - days);
     }
+
+    /// <summary>First day of the same number of days just before <paramref name="fromDay"/>; null for <c>ytd</c>.</summary>
+    public static string? PreviousFromDay(string period, string fromDay)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        return period == "ytd" ? null : GymCalendar.AddDays(fromDay, -int.Parse(period[..^1], CultureInfo.InvariantCulture));
+    }
 }

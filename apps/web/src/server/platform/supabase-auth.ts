@@ -1,12 +1,18 @@
 import "server-only";
+import type { NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
-import type { Context } from "../api/context";
 import { hash } from "./crypto";
 import { absoluteSeconds } from "./session-lifetime";
 import { createSupabaseFetch } from "./supabase-fetch";
 
 const authCookie = "forge_auth";
+
+/** The part of a request this file reads and answers; every request context has it. */
+interface CookieExchange {
+  request: Pick<NextRequest, "cookies">;
+  cookie: (name: string, value: string, maxAge?: number) => void;
+}
 
 type VerifiedClaimsResult = {
   authUserId: string | null;
@@ -37,7 +43,7 @@ export function authAdmin() {
   }).auth.admin;
 }
 
-export function authClient(context: Context) {
+export function authClient(context: CookieExchange) {
   const cookies = context.request.cookies.getAll();
   return createServerClient(env("SUPABASE_URL"), env("SUPABASE_PUBLISHABLE_KEY"), {
     cookieOptions: { name: authCookie, httpOnly: true, sameSite: "lax", path: "/" },
@@ -61,7 +67,7 @@ export function authClient(context: Context) {
  * so parallel page fetches do not race on Supabase's single-use refresh tokens.
  */
 export async function verifiedAuthClaims(
-  context: Context,
+  context: CookieExchange,
 ): Promise<{ authUserId: string; authSessionId: string } | null> {
   const cookies = context.request.cookies
     .getAll()
@@ -105,11 +111,13 @@ export async function verifiedAuthClaims(
       };
     })();
     inFlightClaims.set(cookieKey, pending);
-    void pending.finally(() => {
+    const forget = () => {
       if (inFlightClaims.get(cookieKey) === pending) {
         inFlightClaims.delete(cookieKey);
       }
-    });
+    };
+    // Not finally(): it passes a failure on to a promise nobody handles, which ends a Node process.
+    pending.then(forget, forget);
   }
 
   const result = await pending;

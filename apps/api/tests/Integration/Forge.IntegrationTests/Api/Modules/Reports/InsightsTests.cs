@@ -62,7 +62,7 @@ public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
         status.Should().Be(HttpStatusCode.OK);
         summary.EnumerateObject().Select(p => p.Name).Should().Equal(
             "period", "fromDay", "toDay", "currency", "grossPaymentsMinor", "refundsMinor", "netCashCollectedMinor", "netExpensesMinor",
-            "checkInsCount", "attendanceSeries", "source", "limitations", "attention");
+            "checkInsCount", "attendanceSeries", "moneySeries", "previous", "source", "limitations", "attention");
         summary.GetProperty("netExpensesMinor").GetInt64().Should().Be(1500);
         summary.GetProperty("currency").GetString().Should().Be("INR");
         summary.GetProperty("attendanceSeries").GetArrayLength().Should().Be(0);
@@ -97,6 +97,62 @@ public sealed class InsightsTests(ApiDatabase database) : IAsyncLifetime
 
         _analytics.Status = HttpStatusCode.ServiceUnavailable;
         (await SummaryAsync()).GetProperty("limitations").GetString().Should().Be(ledgers);
+    }
+
+    /// <summary>The mirror of insights-summaries.test.ts: days that are over from the summaries, late records counted.</summary>
+    [Fact]
+    public async Task Summary_takes_past_days_from_the_daily_summaries_and_newer_records_from_the_ledgers()
+    {
+        var (token, _, branchId) = await database.CreateSessionAsync();
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.members (id,branch_id,member_code,first_name,last_name,status,version,created_at,allow_duplicate_phone)
+            VALUES ('m_' || @b, @b, 'S-1', 'Test', 'Member', 'active', 1, now(), false);
+            CREATE TEMP TABLE saved AS SELECT n, amount, day, at, (day::timestamp AT TIME ZONE 'Asia/Kolkata') + interval '1 minute' AS on_day FROM (
+              SELECT n, amount, (now() AT TIME ZONE 'Asia/Kolkata')::date - ago AS day, now() - saved_ago AS at
+              FROM (VALUES (1, 1000, 20, interval '20 days'), (2, 200, 12, interval '12 days'), (3, 30, 12, interval '5 minutes'), (4, 4, 0, interval '0'))
+                v(n, amount, ago, saved_ago)) v;
+            INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,recorded_by,created_at)
+            SELECT 'p_' || n || @b, @b, 'm_' || @b, amount, 'INR', 'cash', on_day, 'test', at FROM saved;
+            INSERT INTO forge.expenses (id,branch_id,category,amount_minor,currency,expense_date,supplier,created_by,created_at)
+            SELECT 'e_' || n || @b, @b, 'Rent', amount * 2, 'INR', day, 'Test', 'test', at FROM saved;
+            INSERT INTO forge.attendance (id,branch_id,member_id,checked_in_at,gym_day,source,recorded_by,created_at)
+            SELECT 'v_' || n || @b, @b, 'm_' || @b, on_day, day, 'device', 'test', at FROM saved;
+            DROP TABLE saved;
+            """,
+            ("b", branchId));
+        var live = (await GetAsync("/api/v1/insights/summary", token)).Body;
+        live.GetProperty("grossPaymentsMinor").GetInt64().Should().Be(1234);
+        live.GetProperty("moneySeries").EnumerateArray().Select(point => point.GetProperty("netCashCollectedMinor").GetInt64())
+            .Should().Equal(1000, 230, 4);
+        // 12 and 20 days back are before a 7-day period; only the first falls in the 7 days compared with it.
+        var week = (await GetAsync("/api/v1/insights/summary?period=7d", token)).Body;
+        week.GetProperty("grossPaymentsMinor").GetInt64().Should().Be(4);
+        week.GetProperty("previous").GetProperty("grossPaymentsMinor").GetInt64().Should().Be(230);
+        week.GetProperty("previous").GetProperty("checkInsCount").GetInt32().Should().Be(2);
+        (await GetAsync("/api/v1/insights/summary?period=ytd", token)).Body.TryGetProperty("previous", out _).Should().BeFalse();
+
+        // What the job wrote two hours ago. The day 20 days back says 1 more than the records, to show that it is used.
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.analytics_daily (branch_id,day,gross_payments_minor,expenses_minor,check_ins,computed_at)
+            SELECT @b, (now() AT TIME ZONE 'Asia/Kolkata')::date - ago, payments, expenses, 1, now() - interval '2 hours'
+            FROM (VALUES (20, 1001, 2000), (12, 200, 400)) v(ago, payments, expenses);
+            INSERT INTO forge.analytics_rollup_state (branch_id,watermark,last_run_at,last_run_ms,last_days_recomputed)
+            VALUES (@b, now() - interval '2 hours', now(), 1, 1);
+            """,
+            ("b", branchId));
+        var summary = (await GetAsync("/api/v1/insights/summary", token)).Body;
+        summary.GetProperty("grossPaymentsMinor").GetInt64().Should().Be(1235);
+        foreach (var name in new[] { "refundsMinor", "netExpensesMinor", "checkInsCount", "attendanceSeries", "limitations", "attention" })
+        {
+            summary.GetProperty(name).GetRawText().Should().Be(live.GetProperty(name).GetRawText(), name);
+        }
+
+        // A job that stopped more than a week ago is not trusted.
+        await database.ExecuteAsync(
+            "UPDATE forge.analytics_rollup_state SET watermark=now() - interval '8 days' WHERE branch_id=@b", ("b", branchId));
+        (await GetAsync("/api/v1/insights/summary", token)).Body.GetProperty("grossPaymentsMinor").GetInt64().Should().Be(1234);
     }
 
     [Fact]

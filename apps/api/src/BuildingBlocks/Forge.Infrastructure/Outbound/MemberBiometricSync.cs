@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Forge.Application.Abstractions;
 using Forge.Infrastructure.Crypto;
@@ -9,9 +10,9 @@ using NodaTime;
 namespace Forge.Infrastructure.Outbound;
 
 /// <summary>
-/// <c>syncMemberBiometricsBestEffort()</c> and <c>deleteBiometricMappingsBestEffort()</c> (biometrics.ts): pushes a
-/// member's current access window to every mapped, non-revoked device (or removes the device user when the member
-/// no longer has active access), recording the outcome on each mapping. Never throws.
+/// The part of services/door-access.ts that follows a save (in the API through <see cref="DoorWorkQueue"/>): pushes a member's current access window to every mapped,
+/// non-revoked device (or removes the device user when the member no longer has active access), recording the outcome
+/// on each mapping. What a device does not answer in time is left marked for the job <c>forge-door-access</c>.
 /// </summary>
 internal sealed partial class MemberBiometricSync(
     ISqlExecutor sql,
@@ -22,6 +23,12 @@ internal sealed partial class MemberBiometricSync(
     IClock clock,
     ILogger<MemberBiometricSync> logger) : IMemberBiometricSync
 {
+    /// <summary>The longest one member's doors may take.</summary>
+    private static readonly TimeSpan LongestTry = TimeSpan.FromSeconds(4);
+
+    /// <summary>Below this there is no point in starting another call.</summary>
+    private static readonly TimeSpan LeastWait = TimeSpan.FromMilliseconds(500);
+
     private const string ConnectorSql =
         "SELECT base_url, api_key_ciphertext, allow_lan_http, enabled FROM forge.biometric_connectors WHERE branch_id=$1";
 
@@ -66,15 +73,46 @@ internal sealed partial class MemberBiometricSync(
             }
 
             var state = await StateAsync(branch, memberId, cancellationToken).ConfigureAwait(false);
-            foreach (var mapping in mappings)
+            var started = Stopwatch.GetTimestamp();
+            for (var index = 0; index < mappings.Count; index++)
             {
-                await SyncMappingAsync(connection, state, mapping.Id, mapping.Serial, mapping.UserId, mapping.Card, cancellationToken).ConfigureAwait(false);
+                var left = LongestTry - Stopwatch.GetElapsedTime(started);
+                if (left < LeastWait)
+                {
+                    await sql.ExecuteAsync(
+                        "UPDATE forge.biometric_member_mappings SET sync_status='pending', updated_at=now() WHERE id=ANY($1::text[])",
+                        [mappings.Skip(index).Select(m => m.Id).ToArray()],
+                        cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                var mapping = mappings[index];
+                await SyncMappingAsync(connection with { Timeout = left }, state, mapping.Id, mapping.Serial, mapping.UserId, mapping.Card, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogSyncFailed(logger, ex);
         }
+    }
+
+    public async Task QueueRemovalsAsync(string branchId, IReadOnlyList<BiometricDeviceUser> users, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(users);
+        if (users.Count == 0)
+        {
+            return;
+        }
+
+        await sql.ExecuteAsync(
+            """
+            INSERT INTO forge.biometric_user_removals (branch_id, device_serial, external_user_id, next_attempt_at, created_at)
+            SELECT $1, u.device_serial, u.external_user_id, now(), now()
+            FROM unnest($2::text[], $3::text[]) AS u(device_serial, external_user_id)
+            ON CONFLICT (branch_id, device_serial, external_user_id) DO UPDATE SET next_attempt_at = excluded.next_attempt_at
+            """,
+            [branchId, users.Select(u => u.DeviceSerial).ToArray(), users.Select(u => u.ExternalUserId).ToArray()],
+            cancellationToken).ConfigureAwait(false);
     }
 
     public async Task DeleteBestEffortAsync(IReadOnlyList<BiometricDeviceUser> users, CancellationToken cancellationToken)
@@ -93,16 +131,30 @@ internal sealed partial class MemberBiometricSync(
                 return;
             }
 
+            var started = Stopwatch.GetTimestamp();
             foreach (var user in users)
             {
+                var left = LongestTry - Stopwatch.GetElapsedTime(started);
+                if (left < LeastWait)
+                {
+                    return;
+                }
+
                 try
                 {
-                    await idms.DeleteUserAsync(connection, user.ExternalUserId, user.DeviceSerial, cancellationToken).ConfigureAwait(false);
+                    await idms.DeleteUserAsync(connection with { Timeout = left }, user.ExternalUserId, user.DeviceSerial, cancellationToken)
+                        .ConfigureAwait(false);
                 }
                 catch (ForgeProblemException)
                 {
-                    // Best-effort hardware cleanup must not fail a verified deletion after the commit.
+                    // Kept on the list: a verified deletion must not fail after its commit.
+                    continue;
                 }
+
+                await sql.ExecuteAsync(
+                    "DELETE FROM forge.biometric_user_removals WHERE branch_id=$1 AND device_serial=$2 AND external_user_id=$3",
+                    [branch.Id, user.DeviceSerial, user.ExternalUserId],
+                    cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

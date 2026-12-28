@@ -2,6 +2,7 @@
 import { formatMoneyMinor } from "@/shared/lib/format";
 import { done, refuse, type DemoStep } from "./demo-desk";
 import type { DemoCounter, DemoInvoice, DemoPayment, DemoState } from "./types";
+import { demoIssuedAs } from "./demo-invoice";
 
 type CashSession = NonNullable<DemoCounter["current"]>;
 type SaleItem = DemoCounter["items"][number];
@@ -137,6 +138,10 @@ export function sell(
     totalMinor,
     currency: state.branch.currency,
     voidReason: null,
+    issuedAs: demoIssuedAs(
+      state.branch,
+      state.members.find((m) => m.id === memberId),
+    ),
     lines: rows.map((row, i) => ({
       id: `il_demo_${seq}_${i}`,
       description: row.item.name,

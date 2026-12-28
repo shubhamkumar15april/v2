@@ -8,16 +8,24 @@ import { Button } from "@/shared/ui/button";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
-import { isDemoMode } from "@/shared/config/mode";
 import { formatDate, formatDateTime, formatMoneyMinor, formatStatus } from "@/shared/lib/format";
 import { useBranchProfile } from "@/shared/lib/use-branch-profile";
+import { cn } from "@/shared/lib/utils";
+import { SummaryCard } from "@/shared/ui/summary-card";
 import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
 import { reportCsvUrl, reportExcelUrl, runReport as fetchReport } from "../api/reports";
 import { periodWindow, REPORT_PERIODS, type ReportPeriod } from "../lib/report-periods";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { TableRegion } from "@/shared/ui/table-region";
+import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { PAYMENT_METHOD_LABELS } from "@/modules/billing";
 
 function humanizeReportKey(key: string): string {
   const clean = key.replace(/Minor$/, "");
   if (clean === "upi") return "UPI";
+  if (clean === "timestamp") return "Date and time";
   return clean
     .replace(/([a-z])([A-Z])/g, (_, end: string, start: string) => `${end} ${start.toLowerCase()}`)
     .replaceAll("_", " ")
@@ -68,7 +76,8 @@ function formatCell(column: string, value: unknown, currency: string, timeZone?:
   if (typeof value === "string") {
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
     if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDateTime(value, timeZone);
-    if (CODE_COLUMNS.has(column)) return formatStatus(value);
+    if (column === "method" && PAYMENT_METHOD_LABELS[value]) return PAYMENT_METHOD_LABELS[value];
+    if (CODE_COLUMNS.has(column)) return formatStatus(value).replace(/^Upi\b/, "UPI");
   }
   return String(value ?? "—");
 }
@@ -102,14 +111,16 @@ function orderedColumns(reportName: string, rows: Record<string, unknown>[] | nu
   if (!first) return [];
   // While another report loads, the rows on screen are still the previous one's.
   const order = COLUMN_ORDER[reportName]?.filter((c) => c in first);
-  return order?.length ? order : Object.keys(first);
+  if (order?.length) return order;
+  // Each amount already carries its currency.
+  const readable = Object.keys(first).filter((c) => c !== "id" && c !== "currency" && !c.endsWith("Id"));
+  return readable.length ? readable : Object.keys(first);
 }
 
 /** The most rows a report answers with on screen; the CSV has no limit. */
 const MOST_ROWS = 2000;
 
-export default function ReportsScreen() {
-  const demo = isDemoMode();
+function ReportsView() {
   const { authenticated, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const rptView = prefs.views.reports;
@@ -130,7 +141,7 @@ export default function ReportsScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const runReport = useCallback(async () => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     setLoadingReport(true);
     try {
       const data = await fetchReport(apiFetch, { name: reportName, fromDay, toDay });
@@ -142,14 +153,14 @@ export default function ReportsScreen() {
     } finally {
       setLoadingReport(false);
     }
-  }, [apiFetch, authenticated, demo, fromDay, reportName, toDay]);
+  }, [apiFetch, authenticated, fromDay, reportName, toDay]);
 
   // The lead funnel uses the From–To window (F-16), so it is not a snapshot.
   const isSnapshotReport =
     reportName === "outstanding_balances" || reportName === "membership_status" || reportName === "renewals";
 
   useEffect(() => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     let active = true;
     void Promise.resolve()
       .then(() => {
@@ -174,7 +185,7 @@ export default function ReportsScreen() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, fromDay, reportName, toDay]);
+  }, [apiFetch, authenticated, fromDay, reportName, toDay]);
 
   const selected = REPORT_OPTIONS.find((x) => x.id === reportName);
   const printName = `${selected?.label ?? reportName} ${fromDay} to ${toDay}`;
@@ -185,20 +196,6 @@ export default function ReportsScreen() {
     printDocument(printName);
     return () => window.removeEventListener("afterprint", done);
   }, [printName, printing]);
-
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Reports & exports" subtitle="Filter this branch's reports and export them as CSV" />
-        <Card>
-          <CardTitle>Reports & exports (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Audited SQL-reconciled reports and CSV exports run in server mode.
-          </p>
-        </Card>
-      </div>
-    );
-  }
 
   const csvUrl = reportCsvUrl({ name: reportName, fromDay, toDay });
   // The rows on screen can still be another report's or period's while the next one loads.
@@ -221,7 +218,8 @@ export default function ReportsScreen() {
 
   const cellPad = rptView.density === "compact" ? "py-1.5" : "";
   // The screen shows the first rows; the printed report has every row the report returned.
-  const displayedRows = rows ? (printing ? rows : rows.slice(0, rptView.pageSize)) : null;
+  const shownRows = useShownRows(rows ?? [], rptView.pageSize);
+  const displayedRows = rows ? (printing ? rows : shownRows.rows) : null;
 
   return (
     <div className="space-y-6">
@@ -238,14 +236,7 @@ export default function ReportsScreen() {
         }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
+      <Notice tone="error">{error}</Notice>
 
       <Card className="no-print">
         <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-5">
@@ -378,71 +369,68 @@ export default function ReportsScreen() {
                   : null}
               </p>
             </div>
-            {rows && rows.length > rptView.pageSize ? (
-              <span className="no-print text-xs text-[var(--color-text-secondary)]">
-                Showing first {rptView.pageSize} of {rows.length} rows — Download CSV for full export
-              </span>
-            ) : null}
           </div>
           {rows && rows.length >= MOST_ROWS ? (
             <p className="hidden text-xs print:block">First {MOST_ROWS} rows. The CSV download has every row.</p>
           ) : null}
           {summaryEntries.length > 0 ? (
-            <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-4">
+            <div
+              className={cn(
+                "stat-strip grid-cols-2",
+                summaryEntries.length % 4 === 0
+                  ? "@3xl:grid-cols-4"
+                  : summaryEntries.length % 3 === 0 && "*:last:col-span-2 @3xl:grid-cols-3 @3xl:*:last:col-span-1",
+              )}
+            >
               {summaryEntries.map(([key, val]) => {
                 const displayVal =
                   key.endsWith("Minor") && typeof val === "number"
                     ? formatMoneyMinor(val, reportCurrency)
                     : String(val ?? "—");
-                return (
-                  <div
-                    key={key}
-                    className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3"
-                  >
-                    <p className="text-xs font-medium text-[var(--color-text-secondary)]">{humanizeReportKey(key)}</p>
-                    <p className="font-display tabular-nums mt-1 text-base font-bold text-[var(--color-text-primary)]">
-                      {displayVal}
-                    </p>
-                  </div>
-                );
+                return <SummaryCard key={key} label={humanizeReportKey(key)} value={displayVal} />;
               })}
             </div>
           ) : null}
           {displayedRows ? (
             displayedRows.length === 0 ? (
-              <p className="text-sm text-[var(--color-text-secondary)]">No rows matched the selected period.</p>
+              <EmptyState title="Nothing in this period" description="Choose other dates to see figures." />
             ) : (
-              <div tabIndex={0} role="region" aria-label="Report data table" className="overflow-x-auto">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      {columns.map((c) => (
-                        <th key={c}>{humanizeReportKey(c)}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {displayedRows.map((row, i) => (
-                      <tr key={i}>
-                        {columns.map((c) => {
-                          const rawVal = row[c];
-                          const rowCurrency = typeof row.currency === "string" ? row.currency : reportCurrency;
-                          return (
-                            <td key={c} className={`tabular-nums ${cellPad}`}>
-                              {formatCell(
-                                c,
-                                rawVal,
-                                rowCurrency,
-                                typeof result.timeZone === "string" ? result.timeZone : undefined,
-                              )}
-                            </td>
-                          );
-                        })}
+              <>
+                <TableRegion label="Report data table">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        {columns.map((c) => (
+                          <th key={c} className={c.endsWith("Minor") ? "text-right" : undefined}>
+                            {humanizeReportKey(c)}
+                          </th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {displayedRows.map((row, i) => (
+                        <tr key={i}>
+                          {columns.map((c) => {
+                            const rawVal = row[c];
+                            const rowCurrency = typeof row.currency === "string" ? row.currency : reportCurrency;
+                            return (
+                              <td key={c} className={cn("tabular-nums", c.endsWith("Minor") && "text-right", cellPad)}>
+                                {formatCell(
+                                  c,
+                                  rawVal,
+                                  rowCurrency,
+                                  typeof result.timeZone === "string" ? result.timeZone : undefined,
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </TableRegion>
+                <ListFooter {...shownRows.footer} label="Show more rows" className="no-print" />
+              </>
             )
           ) : (
             <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
@@ -475,5 +463,13 @@ export default function ReportsScreen() {
         </Card>
       ) : null}
     </div>
+  );
+}
+
+export default function ReportsScreen() {
+  return (
+    <DemoData>
+      <ReportsView />
+    </DemoData>
   );
 }

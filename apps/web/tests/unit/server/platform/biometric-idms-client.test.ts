@@ -7,7 +7,7 @@ vi.mock("node:dns/promises", () => ({
   lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
 }));
 
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import {
   decryptApiKey,
   encryptApiKey,

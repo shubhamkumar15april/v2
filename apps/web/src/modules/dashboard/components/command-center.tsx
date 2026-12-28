@@ -33,6 +33,17 @@ export type {
   CommandCenterProps,
 } from "./command-center/model";
 
+/** Holds the place of a section whose figures are still on their way. */
+function SectionPlaceholder({ label, className = "" }: { label: string; className?: string }) {
+  return (
+    <div
+      role="status"
+      aria-label={`Loading ${label}`}
+      className={`h-56 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] ${className}`}
+    />
+  );
+}
+
 export function CommandCenterView(props: CommandCenterProps) {
   const [range, setRange] = useState<TrendRange>("30D");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -111,6 +122,15 @@ export function CommandCenterView(props: CommandCenterProps) {
         </div>
       ) : (
         (() => {
+          const waitingFor = props.waitingFor ?? { figures: false, classes: false, activity: false };
+          const needsAttention = (
+            <AttentionCard
+              lines={attention}
+              ownerAlerts={ownerAlerts}
+              deskFailed={props.desk === null}
+              waitingForDesk={waitingFor.classes}
+            />
+          );
           const sectionNodes: Record<DashboardSectionId, React.ReactNode> = {
             kpis: <KpiSection {...props} isOwnerOrManager={isOwnerOrManager} />,
             frontDesk: (
@@ -124,21 +144,33 @@ export function CommandCenterView(props: CommandCenterProps) {
                 setCheckInStatus={setCheckInStatus}
               />
             ),
-            revenueAndAttention: (
+            revenueAndAttention: waitingFor.figures ? (
+              <div className="grid min-w-0 gap-6 @4xl:grid-cols-3">
+                <SectionPlaceholder label="check-in trend" className="@4xl:col-span-2" />
+                {needsAttention}
+              </div>
+            ) : (
               <TrendAndAttentionSection
                 {...props}
                 range={range}
                 setRange={setRange}
                 hoverIdx={hoverIdx}
                 setHoverIdx={setHoverIdx}
-                attention={
-                  <AttentionCard lines={attention} ownerAlerts={ownerAlerts} deskFailed={props.desk === null} />
-                }
+                attention={needsAttention}
               />
             ),
-            scheduleAndAttendance: <ScheduleSection {...props} />,
+            scheduleAndAttendance:
+              waitingFor.figures || waitingFor.classes ? (
+                <SectionPlaceholder label="attendance and classes" />
+              ) : (
+                <ScheduleSection {...props} />
+              ),
             quickActions: <QuickActionsSection {...props} isOwnerOrManager={isOwnerOrManager} />,
-            activity: <ActivitySection {...props} />,
+            activity: waitingFor.activity ? (
+              <SectionPlaceholder label="recent activity" />
+            ) : (
+              <ActivitySection {...props} />
+            ),
           };
 
           const visibleOrder = prefs.dashboard.sectionOrder.filter(

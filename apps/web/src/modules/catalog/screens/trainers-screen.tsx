@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
-import { Card, CardTitle } from "@/shared/ui/card";
+import { Avatar } from "@/shared/ui/avatar";
+import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { useDemoStore } from "@/demo/demo-store";
@@ -15,6 +16,11 @@ import { cn } from "@/shared/lib/utils";
 import { createTrainer, listTrainers, type Trainer } from "../api/trainers";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { formatStatus } from "@/shared/lib/format";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { Plus, Users } from "lucide-react";
+import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
 
 function ServerTrainersView() {
   const { user, authenticated, apiFetch } = useSession();
@@ -26,6 +32,7 @@ function ServerTrainersView() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -72,6 +79,7 @@ function ServerTrainersView() {
       setSpecialty("");
       setEmail("");
       setPhone("");
+      setAdding(false);
       setFeedback("Trainer created.");
       await load();
     } catch (err) {
@@ -81,138 +89,141 @@ function ServerTrainersView() {
     }
   };
 
+  const shown = useShownRows(trainers, trView.pageSize);
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Trainers"
         subtitle="Trainer directory, availability, and assigned members"
         actions={
-          <ViewCustomizer
-            sectionKey="trainers"
-            title="Trainers"
-            columns={[
-              { id: "specialty", label: "Specialty" },
-              { id: "status", label: "Status badge" },
-              { id: "email", label: "Email" },
-            ]}
-          />
+          <>
+            <ViewCustomizer
+              sectionKey="trainers"
+              title="Trainers"
+              columns={[
+                { id: "specialty", label: "Specialty" },
+                { id: "status", label: "Status badge" },
+                { id: "email", label: "Email" },
+              ]}
+            />
+            {user?.role === "owner" || user?.role === "manager" ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setAdding(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add trainer
+              </Button>
+            ) : null}
+          </>
         }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{adding ? null : error}</Notice>
+      <Notice tone="success">{feedback}</Notice>
 
       {trainers.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No trainers registered yet.</p>
-        </Card>
+        <EmptyState icon={Users} title="No trainers registered yet." />
       ) : (
-        <div className="grid gap-4 @2xl:grid-cols-2">
-          {trainers.slice(0, trView.pageSize).map((tr) => (
-            <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
-              <div className="flex items-start justify-between">
-                <div>
-                  <Link
-                    href={`/trainers/view?id=${tr.id}`}
-                    className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
-                  >
-                    {tr.name}
-                  </Link>
-                  {!trView.hiddenColumns.includes("specialty") ? (
-                    <p className="text-xs text-[var(--color-text-secondary)]">{tr.specialty}</p>
+        <>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
+            {shown.rows.map((tr) => (
+              <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar name={tr.name} className="h-10 w-10" />
+                    <div className="min-w-0">
+                      <Link
+                        href={`/trainers/view?id=${tr.id}`}
+                        className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
+                      >
+                        {tr.name}
+                      </Link>
+                      {!trView.hiddenColumns.includes("specialty") ? (
+                        <p className="text-xs text-[var(--color-text-secondary)]">{tr.specialty}</p>
+                      ) : null}
+                    </div>
+                  </div>
+                  {!trView.hiddenColumns.includes("status") ? (
+                    <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={formatStatus(tr.status)} />
                   ) : null}
                 </div>
-                {!trView.hiddenColumns.includes("status") ? (
-                  <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={formatStatus(tr.status)} />
+                {!trView.hiddenColumns.includes("email") ? (
+                  <p className="text-xs text-[var(--color-text-secondary)]">{tr.email ?? "No email"}</p>
                 ) : null}
-              </div>
-              {!trView.hiddenColumns.includes("email") ? (
-                <p className="text-xs text-[var(--color-text-secondary)]">{tr.email ?? "No email"}</p>
-              ) : null}
-            </Card>
-          ))}
-        </div>
+              </Card>
+            ))}
+          </div>
+          {shown.footer.hasMore ? <ListFooter {...shown.footer} label="Show more trainers" /> : null}
+        </>
       )}
 
-      {user?.role === "owner" || user?.role === "manager" ? (
-        <Card>
-          <CardTitle>Add trainer</CardTitle>
-          <form onSubmit={handleCreate} className="mt-3 grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-5">
-            <div>
-              <label htmlFor="tr-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Name
-                <RequiredMark />
-              </label>
-              <input
-                id="tr-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Arjun Rao"
-                className="field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-spec" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Specialty
-                <RequiredMark />
-              </label>
-              <input
-                id="tr-spec"
-                required
-                value={specialty}
-                onChange={(e) => setSpecialty(e.target.value)}
-                placeholder="Strength & conditioning"
-                className="field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-phone" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Phone
-              </label>
-              <input
-                id="tr-phone"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+919000000011"
-                className="field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="tr-email" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
-                Email
-              </label>
-              <input
-                id="tr-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="trainer@example.com"
-                className="field w-full"
-              />
-            </div>
-            <div className="flex items-end">
-              <Button type="submit" disabled={submitting}>
-                {submitting ? "Adding…" : "Add trainer"}
-              </Button>
-            </div>
-          </form>
-        </Card>
-      ) : null}
+      <FormSheet open={adding} onOpenChange={setAdding} title="Add trainer" error={error}>
+        <form onSubmit={handleCreate} className="space-y-4">
+          <div>
+            <label htmlFor="tr-name" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              Name
+              <RequiredMark />
+            </label>
+            <input
+              id="tr-name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Arjun Rao"
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="tr-spec" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              Specialty
+              <RequiredMark />
+            </label>
+            <input
+              id="tr-spec"
+              required
+              value={specialty}
+              onChange={(e) => setSpecialty(e.target.value)}
+              placeholder="Strength & conditioning"
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="tr-phone" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              Phone
+            </label>
+            <input
+              id="tr-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+919000000011"
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="tr-email" className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]">
+              Email
+            </label>
+            <input
+              id="tr-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="trainer@example.com"
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <Button type="submit" className="w-full" disabled={submitting}>
+              {submitting ? "Adding…" : "Add trainer"}
+            </Button>
+          </div>
+        </form>
+      </FormSheet>
     </div>
   );
 }
@@ -221,6 +232,8 @@ function DemoTrainersView() {
   const { state } = useDemoStore();
   const { getSectionView } = useCustomization();
   const trView = getSectionView("trainers");
+
+  const shown = useShownRows(state.trainers, trView.pageSize);
 
   return (
     <div className="space-y-6">
@@ -240,42 +253,49 @@ function DemoTrainersView() {
         }
       />
       {state.trainers.length === 0 ? (
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No trainers registered yet.</p>
-        </Card>
+        <EmptyState icon={Users} title="No trainers registered yet." />
       ) : (
-        <div className="grid gap-4 @2xl:grid-cols-2">
-          {state.trainers.slice(0, trView.pageSize).map((tr) => {
-            const assignedCount = state.trainerAssignments.filter(
-              (a) => a.trainerId === tr.id && a.assignedTo === null,
-            ).length;
-            return (
-              <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <Link
-                      href={`/trainers/view?id=${tr.id}`}
-                      className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
-                    >
-                      {tr.name}
-                    </Link>
-                    {!trView.hiddenColumns.includes("specialty") ? (
-                      <p className="text-xs text-[var(--color-text-secondary)]">{tr.specialty}</p>
+        <>
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">
+            {shown.rows.map((tr) => {
+              const assignedCount = state.trainerAssignments.filter(
+                (a) => a.trainerId === tr.id && a.assignedTo === null,
+              ).length;
+              return (
+                <Card key={tr.id} className={cn(trView.density === "compact" ? "space-y-1 p-4" : "space-y-2")}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <Avatar name={tr.name} className="h-10 w-10" />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/trainers/view?id=${tr.id}`}
+                          className="text-base font-semibold text-[var(--color-accent-text)] hover:underline"
+                        >
+                          {tr.name}
+                        </Link>
+                        {!trView.hiddenColumns.includes("specialty") ? (
+                          <p className="text-xs text-[var(--color-text-secondary)]">{tr.specialty}</p>
+                        ) : null}
+                      </div>
+                    </div>
+                    {!trView.hiddenColumns.includes("status") ? (
+                      <StatusBadge
+                        tone={tr.status === "active" ? "active" : "neutral"}
+                        label={formatStatus(tr.status)}
+                      />
                     ) : null}
                   </div>
-                  {!trView.hiddenColumns.includes("status") ? (
-                    <StatusBadge tone={tr.status === "active" ? "active" : "neutral"} label={formatStatus(tr.status)} />
+                  {!trView.hiddenColumns.includes("email") ? (
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      {tr.email} · {assignedCount} {assignedCount === 1 ? "assigned member" : "assigned members"}
+                    </p>
                   ) : null}
-                </div>
-                {!trView.hiddenColumns.includes("email") ? (
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {tr.email} · {assignedCount} assigned member(s)
-                  </p>
-                ) : null}
-              </Card>
-            );
-          })}
-        </div>
+                </Card>
+              );
+            })}
+          </div>
+          {shown.footer.hasMore ? <ListFooter {...shown.footer} label="Show more trainers" /> : null}
+        </>
       )}
     </div>
   );

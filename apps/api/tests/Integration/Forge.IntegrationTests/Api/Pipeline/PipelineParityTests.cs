@@ -50,7 +50,8 @@ public sealed class PipelineParityTests(ApiDatabase database) : IAsyncLifetime
         RawCacheControl(response).Should().Be("private, no-store, no-cache, must-revalidate");
         response.Headers.GetValues("X-Correlation-ID").Single().Should().MatchRegex("^[0-9a-f-]{36}$");
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
-        body.EnumerateObject().Select(p => p.Name).Should().Equal("status", "database", "timestampUtc");
+        body.EnumerateObject().Select(p => p.Name).Should().Equal("status", "database", "schema", "timestampUtc");
+        body.GetProperty("schema").GetString().Should().Be("current");
         body.GetProperty("status").GetString().Should().Be("ok");
         body.GetProperty("database").GetString().Should().Be("connected");
         body.GetProperty("timestampUtc").GetString().Should().MatchRegex(@"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$");

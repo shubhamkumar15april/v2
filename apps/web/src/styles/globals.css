@@ -1,28 +1,36 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
-  --font-display: "Inter", system-ui, -apple-system, sans-serif;
+  /* The rupee sign and extended letters come first: --font-inter ends with a stand-in that has every letter. */
+  --font-sans:
+    var(--font-inter-symbols), var(--font-inter-extended), var(--font-inter), system-ui, -apple-system, sans-serif;
+  --font-display:
+    var(--font-inter-symbols), var(--font-inter-extended), var(--font-inter), system-ui, -apple-system, sans-serif;
+  /* Corners step up with size, so a control inside a panel follows the panel's curve. */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.6875rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
 }
 
 :root {
-  --color-bg-canvas: #f3f4f8;
-  --color-backdrop-primary: #cfdcfb;
-  --color-backdrop-secondary: #e0eafc;
+  --color-bg-canvas: #f4f6fb;
+  --color-backdrop-primary: #bfd0ff;
+  --color-backdrop-secondary: #c2ecef;
   --color-bg-sidebar: #ffffff;
   --color-bg-surface: #ffffff;
-  --color-bg-subtle: #f1f3f7;
-  --color-bg-hover: #e8ecf2;
-  --color-border: #e3e7ee;
+  --color-bg-subtle: #f2f4f9;
+  --color-bg-hover: #e8ecf4;
+  --color-border: #e4e8f0;
   --color-border-strong: #ccd3de;
   --color-scrim: #0f172a;
   --color-text-primary: #0f172a;
-  --color-text-secondary: #5b6679;
-  --color-accent: #0f172a;
-  --color-accent-hover: #1e293b;
+  --color-text-secondary: #4f5a6e;
+  --color-accent: #2457e6;
+  --color-accent-hover: #1c47c4;
   --color-accent-ink: #ffffff;
-  --color-accent-text: #2563eb;
-  --color-accent-tint: #2563eb;
+  --color-accent-text: #1d4ed8;
+  --color-accent-tint: #2457e6;
   --color-chart: #2563eb;
   --color-success: #15935a;
   --color-success-bg: #e7f7ee;
@@ -40,45 +48,49 @@
   --color-info-text: #1d4ed8;
   /* Quiet text drawn straight on the page gradient, which is darker than any card (page headers). */
   --color-text-on-canvas: color-mix(in srgb, var(--color-text-primary) 72%, var(--color-text-secondary));
-  --glass-transparency: 20%;
+  --glass-transparency: 45%;
   --accent-tint-opacity: 10%;
-  --backdrop-primary-strength: 60%;
-  --backdrop-secondary-strength: 60%;
-  --glass-filter: blur(20px) saturate(135%);
-  --glass-sheen: color-mix(in srgb, white 65%, transparent);
+  --backdrop-primary-strength: 85%;
+  --backdrop-secondary-strength: 80%;
+  --glass-filter: blur(24px) saturate(180%);
+  /* The light glass catches: a line along a card's top, and, on the bars, a rim lit from one corner and a wash. */
+  --glass-sheen: color-mix(in srgb, white 90%, transparent);
+  --glass-edge: color-mix(in srgb, white 95%, transparent);
+  --glass-wash: linear-gradient(150deg, color-mix(in srgb, white 45%, transparent), transparent 45%);
   --glass-shadow:
     0 1px 2px color-mix(in srgb, var(--color-scrim) 4%, transparent),
-    0 4px 16px color-mix(in srgb, var(--color-scrim) 4%, transparent);
+    0 10px 28px -18px color-mix(in srgb, var(--color-scrim) 22%, transparent);
   --color-accent-soft: color-mix(in srgb, var(--color-accent-tint) var(--accent-tint-opacity), transparent);
+  /* One light, above the page: it colours the bars and fades out before the content, which stays calm. */
   --glass-backdrop:
     radial-gradient(
-      ellipse 60% 420px at 50% 0%,
+      ellipse 75% 26rem at 24% -5rem,
       color-mix(in srgb, var(--color-backdrop-primary) var(--backdrop-primary-strength), transparent),
       transparent 100%
     ),
     radial-gradient(
-      ellipse 45% 520px at 100% 0%,
+      ellipse 55% 24rem at 92% -5rem,
       color-mix(in srgb, var(--color-backdrop-secondary) var(--backdrop-secondary-strength), transparent),
       transparent 100%
     );
 }
 
 html.dark {
-  --color-bg-canvas: #070b14;
-  --color-backdrop-primary: #1d4b9e;
-  --color-backdrop-secondary: #12305f;
-  --color-bg-sidebar: #121720;
-  --color-bg-surface: #11161f;
-  --color-bg-subtle: #1a212d;
-  --color-bg-hover: #232c3a;
-  --color-border: #262f3d;
+  --color-bg-canvas: #0a0d14;
+  --color-backdrop-primary: #24479a;
+  --color-backdrop-secondary: #14566a;
+  --color-bg-sidebar: #121826;
+  --color-bg-surface: #131823;
+  --color-bg-subtle: #1b2230;
+  --color-bg-hover: #242d3e;
+  --color-border: #242c3a;
   --color-border-strong: #3b4657;
   --color-scrim: #02040a;
   --color-text-primary: #f1f5f9;
   --color-text-secondary: #9ba7b9;
-  --color-accent: #f8fafc;
-  --color-accent-hover: #dfe5ee;
-  --color-accent-ink: #0f172a;
+  --color-accent: #2f62ec;
+  --color-accent-hover: #2454d6;
+  --color-accent-ink: #ffffff;
   --color-accent-text: #7db0ff;
   --color-accent-tint: #3b82f6;
   --color-chart: #3b82f6;
@@ -96,12 +108,14 @@ html.dark {
   --color-info: #93c5fd;
   --color-info-bg: #13233f;
   --color-info-text: #a9cbff;
-  --glass-transparency: 20%;
+  --glass-transparency: 45%;
   --accent-tint-opacity: 20%;
-  --backdrop-primary-strength: 54%;
-  --backdrop-secondary-strength: 45%;
+  --backdrop-primary-strength: 62%;
+  --backdrop-secondary-strength: 50%;
   --glass-sheen: color-mix(in srgb, white 6%, transparent);
-  --glass-shadow: 0 8px 26px color-mix(in srgb, var(--color-scrim) 34%, transparent);
+  --glass-edge: color-mix(in srgb, white 34%, transparent);
+  --glass-wash: linear-gradient(150deg, color-mix(in srgb, white 5%, transparent), transparent 45%);
+  --glass-shadow: 0 10px 28px -18px color-mix(in srgb, var(--color-scrim) 90%, transparent);
 }
 
 @layer components {
@@ -109,11 +123,12 @@ html.dark {
   .field {
     min-height: 2.75rem;
     border: 1px solid var(--color-border-strong);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-lg);
     background-color: var(--color-bg-surface);
     padding-inline: 0.75rem;
     font-size: 0.875rem;
     line-height: 1.25rem;
+    text-overflow: ellipsis;
     color: var(--color-text-primary);
   }
 
@@ -121,9 +136,35 @@ html.dark {
     padding-block: 0.625rem;
   }
 
+  /* A field the form refused, and why (shared/ui/form-errors.tsx). */
+  :is(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--color-danger);
+    outline-color: var(--color-danger);
+  }
+
+  .field-error {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    font-weight: 500;
+    color: var(--color-danger-text);
+  }
+
+  /* One arrow for every list, set in from the edge; the browser's own sits against it. */
+  select.field:not([multiple]) {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237c889b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+
   /* Every table. Inside a card its rows start at the card's text; `data-table-flush` runs them to the card's edges. */
   .data-table {
     width: 100%;
+    /* A sticky heading leaves a joined border behind, so each cell carries its own line. */
+    border-collapse: separate;
+    border-spacing: 0;
     text-align: left;
     font-size: 0.875rem;
     line-height: 1.25rem;
@@ -133,11 +174,17 @@ html.dark {
     padding: 0.75rem 1rem 0.75rem 0;
   }
 
+  /* A left-aligned column straight after a figure needs more room than the figure's own padding. */
+  .data-table .text-right + :is(th, td):not(.text-right) {
+    padding-left: 1.5rem;
+  }
+
   .data-table :is(th, td):last-child {
     padding-right: 0;
   }
 
   .data-table thead th {
+    position: relative;
     padding-block: 0.625rem;
     font-size: 0.75rem;
     line-height: 1rem;
@@ -146,16 +193,127 @@ html.dark {
     color: var(--color-text-secondary);
   }
 
-  .data-table tr {
+  /* A date or an amount never breaks over two lines. */
+  .data-table td.tabular-nums {
+    white-space: nowrap;
+  }
+
+  .data-table tr > * {
     border-bottom: 1px solid var(--color-border);
   }
 
-  .data-table tbody tr:last-child {
+  .data-table tbody:last-child tr:last-child > * {
     border-bottom: 0;
   }
 
-  .data-table tbody tr:hover {
+  .data-table tbody tr:hover > * {
     background-color: color-mix(in srgb, var(--color-bg-subtle) 50%, transparent);
+  }
+
+  /* Where a sticky row stops: just under the top bar. */
+  :root {
+    --sticky-top: 3.5rem;
+  }
+
+  @media (min-width: 64rem) {
+    :root {
+      --sticky-top: 4.75rem;
+    }
+  }
+
+  .table-region {
+    overflow-x: auto;
+  }
+
+  /* The table fits: its headings stay under the top bar while the page scrolls. A sheet scrolls by itself. */
+  .table-region[data-edges="none"] {
+    overflow: visible;
+  }
+
+  .table-region[data-edges="none"] .data-table thead th {
+    position: sticky;
+    top: var(--sticky-top);
+    z-index: 2;
+    background-color: var(--color-bg-surface);
+  }
+
+  [role="dialog"] {
+    --sticky-top: 0px;
+  }
+
+  /* On phones a `stack-row` folds into two columns, so nobody scrolls a table sideways: the person and the figure first. */
+  @container (width < 36rem) {
+    .data-table:has(.stack-row) thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .data-table:has(.stack-row),
+    .data-table:has(.stack-row) tbody {
+      display: block;
+    }
+
+    .data-table .stack-row {
+      display: grid;
+      /* The buttons span the last two columns, so a wide pair never squeezes the name. */
+      grid-template-columns: minmax(0, 1fr) auto auto;
+      grid-template-areas:
+        "lead lead figure"
+        "detail detail state"
+        "note action action";
+      align-items: center;
+      gap: 0.25rem 0.75rem;
+      padding-block: 0.75rem;
+      border-bottom: 1px solid var(--color-border);
+    }
+
+    .data-table .stack-row:last-child {
+      border-bottom: 0;
+    }
+
+    .data-table-flush .stack-row {
+      padding-inline: 1rem;
+    }
+
+    .data-table .stack-row > td:nth-child(n) {
+      border: 0;
+      padding: 0;
+    }
+
+    /* The column heading is out of sight here, so a bare date says what it is. */
+    .stack-row > td[data-label]::before {
+      color: var(--color-text-secondary);
+      content: attr(data-label) " ";
+    }
+
+    .stack-row > .cell-lead {
+      grid-area: lead;
+    }
+
+    .stack-row > .cell-figure {
+      grid-area: figure;
+      text-align: right;
+    }
+
+    .stack-row > .cell-detail {
+      grid-area: detail;
+    }
+
+    .stack-row > .cell-state {
+      grid-area: state;
+      text-align: right;
+    }
+
+    .stack-row > .cell-note {
+      grid-area: note;
+    }
+
+    .stack-row > .cell-action {
+      grid-area: action;
+    }
   }
 
   .data-table-flush :is(th, td):first-child {
@@ -166,40 +324,325 @@ html.dark {
     padding-right: 1.25rem;
   }
 
+  /* The toolbar above a list: every filter is one box with its name in it, tinted while it narrows the list. */
+  /* On phones the filters share one row that scrolls sideways, under the search. */
+  .filter-strip {
+    display: contents;
+  }
+
+  @media (width < 40rem) {
+    .filter-strip {
+      display: flex;
+      min-width: 0;
+      flex: 1 1 0%;
+      align-items: center;
+      gap: 0.5rem;
+      /* Room for the focus ring, which the scrolling row would cut off. */
+      margin: -4px;
+      padding: 4px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .search-field ~ .filter-strip {
+      order: 1;
+      flex-basis: 100%;
+    }
+
+    .filter-strip > * {
+      flex-shrink: 0;
+    }
+  }
+
+  .filter-control {
+    display: inline-flex;
+    max-width: 100%;
+    min-height: 2.75rem;
+    align-items: center;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background-color: var(--color-bg-surface);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    transition: border-color 150ms;
+  }
+
+  .filter-control:hover {
+    border-color: var(--color-border-strong);
+  }
+
+  .filter-control[data-active] {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-text);
+  }
+
+  .filter-control[data-disabled] {
+    opacity: 0.5;
+  }
+
+  .filter-control:focus-within:has(:focus-visible) {
+    outline: 2px solid var(--color-accent-text);
+    outline-offset: 2px;
+  }
+
+  .filter-control-name {
+    padding-left: 0.75rem;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+  }
+
+  .filter-control[data-active] .filter-control-name {
+    color: inherit;
+  }
+
+  .filter-control select {
+    min-width: 0;
+    align-self: stretch;
+    appearance: none;
+    border-radius: inherit;
+    background: transparent
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%237c889b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E")
+      no-repeat right 0.625rem center;
+    padding-right: 2rem;
+    padding-left: 0.5rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    outline: none;
+  }
+
+  .filter-control option,
+  .filter-control optgroup {
+    background-color: var(--color-bg-surface);
+    color: var(--color-text-primary);
+  }
+
+  /* SearchField has its own clear button. */
+  .search-field input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  /* The second-level menu: tabs on a line under the page title. */
+  .tab-bar {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    border-bottom: 1px solid var(--color-border-strong);
+    --color-text-secondary: var(--color-text-on-canvas);
+  }
+
+  @media print {
+    .tab-bar {
+      display: none;
+    }
+  }
+
+  .tab-link {
+    position: relative;
+    display: flex;
+    min-height: 2.75rem;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+    transition: color 150ms;
+  }
+
+  .tab-link:hover {
+    color: var(--color-text-primary);
+  }
+
+  .tab-link::after {
+    position: absolute;
+    inset: auto 0.875rem 0;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background-color: transparent;
+    content: "";
+  }
+
+  .tab-link:hover::after {
+    background-color: var(--color-border-strong);
+  }
+
+  .tab-link[aria-current] {
+    font-weight: 600;
+    color: var(--color-accent-text);
+  }
+
+  .tab-link[aria-current]::after {
+    background-color: var(--color-accent);
+  }
+
+  .tab-link:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* The side with more to see fades out (use-scroll-edges.ts). */
+  .scroll-fade[data-edges="end"] {
+    mask-image: linear-gradient(to right, black calc(100% - 2.5rem), transparent);
+  }
+
+  .scroll-fade[data-edges="start"] {
+    mask-image: linear-gradient(to left, black calc(100% - 2.5rem), transparent);
+  }
+
+  .scroll-fade[data-edges="both"] {
+    mask-image: linear-gradient(to right, transparent, black 2.5rem calc(100% - 2.5rem), transparent);
+  }
+
+  /* A flush table paints its corners to follow the card's. */
+  .data-table-flush.rounds-top thead th:first-child {
+    border-top-left-radius: calc(var(--radius-2xl) - 1px);
+  }
+
+  .data-table-flush.rounds-top thead th:last-child {
+    border-top-right-radius: calc(var(--radius-2xl) - 1px);
+  }
+
+  /* A detail with a column of its own on wide tables; on narrower ones `cell-narrow` says it under the name. */
+  @container (width < 48rem) {
+    .data-table .cell-wide:nth-child(n) {
+      display: none;
+    }
+  }
+
+  @container (width >= 48rem) {
+    .cell-narrow {
+      display: none;
+    }
+  }
+
   @media (min-width: 40rem) {
-    .field-sm {
+    .field-sm,
+    .filter-control {
       min-height: 2.5rem;
     }
   }
 
-  .glass-panel,
-  .glass-navigation,
-  .glass-popover {
-    -webkit-backdrop-filter: var(--glass-filter);
-    backdrop-filter: var(--glass-filter);
+  /* Content is solid and quiet; glass is for the bars that float over it (sidebar, headers, tab bar, phone bar). */
+  .glass-panel {
+    isolation: isolate;
+    background-color: var(--color-bg-surface);
+    background-color: color-mix(in srgb, var(--color-bg-surface), transparent calc(var(--glass-transparency) * 0.2));
     box-shadow:
       inset 0 1px 0 var(--glass-sheen),
       var(--glass-shadow);
   }
 
-  .glass-panel {
-    background-color: var(--color-bg-surface);
-    background-color: color-mix(in srgb, var(--color-bg-surface), transparent calc(var(--glass-transparency) * 0.45));
+  .glass-navigation {
+    position: relative;
+    background-color: var(--color-bg-sidebar);
+    background-color: color-mix(in srgb, var(--color-bg-sidebar), transparent calc(var(--glass-transparency) * 0.8));
+    background-image: var(--glass-wash);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--glass-shadow);
   }
 
-  .glass-navigation {
-    background-color: var(--color-bg-sidebar);
-    background-color: color-mix(in srgb, var(--color-bg-sidebar), transparent calc(var(--glass-transparency) * 0.4));
+  /* The lit rim: bright at two opposite corners, gone between them. */
+  .glass-navigation::after {
+    position: absolute;
+    inset: -1px;
+    z-index: 1;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(135deg, var(--glass-edge), transparent 32% 68%, var(--glass-edge));
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+    pointer-events: none;
+    content: "";
+  }
+
+  /* A bar that runs from edge to edge has no corners to light, and a rim would reach past the screen. */
+  .glass-edgeless::after {
+    display: none;
+  }
+
+  /* The main button: the accent, with light along its top edge. */
+  .accent-button {
+    background-color: var(--color-accent);
+    color: var(--color-accent-ink);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.24),
+      0 1px 2px rgb(15 23 42 / 0.16),
+      0 8px 18px -10px var(--color-accent);
+  }
+
+  .accent-button:hover {
+    background-color: var(--color-accent-hover);
+  }
+
+  /* Headline figures side by side, as one panel with hairlines between them (SummaryCard, the dashboard's figures). */
+  .stat-strip {
+    display: grid;
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-2xl);
+    background-color: var(--color-bg-surface);
+    box-shadow: var(--glass-shadow);
+  }
+
+  .stat-strip > * {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow:
+      1px 0 0 var(--color-border),
+      0 1px 0 var(--color-border) !important;
+  }
+
+  /* Two figures side by side on a phone: a lakh with paise still fits its half. */
+  @container (width < 30rem) {
+    .stat-strip .stat-value {
+      font-size: 1.125rem !important;
+    }
+  }
+
+  .stat-strip > a:hover {
+    background-color: var(--color-bg-subtle);
+  }
+
+  .avatar {
+    --hue: #3b6cf0;
+    background-color: color-mix(in srgb, var(--hue) 15%, var(--color-bg-surface));
+    color: color-mix(in srgb, var(--hue) 52%, var(--color-text-primary));
+  }
+
+  .avatar[data-hue="1"] {
+    --hue: #0d9488;
+  }
+
+  .avatar[data-hue="2"] {
+    --hue: #8b5cf6;
+  }
+
+  .avatar[data-hue="3"] {
+    --hue: #d97706;
+  }
+
+  .avatar[data-hue="4"] {
+    --hue: #db4b86;
+  }
+
+  .avatar[data-hue="5"] {
+    --hue: #0284c7;
   }
 
   .glass-popover {
+    /* Solid: a menu opened from a bar can't blur the page behind it, and text would show through. */
     background-color: var(--color-bg-surface);
-    background-color: color-mix(in srgb, var(--color-bg-surface) 97%, transparent);
     border-color: var(--color-border-strong);
-    -webkit-backdrop-filter: blur(24px) saturate(140%);
-    backdrop-filter: blur(24px) saturate(140%);
     box-shadow:
-      0 20px 50px color-mix(in srgb, var(--color-scrim) 22%, transparent),
+      0 2px 6px color-mix(in srgb, var(--color-scrim) 8%, transparent),
+      0 24px 56px -12px color-mix(in srgb, var(--color-scrim) 34%, transparent),
       inset 0 1px 0 var(--glass-sheen);
   }
 }
@@ -227,8 +670,18 @@ html.dark {
 
   body {
     min-height: 100vh;
+    /* Keeps the backdrop layer above the page colour and below everything else. */
+    isolation: isolate;
+  }
+
+  /* The backdrop is its own still layer, so scrolling never repaints it. */
+  body::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
     background-image: var(--glass-backdrop);
-    background-attachment: fixed;
+    pointer-events: none;
+    content: "";
   }
 
   h1,
@@ -349,6 +802,7 @@ input[type="number"]::-webkit-outer-spin-button {
   aside,
   header,
   nav,
+  body::before,
   .no-print {
     display: none !important;
   }

@@ -9,8 +9,13 @@ const { apiFetch, session } = vi.hoisted(() => {
   return { apiFetch, session: { authenticated: true, user: { role: "owner" }, branchId: "br_1", apiFetch } };
 });
 vi.mock("@/shared/auth/session-context", () => ({ useSession: () => session }));
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
-vi.mock("@/shared/customization/preferences", () => ({ useCustomization: () => ({ prefs: { alerts: {} } }) }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
+vi.mock("@/shared/customization/preferences", () => ({
+  useCustomization: () => ({ prefs: { alerts: {} } }),
+}));
 vi.mock("@/shared/api/alerts", async (original) => ({
   ...(await original<typeof import("@/shared/api/alerts")>()),
   alertLines: () => [],

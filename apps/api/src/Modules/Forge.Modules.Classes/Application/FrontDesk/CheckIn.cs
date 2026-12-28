@@ -55,16 +55,21 @@ public sealed class CheckIn(
                         throw Problem.Conflict("Anonymized members cannot check in.");
                     }
 
-                    if (await store.SuspendedAsync(branch.Id, member.Id, ct).ConfigureAwait(false))
-                    {
-                        throw new ForgeProblemException(403, "member-suspended", "Member is suspended.");
-                    }
-
                     await lifecycle.ReconcileAsync(branch.Id, memberId, GymCalendar.ParseDate(today), branch.TimeZone, ct).ConfigureAwait(false);
                     var statuses = await access.GetAsync(branch.Id, [memberId], GymCalendar.ParseDate(today), ct).ConfigureAwait(false);
                     var active = statuses.TryGetValue(memberId, out var status) && status == "active";
-                    var totals = await store.CheckInTotalsAsync(branch.Id, memberId, now, ct).ConfigureAwait(false);
-                    if (totals.Duplicate is { } prior)
+                    var id = ForgeId.New("att");
+                    var savedAs = overrideAccess ? "manual_override" : "desk";
+                    var outcome = await store.SaveCheckInAsync(
+                            new NewCheckIn(id, branch.Id, memberId, today, now, savedAs, reason, session.UserId, active || overrideAccess), ct)
+                        .ConfigureAwait(false);
+                    if (outcome.Suspended)
+                    {
+                        // Undoes the reconcile above too: a refusal rolls the whole transaction back.
+                        throw new ForgeProblemException(403, "member-suspended", "Member is suspended.");
+                    }
+
+                    if (outcome.Duplicate is { } prior)
                     {
                         throw new ForgeProblemException(
                             409, "duplicate-checkin", $"Duplicate check-in rejected. Prior check-in at {JsTimestamp.Format(prior)}.");
@@ -76,10 +81,7 @@ public sealed class CheckIn(
                     }
 
                     var result = new CheckInRecorded(
-                        ForgeId.New("att"), memberId, JsTimestamp.Format(now), today, overrideAccess ? "manual_override" : "desk",
-                        active ? "active" : "override", totals.Amount, branch.Currency);
-                    await store.InsertAttendanceAsync(result.Id, branch.Id, memberId, today, now, result.Source, reason, session.UserId, ct)
-                        .ConfigureAwait(false);
+                        id, memberId, JsTimestamp.Format(now), today, savedAs, active ? "active" : "override", outcome.Amount, branch.Currency);
                     if (overrideAccess)
                     {
                         await audit.WriteAsync(

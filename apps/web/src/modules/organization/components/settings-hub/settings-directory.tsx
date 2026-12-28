@@ -4,7 +4,7 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { SETTINGS_MENU, visibleSections, type NavAudience } from "@/shared/navigation";
 import { SECTION_META, type LeafSectionId } from "./model";
 
-/** The Settings home page: a card for each group of sections. */
+/** The Settings home page: a titled list for each group of sections. */
 export function SettingsDirectory({
   navAudience,
   settingsDecorations,
@@ -27,18 +27,18 @@ export function SettingsDirectory({
     }));
 
   return (
-    <div className="space-y-4">
+    <div className="gap-6 @4xl:columns-2 @7xl:columns-3">
       {railItems.map((group) => (
-        <Card key={group.group} className="space-y-3">
-          <CardTitle>{group.group}</CardTitle>
-          <div className="grid gap-3 @xl:grid-cols-2">
+        <section key={group.group} className="mb-6 break-inside-avoid space-y-2.5">
+          <CardTitle className="px-1">{group.group}</CardTitle>
+          <Card className="divide-y divide-[var(--color-border)] overflow-hidden p-0">
             {group.items.map((item) => {
               const Icon = item.icon;
               return (
                 <Link
                   key={item.id}
                   href={SECTION_META[item.id].href}
-                  className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4 transition-colors hover:border-[var(--color-accent)] hover:bg-[var(--color-bg-subtle)]/50"
+                  className="group flex min-w-0 items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-text)] @xl:px-5"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]">
@@ -46,7 +46,7 @@ export function SettingsDirectory({
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[var(--color-text-primary)]">{item.label}</p>
-                      <p className="truncate text-xs text-[var(--color-text-secondary)]">{item.description}</p>
+                      <p className="text-[13px] text-[var(--color-text-secondary)]">{item.description}</p>
                     </div>
                   </div>
                   <ArrowRight
@@ -56,8 +56,8 @@ export function SettingsDirectory({
                 </Link>
               );
             })}
-          </div>
-        </Card>
+          </Card>
+        </section>
       ))}
     </div>
   );

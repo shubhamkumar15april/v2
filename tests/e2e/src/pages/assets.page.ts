@@ -8,9 +8,10 @@ export class AssetsPage extends BasePage {
 
   async registerAsset(asset: AssetData): Promise<void> {
     await this.step(`register ${asset.name}`, async () => {
+      await this.page.getByRole("button", { name: "Add equipment", exact: true }).click();
       await this.page.locator("#ast-tag").fill(asset.assetTag);
       await this.page.locator("#ast-name").fill(asset.name);
-      await this.page.getByRole("button", { name: "Register asset" }).click();
+      await this.page.getByRole("dialog").getByRole("button", { name: "Add equipment" }).click();
       await expect(this.page.getByRole("cell", { name: asset.name })).toBeVisible();
     });
   }
@@ -18,9 +19,10 @@ export class AssetsPage extends BasePage {
   /** Schedules maintenance on the selected asset; a past due date shows as overdue. */
   async scheduleMaintenance(asset: AssetData): Promise<void> {
     await this.step(`schedule "${asset.maintenanceDescription}"`, async () => {
+      await this.page.getByRole("button", { name: "Schedule maintenance", exact: true }).click();
       await this.page.locator("#mnt-desc").fill(asset.maintenanceDescription);
       await this.page.locator("#mnt-due").fill(asset.maintenanceDueOn);
-      await this.page.getByRole("button", { name: "Create task" }).click();
+      await this.page.getByRole("dialog").getByRole("button", { name: "Schedule maintenance" }).click();
       await expect(this.text(asset.maintenanceDescription)).toBeVisible();
     });
   }

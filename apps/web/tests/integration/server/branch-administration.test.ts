@@ -17,7 +17,7 @@ vi.mock("@/server/features/identity/mfa", async (importOriginal) => ({
 
 import { closedBranchProblem, refusedWhenClosed } from "@/server/api/closed-branch";
 import { makeContext } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { routes } from "@/server/api/registry";
 
 /** Branch `br_b`, managed by an Owner whose session is in `br_a`. */

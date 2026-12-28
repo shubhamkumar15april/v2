@@ -71,8 +71,13 @@ export function useOnlinePayment({
   const { apiFetch } = useSession();
   const { state, recordPayment } = useDemoStore();
   const [view, setView] = useState<OnlinePaymentView>(() =>
-    demo
-      ? { phase: "waiting", request: demoRequest(amountMinor, currency), paused: false, note: null }
+    isDemoMode()
+      ? {
+          phase: "waiting",
+          request: demoRequest(amountMinor, currency),
+          paused: false,
+          note: null,
+        }
       : { phase: "starting" },
   );
   const [run, setRun] = useState(0);

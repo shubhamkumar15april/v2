@@ -30,7 +30,7 @@ export function MyInvoices({ invoices, onPaid }: { invoices: MyInvoice[]; onPaid
           {invoices.map((inv) => (
             <li key={inv.id} className="border-b border-[var(--color-border)] pb-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-xs">{inv.number}</span>
+                <span className="font-medium">{inv.number}</span>
                 <span className="flex flex-wrap items-center gap-2">
                   <span className="tabular-nums shrink-0">
                     {formatMoneyMinor(inv.totalMinor, inv.currency)} (Due:{" "}

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { getForgeMode, isDemoMode } from "@/shared/config/mode";
+import { isDemoMode, storageName } from "@/shared/config/mode";
 import { createForgeApiClient } from "@/shared/api/client";
 import { isCacheableStaticPath } from "@/shared/pwa/sw-rules";
 import { StatusBadge } from "@/shared/ui/status-badge";
@@ -31,12 +31,12 @@ describe("M0 Foundation Frontend Guards", () => {
 
   it("defaults operating mode safely to server unless explicitly demo", () => {
     delete process.env.NEXT_PUBLIC_FORGE_MODE;
-    expect(getForgeMode()).toBe("server");
     expect(isDemoMode()).toBe(false);
+    expect(storageName("theme")).toBe("forge-theme");
 
     process.env.NEXT_PUBLIC_FORGE_MODE = "demo";
-    expect(getForgeMode()).toBe("demo");
     expect(isDemoMode()).toBe(true);
+    expect(storageName("theme")).toBe("forge-demo-theme");
   });
 
   it("never caches /api/*, _rsc queries, or RSC component requests in service worker", () => {

@@ -9,6 +9,10 @@ import { formatDate, formatTime } from "@/shared/lib/format";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { seatState, type SeatState } from "../../lib/class-week";
 import type { ClassDisplayItem } from "./shared";
+import { TableRegion } from "@/shared/ui/table-region";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { CalendarDays } from "lucide-react";
+import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 
 const FILTERS = [
   { id: "all", label: "All classes" },
@@ -42,7 +46,7 @@ export function ClassBookingsTable({ classes, now: givenNow }: { classes: ClassD
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
+      <div className="stat-strip grid-cols-2 @3xl:grid-cols-4">
         <SummaryCard label="Classes" value={held.length} />
         <SummaryCard
           label="Seats booked"
@@ -53,28 +57,29 @@ export function ClassBookingsTable({ classes, now: givenNow }: { classes: ClassD
         <SummaryCard label="On waitlists" value={sum((c) => c.waitlistCount)} />
       </div>
 
-      <label className="flex w-full flex-col gap-1 text-xs font-medium @xl:w-56">
-        Show
-        <select
-          value={filter}
-          onChange={(event) => setFilter(event.target.value as Filter)}
-          className="field w-full font-normal"
-        >
+      <FilterBar>
+        <FilterSelect label="Show" value={filter} neutral="all" onChange={(value) => setFilter(value as Filter)}>
           {FILTERS.map((option) => (
             <option key={option.id} value={option.id}>
               {option.label}
             </option>
           ))}
-        </select>
-      </label>
+        </FilterSelect>
+      </FilterBar>
 
       {shown.length === 0 ? (
         <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No classes match this week.</p>
+          <NoMatches
+            what="classes"
+            empty="No classes this week"
+            active={filter !== "all"}
+            onClear={() => setFilter("all")}
+            icon={CalendarDays}
+          />
         </Card>
       ) : (
-        <div className="glass-panel overflow-x-auto rounded-2xl border border-[var(--color-border)]">
-          <table className="data-table data-table-flush">
+        <TableRegion label="Class bookings" className="glass-panel rounded-2xl border border-[var(--color-border)]">
+          <table className="data-table data-table-flush rounds-top">
             <caption className="sr-only">Bookings and waitlists by class</caption>
             <thead>
               <tr>
@@ -122,7 +127,7 @@ export function ClassBookingsTable({ classes, now: givenNow }: { classes: ClassD
               ))}
             </tbody>
           </table>
-        </div>
+        </TableRegion>
       )}
     </div>
   );

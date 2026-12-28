@@ -7,10 +7,11 @@ import { useApiPages } from "@/shared/api/use-api-read";
 import { isDemoMode } from "@/shared/config/mode";
 import { formatDate, formatDateTime } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
-import { Card } from "@/shared/ui/card";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { listInactiveMembers } from "../api/standing";
+import { TableRegion } from "@/shared/ui/table-region";
+import { FilterSelect } from "@/shared/ui/filter-bar";
 
 const VISIT_DAY_OPTIONS = [14, 30, 60] as const;
 const PAGE = 100;
@@ -29,25 +30,22 @@ export function NotVisitingMembers({ query }: { query: string }) {
   const [days, setDays] = useState<number>(30);
   const List = isDemoMode() ? DemoRows : ServerRows;
   return (
-    <Card className="space-y-4">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-[var(--color-text-primary)]">Not visiting</h2>
           <p className="text-xs text-[var(--color-text-secondary)]">Active plan, no recent check-in</p>
         </div>
-        <label className="flex items-center gap-2 text-xs font-medium">
-          No check-in for
-          <select value={days} onChange={(event) => setDays(Number(event.target.value))} className="field">
-            {VISIT_DAY_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option} days
-              </option>
-            ))}
-          </select>
-        </label>
+        <FilterSelect label="No check-in for" value={days} neutral={30} onChange={(value) => setDays(Number(value))}>
+          {VISIT_DAY_OPTIONS.map((option) => (
+            <option key={option} value={option}>
+              {option} days
+            </option>
+          ))}
+        </FilterSelect>
       </div>
       <List days={days} query={query} />
-    </Card>
+    </div>
   );
 }
 
@@ -106,7 +104,7 @@ function Rows({ rows, query, more = false }: { rows: Row[]; query: string; more?
     return <EmptyState title="No such members" description={description} />;
   }
   return (
-    <div tabIndex={0} role="region" aria-label="Members not visiting" className="overflow-x-auto">
+    <TableRegion label="Members not visiting">
       <table className="data-table min-w-[640px]">
         <thead>
           <tr>
@@ -146,6 +144,6 @@ function Rows({ rows, query, more = false }: { rows: Row[]; query: string; more?
           ))}
         </tbody>
       </table>
-    </div>
+    </TableRegion>
   );
 }

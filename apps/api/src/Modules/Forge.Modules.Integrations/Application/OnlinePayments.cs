@@ -46,6 +46,9 @@ public sealed partial class OnlinePayments(
     /// <summary>However often the screens ask, Razorpay is asked about one link at most this often.</summary>
     private const int CheckIntervalSeconds = 3;
 
+    /// <summary>One branch's share of a job run; the rest waits for the next run.</summary>
+    private const int ChecksPerRun = 20;
+
     public async Task<OnlinePayment> ExecuteAsync(string invoiceId, JsonElement input, CancellationToken cancellationToken)
     {
         var actor = currentSession.Require();
@@ -156,6 +159,52 @@ public sealed partial class OnlinePayments(
         {
             LogStopFailed(ex is ForgeProblemException problem ? problem.Code : "unexpected");
         }
+    }
+
+    /// <summary>
+    /// Asks Razorpay about the branch's open links (<c>checkOpenPayments()</c>). Never makes a link: one that was never made
+    /// has nobody to pay it. Returns how many were paid.
+    /// </summary>
+    internal async Task<int> CheckOpenAsync(string branchId, CancellationToken cancellationToken)
+    {
+        if (await paymentKeys.ForBranchAsync(branchId, cancellationToken).ConfigureAwait(false) is not { } keys)
+        {
+            return 0;
+        }
+
+        var paid = 0;
+        Exception? failure = null;
+        foreach (var row in await store.ClaimDueAsync(branchId, ChecksPerRun, cancellationToken).ConfigureAwait(false))
+        {
+            try
+            {
+                var link = row.ProviderLinkId is { } linkId
+                    ? await gateway.GetLinkAsync(keys, linkId, cancellationToken).ConfigureAwait(false)
+                    : await gateway.FindLinkAsync(keys, row.Id, cancellationToken).ConfigureAwait(false);
+                if (link is not null)
+                {
+                    await ApplyAsync(branchId, row, link, cancellationToken).ConfigureAwait(false);
+                    paid += link.Captured is null ? 0 : 1;
+                }
+                else if (row.ExpiresAt <= clock.GetCurrentInstant())
+                {
+                    await store.CloseRequestAsync(row.Id, "expired", null, cancellationToken).ConfigureAwait(false);
+                }
+            }
+#pragma warning disable CA1031 // One link that cannot be read does not hold up the others; the failure is thrown below.
+            catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                failure ??= ex;
+                if (ex is ForgeProblemException problem && problem.Code.StartsWith("payment-provider-", StringComparison.Ordinal))
+                {
+                    // Razorpay itself is not answering, so the rest would only wait for the same time-out.
+                    break;
+                }
+            }
+        }
+
+        return failure is null ? paid : throw new InvalidOperationException($"Checking online payments failed after {paid} were recorded.", failure);
     }
 
     private static OnlinePayment Project(PaymentRequestRow row, string? keyId) =>

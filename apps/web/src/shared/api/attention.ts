@@ -3,7 +3,7 @@
 // (GET /overview) add what those alerts do not cover.
 import type { DemoState } from "@/demo/types";
 import { addDaysIso } from "@/shared/lib/format";
-import type { AlertKind, AlertLine } from "./alerts";
+import type { AlertLine } from "./alerts";
 
 /** The overview counters the list needs; every desk role may read them. */
 export interface DeskCounts {
@@ -24,11 +24,12 @@ export interface AttentionLine {
   tone: "danger" | "warning" | "info";
 }
 
-const OWNER_ACTION: Record<AlertKind, string> = {
+const OWNER_ACTION: Record<AlertLine["kind"], string> = {
   planExpiries: "Renew",
   dues: "Collect",
   inactiveMembers: "Review",
   failedPayments: "Review",
+  backgroundJobs: "Check",
 };
 const TONE_ORDER = { danger: 0, warning: 1, info: 2 } as const;
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

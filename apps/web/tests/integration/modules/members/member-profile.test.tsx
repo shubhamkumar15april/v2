@@ -44,10 +44,13 @@ describe("member profile (demo mode)", () => {
   beforeEach(() => {
     process.env.NEXT_PUBLIC_FORGE_MODE = "demo";
     window.sessionStorage.clear();
+    // The sample records move to today; on this day they are as written.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-30T06:00:00Z") });
   });
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     if (originalMode === undefined) delete process.env.NEXT_PUBLIC_FORGE_MODE;
     else process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
   });

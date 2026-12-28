@@ -19,7 +19,6 @@ export function MemberAccountPanel({
   onCollectForMember: (memberId: string) => void;
 }) {
   const [selectedId, setSelectedId] = useState(initialMemberId);
-  const demo = isDemoMode();
 
   return (
     <div className="space-y-5">
@@ -37,7 +36,7 @@ export function MemberAccountPanel({
 
       {selectedId ? (
         <EmbeddedScreen key={selectedId}>
-          {demo ? <DemoMemberDetailView id={selectedId} /> : <ServerMemberDetailView id={selectedId} />}
+          {isDemoMode() ? <DemoMemberDetailView id={selectedId} /> : <ServerMemberDetailView id={selectedId} />}
         </EmbeddedScreen>
       ) : (
         <p className="text-sm text-[var(--color-text-secondary)]">

@@ -225,7 +225,7 @@ function EnrollPayFlow({
           ? { amountMinor: amountNowMinor(payment, totalMinor), method, reference: payment.reference }
           : null,
     };
-    const result = demo ? saveInDemo(demoStore, request) : await saveOnServer(apiFetch, request);
+    const result = isDemoMode() ? saveInDemo(demoStore, request) : await saveOnServer(apiFetch, request);
     setBusy(false);
     setConfirmLater(false);
     if (!result.ok) {

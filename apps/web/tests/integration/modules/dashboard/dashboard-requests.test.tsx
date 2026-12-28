@@ -50,11 +50,12 @@ const alerts = {
   overdueDues: { count: 0, outstandingMinor: 0, items: [] },
   inactiveMembers: { count: 0, expired: 0, frozen: 0, noPlan: 0 },
   failedPayments: { count: 0, days: 7, items: [] },
+  backgroundJobs: { count: 0, items: [] },
 };
 
 const START = "/api/v1/session?include=branches,preferences,overview,alerts";
-const HOME_START = `${START},insights,renewals,classes,audit`;
-const HOME = "/api/v1/overview?include=insights,renewals,classes,audit";
+const HOME_START = `${START},insights,classes,audit`;
+const HOME = "/api/v1/overview?include=insights,classes,audit";
 const sentAs = (path: string) => path.replace("/api/v1", "");
 
 function answer(path: string, role: string): unknown {
@@ -92,12 +93,13 @@ function answer(path: string, role: string): unknown {
       };
     case "/api/v1/overview":
       return overview;
+    case "/api/v1/alerts":
+      return alerts;
     case HOME:
       return {
         ...overview,
         included: {
           insights: null,
-          renewals: { items: [] },
           classes: { items: [] },
           audit: null,
           unavailable: [],
@@ -161,6 +163,90 @@ describe("requests the dashboard makes when it opens", () => {
     await open("/overview", role, <OverviewScreen />);
     expect(requests).toEqual([sentAs(HOME_START)]);
     expect(screen.getAllByText("37").length).toBeGreaterThan(0);
+  });
+
+  /** Answers the app start part by part, as the server does; the test decides when the next line goes out. */
+  async function openInParts(role: string) {
+    const { included, ...session } = answer(HOME_START, role) as { included: Record<string, unknown> };
+    const { unavailable, ...parts } = included;
+    parts.insights = {
+      currency: "INR",
+      netCashCollectedMinor: 123_400,
+      attendanceSeries: [{ day: "2026-12-24", count: 4 }],
+    };
+    let line!: (text: string) => void;
+    let end!: (error?: Error) => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        line = (text) => controller.enqueue(new TextEncoder().encode(text));
+        end = (error) => (error ? controller.error(error) : controller.close());
+      },
+    });
+    place.pathname = "/overview";
+    window.history.replaceState(null, "", "/overview");
+    requests = [];
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+      const path = url.pathname + url.search;
+      requests.push(sentAs(path));
+      if (path !== HOME_START) return Response.json(answer(path, role));
+      return new Response(body, { headers: { "Content-Type": "application/json" } });
+    });
+    const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+    const send = async (...keys: string[]) => {
+      line(keys.map((key) => `${JSON.stringify(key)}:${JSON.stringify(parts[key])},\n`).join(""));
+      await settle();
+    };
+    render(tree(<OverviewScreen />));
+    line(`${JSON.stringify(session).slice(0, -1)},"included":{\n`);
+    await settle();
+    return {
+      send,
+      async finish() {
+        line(`"unavailable":${JSON.stringify(unavailable)}}}`);
+        end();
+        await settle();
+      },
+      async cutOff() {
+        end(new TypeError("network error"));
+        await settle();
+      },
+    };
+  }
+
+  it("shows each part of the gym desk when it arrives, and never none or zero before", async () => {
+    const start = await openInParts("owner");
+    await start.send("branches", "preferences", "overview");
+    expect(screen.getAllByText("37").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Loading")).toBeTruthy();
+    expect(screen.queryByText(/^₹0(\.00)?$/, { selector: "a[href='/insights'] *" })).toBeNull();
+    expect(screen.getByLabelText("Loading check-in trend")).toBeTruthy();
+    expect(screen.getByLabelText("Loading attendance and classes")).toBeTruthy();
+    expect(screen.getByLabelText("Loading recent activity")).toBeTruthy();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    expect(screen.queryByText("No classes scheduled yet.", { exact: false })).toBeNull();
+    expect(screen.queryByText("Branch setup checklist")).toBeNull();
+
+    await start.send("alerts", "insights");
+    expect(screen.getByText(/^₹1,234/)).toBeTruthy();
+    expect(screen.getByLabelText("Daily check-ins chart")).toBeTruthy();
+    await start.send("classes");
+    expect(screen.getByText("No classes scheduled yet.", { exact: false })).toBeTruthy();
+    expect(screen.getByText("All caught up")).toBeTruthy();
+    expect(screen.getByLabelText("Loading recent activity")).toBeTruthy();
+    await start.send("audit");
+    await start.finish();
+    expect(screen.queryByLabelText("Loading recent activity")).toBeNull();
+    expect(requests).toEqual([sentAs(HOME_START)]);
+  });
+
+  it("asks by itself for what is missing when the app start breaks off", async () => {
+    const start = await openInParts("owner");
+    await start.send("branches", "preferences", "overview");
+    await start.cutOff();
+    expect(requests.slice(1).sort()).toEqual([sentAs("/api/v1/alerts"), sentAs(HOME)].sort());
+    expect(screen.getAllByText("37").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Loading recent activity")).toBeNull();
   });
 
   it("reads the gym desk with one request when coming from another page", async () => {

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Send } from "lucide-react";
+import { ChevronDown, Send } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
 import {
@@ -19,10 +19,8 @@ import {
 } from "@/shared/ui";
 import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 import { formatDateTime, formatStatus } from "@/shared/lib/format";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { ServerOnlyPage } from "../components/server-only-page";
 import { describeSendingHours, sendingHours, type SendingHours } from "../lib/sending-hours";
 import { useConnectorStatus } from "../lib/use-connector-status";
 import {
@@ -32,6 +30,7 @@ import {
   type ProviderConnector,
   type ReminderJob,
 } from "../api/providers";
+import { DemoData } from "@/shared/auth/demo-data";
 
 const TITLE = "Messages";
 const SUBTITLE = "Reminders and confirmations to members by SMS, WhatsApp and email";
@@ -48,21 +47,16 @@ const LABELS: Record<string, string> = {
   skipped_opt_out: "Not sent: no consent",
 };
 
-/** /messages: the message queue, sending it, and the gateway it goes through. */
-export default function MessagesScreen() {
+const CHANNELS: Record<string, string> = { sms: "SMS", whatsapp: "WhatsApp", email: "Email" };
+
+/** /messages: the message queue and sending it, with the technical set-up folded under it. */
+function MessagesView() {
+  const [setupOpen, setSetupOpen] = useState(false);
   const read = useApiPages(
     "integrations/messages",
     (api, cursor) => listMessages(api, { limit: 50, cursor }),
     "Could not load the messages.",
   );
-  if (isDemoMode())
-    return (
-      <ServerOnlyPage
-        title={TITLE}
-        subtitle={SUBTITLE}
-        text="Messages are queued and sent in server mode only. The demo never pretends that a message was sent."
-      />
-    );
   return (
     <div className="space-y-6">
       <PageHeader title={TITLE} subtitle={SUBTITLE} />
@@ -77,8 +71,15 @@ export default function MessagesScreen() {
                   enabled={connector?.enabled ?? false}
                   hours={sendingHours(connector?.config)}
                   onSent={read.reload}
+                  onSetUp={() => setSetupOpen(true)}
                 />
-                <GatewayCard key={connector?.version ?? 0} connector={connector} onSaved={read.reload} />
+                <GatewayCard
+                  key={connector?.version ?? 0}
+                  connector={connector}
+                  onSaved={read.reload}
+                  open={setupOpen}
+                  onOpenChange={setSetupOpen}
+                />
               </div>
             );
           }}
@@ -88,12 +89,21 @@ export default function MessagesScreen() {
   );
 }
 
+export default function MessagesScreen() {
+  return (
+    <DemoData>
+      <MessagesView />
+    </DemoData>
+  );
+}
+
 function MessageQueue({
   messages,
   more,
   enabled,
   hours,
   onSent,
+  onSetUp,
 }: {
   messages: readonly ReminderJob[];
   /** "Load more", under the list. */
@@ -101,6 +111,8 @@ function MessageQueue({
   enabled: boolean;
   hours: SendingHours | null;
   onSent: () => Promise<void>;
+  /** Opens the sending set-up under the queue. */
+  onSetUp: () => void;
 }) {
   const { apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
@@ -140,9 +152,9 @@ function MessageQueue({
         <div>
           <CardTitle>Message queue</CardTitle>
           <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-            Waiting messages go out by themselves every five minutes, {describeSendingHours(hours)}. Send due messages
-            sends the next 25 now, whatever the time, including any that have waited more than a day. Only members who
-            agreed to the channel get one.
+            Messages go out by themselves every five minutes, {describeSendingHours(hours)}, to members who agreed to
+            the channel. &ldquo;Send due messages&rdquo; sends the next 25 now, whatever the time, including any that
+            have waited more than a day.
           </p>
         </div>
         <Button type="button" loading={busy} disabled={!enabled} onClick={() => void send()}>
@@ -151,9 +163,14 @@ function MessageQueue({
         </Button>
       </div>
       {!enabled ? (
-        <p className="text-sm text-[var(--color-warning-text)]">
-          Nothing can be sent until the message gateway below is set up and switched on.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] px-3 py-2">
+          <p className="text-sm text-[var(--color-warning-text)]">
+            Messages wait here until sending is set up and switched on.
+          </p>
+          <Button type="button" size="sm" variant="secondary" onClick={onSetUp}>
+            Set up sending
+          </Button>
+        </div>
       ) : null}
       <Notice tone="error">{error}</Notice>
       <Notice tone="success">{feedback}</Notice>
@@ -177,8 +194,7 @@ function MessageQueue({
                   <span className="text-[var(--color-text-secondary)]">{message.memberCode}</span>
                 </p>
                 <p className="text-xs text-[var(--color-text-secondary)]">
-                  {formatStatus(message.templateKey)} ·{" "}
-                  {message.channel === "sms" ? "SMS" : formatStatus(message.channel)} ·{" "}
+                  {formatStatus(message.templateKey)} · {CHANNELS[message.channel] ?? formatStatus(message.channel)} ·{" "}
                   {formatDateTime(message.sentAt ?? message.createdAt, timeZone)}
                   {message.attemptCount > 0 && message.status !== "sent"
                     ? ` · attempt ${message.attemptCount} of ${message.maxAttempts}`
@@ -201,7 +217,17 @@ function MessageQueue({
   );
 }
 
-function GatewayCard({ connector, onSaved }: { connector?: ProviderConnector; onSaved: () => Promise<void> }) {
+function GatewayCard({
+  connector,
+  onSaved,
+  open,
+  onOpenChange,
+}: {
+  connector?: ProviderConnector;
+  onSaved: () => Promise<void>;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { user, apiFetch } = useSession();
   const isOwner = user?.role === "owner";
   const status = useConnectorStatus(connector);
@@ -238,113 +264,130 @@ function GatewayCard({ connector, onSaved }: { connector?: ProviderConnector; on
   };
 
   return (
-    <Card className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <CardTitle>Message gateway</CardTitle>
-        <ConnectorStatusBadge status={status} />
-      </div>
-      <p className="text-sm text-[var(--color-text-secondary)]">
-        Forge sends each message to your own relay address in its own signed format. It cannot call Gupshup, Twilio or
-        Resend directly: the relay has to pass the message on to them.
-      </p>
-      <Notice tone="error">{error}</Notice>
-      {isOwner ? (
-        <form className="space-y-4" onSubmit={(event) => void save(event)}>
-          <div>
-            <label htmlFor="gateway-url" className="mb-1 block text-xs font-medium">
-              Relay address (HTTPS)
-            </label>
-            <input
-              id="gateway-url"
-              type="url"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://relay.yourgym.com/send"
-              className={fieldClass}
-            />
-          </div>
-          <div>
-            <label htmlFor="gateway-secret" className="mb-1 block text-xs font-medium">
-              Signing secret shared with the relay (at least 24 characters)
-            </label>
-            <input
-              id="gateway-secret"
-              type="password"
-              autoComplete="new-password"
-              minLength={24}
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder={connector?.secretMask ? `Saved: ${connector.secretMask}. Leave blank to keep it.` : ""}
-              className={fieldClass}
-            />
-          </div>
-          <div className="grid gap-4 @xl:grid-cols-2">
-            <div>
-              <label htmlFor="gateway-hours" className="mb-1 block text-xs font-medium">
-                When messages go out
-              </label>
-              <select
-                id="gateway-hours"
-                value={custom ? "custom" : "any"}
-                onChange={(e) => setCustom(e.target.value === "custom")}
-                className={fieldClass}
-              >
-                <option value="any">Any time</option>
-                <option value="custom">Custom hours</option>
-              </select>
-            </div>
-            {custom ? (
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="gateway-from" className="mb-1 block text-xs font-medium">
-                    From
-                  </label>
-                  <input
-                    id="gateway-from"
-                    type="time"
-                    required
-                    value={from}
-                    onChange={(e) => setFrom(e.target.value)}
-                    className={fieldClass}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="gateway-to" className="mb-1 block text-xs font-medium">
-                    Until
-                  </label>
-                  <input
-                    id="gateway-to"
-                    type="time"
-                    required
-                    value={to}
-                    onChange={(e) => setTo(e.target.value)}
-                    className={fieldClass}
-                  />
-                </div>
+    <Card>
+      <details open={open} onToggle={(event) => onOpenChange(event.currentTarget.open)} className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent-text)] [&::-webkit-details-marker]:hidden">
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-[var(--color-text-secondary)] transition-transform group-open:rotate-180"
+            aria-hidden="true"
+          />
+          <span className="min-w-0 flex-1">
+            <CardTitle>Sending set-up</CardTitle>
+            <span className="block text-xs text-[var(--color-text-secondary)]">
+              The message gateway and the hours messages go out
+            </span>
+          </span>
+          <ConnectorStatusBadge status={status} />
+        </summary>
+        <div className="max-w-3xl space-y-4 pt-4">
+          <p className="text-sm text-[var(--color-text-secondary)]">
+            Forge sends each message to your own relay address in its own signed format. It cannot call Gupshup, Twilio
+            or Resend directly: the relay has to pass the message on to them.
+          </p>
+          <Notice tone="error">{error}</Notice>
+          {isOwner ? (
+            <form className="space-y-4" onSubmit={(event) => void save(event)}>
+              <div>
+                <label htmlFor="gateway-url" className="mb-1 block text-xs font-medium">
+                  Relay address (HTTPS)
+                </label>
+                <input
+                  id="gateway-url"
+                  type="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://relay.yourgym.com/send"
+                  className={fieldClass}
+                />
               </div>
-            ) : null}
-          </div>
-          {custom ? (
+              <div>
+                <label htmlFor="gateway-secret" className="mb-1 block text-xs font-medium">
+                  Signing secret shared with the relay (at least 24 characters)
+                </label>
+                <input
+                  id="gateway-secret"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={24}
+                  value={secret}
+                  onChange={(e) => setSecret(e.target.value)}
+                  placeholder={
+                    connector?.secretMask
+                      ? `Saved: ${connector.secretMask}. Leave blank to keep it, unless the address changes.`
+                      : ""
+                  }
+                  className={fieldClass}
+                />
+              </div>
+              <div className="grid gap-4 @xl:grid-cols-2">
+                <div>
+                  <label htmlFor="gateway-hours" className="mb-1 block text-xs font-medium">
+                    When messages go out
+                  </label>
+                  <select
+                    id="gateway-hours"
+                    value={custom ? "custom" : "any"}
+                    onChange={(e) => setCustom(e.target.value === "custom")}
+                    className={fieldClass}
+                  >
+                    <option value="any">Any time</option>
+                    <option value="custom">Custom hours</option>
+                  </select>
+                </div>
+                {custom ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="gateway-from" className="mb-1 block text-xs font-medium">
+                        From
+                      </label>
+                      <input
+                        id="gateway-from"
+                        type="time"
+                        required
+                        value={from}
+                        onChange={(e) => setFrom(e.target.value)}
+                        className={fieldClass}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="gateway-to" className="mb-1 block text-xs font-medium">
+                        Until
+                      </label>
+                      <input
+                        id="gateway-to"
+                        type="time"
+                        required
+                        value={to}
+                        onChange={(e) => setTo(e.target.value)}
+                        className={fieldClass}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+              {custom ? (
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  In this branch&apos;s time ({timeZone}). Messages queued outside these hours wait for the next start.
+                  {from > to ? " These hours run past midnight." : ""}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+                  <span>Allow sending</span>
+                </label>
+                <Button type="submit" loading={busy}>
+                  Save
+                </Button>
+              </div>
+            </form>
+          ) : (
             <p className="text-xs text-[var(--color-text-secondary)]">
-              In this branch&apos;s time ({timeZone}). Messages queued outside these hours wait for the next start.
-              {from > to ? " These hours run past midnight." : ""}
+              Only an Owner can change the gateway and the sending hours.
             </p>
-          ) : null}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-              <span>Allow sending</span>
-            </label>
-            <Button type="submit" loading={busy}>
-              Save
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <p className="text-xs text-[var(--color-text-secondary)]">
-          Only an Owner can change the gateway and the sending hours.
-        </p>
-      )}
+          )}
+        </div>
+      </details>
     </Card>
   );
 }

@@ -1,11 +1,9 @@
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
-using Forge.Infrastructure.Persistence;
 using Forge.Modularity;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.EntityFrameworkCore;
 
 namespace Forge.IntegrationTests.Api.Hosting;
 
@@ -31,15 +29,15 @@ internal sealed class ProbeModule : IForgeModule
 
         api.MapGet("/probe/owners/{id}", (string id) => Results.Ok(new { id })).WithForgeAccess(ForgeAccess.Owners);
 
-        api.MapPost("/probe/conflict", async (ForgeDbContext db, CancellationToken ct) =>
+        api.MapPost("/probe/conflict", async (ISqlExecutor db, CancellationToken ct) =>
         {
             var id = $"br_{Guid.NewGuid():N}";
             const string sql = """
                 INSERT INTO forge.branches (id,name,time_zone,currency,default_country_code,financial_year_start_month,is_default,version,created_at)
-                VALUES ({0},{1},'UTC','INR','IN',4,false,1,now())
+                VALUES ($1,$2,'UTC','INR','IN',4,false,1,now())
                 """;
-            await db.Database.ExecuteSqlRawAsync(sql, [id, $"Dup {id}"], ct);
-            await db.Database.ExecuteSqlRawAsync(sql, [id, $"Dup {id}"], ct);
+            await db.ExecuteAsync(sql, [id, $"Dup {id}"], ct);
+            await db.ExecuteAsync(sql, [id, $"Dup {id}"], ct);
             return Results.Ok();
         }).WithForgeAccess(ForgeAccess.Session);
 

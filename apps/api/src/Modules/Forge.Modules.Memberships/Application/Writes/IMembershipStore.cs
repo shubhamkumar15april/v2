@@ -6,7 +6,9 @@ namespace Forge.Modules.Memberships.Application.Writes;
 public sealed record MembershipRecord(
     string Id, string MemberId, string PlanVersionId, LocalDate StartDate, LocalDate EndDate, string Status, LocalDate? CancelEffectiveDate);
 
-public sealed record PlanVersionRecord(string Id, int VersionNo, int DurationDays, long PriceMinor, string Currency, string PlanName, bool Active);
+/// <summary>A plan version, and whether starting it on the asked day would overlap a membership the member has, or one with a planned or running freeze.</summary>
+public sealed record PlanVersionRecord(
+    string Id, int VersionNo, int DurationDays, long PriceMinor, string Currency, string PlanName, bool Active, bool Overlaps);
 
 public sealed record NewMembership(
     string Id, string BranchId, string MemberId, string PlanVersionId, LocalDate StartDate, LocalDate EndDate, string Status, long PriceMinor,
@@ -30,11 +32,10 @@ public interface IMembershipStore
     Task<MembershipRecord?> FindAsync(string branchId, string membershipId, bool forUpdate, CancellationToken cancellationToken);
 
     /// <summary>The plan version, row-share locking its plan; null when not in the branch.</summary>
-    Task<PlanVersionRecord?> PlanVersionAsync(string branchId, string planVersionId, CancellationToken cancellationToken);
+    Task<PlanVersionRecord?> PlanVersionAsync(
+        string branchId, string planVersionId, string memberId, LocalDate startDate, CancellationToken cancellationToken);
 
-    /// <summary>A non-cancelled membership overlapping the range, or one with a pending or active freeze.</summary>
-    Task<bool> OverlapsAsync(string branchId, string memberId, LocalDate startDate, LocalDate endDate, CancellationToken cancellationToken);
-
+    /// <summary>Saves the membership, and brings back a member marked inactive (WF-04) who takes a plan again.</summary>
     Task InsertAsync(NewMembership membership, CancellationToken cancellationToken);
 
     Task<RenewalRecord?> RenewalOfAsync(string branchId, string previousMembershipId, CancellationToken cancellationToken);
@@ -58,9 +59,6 @@ public interface IMembershipStore
 
     /// <summary>Calls off a planned freeze.</summary>
     Task CancelFreezeAsync(string freezeId, CancellationToken cancellationToken);
-
-    /// <summary>Brings back a member marked inactive (WF-04) who takes a plan again.</summary>
-    Task ReactivateMemberAsync(string branchId, string memberId, CancellationToken cancellationToken);
 
     Task ResumeAsync(string membershipId, string freezeId, LocalDate resumedOn, LocalDate newEndDate, CancellationToken cancellationToken);
 

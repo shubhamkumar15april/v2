@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/members", () => ({
+vi.mock("@/server/services/member-records", () => ({
   member: vi.fn(async () => ({
     id: "mem_1",
     branchId: "br_flagship",
@@ -12,7 +12,7 @@ vi.mock("@/server/features/members", () => ({
     email: "member@example.com",
   })),
 }));
-vi.mock("@/server/features/branches", async () => ({
+vi.mock("@/server/services/branches", async () => ({
   branch: vi.fn(async () => ({ id: "br_flagship", timeZone: "Asia/Kolkata", currency: "INR" })),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},

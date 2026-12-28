@@ -6,10 +6,12 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const audit = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/server/services/audit", () => ({ audit }));
-vi.mock("@/server/features/members", () => ({
+vi.mock("@/server/services/member-records", () => ({
   member: vi.fn(async () => ({ id: "mem_1" })),
-  memberAccess: vi.fn(),
-  membershipRows: vi.fn(),
+  memberAccessSql: "'active'",
+}));
+vi.mock("@/server/features/members", () => ({
+  membershipsSql: "SELECT 1",
 }));
 
 import { makeContext } from "@/server/api/context";

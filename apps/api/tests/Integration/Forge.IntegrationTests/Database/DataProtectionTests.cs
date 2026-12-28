@@ -16,7 +16,6 @@ public sealed class DataProtectionTests(PostgresFixture db)
         services.AddLogging();
         services.AddSingleton(TestOptions.Wrap(new ForgeOptions { AppSecret = ParityVectors.AppSecretValue, Database = new DatabaseOptions { Runtime = db.RuntimeConnection } }));
         services.AddSingleton<ForgeDataSources>();
-        services.AddDbContext<ForgeDbContext>((sp, builder) => ForgeDbContextOptions.Configure(builder, sp.GetRequiredService<ForgeDataSources>().Runtime));
         services.AddSingleton(TestOptions.Secret());
         services.AddForgeDataProtection();
         return services.BuildServiceProvider();

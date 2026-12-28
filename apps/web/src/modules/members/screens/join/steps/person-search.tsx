@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { UserPlus } from "lucide-react";
+import { Search, UserPlus } from "lucide-react";
+import { cn } from "@/shared/lib/utils";
 import { useDemoStore } from "@/demo/demo-store";
 import { listLeads } from "@/modules/leads";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
+import { Avatar } from "@/shared/ui/avatar";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { listMembers } from "../../../api/members";
@@ -117,22 +119,29 @@ export function PersonSearch({
         <label htmlFor="person-search" className={joinLabelClass}>
           Search name or mobile number
         </label>
-        <input
-          id="person-search"
-          type="search"
-          autoComplete="off"
-          data-step-focus
-          aria-describedby="person-search-state"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter must not submit the step around the search. With nobody found it opens the form.
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            if (nobody) onNew(query);
-          }}
-          className={joinInputClass}
-        />
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]"
+            aria-hidden="true"
+          />
+          <input
+            id="person-search"
+            type="search"
+            placeholder="Name or mobile number"
+            autoComplete="off"
+            data-step-focus
+            aria-describedby="person-search-state"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter must not submit the step around the search. With nobody found it opens the form.
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              if (nobody) onNew(query);
+            }}
+            className={cn(joinInputClass, "pl-9")}
+          />
+        </div>
         <p id="person-search-state" aria-live="polite" className="mt-1.5 text-xs text-[var(--color-text-secondary)]">
           {state === "idle"
             ? "Finds members and enquiries of this branch."
@@ -156,9 +165,10 @@ export function PersonSearch({
               <button
                 type="button"
                 onClick={() => (person.kind === "lead" ? onLead(person.id) : onMember(person.id))}
-                className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-text)]"
+                className="flex min-h-11 w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-text)]"
               >
-                <span className="min-w-0">
+                <Avatar name={person.name} />
+                <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-[var(--color-text-primary)]">{person.name}</span>
                   <span className="block text-xs text-[var(--color-text-secondary)] tabular-nums">{person.detail}</span>
                 </span>

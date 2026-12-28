@@ -101,17 +101,17 @@ function ServerTrainerDetailView({ id }: { id: string }) {
         </Card>
       </EditableArea>
 
-      <div className="grid gap-6 @3xl:grid-cols-3">
+      <div className="grid items-start gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle>Availability windows</CardTitle>
           {trainer.availability.length === 0 ? (
-            <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
               No recurring availability slots published.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2 text-xs">
+            <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
               {trainer.availability.map((av) => (
-                <li key={av.id} className="tabular-nums rounded bg-[var(--color-bg-subtle)] p-2">
+                <li key={av.id} className="py-2.5 tabular-nums">
                   {formatDateTime(av.startsAt)} → {formatDateTime(av.endsAt)}
                 </li>
               ))}
@@ -124,11 +124,11 @@ function ServerTrainerDetailView({ id }: { id: string }) {
           <ReadSection read={members} label="assigned members">
             {({ items }) =>
               items.length === 0 ? (
-                <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No members currently assigned.</p>
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No members currently assigned.</p>
               ) : (
-                <ul className="mt-3 space-y-2 text-sm">
+                <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
                   {items.map((m) => (
-                    <li key={m.id}>
+                    <li key={m.id} className="py-2.5">
                       <Link
                         href={`/members/view?id=${m.id}`}
                         className="text-[var(--color-accent-text)] hover:underline"
@@ -149,12 +149,15 @@ function ServerTrainerDetailView({ id }: { id: string }) {
           <ReadSection read={classes} label="scheduled classes">
             {({ items }) =>
               items.length === 0 ? (
-                <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No classes scheduled.</p>
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No classes scheduled.</p>
               ) : (
-                <ul className="mt-3 space-y-2 text-sm">
+                <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
                   {items.map((c) => (
-                    <li key={c.id}>
-                      <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
+                    <li key={c.id} className="py-2.5">
+                      <Link
+                        href={`/classes/view?id=${c.id}`}
+                        className="text-[var(--color-accent-text)] hover:underline"
+                      >
                         {c.name}
                       </Link>
                       <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">
@@ -215,12 +218,12 @@ function DemoTrainerDetailView({ id }: { id: string }) {
         </Card>
       </EditableArea>
 
-      <div className="grid gap-6 @3xl:grid-cols-3">
+      <div className="grid items-start gap-6 @3xl:grid-cols-3">
         <Card>
           <CardTitle>Availability windows</CardTitle>
-          <ul className="mt-3 space-y-2 text-xs">
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {trainer.availability.map((av) => (
-              <li key={av.id} className="tabular-nums rounded bg-[var(--color-bg-subtle)] p-2">
+              <li key={av.id} className="py-2.5 tabular-nums">
                 {formatDateTime(av.startsAt)} → {formatDateTime(av.endsAt)}
               </li>
             ))}
@@ -229,11 +232,14 @@ function DemoTrainerDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Assigned members ({assigned.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-sm">
+          {assigned.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No members currently assigned.</p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {assigned.map((m) =>
               m ? (
-                <li key={m.id}>
-                  <Link href={`/members/view?id=${m.id}`} className="text-[var(--color-accent)] hover:underline">
+                <li key={m.id} className="py-2.5">
+                  <Link href={`/members/view?id=${m.id}`} className="text-[var(--color-accent-text)] hover:underline">
                     {m.firstName} {m.lastName} ({m.memberCode})
                   </Link>
                 </li>
@@ -244,10 +250,13 @@ function DemoTrainerDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Scheduled classes ({classes.length})</CardTitle>
-          <ul className="mt-3 space-y-2 text-sm">
+          {classes.length === 0 ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No classes scheduled.</p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {classes.map((c) => (
-              <li key={c.id}>
-                <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent)] hover:underline">
+              <li key={c.id} className="py-2.5">
+                <Link href={`/classes/view?id=${c.id}`} className="text-[var(--color-accent-text)] hover:underline">
                   {c.name}
                 </Link>
                 <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{formatDateTime(c.startsAt)}</p>

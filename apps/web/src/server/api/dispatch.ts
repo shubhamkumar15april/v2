@@ -12,17 +12,18 @@ import {
 import { burstThrottle, clientAddress, sessionGuard } from "../features/identity/credentials";
 import { isKnownSetUp } from "../features/identity/setup-state";
 import { hash } from "../platform/crypto";
-import { withDatabase } from "../platform/postgres";
+import { DatabaseUnavailable, withDatabase } from "../platform/postgres";
 import { capacityHeader, capacityHeaderValue, currentCapacity, pausedDetail, writePaused } from "../platform/capacity";
 import { branchChangedProblem, branchHeader } from "./branch-guard";
 import { closedBranchProblem } from "./closed-branch";
 import { identify, makeContext, type Context, type Route } from "./context";
+import { PageInParts } from "./page-stream";
 import { apiPrefix } from "./paths";
 import { authenticateKey, hasKeyShape, invalidKeyProblem, notPublicProblem, presentedKey } from "./public-api";
 import { rateClassOf, ratePolicy, requestClass, tenantUnits, yieldsToTenant, type RateClass } from "./rate-policy";
 import { pendingUpdateDetail } from "./pending-update";
-import { logFailure, logSecurityEvent, sqlState } from "./log";
-import { forbidden, Problem } from "./problem";
+import { isQueryTimeout, logFailure, logSecurityEvent, sqlState } from "./log";
+import { forbidden, Problem } from "../domain/problem";
 import { routes } from "./registry";
 import { createRouteMatcher } from "./router";
 
@@ -93,7 +94,14 @@ async function authorize(
   if (branchClosed) throw branchClosed;
 }
 
-function problemFor(error: unknown, health: boolean): Problem {
+/**
+ * PostgreSQL gave up for lack of room, not because of the request: too many connections (53300), a lock held longer
+ * than lock_timeout (55P03), a statement stopped at its time limit (57014), a deadlock (40P01) or a serialization
+ * conflict (40001). Nothing was saved, so trying again is safe. Mirrored by ForgeExceptionHandler in .NET.
+ */
+const busyCodes: ReadonlySet<string> = new Set(["53300", "55P03", "57014", "40P01", "40001"]);
+
+export function problemFor(error: unknown, health: boolean): Problem {
   if (error instanceof Problem) return error;
   if (health) return new Problem(503, "service-unavailable", "Database connectivity check failed.");
   const code = sqlState(error);
@@ -112,7 +120,7 @@ function problemFor(error: unknown, health: boolean): Problem {
       "Database storage is full, so changes are paused to protect your data. Ask the owner to free space or raise the limit.",
     );
   }
-  if (code === "53300")
+  if (busyCodes.has(code ?? "") || isQueryTimeout(error))
     return new Problem(503, "service-unavailable", "Forge is busy right now. Please try again in a moment.");
   if (code === "23505") return new Problem(409, "conflict", "A matching record already exists.");
   if (code === "23P01") return new Problem(409, "conflict", "This change overlaps an existing record.");
@@ -169,6 +177,18 @@ function refuse(request: NextRequest, route: string, problem: Problem, headers: 
       "X-Correlation-ID": traceId,
       ...headers,
     },
+  });
+}
+
+/**
+ * The answer as soon as `work` has one. Work that hands it to `send` goes on afterwards: a page sent in parts keeps its
+ * database connection until the last part is out.
+ */
+function firstAnswer(work: (send: (answer: Response) => void) => Promise<Response | null>): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    work(resolve).then((answer) => {
+      if (answer) resolve(answer);
+    }, reject);
   });
 }
 
@@ -277,38 +297,48 @@ export async function dispatch(request: NextRequest): Promise<Response> {
   }
 
   try {
-    return await withDatabase(async (db) => {
-      const context = makeContext(request, db, params);
-      try {
-        if (!health) {
-          const capacity = await currentCapacity(db);
-          const header = capacityHeaderValue(capacity);
-          if (header) context.headers.set(capacityHeader, header);
-          if (writePaused(capacity, request.method, route.path)) {
-            context.headers.set("Retry-After", "60");
-            throw new Problem(503, "service-paused", pausedDetail(capacity));
+    return await firstAnswer((send) =>
+      withDatabase(async (db) => {
+        const context = makeContext(request, db, params);
+        try {
+          if (!health) {
+            const capacity = await currentCapacity(db);
+            const header = capacityHeaderValue(capacity);
+            if (header) context.headers.set(capacityHeader, header);
+            if (writePaused(capacity, request.method, route.path)) {
+              context.headers.set("Retry-After", "60");
+              throw new Problem(503, "service-paused", pausedDetail(capacity));
+            }
+            await authorize(context, route, { key: apiKey, skipCsrf: isSignatureWebhook, rateClass });
           }
-          await authorize(context, route, { key: apiKey, skipCsrf: isSignatureWebhook, rateClass });
+          const response = await route.handler(context);
+          if (response instanceof PageInParts) {
+            const { body, sent } = response.stream();
+            send(context.finalize(context.respondWith(body)));
+            await sent;
+            return null;
+          }
+          return context.finalize(response instanceof Response ? response : context.respond(response));
+        } catch (error) {
+          if (error instanceof DatabaseUnavailable) throw error;
+          const problem = problemFor(error, health);
+          if (problem.code === "service-paused") context.headers.set("Retry-After", "60");
+          const failure = {
+            traceId: context.traceId,
+            method: request.method,
+            route: route.path,
+            code: problem.code,
+            status: problem.status,
+          };
+          if (securityProblemCodes.has(problem.code)) logSecurityEvent(failure);
+          // A database behind the migrations is told to the user as a conflict, and still logged for the operator.
+          if (problem.status >= 500 || pendingUpdateDetail(error))
+            logFailure("Forge API request failed", failure, error);
+          context.headers.set("Content-Type", "application/problem+json; charset=utf-8");
+          return context.finalize(context.respond(problemBody(problem, pathname, context.traceId), problem.status));
         }
-        const response = await route.handler(context);
-        return context.finalize(response instanceof Response ? response : context.respond(response));
-      } catch (error) {
-        const problem = problemFor(error, health);
-        if (problem.code === "service-paused") context.headers.set("Retry-After", "60");
-        const failure = {
-          traceId: context.traceId,
-          method: request.method,
-          route: route.path,
-          code: problem.code,
-          status: problem.status,
-        };
-        if (securityProblemCodes.has(problem.code)) logSecurityEvent(failure);
-        // A database behind the migrations is told to the user as a conflict, and still logged for the operator.
-        if (problem.status >= 500 || pendingUpdateDetail(error)) logFailure("Forge API request failed", failure, error);
-        context.headers.set("Content-Type", "application/problem+json; charset=utf-8");
-        return context.finalize(context.respond(problemBody(problem, pathname, context.traceId), problem.status));
-      }
-    });
+      }),
+    );
   } catch (error) {
     const problem = new Problem(
       503,
@@ -325,7 +355,7 @@ export async function dispatch(request: NextRequest): Promise<Response> {
         code: problem.code,
         status: problem.status,
       },
-      error,
+      error instanceof DatabaseUnavailable ? error.cause : error,
     );
     return response;
   }

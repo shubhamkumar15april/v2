@@ -77,6 +77,11 @@ export function formatDateTime(value: string | Date | null | undefined, timeZone
   return `${formatDate(value, timeZone)}, ${formatTime(value, timeZone)}`;
 }
 
+/** When something happened, for a list that is mostly today's: "07:42" on `today`, "27 Dec 2026, 07:42" on another day. */
+export function formatWhen(value: string, day: string, today: string, timeZone?: string): string {
+  return day === today ? formatTime(value, timeZone) : formatDateTime(value, timeZone);
+}
+
 /** "partially_paid" → "Partially paid". Status codes stay lowercase in data; only the label changes. */
 export function formatStatus(status: string | null | undefined): string {
   if (!status) return EMPTY;

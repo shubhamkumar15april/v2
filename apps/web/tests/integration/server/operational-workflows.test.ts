@@ -15,7 +15,7 @@ vi.mock("@/server/services/idempotency", () => ({
     return result.body;
   }),
 }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({
     id: "br_flagship",
     name: "Forge Flagship",
@@ -27,20 +27,22 @@ vi.mock("@/server/features/branches", () => ({
   defaultPolicies: {},
 }));
 // A plain stub: importOriginal would load members.ts -> biometrics -> memberships before this mock exists.
-vi.mock("@/server/features/members", () => ({
+vi.mock("@/server/services/member-records", () => ({
   member: vi.fn(async (_context: unknown, memberId: string) => ({ id: memberId, status: "active", memberCode: "M1" })),
   memberAccess: vi.fn(async () => "active"),
+}));
+vi.mock("@/server/features/members", () => ({
   assignTrainer: vi.fn(async () => undefined),
   createMemberRecord: vi.fn(async () => ({ id: "mem_new", status: "active", memberCode: "M2" })),
   memberRoutes: [],
 }));
-vi.mock("@/server/features/biometrics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/server/features/biometrics")>()),
-  syncMemberBiometricsBestEffort: vi.fn(async () => undefined),
+vi.mock("@/server/services/door-access", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/server/services/door-access")>()),
+  syncMemberDoorAccess: vi.fn(async () => undefined),
 }));
 
 import { makeContext, type Route } from "@/server/api/context";
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { backOfficeRoutes } from "@/server/features/backoffice";
 import { classRoutes } from "@/server/features/classes";
 import { complaintRoutes } from "@/server/features/complaints";
@@ -129,7 +131,7 @@ describe("check-out (WF-26)", () => {
 describe("suspension (WF-13/14)", () => {
   const suspended = (sql: string) =>
     sql.includes("FROM forge.member_suspensions")
-      ? { id: "msp_1", reason: "Unpaid", suspendedAt: new Date() }
+      ? { id: "msp_1", reason: "Unpaid", suspendedAt: new Date(), suspended: true }
       : undefined;
 
   it("refuses to suspend twice", async () => {
@@ -146,7 +148,7 @@ describe("suspension (WF-13/14)", () => {
     const { error } = await call(classRoutes, "POST", "/check-ins", db, { body: { memberId: "mem_1" } });
     expect(error?.status).toBe(403);
     expect(error?.code).toBe("member-suspended");
-    expect(calls.some((c) => c.sql.startsWith("INSERT") && c.sql.includes("attendance"))).toBe(false);
+    expect(calls.some((c) => c.sql.includes("INSERT INTO forge.attendance"))).toBe(false);
   });
 
   it("blocks class booking of a suspended member", async () => {
@@ -337,7 +339,7 @@ describe("product sale (WF-50)", () => {
       body: { memberId: "mem_1", lines: [{ itemId: "itm_1", quantity: 2 }] },
     });
     expect(error?.code).toBe("negative-stock");
-    expect(calls.some((c) => c.sql.startsWith("INSERT") && c.sql.includes("invoices"))).toBe(false);
+    expect(calls.some((c) => c.sql.includes("INSERT INTO forge.invoices"))).toBe(false);
   });
 
   it("invoices at the sale price and moves stock out in one go", async () => {
@@ -385,7 +387,7 @@ describe("discounts (WF-22) and plan change (WF-11/12)", () => {
   it("charges the discounted price and records why", async () => {
     const { result, calls } = await enroll({ discountMinor: 10000, discountReason: "Corporate" });
     expect((result?.invoice as { totalMinor: number }).totalMinor).toBe(90000);
-    const membership = calls.find((c) => c.sql.startsWith("INSERT") && c.sql.includes("memberships"));
+    const membership = calls.find((c) => c.sql.includes("INSERT INTO forge.memberships"));
     expect(membership?.values).toContain(90000);
     const event = calls.find((c) => c.sql.includes("append_membership_event"));
     expect(JSON.parse(event?.values[5] as string)).toEqual({

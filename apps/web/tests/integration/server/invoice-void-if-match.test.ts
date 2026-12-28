@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
 
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { makeContext } from "@/server/api/context";
 import { billingRoutes } from "@/server/features/billing";
 

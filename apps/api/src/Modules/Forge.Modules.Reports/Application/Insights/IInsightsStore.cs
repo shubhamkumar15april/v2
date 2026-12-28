@@ -2,12 +2,12 @@ namespace Forge.Modules.Reports.Application.Insights;
 
 public interface IInsightsStore
 {
-    /// <summary>Cash between two gym days inclusive, using the branch time zone for day boundaries.</summary>
-    Task<CashTotals> CashAsync(string branchId, string fromDay, string toDay, string timeZone, CancellationToken cancellationToken);
-
-    Task<IReadOnlyList<AttendancePoint>> AttendanceAsync(string branchId, string fromDay, string toDay, CancellationToken cancellationToken);
-
-    Task<long> ExpensesAsync(string branchId, string fromDay, string toDay, CancellationToken cancellationToken);
+    /// <summary>
+    /// Every day's totals between two gym days inclusive, and what needs attention on the last, in one statement. With
+    /// <paramref name="rollups"/>, days that are over come from the daily summaries; the figures are the same.
+    /// </summary>
+    Task<LiveInsights> LiveAsync(
+        string branchId, string fromDay, string toDay, string timeZone, bool rollups, CancellationToken cancellationToken);
 
     Task<AttentionList> AttentionAsync(string branchId, string today, CancellationToken cancellationToken);
 }

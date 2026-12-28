@@ -2423,6 +2423,11 @@ export interface components {
         HealthStatusDto: {
             status: string;
             database: string;
+            /**
+             * @description `behind`: the database still waits for an update this code knows. The app works, without what the update adds.
+             * @enum {string}
+             */
+            schema: "current" | "behind";
             timestampUtc: string;
         };
         InventoryMovementRequest: {
@@ -3115,6 +3120,26 @@ export interface components {
             /** Format: int32 */
             count: number;
         };
+        MoneyPointDto: {
+            day: string;
+            /** Format: int64 */
+            netCashCollectedMinor: number;
+        };
+        /** @description The totals of the same number of days just before the period. */
+        InsightsPreviousDto: {
+            fromDay: string;
+            toDay: string;
+            /** Format: int64 */
+            grossPaymentsMinor: number;
+            /** Format: int64 */
+            refundsMinor: number;
+            /** Format: int64 */
+            netCashCollectedMinor: number;
+            /** Format: int64 */
+            netExpensesMinor: number;
+            /** Format: int32 */
+            checkInsCount: number;
+        };
         InsightsSummaryDto: {
             period: string;
             fromDay: string;
@@ -3131,6 +3156,9 @@ export interface components {
             /** Format: int32 */
             checkInsCount: number;
             attendanceSeries: components["schemas"]["AttendancePointDto"][];
+            /** @description Payments less refunds, for each day that had one. Left out when the analytics service answers. */
+            moneySeries?: components["schemas"]["MoneyPointDto"][];
+            previous?: components["schemas"]["InsightsPreviousDto"];
             source: string;
             limitations: string;
             attention: components["schemas"]["AttentionListDto"];
@@ -3533,6 +3561,15 @@ export interface components {
             accessStatus: string;
             /** Format: int32 */
             version: number;
+            /** @description Last day of the running or frozen plan, else of the upcoming one, else of the last that ended; `null` without a plan. */
+            membershipEndsOn: null | string;
+            /** @description The member's current trainer; `null` when nobody is assigned. */
+            trainerName: null | string;
+            /**
+             * Format: int64
+             * @description What the member still owes. `null` for trainers, who do not see balances.
+             */
+            outstandingMinor: null | number;
         };
         DeletionRequestDto: {
             id: string;
@@ -3639,11 +3676,18 @@ export interface components {
             /** Format: int32 */
             version: number;
             voidReason: null | string;
+            issuedAs: components["schemas"]["InvoiceIssuedAsDto"];
             lines: components["schemas"]["InvoiceLineDto"][];
             discount: null | components["schemas"]["InvoiceDiscountDto"];
             payments: components["schemas"]["InvoicePaymentDto"][];
             /** @description A payment link still waiting to be paid; always null for members. */
             onlinePayment: null | components["schemas"]["WaitingOnlinePaymentDto"];
+        };
+        /** @description What the printed invoice says: the names and address it was issued with, or today's where they were not kept. */
+        InvoiceIssuedAsDto: {
+            memberName: null | string;
+            branchName: string;
+            branchAddress: null | string;
         };
         /** @description `POST /invoices/{id}/void`. */
         InvoiceVoidedDto: {
@@ -4759,7 +4803,28 @@ export interface components {
             days: number;
             items: components["schemas"]["FailedPaymentAlertDto"][];
         };
-        /** @description Owner and manager alerts: plans expiring inside the renewal window, overdue invoices, members without an active plan and payment gateway events that failed or matched no invoice in the last days. */
+        BackgroundJobDto: {
+            /** @enum {string} */
+            job: "membership_lifecycle" | "ledger_reconciliation";
+            /**
+             * @description `failing`: the newest run failed for some or all records. `late`: no success for 26 hours.
+             * @enum {string}
+             */
+            state: "ok" | "failing" | "late";
+            lastSucceededAt: null | string;
+            /** @description SQLSTATE codes and record ids of the newest failure since the last success. */
+            lastError: null | string;
+        };
+        BackgroundJobsAlertDto: {
+            /**
+             * Format: int32
+             * @description How many need somebody to look.
+             */
+            count: number;
+            /** @description Every daily job, also those that are fine. */
+            items: components["schemas"]["BackgroundJobDto"][];
+        };
+        /** @description Owner and manager alerts: plans expiring inside the renewal window, overdue invoices, members without an active plan, payment gateway events that failed or matched no invoice in the last days, and whether the branch's daily jobs ran. */
         OwnerAlertsDto: {
             gymDay: string;
             currency: string;
@@ -4767,6 +4832,7 @@ export interface components {
             overdueDues: components["schemas"]["OverdueDuesAlertDto"];
             inactiveMembers: components["schemas"]["InactiveMembersAlertDto"];
             failedPayments: components["schemas"]["FailedPaymentsAlertDto"];
+            backgroundJobs: components["schemas"]["BackgroundJobsAlertDto"];
         };
         /** @description The discount given when the membership on this invoice was sold (WF-22); the line already carries the discounted price. */
         InvoiceDiscountDto: {

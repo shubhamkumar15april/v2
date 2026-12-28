@@ -13,9 +13,27 @@ import { SessionProvider } from "@/shared/auth/session-context";
 import { DemoStoreProvider, useDemoStore } from "@/demo/demo-store";
 import { UpiPaymentQr } from "@/modules/billing";
 import { DemoInvoiceDetailView, demoInvoicePayments } from "@/modules/billing/screens/invoice-detail/demo-view";
+import { InvoiceDocument, type InvoiceDocumentData } from "@/modules/billing/screens/invoice-detail/shared";
 import { amountInputFromMinor, minorFromAmountInput } from "@/modules/billing";
 import { DemoBranchInvoiceProfileForm } from "@/modules/organization/components/branch-invoice-profile-fields";
 import { createInitialDemoState } from "@/demo/demo-fixtures";
+
+const invoiceData: InvoiceDocumentData = {
+  number: "INV-1",
+  status: "paid",
+  issueDate: "2026-12-01",
+  dueDate: "2026-12-01",
+  currency: "INR",
+  totalMinor: 1000,
+  allocatedMinor: 1000,
+  outstandingMinor: 0,
+  voidReason: null,
+  discount: null,
+  memberName: null,
+  memberCode: "M-1",
+  lines: [],
+  payments: [],
+};
 
 async function renderDemo(node: React.ReactNode) {
   const view = render(
@@ -92,6 +110,18 @@ describe("UPI payment QR (demo mode)", () => {
     expect(params.get("tn")).toBe("INV-2026-000004");
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M\d+ \d+h1v1h-1z/);
     expect(screen.getByText(/Scanning records nothing/)).toBeTruthy();
+  });
+
+  it("prints an invoice with the names it was issued with, and today's when those were not kept", async () => {
+    const invoice = { ...invoiceData, memberName: "Asha Married" };
+    const issuedAs = { memberName: "Asha Rao", branchName: "Old Gym", branchAddress: "1 Old Road" };
+    const view = await renderDemo(<InvoiceDocument invoice={{ ...invoice, issuedAs }} />);
+    for (const text of ["Asha Rao", "Old Gym", "1 Old Road"]) expect(view.container.textContent).toContain(text);
+    expect(view.container.textContent).not.toContain("Asha Married");
+    view.unmount();
+    const older = await renderDemo(<InvoiceDocument invoice={invoice} />);
+    expect(older.container.textContent).toContain("Asha Married");
+    expect(older.container.textContent).toContain(createInitialDemoState().branch.name);
   });
 
   it("explains instead of drawing a QR for a non-INR amount or a zero amount", async () => {

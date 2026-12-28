@@ -3,6 +3,7 @@
  * regression tests (tests/unit/shared/navigation) can check every route and role directly.
  */
 import { canAccessRoute } from "../auth/route-access";
+import { isDemoMode } from "../config/mode";
 import {
   FLAT_NAV_ORDER,
   FLAT_NAV_ROLES,
@@ -23,7 +24,6 @@ import {
 
 export interface NavAudience {
   role: string | null | undefined;
-  demo: boolean;
 }
 
 interface ParsedHref {
@@ -68,12 +68,12 @@ function canSeePath(path: string, audience: NavAudience) {
 }
 
 export function isPrimaryVisible(item: PrimaryItem, audience: NavAudience): boolean {
-  if (audience.demo && item.serverOnly) return false;
+  if (isDemoMode() && item.serverOnly) return false;
   return canSeePath(item.href, audience);
 }
 
 export function isSecondaryVisible(item: SecondaryItem, basePath: string, audience: NavAudience): boolean {
-  if (audience.demo && item.serverOnly) return false;
+  if (isDemoMode() && item.serverOnly) return false;
   if (item.roles && !(audience.role != null && (item.roles as readonly string[]).includes(audience.role))) {
     return false;
   }
@@ -143,6 +143,7 @@ export function activeSecondaryId(
 }
 
 export interface CommandEntry {
+  icon: PrimaryItem["icon"];
   label: string;
   category: string;
   href: string;
@@ -153,25 +154,26 @@ export interface CommandEntry {
 export function commandEntries(audience: NavAudience): CommandEntry[] {
   const entries: CommandEntry[] = [];
   const seen = new Set<string>();
-  const push = (label: string, category: string, href: string, keywords = "") => {
+  const push = (icon: PrimaryItem["icon"], label: string, category: string, href: string, keywords = "") => {
     if (seen.has(href)) return;
     seen.add(href);
-    entries.push({ label, category, href, keywords });
+    entries.push({ icon, label, category, href, keywords });
   };
   for (const item of [...PRIMARY_NAV, SETTINGS_NAV]) {
     const isSettings = item === SETTINGS_NAV;
     if (!isSettings && !isPrimaryVisible(item, audience)) continue;
     const category = isSettings ? "Settings" : NAV_GROUP_LABELS[item.group];
-    if (!isSettings) push(item.label, category, item.href, item.keywords);
+    if (!isSettings) push(item.icon, item.label, category, item.href, item.keywords);
     const moduleName = isSettings ? "Settings" : item.label;
     for (const section of item.secondary ? visibleSections(item.secondary, item.href, audience) : []) {
       for (const child of section.items) {
         if (parseHref(child.href, item.href).hash !== null) continue;
-        push(child.label, moduleName, child.href, child.keywords);
+        push(child.icon ?? item.icon, child.label, moduleName, child.href, child.keywords);
       }
     }
     for (const action of item.paletteActions ?? []) {
-      if (isSecondaryVisible(action, item.href, audience)) push(action.label, item.label, action.href, action.keywords);
+      if (isSecondaryVisible(action, item.href, audience))
+        push(action.icon ?? item.icon, action.label, item.label, action.href, action.keywords);
     }
   }
   return entries;
@@ -187,7 +189,7 @@ export function customizableItems(audience: NavAudience): { item: PrimaryItem; l
 
 /** The mobile bottom bar: members and trainers get their self-service set (server only), everyone else the desk set. */
 export function mobileShortcuts(audience: NavAudience): PrimaryItem[] {
-  const selfService = !audience.demo && (audience.role === "member" || audience.role === "trainer");
+  const selfService = !isDemoMode() && (audience.role === "member" || audience.role === "trainer");
   const ids: readonly string[] = selfService ? MOBILE_SHORTCUTS.selfService : MOBILE_SHORTCUTS.staff;
   return ids
     .map((id) => PRIMARY_NAV.find((item) => item.id === id))
@@ -247,6 +249,17 @@ export function relatedPages(page: string, audience: NavAudience): RelatedPage[]
     }
   }
   return result;
+}
+
+/**
+ * The tabs under the title of a page whose module has no menu of its own: every page of its `tabs` set that this
+ * audience can open, itself included. Null when there is nothing to switch to.
+ */
+export function siblingTabs(page: string, audience: NavAudience): { label: string; pages: RelatedPage[] } | null {
+  if (ownerOf(parseHref(page).path)?.secondary) return null;
+  const set = RELATED_SETS.find((entry) => entry.tabs && entry.pages.includes(page));
+  const pages = (set?.pages ?? []).flatMap((href) => relatedEntry(href, audience) ?? []);
+  return set && pages.length > 1 && pages.some((entry) => entry.href === page) ? { label: set.label, pages } : null;
 }
 
 /** The page each audience starts from: the gym desk, or the portal for trainers and members. */

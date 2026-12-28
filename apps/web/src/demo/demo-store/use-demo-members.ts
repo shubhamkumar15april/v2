@@ -4,6 +4,7 @@ import type { PersonDetails } from "@/shared/lib/person-details";
 import type { DemoActionResult } from "./context";
 import type { DemoReads } from "./use-demo-reads";
 import type { DemoInvoice, DemoMember, DemoMembership, DemoPayment, DemoState } from "../types";
+import { demoIssuedAs } from "../demo-invoice";
 
 /** Members: joining, their trainer and checking in. */
 export function useDemoMembers(
@@ -147,6 +148,7 @@ export function useDemoMembers(
         totalMinor: chargedMinor,
         currency: version.currency,
         voidReason: null,
+        issuedAs: demoIssuedAs(state.branch, resolvedMember),
         discount:
           discountMinor > 0
             ? { listPriceMinor: version.priceMinor, discountMinor, reason: input.discountReason?.trim() || null }
@@ -240,7 +242,7 @@ export function useDemoMembers(
       state.members,
       state.memberSeq,
       state.invoiceSeq,
-      state.branch.id,
+      state.branch,
       state.todayGymDay,
       setState,
     ],

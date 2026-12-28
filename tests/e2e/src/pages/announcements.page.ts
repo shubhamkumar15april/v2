@@ -7,6 +7,7 @@ export class AnnouncementsPage extends BasePage {
 
   async publish(announcement: AnnouncementData): Promise<void> {
     await this.step(`publish "${announcement.title}"`, async () => {
+      await this.page.getByRole("button", { name: "New announcement", exact: true }).click();
       await this.page.locator("#ann-title").fill(announcement.title);
       await this.page.locator("#ann-body").fill(announcement.body);
       await this.page.getByRole("button", { name: "Publish announcement" }).click();

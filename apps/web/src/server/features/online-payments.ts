@@ -1,13 +1,15 @@
-// Online payments through Razorpay. Two ways in, one settlement:
+// Online payments through Razorpay. Three ways in, one settlement:
 //   - the desk presses Pay now (POST /invoices/{id}/online-payment): Forge asks Razorpay for a payment link, shows it as
 //     a QR code, and the same operation reads its state until it is paid. A member does the same in the portal, for
 //     their own invoices only and always for everything that is still due;
 //   - Razorpay calls POST /webhooks/payments/{branchId}, also when nobody is looking at the screen any more.
-// Both record the money with settleCapture(), so a payment enters the ledger once whichever arrives first.
+//   - the five-minute job asks Razorpay about links that are still open (checkOpenPayments), so money is recorded even
+//     when the webhook never came and the payment screen was closed.
+// All record the money with settleCapture(), so a payment enters the ledger once whichever arrives first.
 import { payers } from "../domain/access";
 import { identify, type Context, type Route } from "../api/context";
 import { integer, json, optional, readBoundedText, string } from "../api/input";
-import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { decryptProviderSecret, RAZORPAY_SIGNATURE_HEADER, verifyRazorpaySignature } from "../platform/provider-crypto";
@@ -38,6 +40,15 @@ const MIN_AMOUNT_MINOR = 100;
 const TOO_SMALL = "An online payment must be at least 1.00.";
 /** However often the screens ask, Razorpay is asked about one link at most this often. */
 const CHECK_INTERVAL_SECONDS = 3;
+/** The five-minute job's share per branch; the rest waits for the next run. */
+const CHECKS_PER_RUN = 20;
+/**
+ * Which open requests the job asks about: every run for the first hour, when people pay, then once an hour. A link lives
+ * for a day; one Razorpay still cannot tell about three days after its end is left alone.
+ */
+const CHECK_DUE = `(r.last_checked_at IS NULL OR r.last_checked_at <= now() -
+  CASE WHEN r.created_at > now() - interval '1 hour' THEN interval '4 minutes' ELSE interval '1 hour' END)
+  AND r.created_at <= now() - interval '1 minute' AND r.expires_at > now() - interval '3 days'`;
 
 /** Razorpay events that mean money was captured; anything else is recorded as unmatched. */
 const CAPTURE_EVENTS = new Set(["payment.captured", "order.paid", "payment_link.paid"]);
@@ -134,6 +145,13 @@ async function settleCapture(context: Context, branchId: string, capture: Captur
   await context.db.rows("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
     `gateway-payment:${branchId}:${capture.paymentReference}`,
   ]);
+  // The member before the invoice, as the desk does: saving the payment touches the member too, and the other order
+  // could leave the desk and this waiting for each other.
+  await context.db.rows(
+    `SELECT m.id FROM forge.members m WHERE m.branch_id=$1 AND m.id=(SELECT member_id FROM forge.invoices
+       WHERE branch_id=$1 AND (($2<>'' AND id=$2) OR ($2='' AND number=$3))) FOR KEY SHARE`,
+    [branchId, capture.invoiceId ?? "", capture.invoiceNumber ?? ""],
+  );
   const locked = await context.db.one<{ id: string }>(
     `SELECT id FROM forge.invoices
      WHERE branch_id=$1 AND (($2<>'' AND id=$2) OR ($2='' AND number=$3)) FOR UPDATE`,
@@ -379,7 +397,7 @@ const REQUEST_COLUMNS =
  * only Pay now is refused. A yes is remembered per process.
  */
 let onlinePaymentsApplied = false;
-export async function onlinePaymentsReady(context: Context): Promise<boolean> {
+export async function onlinePaymentsReady(context: Pick<Context, "db">): Promise<boolean> {
   if (onlinePaymentsApplied) return true;
   const row = await context.db.one<{ ready: boolean }>(
     "SELECT to_regclass('forge.payment_requests') IS NOT NULL AS ready",
@@ -593,6 +611,49 @@ async function checkRequest(
     [row.id, CHECK_INTERVAL_SECONDS],
   );
   if (claimed) await applyLink(context, branchId, row, await getPaymentLink(keys, row.provider_link_id));
+}
+
+/** For the five-minute job's one read of what is due; b is the branch. Only valid once onlinePaymentsReady(). */
+export const PAYMENTS_DUE = `EXISTS (SELECT 1 FROM forge.payment_requests r
+  JOIN forge.provider_connectors c ON c.branch_id=r.branch_id AND c.category='payment' AND c.enabled
+    AND c.api_key_ciphertext IS NOT NULL
+  WHERE r.branch_id=b.id AND r.status='open' AND ${CHECK_DUE})`;
+
+/**
+ * Asks Razorpay about the branch's open links, for money nobody was looking for: the webhook was never set up or did not
+ * arrive, and the payment screen is closed. Never makes a link: one that was never made has nobody to pay it. Returns
+ * how many were paid.
+ */
+export async function checkOpenPayments(context: Context, branchId: string): Promise<number> {
+  const keys = await paymentKeys(context, branchId);
+  if (!keys) return 0;
+  // Claimed first, so two runs never ask about the same one and a link that cannot be read does not hold up the rest.
+  const rows = await context.db.rows<PaymentRequestRow>(
+    `UPDATE forge.payment_requests SET last_checked_at=now()
+     WHERE id IN (SELECT r.id FROM forge.payment_requests r
+       WHERE r.branch_id=$1 AND r.status='open' AND ${CHECK_DUE}
+       ORDER BY r.last_checked_at NULLS FIRST LIMIT $2 FOR UPDATE SKIP LOCKED)
+     RETURNING ${REQUEST_COLUMNS}`,
+    [branchId, CHECKS_PER_RUN],
+  );
+  let paid = 0;
+  let failure: unknown;
+  for (const row of rows) {
+    try {
+      const link = row.provider_link_id
+        ? await getPaymentLink(keys, row.provider_link_id)
+        : await findPaymentLink(keys, row.id);
+      if (link) await applyLink(context, branchId, row, link);
+      else if (row.expires_at <= new Date()) await closeRequest(context, row.id, "expired");
+      if (link?.captured) paid += 1;
+    } catch (error) {
+      failure ??= error;
+      // Razorpay itself is not answering, so the rest would only wait for the same time-out.
+      if (error instanceof Problem && error.code.startsWith("payment-provider-")) break;
+    }
+  }
+  if (failure) throw failure;
+  return paid;
 }
 
 /**

@@ -22,6 +22,7 @@ import {
   type PunchStatusFilter,
 } from "../api/biometrics";
 import { SegmentedControl } from "@/shared/ui/segmented-control";
+import { EmptyState } from "@/shared/ui/empty-state";
 
 export const PUNCH_STEP = 25;
 
@@ -204,7 +205,10 @@ export function BiometricPunchCard({
       <ReadSection read={punches} label="attendance punches">
         {({ items }) =>
           items.length === 0 ? (
-            <p className="text-xs text-[var(--color-text-secondary)]">No biometric punch events in this queue yet.</p>
+            <EmptyState
+              icon={CheckCircle2}
+              title={punchFilter === "needs_review" ? "Nothing needs a decision" : "No punches here yet"}
+            />
           ) : (
             <div className="space-y-2">
               {items.map((p) => {

@@ -31,7 +31,8 @@ export class SettingsPage extends BasePage {
   }
 
   async resetUiDefaults(): Promise<void> {
-    await this.page.getByRole("button", { name: "Reset UI defaults" }).click();
+    await this.page.getByRole("button", { name: "Reset look and layout" }).click();
+    await this.page.getByRole("dialog").getByRole("button", { name: "Reset to defaults" }).click();
   }
 
   // --- Appearance --------------------------------------------------------------------------------------------
@@ -52,6 +53,11 @@ export class SettingsPage extends BasePage {
     return this.page.locator("figure").filter({ hasText: "Live preview" }).locator(".glass-panel");
   }
 
+  /** The preview navigation bar: bars blur what moves behind them, cards do not. */
+  get previewBar(): Locator {
+    return this.page.locator("figure").filter({ hasText: "Live preview" }).locator(".glass-navigation");
+  }
+
   get body(): Locator {
     return this.page.locator("body");
   }
@@ -59,7 +65,9 @@ export class SettingsPage extends BasePage {
   async setColorMode(mode: "light" | "dark"): Promise<void> {
     // The radio itself is visually hidden: its card is what people click.
     await this.colorMode(mode).check({ force: true });
-    await expect(this.page.locator("html")).toHaveClass(mode);
+    // <html> carries the font classes too, so look for the mode among them, and for the other one to be gone.
+    await expect(this.page.locator("html")).toContainClass(mode);
+    await expect(this.page.locator("html")).not.toContainClass(mode === "light" ? "dark" : "light");
   }
 
   async showBackgroundControls(): Promise<void> {

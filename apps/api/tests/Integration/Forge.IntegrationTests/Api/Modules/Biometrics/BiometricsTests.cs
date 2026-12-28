@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Forge.Application.Abstractions;
+using Forge.Infrastructure.Outbound;
 using Forge.Infrastructure.Security.Supabase;
 using Forge.IntegrationTests.Api.Pipeline;
 using Forge.Modules.Biometrics.Application;
@@ -19,12 +20,17 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
 {
     private const string ApiKey = "Kx9mQ2vL7pZr4TbW";
     private readonly FakePasswordVerifier _passwords = new();
+    private readonly SlowDoor _door = new();
     private ForgeApiFactory _factory = null!;
     private HttpClient _client = null!;
 
     public ValueTask InitializeAsync()
     {
-        _factory = new ForgeApiFactory(database.RuntimeConnection, services: s => s.AddSingleton<IPasswordVerifier>(_passwords));
+        _factory = new ForgeApiFactory(database.RuntimeConnection, services: s =>
+        {
+            s.AddSingleton<IPasswordVerifier>(_passwords);
+            s.AddHttpClient(OutboundHttp.ClientName).ConfigurePrimaryHttpMessageHandler(() => _door);
+        });
         _client = _factory.CreateApiClient();
         return ValueTask.CompletedTask;
     }
@@ -148,6 +154,51 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_save_answers_before_the_door_does_and_the_door_follows()
+    {
+        var authUserId = Guid.NewGuid();
+        var owner = await database.SeedSessionAsync(new SessionSeed { AuthUserId = authUserId });
+        _passwords.Accept(FakePasswordVerifier.Password, authUserId);
+        (await SendAsync(
+            HttpMethod.Put, "/api/v1/integrations/biometrics", owner.RawToken, $$"""{"baseUrl":"https://idms.example.com","apiKey":"{{ApiKey}}","currentPassword":"correct horse"}"""))
+            .Status.Should().Be(HttpStatusCode.OK);
+        var member = await SeedMemberAsync(owner);
+        var serial = "SN" + Guid.NewGuid().ToString("N")[..8];
+        await SeedDeviceAsync(owner, serial);
+        var mapping = await SeedMappingAsync(owner, member, serial, "77");
+
+        var saved = await SendAsync(HttpMethod.Put, $"/api/v1/members/{member}/suspension", owner.RawToken, """{"suspended":true,"reason":"Owes money"}""");
+        saved.Status.Should().Be(HttpStatusCode.OK, saved.Body.ToString());
+
+        // The door is asked, and has not answered yet: the save above did not wait for it.
+        (await _door.Asked.Task.WaitAsync(TimeSpan.FromSeconds(10))).Should().EndWith("/TimeWatchAPI/DeleteUser");
+        Task<string?> SyncStatusAsync() => database.ScalarAsync<string>("SELECT sync_status FROM forge.biometric_member_mappings WHERE id=@id", null, ("id", mapping));
+        (await SyncStatusAsync()).Should().Be("synced");
+        _door.Answer.SetResult();
+        for (var tries = 0; tries < 50 && await SyncStatusAsync() != "suspended"; tries++)
+        {
+            await Task.Delay(100);
+        }
+
+        (await SyncStatusAsync()).Should().Be("suspended");
+    }
+
+    /// <summary>A door gateway that says it was asked, and answers when the test lets it.</summary>
+    private sealed class SlowDoor : HttpMessageHandler
+    {
+        public TaskCompletionSource<string> Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Asked.TrySetResult(request.RequestUri!.ToString());
+            await Answer.Task.WaitAsync(cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"Success":true,"Message":"OK","Data":[]}""") };
+        }
+    }
+
+    [Fact]
     public async Task Inputs_are_validated_before_the_gateway_is_called()
     {
         var owner = await database.SeedSessionAsync();
@@ -264,6 +315,9 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
         removed.Status.Should().Be(HttpStatusCode.OK);
         removed.Body.GetProperty("deleted").GetBoolean().Should().BeTrue();
         removed.Body.GetProperty("id").GetString().Should().Be(mappingId);
+        (await database.ScalarAsync<string>(
+            "SELECT external_user_id FROM forge.biometric_user_removals WHERE branch_id=@b AND device_serial=@s", null, ("b", owner.BranchId), ("s", serial)))
+            .Should().Be("U7", "a forced removal leaves the person on the device until the job takes them off");
         var again = await SendAsync(HttpMethod.Delete, $"/api/v1/integrations/biometrics/mappings/{mappingId}?force=true", token);
         again.Status.Should().Be(HttpStatusCode.NotFound);
         Detail(again.Body).Should().Be("Biometric member mapping not found.");

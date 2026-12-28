@@ -2,16 +2,28 @@
  * Forge Minimal Standards-Based Service Worker (Part 1 A5.2, ADR-003).
  * - Static-shell-only caching (/offline, manifest, icons, /_next/static/*).
  * - NEVER caches /api/*, RSC payloads (?_rsc), or authenticated HTML routes.
+ * - Keeps the newest build files only, so releases do not pile up on a front-desk device.
  * - Activates updates cleanly on next navigation without disrupting active forms.
  */
 
 const CACHE_NAME = "forge-static-shell-v5";
-const STATIC_ASSETS = [
-  "/offline",
-  "/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-];
+const STATIC_ASSETS = ["/offline", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+
+/** About two releases of build files. A file dropped here is downloaded again when a page needs it. */
+const MAX_BUILD_FILES = 300;
+
+/** Entries are listed oldest first, so the files of releases long gone are the ones that go. */
+let dropped = false;
+async function dropOldBuildFiles(cache) {
+  // Once each time the browser starts this worker: listing a cache is not free.
+  if (dropped) return;
+  dropped = true;
+  const requests = await cache.keys();
+  const files = requests.filter((request) => new URL(request.url).pathname.startsWith("/_next/static/"));
+  await Promise.all(
+    files.slice(0, Math.max(0, files.length - MAX_BUILD_FILES)).map((request) => cache.delete(request)),
+  );
+}
 
 function isCacheableStaticRequest(requestUrl, requestMethod, acceptHeader, hasRscHeader) {
   if (requestMethod !== "GET") return false;
@@ -30,20 +42,21 @@ function isCacheableStaticRequest(requestUrl, requestMethod, acceptHeader, hasRs
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith("forge-static-shell-") && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith("forge-static-shell-") && key !== CACHE_NAME)
+            .map((key) => caches.delete(key)),
+        ),
       )
-    ).then(() => self.clients.claim())
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -66,7 +79,7 @@ self.addEventListener("fetch", (event) => {
         const offline = await cache.match("/offline");
         if (offline) return offline;
         throw err;
-      })
+      }),
     );
     return;
   }
@@ -81,10 +94,15 @@ self.addEventListener("fetch", (event) => {
       return fetch(request).then((response) => {
         if (response && response.ok && response.type === "basic") {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          event.waitUntil(
+            caches
+              .open(CACHE_NAME)
+              .then((cache) => cache.put(request, clone).then(() => dropOldBuildFiles(cache)))
+              .catch(() => undefined),
+          );
         }
         return response;
       });
-    })
+    }),
   );
 });

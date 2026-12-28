@@ -9,7 +9,6 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
-import { isDemoMode } from "@/shared/config/mode";
 import { formatMoneyMinor, formatStatus } from "@/shared/lib/format";
 import {
   createInventoryItem,
@@ -19,15 +18,24 @@ import {
 } from "../api/inventory";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { ArrowLeftRight, Package, Plus } from "lucide-react";
+import { TableRegion } from "@/shared/ui/table-region";
+import { ListFooter } from "@/shared/ui/list-footer";
+import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
 
-export default function InventoryScreen() {
-  const demo = isDemoMode();
+function InventoryView() {
   const { user, authenticated, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const invView = prefs.views.inventory;
   const [filterOverride, setFilterOverride] = useState<string | null>(null);
   const stockFilter = filterOverride ?? invView.defaultFilter;
   const [items, setItems] = useState<InventoryRow[]>([]);
+  /** The first answer is in; until then nothing may be called empty. */
+  const [loaded, setLoaded] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -45,6 +53,7 @@ export default function InventoryScreen() {
   const [note, setNote] = useState("");
   const [costMajor, setCostMajor] = useState("");
   const [billNumber, setBillNumber] = useState("");
+  const [form, setForm] = useState<"item" | "movement" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -54,20 +63,21 @@ export default function InventoryScreen() {
   }, [searchQuery]);
 
   const load = useCallback(async () => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     try {
       const data = await listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch });
       setItems(data.items);
       setNextCursor(data.nextCursor ?? null);
+      setLoaded(true);
       if (data.items[0] && !selectedId) setSelectedId(data.items[0].id);
       setError(null);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to load inventory.");
     }
-  }, [apiFetch, authenticated, debouncedSearch, demo, invView.pageSize, selectedId]);
+  }, [apiFetch, authenticated, debouncedSearch, invView.pageSize, selectedId]);
 
   const loadMore = async () => {
-    if (!nextCursor || loadingMore || demo || !authenticated) return;
+    if (!nextCursor || loadingMore || !authenticated) return;
     setLoadingMore(true);
     try {
       const data = await listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch, cursor: nextCursor });
@@ -81,13 +91,14 @@ export default function InventoryScreen() {
   };
 
   useEffect(() => {
-    if (demo || !authenticated) return;
+    if (!authenticated) return;
     let active = true;
     void listInventory(apiFetch, { limit: invView.pageSize, q: debouncedSearch })
       .then((data) => {
         if (!active) return;
         setItems(data.items);
         setNextCursor(data.nextCursor ?? null);
+        setLoaded(true);
         if (data.items[0]) setSelectedId((prev) => prev || data.items[0]!.id);
       })
       .catch((err) => {
@@ -96,7 +107,7 @@ export default function InventoryScreen() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, debouncedSearch, demo, invView.pageSize]);
+  }, [apiFetch, authenticated, debouncedSearch, invView.pageSize]);
 
   const handleCreateItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,6 +124,7 @@ export default function InventoryScreen() {
       });
       setName("");
       setSupplier("");
+      setForm(null);
       setFeedback("Inventory item created.");
       await load();
     } catch (err) {
@@ -140,6 +152,7 @@ export default function InventoryScreen() {
       setNote("");
       setCostMajor("");
       setBillNumber("");
+      setForm(null);
       setFeedback(
         `Stock movement recorded (on hand: ${data.onHand}, status: ${data.status}).${data.expenseId ? " Its cost is in Expenses." : ""}`,
       );
@@ -157,20 +170,6 @@ export default function InventoryScreen() {
     });
   }, [items, stockFilter]);
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Inventory" subtitle="Track stock in and out; balances can never go below zero" />
-        <Card>
-          <CardTitle>Inventory (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Row-locked stock movements run in server mode.
-          </p>
-        </Card>
-      </div>
-    );
-  }
-
   const canManage = user?.role === "owner" || user?.role === "manager";
   const showOnHand = !invView.hiddenColumns.includes("onHand");
   const showReorderAt = !invView.hiddenColumns.includes("reorderAt");
@@ -178,240 +177,97 @@ export default function InventoryScreen() {
   const showStatus = !invView.hiddenColumns.includes("status");
   const cellPad = invView.density === "compact" ? "py-1.5" : "";
 
+  const openForm = (next: "item" | "movement") => {
+    setError(null);
+    setForm(next);
+  };
+
+  const clearFilters = () => {
+    setSearchQuery("");
+    setFilterOverride("all");
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Inventory"
         subtitle="Track stock in and out; balances can never go below zero"
         actions={
-          <ViewCustomizer
-            sectionKey="inventory"
-            title="Inventory"
-            columns={[
-              { id: "onHand", label: "On Hand" },
-              { id: "reorderAt", label: "Reorder At" },
-              { id: "unitCost", label: "Unit Cost" },
-              { id: "status", label: "Status" },
-            ]}
-            filterOptions={[
-              { value: "all", label: "All stock" },
-              { value: "low", label: "Low & Out only" },
-              { value: "out", label: "Out of stock" },
-            ]}
-            onApplyFilter={setFilterOverride}
-          />
+          <>
+            {canManage ? (
+              <>
+                <Button type="button" variant="secondary" onClick={() => openForm("movement")}>
+                  <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  Stock movement
+                </Button>
+                <Button type="button" onClick={() => openForm("item")}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  Add item
+                </Button>
+              </>
+            ) : null}
+          </>
         }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
+      <Notice tone="error">{form ? null : error}</Notice>
+      <Notice tone="success">{feedback}</Notice>
+
+      <Card className="space-y-4">
+        <CardTitle className="sr-only">Stock items</CardTitle>
+        <FilterBar
+          active={Boolean(searchQuery) || stockFilter !== "all"}
+          onClear={clearFilters}
+          view={
+            <ViewCustomizer
+              sectionKey="inventory"
+              title="Inventory"
+              columns={[
+                { id: "onHand", label: "On Hand" },
+                { id: "reorderAt", label: "Reorder At" },
+                { id: "unitCost", label: "Unit Cost" },
+                { id: "status", label: "Status" },
+              ]}
+              filterOptions={[
+                { value: "all", label: "All stock" },
+                { value: "low", label: "Low & Out only" },
+                { value: "out", label: "Out of stock" },
+              ]}
+              onApplyFilter={setFilterOverride}
+            />
+          }
         >
-          {error}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
-
-      {canManage ? (
-        <div className="grid gap-6 @3xl:grid-cols-2">
-          <Card>
-            <CardTitle className="mb-3">Add inventory item</CardTitle>
-            <form onSubmit={handleCreateItem} className="grid gap-3 @xl:grid-cols-2">
-              <div className="@xl:col-span-2">
-                <label htmlFor="inv-name" className="mb-1 block text-xs font-medium">
-                  Item name
-                  <RequiredMark />
-                </label>
-                <input
-                  id="inv-name"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="field w-full"
-                />
-              </div>
-              <div>
-                <label htmlFor="inv-cat" className="mb-1 block text-xs font-medium">
-                  Category
-                </label>
-                <input
-                  id="inv-cat"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="field w-full"
-                />
-              </div>
-              <div>
-                <label htmlFor="inv-unit" className="mb-1 block text-xs font-medium">
-                  Unit
-                </label>
-                <input id="inv-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="field w-full" />
-              </div>
-              <div>
-                <label htmlFor="inv-thr" className="mb-1 block text-xs font-medium">
-                  Reorder threshold
-                </label>
-                <WholeNumberInput
-                  id="inv-thr"
-                  value={String(threshold)}
-                  onValueChange={(text) => setThreshold(Number(text))}
-                  className="field w-full"
-                />
-              </div>
-              <div>
-                <label htmlFor="inv-cost" className="mb-1 block text-xs font-medium">
-                  Unit cost
-                </label>
-                <input
-                  id="inv-cost"
-                  type="number"
-                  min="0"
-                  step={minorUnitStep()}
-                  value={unitCostMajor}
-                  onChange={(e) => setUnitCostMajor(e.target.value)}
-                  className="field w-full"
-                />
-              </div>
-              <div className="@xl:col-span-2">
-                <label htmlFor="inv-sup" className="mb-1 block text-xs font-medium">
-                  Supplier
-                </label>
-                <input
-                  id="inv-sup"
-                  value={supplier}
-                  onChange={(e) => setSupplier(e.target.value)}
-                  className="field w-full"
-                />
-              </div>
-              <div className="@xl:col-span-2">
-                <Button type="submit">Create item</Button>
-              </div>
-            </form>
-          </Card>
-
-          <Card>
-            <CardTitle className="mb-3">Record stock movement</CardTitle>
-            <form onSubmit={handleMovement} className="space-y-3">
-              <div>
-                <label htmlFor="mov-item" className="mb-1 block text-xs font-medium">
-                  Item
-                </label>
-                <select
-                  id="mov-item"
-                  value={selectedId}
-                  onChange={(e) => setSelectedId(e.target.value)}
-                  className="field w-full"
-                >
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name} ({i.onHand} {i.unit})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid gap-3 @xl:grid-cols-2">
-                <div>
-                  <label htmlFor="mov-delta" className="mb-1 block text-xs font-medium">
-                    Delta (+ receive / - issue)
-                  </label>
-                  <input
-                    id="mov-delta"
-                    type="number"
-                    required
-                    value={delta}
-                    onChange={(e) => setDelta(Number(e.target.value))}
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="mov-reason" className="mb-1 block text-xs font-medium">
-                    Reason
-                  </label>
-                  <select
-                    id="mov-reason"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    className="field w-full"
-                  >
-                    <option value="received">Received</option>
-                    <option value="issued">Issued</option>
-                    <option value="damaged">Damaged</option>
-                    <option value="count_adjustment">Count adjustment</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="mov-note" className="mb-1 block text-xs font-medium">
-                  Note
-                </label>
-                <input id="mov-note" value={note} onChange={(e) => setNote(e.target.value)} className="field w-full" />
-              </div>
-              {delta > 0 ? (
-                <div className="grid gap-3 @xl:grid-cols-2">
-                  <div>
-                    <label htmlFor="mov-cost" className="mb-1 block text-xs font-medium">
-                      Total cost (optional, saved as an expense)
-                    </label>
-                    <input
-                      id="mov-cost"
-                      type="number"
-                      min="0"
-                      step={minorUnitStep()}
-                      value={costMajor}
-                      onChange={(e) => setCostMajor(e.target.value)}
-                      className="field w-full"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="mov-bill" className="mb-1 block text-xs font-medium">
-                      Supplier bill number
-                    </label>
-                    <input
-                      id="mov-bill"
-                      maxLength={128}
-                      value={billNumber}
-                      onChange={(e) => setBillNumber(e.target.value)}
-                      className="field w-full"
-                    />
-                  </div>
-                </div>
-              ) : null}
-              <Button type="submit" disabled={!selectedId}>
-                Record movement
-              </Button>
-            </form>
-          </Card>
-        </div>
-      ) : null}
-
-      <Card>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Stock items</CardTitle>
-          <input
-            type="text"
-            aria-label="Search stock items"
+          <SearchField
+            label="Search stock items"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={setSearchQuery}
             placeholder="Search item, category, supplier…"
-            className="field field-sm w-56"
           />
-        </div>
-        {filteredItems.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">No inventory items match the selected view.</p>
+          <FilterSelect label="Stock" value={stockFilter} neutral="all" onChange={setFilterOverride}>
+            <option value="all">All stock</option>
+            <option value="low">Low &amp; out</option>
+            <option value="out">Out of stock</option>
+          </FilterSelect>
+        </FilterBar>
+        {!loaded ? (
+          error ? null : (
+            <p className="text-sm text-[var(--color-text-secondary)]">Loading stock items…</p>
+          )
+        ) : filteredItems.length === 0 ? (
+          <NoMatches
+            what="stock items"
+            active={Boolean(searchQuery) || stockFilter !== "all"}
+            onClear={clearFilters}
+            more={Boolean(nextCursor)}
+            icon={Package}
+          />
         ) : (
-          <div tabIndex={0} role="region" aria-label="Inventory stock items table" className="overflow-x-auto">
+          <TableRegion label="Inventory stock items table">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Item</th>
+                  <th className="cell-wide">Supplier</th>
                   {showOnHand ? <th className="text-right">On hand</th> : null}
                   {showReorderAt ? <th className="text-right">Reorder at</th> : null}
                   {showUnitCost ? <th className="text-right">Unit cost</th> : null}
@@ -420,26 +276,29 @@ export default function InventoryScreen() {
               </thead>
               <tbody>
                 {filteredItems.map((i) => (
-                  <tr key={i.id}>
-                    <td className={cellPad}>
+                  <tr key={i.id} className="stack-row">
+                    <td className={`cell-lead ${cellPad}`}>
                       <p className="font-medium">{i.name}</p>
                       <p className="text-xs text-[var(--color-text-secondary)]">{formatStatus(i.category)}</p>
                     </td>
+                    <td className={`cell-wide ${cellPad} text-[var(--color-text-secondary)]`}>{i.supplier || "—"}</td>
                     {showOnHand ? (
-                      <td className={`tabular-nums ${cellPad} text-right font-semibold`}>
+                      <td className={`cell-figure tabular-nums ${cellPad} text-right font-semibold`}>
                         {i.onHand} {i.unit}
                       </td>
                     ) : null}
                     {showReorderAt ? (
-                      <td className={`tabular-nums ${cellPad} text-right`}>{i.reorderThreshold}</td>
+                      <td data-label="Reorder at" className={`cell-detail tabular-nums ${cellPad} @xl:text-right`}>
+                        {i.reorderThreshold}
+                      </td>
                     ) : null}
                     {showUnitCost ? (
-                      <td className={`tabular-nums ${cellPad} text-right`}>
+                      <td data-label="Unit cost" className={`cell-note tabular-nums ${cellPad} @xl:text-right`}>
                         {formatMoneyMinor(i.unitCostMinor, i.currency)}
                       </td>
                     ) : null}
                     {showStatus ? (
-                      <td className={`${cellPad} pl-6`}>
+                      <td className={`cell-state ${cellPad} pl-6`}>
                         <StatusBadge
                           tone={i.status === "ok" ? "active" : i.status === "low" ? "warning" : "danger"}
                           label={i.status === "ok" ? "OK" : formatStatus(i.status)}
@@ -450,16 +309,204 @@ export default function InventoryScreen() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableRegion>
         )}
-        {nextCursor ? (
-          <div className="mt-3 flex justify-center border-t border-[var(--color-border)] pt-3">
-            <Button type="button" variant="secondary" size="sm" loading={loadingMore} onClick={() => void loadMore()}>
-              Load more items
+        {loaded ? (
+          <ListFooter
+            shown={filteredItems.length}
+            hasMore={Boolean(nextCursor)}
+            loading={loadingMore}
+            onMore={() => void loadMore()}
+            label="Load more items"
+          />
+        ) : null}{" "}
+      </Card>
+
+      <FormSheet
+        open={form === "item"}
+        onOpenChange={(open) => setForm(open ? "item" : null)}
+        title="Add item"
+        error={error}
+      >
+        <form onSubmit={handleCreateItem} className="grid gap-3 @sm:grid-cols-2">
+          <div className="@sm:col-span-2">
+            <label htmlFor="inv-name" className="mb-1 block text-xs font-medium">
+              Item name
+              <RequiredMark />
+            </label>
+            <input
+              id="inv-name"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="inv-cat" className="mb-1 block text-xs font-medium">
+              Category
+            </label>
+            <input
+              id="inv-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="inv-unit" className="mb-1 block text-xs font-medium">
+              Unit
+            </label>
+            <input id="inv-unit" value={unit} onChange={(e) => setUnit(e.target.value)} className="field w-full" />
+          </div>
+          <div>
+            <label htmlFor="inv-thr" className="mb-1 block text-xs font-medium">
+              Reorder threshold
+            </label>
+            <WholeNumberInput
+              id="inv-thr"
+              value={String(threshold)}
+              onValueChange={(text) => setThreshold(Number(text))}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="inv-cost" className="mb-1 block text-xs font-medium">
+              Unit cost
+            </label>
+            <input
+              id="inv-cost"
+              type="number"
+              min="0"
+              step={minorUnitStep()}
+              value={unitCostMajor}
+              onChange={(e) => setUnitCostMajor(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div className="@sm:col-span-2">
+            <label htmlFor="inv-sup" className="mb-1 block text-xs font-medium">
+              Supplier
+            </label>
+            <input
+              id="inv-sup"
+              value={supplier}
+              onChange={(e) => setSupplier(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div className="@sm:col-span-2">
+            <Button type="submit" className="w-full">
+              Add item
             </Button>
           </div>
-        ) : null}
-      </Card>
+        </form>
+      </FormSheet>
+      <FormSheet
+        open={form === "movement"}
+        onOpenChange={(open) => setForm(open ? "movement" : null)}
+        title="Stock movement"
+        description="Stock received, issued, damaged or counted."
+        error={error}
+      >
+        <form onSubmit={handleMovement} className="space-y-3">
+          <div>
+            <label htmlFor="mov-item" className="mb-1 block text-xs font-medium">
+              Item
+            </label>
+            <select
+              id="mov-item"
+              value={selectedId}
+              onChange={(e) => setSelectedId(e.target.value)}
+              className="field w-full"
+            >
+              {items.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name} ({i.onHand} {i.unit})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-3 @sm:grid-cols-2">
+            <div>
+              <label htmlFor="mov-delta" className="mb-1 block text-xs font-medium">
+                Change (+ received, - issued)
+              </label>
+              <input
+                id="mov-delta"
+                type="number"
+                required
+                value={delta}
+                onChange={(e) => setDelta(Number(e.target.value))}
+                className="field w-full"
+              />
+            </div>
+            <div>
+              <label htmlFor="mov-reason" className="mb-1 block text-xs font-medium">
+                Reason
+              </label>
+              <select
+                id="mov-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="field w-full"
+              >
+                <option value="received">Received</option>
+                <option value="issued">Issued</option>
+                <option value="damaged">Damaged</option>
+                <option value="count_adjustment">Count adjustment</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label htmlFor="mov-note" className="mb-1 block text-xs font-medium">
+              Note
+            </label>
+            <input id="mov-note" value={note} onChange={(e) => setNote(e.target.value)} className="field w-full" />
+          </div>
+          {delta > 0 ? (
+            <div className="grid gap-3 @sm:grid-cols-2">
+              <div>
+                <label htmlFor="mov-cost" className="mb-1 block text-xs font-medium">
+                  Total cost (optional, saved as an expense)
+                </label>
+                <input
+                  id="mov-cost"
+                  type="number"
+                  min="0"
+                  step={minorUnitStep()}
+                  value={costMajor}
+                  onChange={(e) => setCostMajor(e.target.value)}
+                  className="field w-full"
+                />
+              </div>
+              <div>
+                <label htmlFor="mov-bill" className="mb-1 block text-xs font-medium">
+                  Supplier bill number
+                </label>
+                <input
+                  id="mov-bill"
+                  maxLength={128}
+                  value={billNumber}
+                  onChange={(e) => setBillNumber(e.target.value)}
+                  className="field w-full"
+                />
+              </div>
+            </div>
+          ) : null}
+          <Button type="submit" className="w-full" disabled={!selectedId}>
+            Record movement
+          </Button>
+        </form>
+      </FormSheet>
     </div>
+  );
+}
+
+export default function InventoryScreen() {
+  return (
+    <DemoData>
+      <InventoryView />
+    </DemoData>
   );
 }

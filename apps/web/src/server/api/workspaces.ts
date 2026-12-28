@@ -2,7 +2,7 @@ import type { Context, Route } from "./context";
 import { desk } from "../domain/access";
 import { queryKeys } from "./input";
 import { mayRead, resolveFeeds, runFeed, type Feed } from "./page-includes";
-import { forbidden } from "./problem";
+import { forbidden } from "../domain/problem";
 
 /**
  * The one page that is not about a list or record of its own: Enroll and pay puts plans, trainers and the chosen person

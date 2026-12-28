@@ -2,13 +2,13 @@ import Link from "next/link";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { WholeNumberInput } from "@/shared/ui/whole-number-input";
 import { Button } from "@/shared/ui/button";
-import { StatusBadge } from "@/shared/ui/status-badge";
+import { CurrencySelect, TimeZoneSelect } from "@/shared/ui/region-selects";
 import { isDemoMode } from "@/shared/config/mode";
 import { useSession } from "@/shared/auth/session-context";
 import { EditModeSwitch } from "@/shared/ui/edit-mode";
 import { OwnerStepUpFields } from "@/shared/ui/owner-step-up-fields";
 import { BranchInvoiceProfileFields, DemoBranchInvoiceProfileForm } from "../branch-invoice-profile-fields";
-import { MONTHS } from "./model";
+import { DEFAULT_POLICIES, MONTHS, POLICY_RULES } from "./model";
 import type { BranchSettingsForm } from "./use-branch-settings-form";
 
 /** The branch's identity, policies and invoice details. */
@@ -52,25 +52,24 @@ export function BranchSettingsCard({
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <CardTitle>Branch identity &amp; operational rules</CardTitle>
+          <CardTitle>Branch details &amp; gym rules</CardTitle>
           <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-            Configure timezone, currency, and attendance/renewal policy windows for the active branch.
+            They apply to the branch you are working in now, and to everyone who works there.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {data ? <StatusBadge tone="active" label={`v${data.branch.version}`} /> : null}
           {effectiveRole === "owner" && (demo || data) ? <EditModeSwitch mode={editMode} /> : null}
         </div>
       </div>
 
-      {demo ? (
+      {isDemoMode() ? (
         <div className="space-y-3">
           <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-xs text-[var(--color-text-secondary)]">
-            Branch timezone, currency, and operational policies are server-managed in Server Mode. Use{" "}
+            The time zone, currency and gym rules are fixed in Demo Mode. Use{" "}
             <Link href="/settings/appearance" className="font-semibold text-[var(--color-accent-text)] hover:underline">
               Appearance &amp; Menu
             </Link>{" "}
-            to customize your workspace in Demo Mode.
+            to change how Forge looks.
           </p>
           <DemoBranchInvoiceProfileForm canEdit={effectiveRole === "owner"} editing={editMode.on} />
         </div>
@@ -102,19 +101,25 @@ export function BranchSettingsCard({
               </div>
               <div>
                 <label htmlFor="set-tz" className="mb-1 block text-xs font-medium">
-                  IANA time zone
+                  Time zone
                 </label>
-                <input
+                <TimeZoneSelect
                   id="set-tz"
                   value={timeZone}
-                  onChange={(e) => setTimeZone(e.target.value)}
+                  onValueChange={setTimeZone}
                   disabled={user?.role !== "owner"}
                   className="field w-full"
                 />
+                {data && timeZone !== data.branch.timeZone ? (
+                  <p role="status" className="mt-1 text-xs font-medium text-[var(--color-warning-text)]">
+                    Each new day will start at midnight in this zone. Check-ins already recorded keep their day, but
+                    report totals of past days may need to be worked out again: tell whoever runs Forge for you.
+                  </p>
+                ) : null}
               </div>
               <div>
                 <label htmlFor="set-cc" className="mb-1 block text-xs font-medium">
-                  Default country code
+                  Country code for phone numbers
                 </label>
                 <input
                   id="set-cc"
@@ -126,20 +131,23 @@ export function BranchSettingsCard({
               </div>
               <div>
                 <label htmlFor="set-curr" className="mb-1 block text-xs font-medium">
-                  Currency (3-letter ISO)
+                  Currency
                 </label>
-                <input
+                <CurrencySelect
                   id="set-curr"
-                  maxLength={3}
                   value={currency}
-                  onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+                  onValueChange={setCurrency}
                   disabled={user?.role !== "owner"}
-                  className="field w-full uppercase"
+                  aria-describedby="set-curr-hint"
+                  className="field w-full"
                 />
+                <p id="set-curr-hint" className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                  It cannot change once the branch has an invoice or a payment.
+                </p>
               </div>
               <div>
                 <label htmlFor="set-fy" className="mb-1 block text-xs font-medium">
-                  Financial year start month
+                  Financial year starts in
                 </label>
                 <select
                   id="set-fy"
@@ -150,7 +158,7 @@ export function BranchSettingsCard({
                 >
                   {MONTHS.map((m, idx) => (
                     <option key={m} value={idx + 1}>
-                      {idx + 1} — {m}
+                      {m}
                     </option>
                   ))}
                 </select>
@@ -158,81 +166,34 @@ export function BranchSettingsCard({
             </div>
 
             <div className="space-y-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/70 p-4">
-              <p className="text-xs font-semibold text-[var(--color-text-primary)]">Gym Policy Rules</p>
-              <div className="grid gap-3 @xl:grid-cols-2">
-                <div>
-                  <label htmlFor="pol-grace" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                    Membership grace days
-                  </label>
-                  <WholeNumberInput
-                    id="pol-grace"
-                    unit="days"
-                    value={String(policies.graceDays)}
-                    disabled={user?.role !== "owner"}
-                    onValueChange={(text) => setPolicies((p) => ({ ...p, graceDays: Math.min(60, Number(text)) }))}
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pol-freeze" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                    Max freeze days / cycle
-                  </label>
-                  <WholeNumberInput
-                    id="pol-freeze"
-                    unit="days"
-                    value={String(policies.maxFreezeDays)}
-                    disabled={user?.role !== "owner"}
-                    onValueChange={(text) => setPolicies((p) => ({ ...p, maxFreezeDays: Math.min(180, Number(text)) }))}
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pol-dup" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                    Duplicate check-in cooldown (min)
-                  </label>
-                  <WholeNumberInput
-                    id="pol-dup"
-                    unit="min"
-                    value={String(policies.duplicateCheckInMinutes)}
-                    disabled={user?.role !== "owner"}
-                    onValueChange={(text) =>
-                      setPolicies((p) => ({ ...p, duplicateCheckInMinutes: Math.min(1440, Number(text)) }))
-                    }
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pol-renew" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                    Default renewal window (days)
-                  </label>
-                  <WholeNumberInput
-                    id="pol-renew"
-                    unit="days"
-                    value={policies.renewalWindowDays === 0 ? "" : String(policies.renewalWindowDays)}
-                    disabled={user?.role !== "owner"}
-                    onValueChange={(text) =>
-                      setPolicies((p) => ({ ...p, renewalWindowDays: Math.min(90, Number(text)) }))
-                    }
-                    onBlur={() => setPolicies((p) => ({ ...p, renewalWindowDays: p.renewalWindowDays || 14 }))}
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="pol-book" className="mb-1 block text-xs text-[var(--color-text-secondary)]">
-                    Class booking horizon (days)
-                  </label>
-                  <WholeNumberInput
-                    id="pol-book"
-                    unit="days"
-                    value={policies.bookingWindowDays === 0 ? "" : String(policies.bookingWindowDays)}
-                    disabled={user?.role !== "owner"}
-                    onValueChange={(text) =>
-                      setPolicies((p) => ({ ...p, bookingWindowDays: Math.min(90, Number(text)) }))
-                    }
-                    onBlur={() => setPolicies((p) => ({ ...p, bookingWindowDays: p.bookingWindowDays || 14 }))}
-                    className="field w-full"
-                  />
-                </div>
+              <p className="text-sm font-semibold text-[var(--color-text-primary)]">Gym rules</p>
+              <div className="grid gap-4 @xl:grid-cols-2">
+                {POLICY_RULES.map((rule) => (
+                  <div key={rule.key}>
+                    <label htmlFor={rule.id} className="mb-1 block text-xs font-medium">
+                      {rule.label}
+                    </label>
+                    <WholeNumberInput
+                      id={rule.id}
+                      unit={rule.unit}
+                      value={policies[rule.key] < rule.min ? "" : String(policies[rule.key])}
+                      disabled={user?.role !== "owner"}
+                      aria-describedby={`${rule.id}-hint`}
+                      onValueChange={(text) =>
+                        setPolicies((p) => ({ ...p, [rule.key]: Math.min(rule.max, Number(text)) }))
+                      }
+                      onBlur={() =>
+                        setPolicies((p) =>
+                          p[rule.key] < rule.min ? { ...p, [rule.key]: DEFAULT_POLICIES[rule.key] } : p,
+                        )
+                      }
+                      className="field w-full"
+                    />
+                    <p id={`${rule.id}-hint`} className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                      {rule.hint} Up to {rule.max}.
+                    </p>
+                  </div>
+                ))}
               </div>
             </div>
 
@@ -260,10 +221,10 @@ export function BranchSettingsCard({
             ) : null}
           </fieldset>
           {user?.role !== "owner" ? (
-            <p className="text-xs text-[var(--color-text-secondary)]">Only Owners can modify branch settings.</p>
+            <p className="text-xs text-[var(--color-text-secondary)]">Only an Owner can change these settings.</p>
           ) : editMode.on ? (
             <Button type="submit" loading={savingSettings}>
-              Save branch settings &amp; policies
+              Save branch settings
             </Button>
           ) : (
             <p className="text-xs text-[var(--color-text-secondary)]">Turn on Edit mode to change these settings.</p>

@@ -3,12 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/biometrics", () => ({ syncMemberBiometricsBestEffort: vi.fn(async () => undefined) }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/door-access", () => ({ syncMemberDoorAccess: vi.fn(async () => undefined) }));
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_flagship", timeZone: "UTC", currency: "INR" })),
 }));
 
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import { audit } from "@/server/services/audit";
 import { makeContext } from "@/server/api/context";
 import { addDays, gymDay } from "@/server/domain/dates";

@@ -12,7 +12,6 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
-import { isDemoMode } from "@/shared/config/mode";
 import { formatDateTime, formatStatus } from "@/shared/lib/format";
 import { TemporaryPasswordNote } from "../components/temporary-password-note";
 import {
@@ -33,17 +32,26 @@ import { RequiredMark } from "@/shared/ui/required-mark";
 import { OwnerStepUpFields, ownerStepUp, type OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
 import { StepUpPanel } from "@/shared/ui/step-up-panel";
 import { SegmentedControl } from "@/shared/ui/segmented-control";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { Plus } from "lucide-react";
+import { TableRegion } from "@/shared/ui/table-region";
+import { ListFooter } from "@/shared/ui/list-footer";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { FilterBar, SearchField } from "@/shared/ui/filter-bar";
 
 /** The roles an account can be moved to. Trainer and member logins belong to a profile, so they are created instead. */
 const ROLE_LABELS: Record<string, string> = { owner: "Owner", manager: "Manager", reception: "Reception" };
 
-export default function AccountsScreen() {
-  const demo = isDemoMode();
+function AccountsView() {
   const { user: currentUser, branchId, branches, apiFetch, authenticated } = useSession();
   const timeZone = useBranchTimeZone();
   const { prefs } = useCustomization();
   const accView = prefs.views.accounts;
   const [users, setUsers] = useState<UserRow[]>([]);
+  /** The first answer is in; until then nothing may be called empty. */
+  const [loaded, setLoaded] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -69,6 +77,7 @@ export default function AccountsScreen() {
   const [pendingAction, setPendingAction] = useState<
     { kind: "toggle_status"; user: UserRow } | { kind: "revoke_session"; userId: string; sessionId: string } | null
   >(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Account changes are confirmed with the signed-in person's own password.
   const [stepUpAction, setStepUpAction] = useState<
@@ -90,7 +99,7 @@ export default function AccountsScreen() {
 
   const loadUsers = useCallback(
     async (allBranches = scopeAll) => {
-      if (demo || !authenticated) return;
+      if (!authenticated) return;
       try {
         const data = await listUsers(apiFetch, {
           limit: accView.pageSize,
@@ -103,11 +112,11 @@ export default function AccountsScreen() {
         setError(err instanceof ApiProblemError ? err.message : "Failed to load accounts.");
       }
     },
-    [accView.pageSize, apiFetch, authenticated, currentUser, debouncedSearch, demo, scopeAll],
+    [accView.pageSize, apiFetch, authenticated, currentUser, debouncedSearch, scopeAll],
   );
 
   const loadMoreUsers = async () => {
-    if (!nextCursor || loadingMore || demo || !authenticated) return;
+    if (!nextCursor || loadingMore || !authenticated) return;
     setLoadingMore(true);
     try {
       const data = await listUsers(apiFetch, {
@@ -127,7 +136,7 @@ export default function AccountsScreen() {
 
   useEffect(() => {
     let active = true;
-    if (!demo && authenticated) {
+    if (authenticated) {
       void listUsers(apiFetch, {
         limit: accView.pageSize,
         allBranches: scopeAll && currentUser?.role === "owner",
@@ -136,14 +145,17 @@ export default function AccountsScreen() {
         .then((data) => {
           if (!active) return;
           setUsers(data.items);
+          setLoaded(true);
           setNextCursor(data.nextCursor ?? null);
         })
-        .catch(() => {});
+        .catch((err) => {
+          if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load accounts.");
+        });
     }
     return () => {
       active = false;
     };
-  }, [accView.pageSize, apiFetch, authenticated, currentUser?.role, debouncedSearch, demo, scopeAll]);
+  }, [accView.pageSize, apiFetch, authenticated, currentUser?.role, debouncedSearch, scopeAll]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -283,21 +295,6 @@ export default function AccountsScreen() {
     }
   };
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Staff accounts" subtitle="Add staff, set their roles and sign them out of devices" />
-        <Card>
-          <CardTitle>Staff accounts</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            User credential and session management is available in server mode. Use the demo banner role switcher to
-            test roles.
-          </p>
-        </Card>
-      </div>
-    );
-  }
-
   const showRole = !accView.hiddenColumns.includes("role");
   const showBranches = !accView.hiddenColumns.includes("branches");
   const showStatus = !accView.hiddenColumns.includes("status");
@@ -305,7 +302,6 @@ export default function AccountsScreen() {
   const showActions = !accView.hiddenColumns.includes("actions") && (editMode.on || currentUser?.role === "owner");
   const cellPad = accView.density === "compact" ? "py-1.5" : "";
   const displayedUsers = users;
-  const colSpanCount = 1 + (showRole ? 1 : 0) + (showBranches ? 1 : 0) + (showStatus ? 1 : 0) + (showActions ? 1 : 0);
 
   return (
     <div className="space-y-6">
@@ -315,25 +311,16 @@ export default function AccountsScreen() {
         actions={
           <>
             <EditModeSwitch mode={editMode} />
-            <ViewCustomizer
-              sectionKey="accounts"
-              title="Staff accounts"
-              columns={[
-                { id: "role", label: "Role" },
-                { id: "branches", label: "Branches" },
-                { id: "status", label: "Status" },
-                { id: "actions", label: "Actions" },
-              ]}
-              filterOptions={
-                currentUser?.role === "owner" && branches.length > 1
-                  ? [
-                      { value: "branch", label: "Current branch" },
-                      { value: "all", label: "All branches" },
-                    ]
-                  : undefined
-              }
-              onApplyFilter={(val) => setScopeOverride(val === "all")}
-            />
+            <Button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setAdding(true);
+              }}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add person
+            </Button>
           </>
         }
       />
@@ -356,144 +343,62 @@ export default function AccountsScreen() {
         </div>
       ) : null}
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-      {notice ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {notice}
-        </p>
-      ) : null}
+      <Notice tone="error">{adding ? null : error}</Notice>
+      <Notice tone="success">{notice}</Notice>
 
-      <div className="grid gap-6 @3xl:grid-cols-3">
-        <Card>
-          <CardTitle className="mb-3">Create account</CardTitle>
-          <form onSubmit={handleCreate} className="space-y-3">
-            <div>
-              <label htmlFor="acc-name" className="mb-1 block text-xs font-medium">
-                Display name
-                <RequiredMark />
-              </label>
-              <input
-                id="acc-name"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                className="field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="acc-email" className="mb-1 block text-xs font-medium">
-                Email
-                <RequiredMark />
-              </label>
-              <input
-                id="acc-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="field w-full"
-              />
-            </div>
-            <div>
-              <label htmlFor="acc-role" className="mb-1 block text-xs font-medium">
-                Role
-              </label>
-              <select id="acc-role" value={role} onChange={(e) => setRole(e.target.value)} className="field w-full">
-                {currentUser?.role === "owner" ? <option value="owner">Owner</option> : null}
-                {currentUser?.role === "owner" ? <option value="manager">Manager</option> : null}
-                <option value="reception">Reception</option>
-                <option value="trainer">Trainer</option>
-                <option value="member">Member</option>
-              </select>
-            </div>
-            {currentUser?.role === "owner" && branches.length > 0 ? (
-              <div>
-                <p className="mb-1.5 text-xs font-medium">Branch access</p>
-                <div className="space-y-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5">
-                  {branches.map((b) => {
-                    const effectiveIds = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
-                    const checked = effectiveIds.includes(b.id);
-                    const isLastSelected = checked && effectiveIds.length === 1;
-                    return (
-                      <label key={b.id} className="flex cursor-pointer items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          disabled={isLastSelected}
-                          onChange={(e) => {
-                            const base = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
-                            if (e.target.checked) {
-                              setCreateBranchIds(Array.from(new Set([...base, b.id])));
-                            } else {
-                              const next = base.filter((id) => id !== b.id);
-                              if (next.length > 0) setCreateBranchIds(next);
-                            }
-                          }}
-                        />
-                        <span>{b.name}</span>
-                        {isLastSelected ? (
-                          <span className="text-[10px] text-[var(--color-text-secondary)]">(at least 1 required)</span>
-                        ) : null}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-            <OwnerStepUpFields
-              idPrefix="acc-create"
-              passwordLabel="Your current password"
-              password={createPassword}
-              totp={createCode}
-              onPasswordChange={setCreatePassword}
-              onTotpChange={setCreateCode}
-              disabled={submittingCreate}
+      <Card className="space-y-4">
+        <CardTitle className="sr-only">{scopeAll ? "All organization users" : "Branch users"}</CardTitle>
+        <FilterBar
+          active={Boolean(searchQuery)}
+          onClear={() => setSearchQuery("")}
+          view={
+            <ViewCustomizer
+              sectionKey="accounts"
+              title="Staff accounts"
+              columns={[
+                { id: "role", label: "Role" },
+                { id: "branches", label: "Branches" },
+                { id: "status", label: "Status" },
+                { id: "actions", label: "Actions" },
+              ]}
+              filterOptions={
+                currentUser?.role === "owner" && branches.length > 1
+                  ? [
+                      { value: "branch", label: "Current branch" },
+                      { value: "all", label: "All branches" },
+                    ]
+                  : undefined
+              }
+              onApplyFilter={(val) => setScopeOverride(val === "all")}
             />
-            <Button type="submit" loading={submittingCreate} disabled={!createPassword}>
-              Create user
-            </Button>
-          </form>
-        </Card>
-
-        <Card className="@3xl:col-span-2">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>{scopeAll ? "All organization users" : "Branch users"}</CardTitle>
-              <p className="text-xs text-[var(--color-text-secondary)]">Showing {users.length} account(s)</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                aria-label="Search accounts by name or email"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search name or email…"
-                className="field field-sm w-48"
-              />
-              {currentUser?.role === "owner" && branches.length > 1 ? (
-                <SegmentedControl
-                  label="Accounts shown"
-                  value={scopeAll ? "all" : "branch"}
-                  options={[
-                    { value: "branch", label: "Current branch" },
-                    { value: "all", label: "All branches" },
-                  ]}
-                  onChange={(scope) => setScopeOverride(scope === "all")}
-                />
-              ) : null}
-            </div>
-          </div>
-          <div tabIndex={0} role="region" aria-label="Staff accounts table" className="overflow-x-auto">
+          }
+        >
+          <SearchField
+            label="Search accounts by name or email"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search name or email…"
+          />
+          {currentUser?.role === "owner" && branches.length > 1 ? (
+            <SegmentedControl
+              label="Accounts shown"
+              value={scopeAll ? "all" : "branch"}
+              options={[
+                { value: "branch", label: "Current branch" },
+                { value: "all", label: "All branches" },
+              ]}
+              onChange={(scope) => setScopeOverride(scope === "all")}
+            />
+          ) : null}
+        </FilterBar>
+        {!loaded ? (
+          error ? null : (
+            <p className="text-sm text-[var(--color-text-secondary)]">Loading accounts…</p>
+          )
+        ) : displayedUsers.length === 0 ? (
+          <NoMatches what="accounts" active={Boolean(searchQuery)} onClear={() => setSearchQuery("")} />
+        ) : (
+          <TableRegion label="Staff accounts table">
             <table className="data-table">
               <thead>
                 <tr>
@@ -505,172 +410,256 @@ export default function AccountsScreen() {
                 </tr>
               </thead>
               <tbody>
-                {displayedUsers.length === 0 ? (
-                  <tr>
-                    <td colSpan={colSpanCount} className="text-center text-[var(--color-text-secondary)]">
-                      No staff or member accounts found.
+                {displayedUsers.map((u) => (
+                  <tr key={u.id} className="stack-row">
+                    <td className={`cell-lead ${cellPad}`}>
+                      {editMode.on ? (
+                        <RecordFieldsForm
+                          key={u.version}
+                          name={`Edit ${u.displayName}`}
+                          fields={[{ key: "displayName", label: "Name", value: u.displayName, required: true }]}
+                          saveLabel="Save name"
+                          onSave={async ({ displayName }) => {
+                            try {
+                              await renameUser(apiFetch, u, displayName);
+                              await loadUsers();
+                              return null;
+                            } catch (err) {
+                              return err instanceof ApiProblemError ? err.message : "Failed to save the name.";
+                            }
+                          }}
+                        />
+                      ) : (
+                        <p className="font-medium">{u.displayName}</p>
+                      )}
+                      <p className="text-xs text-[var(--color-text-secondary)]">{u.email}</p>
                     </td>
-                  </tr>
-                ) : (
-                  displayedUsers.map((u) => (
-                    <tr key={u.id}>
-                      <td className={cellPad}>
-                        {editMode.on ? (
-                          <RecordFieldsForm
-                            key={u.version}
-                            name={`Edit ${u.displayName}`}
-                            fields={[{ key: "displayName", label: "Name", value: u.displayName, required: true }]}
-                            saveLabel="Save name"
-                            onSave={async ({ displayName }) => {
-                              try {
-                                await renameUser(apiFetch, u, displayName);
-                                await loadUsers();
-                                return null;
-                              } catch (err) {
-                                return err instanceof ApiProblemError ? err.message : "Failed to save the name.";
-                              }
-                            }}
-                          />
-                        ) : (
-                          <p className="font-medium">{u.displayName}</p>
-                        )}
-                        <p className="text-xs text-[var(--color-text-secondary)]">{u.email}</p>
-                      </td>
-                      {showRole ? (
-                        <td className={`${cellPad} capitalize`}>
-                          {editMode.on &&
-                          currentUser?.role === "owner" &&
-                          u.id !== currentUser.id &&
-                          u.role !== "member" ? (
-                            <select
-                              aria-label={`Role of ${u.displayName}`}
-                              value={u.role}
-                              onChange={(e) => setStepUpAction({ kind: "role", user: u, role: e.target.value })}
-                              className="field field-sm"
-                            >
-                              {u.role in ROLE_LABELS ? null : (
-                                <option value={u.role}>{u.role === "trainer" ? "Trainer" : u.role}</option>
-                              )}
-                              {Object.entries(ROLE_LABELS).map(([value, label]) => (
-                                <option key={value} value={value}>
-                                  {label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            u.role
-                          )}
-                        </td>
-                      ) : null}
-                      {showBranches ? (
-                        <td className={cellPad}>
-                          <div className="flex flex-wrap gap-1">
-                            {(u.branchIds ?? (branchId ? [branchId] : [])).map((bid) => (
-                              <span
-                                key={bid}
-                                className="inline-flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]"
-                              >
-                                {branchNameById.get(bid) ?? bid}
-                              </span>
+                    {showRole ? (
+                      <td className={`cell-figure ${cellPad} capitalize`}>
+                        {editMode.on &&
+                        currentUser?.role === "owner" &&
+                        u.id !== currentUser.id &&
+                        u.role !== "member" ? (
+                          <select
+                            aria-label={`Role of ${u.displayName}`}
+                            value={u.role}
+                            onChange={(e) => setStepUpAction({ kind: "role", user: u, role: e.target.value })}
+                            className="field field-sm"
+                          >
+                            {u.role in ROLE_LABELS ? null : (
+                              <option value={u.role}>{u.role === "trainer" ? "Trainer" : u.role}</option>
+                            )}
+                            {Object.entries(ROLE_LABELS).map(([value, label]) => (
+                              <option key={value} value={value}>
+                                {label}
+                              </option>
                             ))}
-                          </div>
-                        </td>
-                      ) : null}
-                      {showStatus ? (
-                        <td className={cellPad}>
-                          <StatusBadge
-                            tone={u.status === "active" ? "active" : "danger"}
-                            label={formatStatus(u.status)}
-                          />
-                          <TemporaryPasswordNote deadline={u.temporaryPasswordExpiresAt} timeZone={timeZone} />
-                        </td>
-                      ) : null}
-                      {showActions ? (
-                        <td className={cellPad}>
-                          <div className="flex flex-wrap justify-end gap-2">
-                            {editMode.on ? (
-                              <>
+                          </select>
+                        ) : (
+                          u.role
+                        )}
+                      </td>
+                    ) : null}
+                    {showBranches ? (
+                      <td className={`cell-detail ${cellPad}`}>
+                        <div className="flex flex-wrap gap-1">
+                          {(u.branchIds ?? (branchId ? [branchId] : [])).map((bid) => (
+                            <span
+                              key={bid}
+                              className="inline-flex items-center rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]"
+                            >
+                              {branchNameById.get(bid) ?? bid}
+                            </span>
+                          ))}
+                        </div>
+                      </td>
+                    ) : null}
+                    {showStatus ? (
+                      <td className={`cell-state ${cellPad}`}>
+                        <StatusBadge
+                          tone={u.status === "active" ? "active" : "danger"}
+                          label={formatStatus(u.status)}
+                        />
+                        <TemporaryPasswordNote deadline={u.temporaryPasswordExpiresAt} timeZone={timeZone} />
+                      </td>
+                    ) : null}
+                    {showActions ? (
+                      <td className={`cell-action ${cellPad}`}>
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {editMode.on ? (
+                            <>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                loading={busyUserActionId === u.id}
+                                onClick={() => setStepUpAction({ kind: "password", user: u })}
+                              >
+                                Reset password
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                loading={busyUserActionId === u.id}
+                                onClick={() => setPendingAction({ kind: "toggle_status", user: u })}
+                              >
+                                {u.status === "active" ? "Disable" : "Enable"}
+                              </Button>
+                            </>
+                          ) : null}
+                          {currentUser?.role === "owner" ? (
+                            <>
+                              {editMode.on && branches.length > 1 ? (
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="secondary"
-                                  loading={busyUserActionId === u.id}
-                                  onClick={() => setStepUpAction({ kind: "password", user: u })}
+                                  onClick={() => {
+                                    setEditingBranchUser(u);
+                                    setEditBranchIds(u.branchIds ?? (branchId ? [branchId] : []));
+                                  }}
                                 >
-                                  Reset password
+                                  Branches
                                 </Button>
+                              ) : null}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                allowOffline
+                                loading={busyUserActionId === u.id}
+                                onClick={() => void handleLoadSessions(u)}
+                              >
+                                Sessions
+                              </Button>
+                              {editMode.on && u.mfaEnabled && u.id !== currentUser?.id ? (
                                 <Button
                                   type="button"
                                   size="sm"
                                   variant="secondary"
-                                  loading={busyUserActionId === u.id}
-                                  onClick={() => setPendingAction({ kind: "toggle_status", user: u })}
+                                  onClick={() => setStepUpAction({ kind: "mfa", user: u })}
                                 >
-                                  {u.status === "active" ? "Disable" : "Enable"}
+                                  Reset MFA
                                 </Button>
-                              </>
-                            ) : null}
-                            {currentUser?.role === "owner" ? (
-                              <>
-                                {editMode.on && branches.length > 1 ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => {
-                                      setEditingBranchUser(u);
-                                      setEditBranchIds(u.branchIds ?? (branchId ? [branchId] : []));
-                                    }}
-                                  >
-                                    Branches
-                                  </Button>
-                                ) : null}
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="secondary"
-                                  allowOffline
-                                  loading={busyUserActionId === u.id}
-                                  onClick={() => void handleLoadSessions(u)}
-                                >
-                                  Sessions
-                                </Button>
-                                {editMode.on && u.mfaEnabled && u.id !== currentUser?.id ? (
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => setStepUpAction({ kind: "mfa", user: u })}
-                                  >
-                                    Reset MFA
-                                  </Button>
-                                ) : null}
-                              </>
-                            ) : null}
-                          </div>
-                        </td>
-                      ) : null}
-                    </tr>
-                  ))
-                )}
+                              ) : null}
+                            </>
+                          ) : null}
+                        </div>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
               </tbody>
             </table>
+          </TableRegion>
+        )}
+        {loaded ? (
+          <ListFooter
+            shown={users.length}
+            hasMore={Boolean(nextCursor)}
+            loading={loadingMore}
+            onMore={() => void loadMoreUsers()}
+            label="Load more users"
+          />
+        ) : null}{" "}
+      </Card>
+
+      <FormSheet
+        open={adding}
+        onOpenChange={setAdding}
+        title="Add person"
+        description="They get a temporary password and choose their own when they first sign in."
+        error={error}
+      >
+        <form onSubmit={handleCreate} className="space-y-3">
+          <div>
+            <label htmlFor="acc-name" className="mb-1 block text-xs font-medium">
+              Display name
+              <RequiredMark />
+            </label>
+            <input
+              id="acc-name"
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              className="field w-full"
+            />
           </div>
-          {nextCursor ? (
-            <div className="mt-3 flex justify-center border-t border-[var(--color-border)] pt-3">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                loading={loadingMore}
-                onClick={() => void loadMoreUsers()}
-              >
-                Load more users
-              </Button>
+          <div>
+            <label htmlFor="acc-email" className="mb-1 block text-xs font-medium">
+              Email
+              <RequiredMark />
+            </label>
+            <input
+              id="acc-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="acc-role" className="mb-1 block text-xs font-medium">
+              Role
+            </label>
+            <select id="acc-role" value={role} onChange={(e) => setRole(e.target.value)} className="field w-full">
+              {currentUser?.role === "owner" ? <option value="owner">Owner</option> : null}
+              {currentUser?.role === "owner" ? <option value="manager">Manager</option> : null}
+              <option value="reception">Reception</option>
+              <option value="trainer">Trainer</option>
+              <option value="member">Member</option>
+            </select>
+          </div>
+          {currentUser?.role === "owner" && branches.length > 0 ? (
+            <div>
+              <p className="mb-1.5 text-xs font-medium">Branch access</p>
+              <div className="space-y-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5">
+                {branches.map((b) => {
+                  const effectiveIds = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
+                  const checked = effectiveIds.includes(b.id);
+                  const isLastSelected = checked && effectiveIds.length === 1;
+                  return (
+                    <label key={b.id} className="flex cursor-pointer items-center gap-2 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={isLastSelected}
+                        onChange={(e) => {
+                          const base = createBranchIds.length > 0 ? createBranchIds : branchId ? [branchId] : [];
+                          if (e.target.checked) {
+                            setCreateBranchIds(Array.from(new Set([...base, b.id])));
+                          } else {
+                            const next = base.filter((id) => id !== b.id);
+                            if (next.length > 0) setCreateBranchIds(next);
+                          }
+                        }}
+                      />
+                      <span>{b.name}</span>
+                      {isLastSelected ? (
+                        <span className="text-[10px] text-[var(--color-text-secondary)]">(at least 1 required)</span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
-        </Card>
-      </div>
+          <OwnerStepUpFields
+            idPrefix="acc-create"
+            passwordLabel="Your current password"
+            password={createPassword}
+            totp={createCode}
+            onPasswordChange={setCreatePassword}
+            onTotpChange={setCreateCode}
+            disabled={submittingCreate}
+          />
+          <Button type="submit" className="w-full" loading={submittingCreate} disabled={!createPassword}>
+            Add person
+          </Button>
+        </form>
+      </FormSheet>
 
       {editingBranchUser ? (
         <Card className="space-y-4">
@@ -778,7 +767,7 @@ export default function AccountsScreen() {
           {sessions.length === 0 ? (
             <p className="text-sm text-[var(--color-text-secondary)]">No active sessions.</p>
           ) : (
-            <div tabIndex={0} role="region" aria-label="User active sessions" className="overflow-x-auto">
+            <TableRegion label="User active sessions">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -814,7 +803,7 @@ export default function AccountsScreen() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableRegion>
           )}
         </Card>
       ) : null}
@@ -858,5 +847,13 @@ export default function AccountsScreen() {
         }}
       />
     </div>
+  );
+}
+
+export default function AccountsScreen() {
+  return (
+    <DemoData>
+      <AccountsView />
+    </DemoData>
   );
 }

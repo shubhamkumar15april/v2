@@ -38,7 +38,7 @@ export function SummaryCard({
       </div>
       <p
         className={cn(
-          "font-display mt-1.5 text-[22px] leading-7 font-semibold tracking-tight tabular-nums",
+          "stat-value font-display mt-1.5 text-[22px] leading-8 font-semibold tracking-tight tabular-nums",
           TONE[tone],
         )}
       >

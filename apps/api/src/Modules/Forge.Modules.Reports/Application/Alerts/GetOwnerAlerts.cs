@@ -21,6 +21,17 @@ public sealed record FailedPayment(string Id, string EventType, string Reconcili
 
 public sealed record FailedPaymentsAlert(int Count, int Days, IReadOnlyList<FailedPayment> Items);
 
+/// <summary>
+/// One daily job of the branch: <c>ok</c>, <c>failing</c> (its newest run failed for some or all) or <c>late</c> (no success
+/// for 26 hours). <paramref name="LastError"/> holds SQLSTATE codes and record ids only.
+/// </summary>
+public sealed record BackgroundJob(string Job, string State, string? LastSucceededAt, string? LastError);
+
+public sealed record TroubledJob(string BranchId, string Job, string State, string? LastError);
+
+/// <summary><paramref name="Count"/> is how many need somebody to look; the list always holds every job.</summary>
+public sealed record BackgroundJobsAlert(int Count, IReadOnlyList<BackgroundJob> Items);
+
 /// <summary><c>GET /alerts</c>: the counts are complete, each list holds the first five.</summary>
 public sealed record OwnerAlerts(
     string GymDay,
@@ -28,26 +39,31 @@ public sealed record OwnerAlerts(
     ExpiringPlansAlert ExpiringPlans,
     OverdueDuesAlert OverdueDues,
     InactiveMembersAlert InactiveMembers,
-    FailedPaymentsAlert FailedPayments);
+    FailedPaymentsAlert FailedPayments,
+    BackgroundJobsAlert BackgroundJobs);
+
+/// <summary>The groups of <see cref="OwnerAlerts"/>.</summary>
+public sealed record AlertGroups(
+    ExpiringPlansAlert ExpiringPlans, OverdueDuesAlert OverdueDues, InactiveMembersAlert InactiveMembers, FailedPaymentsAlert FailedPayments,
+    BackgroundJobsAlert BackgroundJobs);
 
 /// <summary>Alert reads (alerts.ts SQL), all scoped to one branch.</summary>
 public interface IAlertStore
 {
-    /// <summary>Active memberships ending inside the renewal window that nobody renewed or cancelled yet.</summary>
-    Task<ExpiringPlansAlert> ExpiringPlansAsync(string branchId, string gymDay, int sample, CancellationToken cancellationToken);
+    /// <summary>
+    /// In one statement: active memberships ending inside the renewal window that nobody renewed or cancelled yet; unpaid
+    /// invoices past their due date (the rule of the overdue reminder run); members without a plan covering the day, by the
+    /// access status the Members list filters on; and gateway payment events of the last <paramref name="days"/> days that
+    /// failed or matched no open invoice; and the state of the branch's daily jobs.
+    /// </summary>
+    Task<AlertGroups> ReadAsync(string branchId, string gymDay, int sample, int days, CancellationToken cancellationToken);
 
-    /// <summary>Unpaid invoices past their due date (the rule of the overdue reminder run).</summary>
-    Task<OverdueDuesAlert> OverdueDuesAsync(string branchId, string gymDay, int sample, CancellationToken cancellationToken);
-
-    /// <summary>Members without a plan covering the day, by the access status the Members list filters on.</summary>
-    Task<InactiveMembersAlert> InactiveMembersAsync(string branchId, string gymDay, CancellationToken cancellationToken);
-
-    /// <summary>Gateway payment events of the last <paramref name="days"/> days that failed or matched no open invoice.</summary>
-    Task<FailedPaymentsAlert> FailedPaymentsAsync(string branchId, int days, int sample, CancellationToken cancellationToken);
+    /// <summary>The daily jobs of every branch that are late or failing.</summary>
+    Task<IReadOnlyList<TroubledJob>> TroubledJobsAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Owner and manager alerts (alerts.ts): read-only, computed on request from the tables behind the linked screens.</summary>
-public sealed class GetOwnerAlerts(IBranchDirectory branches, IAlertStore store, IClock clock)
+public sealed class GetOwnerAlerts(ICurrentSession currentSession, IAlertStore store, IClock clock)
 {
     private const int Sample = 5;
     private const int FailedPaymentDays = 7;
@@ -56,14 +72,10 @@ public sealed class GetOwnerAlerts(IBranchDirectory branches, IAlertStore store,
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Allow();
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var today = GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant());
+        var session = currentSession.Require();
+        var today = GymCalendar.GymDay(session.BranchTimeZone, clock.GetCurrentInstant());
+        var found = await store.ReadAsync(session.BranchId, today, Sample, FailedPaymentDays, cancellationToken).ConfigureAwait(false);
         return new OwnerAlerts(
-            today,
-            branch.Currency,
-            await store.ExpiringPlansAsync(branch.Id, today, Sample, cancellationToken).ConfigureAwait(false),
-            await store.OverdueDuesAsync(branch.Id, today, Sample, cancellationToken).ConfigureAwait(false),
-            await store.InactiveMembersAsync(branch.Id, today, cancellationToken).ConfigureAwait(false),
-            await store.FailedPaymentsAsync(branch.Id, FailedPaymentDays, Sample, cancellationToken).ConfigureAwait(false));
+            today, session.BranchCurrency, found.ExpiringPlans, found.OverdueDues, found.InactiveMembers, found.FailedPayments, found.BackgroundJobs);
     }
 }

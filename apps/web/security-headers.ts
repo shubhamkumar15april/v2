@@ -129,3 +129,10 @@ export function cloudflareHeadersFile(): string {
     "",
   ].join("\n\n");
 }
+
+/** The demo loads nothing from other sites: the same rules without the video service. */
+export function demoHeaders(headersFile: string): string {
+  return [BUNNY_UPLOAD_ORIGIN, BUNNY_PLAYER_ORIGIN, BUNNY_THUMBNAIL_ORIGIN]
+    .reduce((text, origin) => text.replaceAll(` "${origin}"`, "").replaceAll(` ${origin}`, ""), headersFile)
+    .replace("frame-src;", "frame-src 'none';");
+}

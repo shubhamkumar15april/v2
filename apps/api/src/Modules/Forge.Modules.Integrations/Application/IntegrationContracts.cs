@@ -138,6 +138,9 @@ public interface IIntegrationStore
 
     Task MarkReminderFailedAsync(string id, string status, int attempt, int delaySeconds, string lastError, CancellationToken cancellationToken);
 
+    /// <summary>Gives claimed reminders back untried, due at once.</summary>
+    Task ReleaseRemindersAsync(IReadOnlyList<string> ids, CancellationToken cancellationToken);
+
     Task<bool> InsertWebhookEventAsync(WebhookEventWrite write, CancellationToken cancellationToken);
 
     Task<WebhookInvoice?> LockInvoiceAsync(string branchId, string invoiceId, string invoiceNumber, CancellationToken cancellationToken);

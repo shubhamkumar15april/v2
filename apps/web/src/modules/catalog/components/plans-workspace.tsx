@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import React, { useState } from "react";
+import { Layers, Plus } from "lucide-react";
 import { useCustomization } from "@/shared/customization/preferences";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
@@ -15,8 +15,13 @@ import { RecordFieldsForm } from "@/shared/ui/record-fields-form";
 import { SegmentedControl } from "@/shared/ui/segmented-control";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { monthlyEquivalent, planFigures } from "../lib/plan-figures";
-import { NewPlanCard, type NewPlanDraft } from "./new-plan-card";
+import { NewPlanForm, type NewPlanDraft } from "./new-plan-form";
 import { PlanVersionEditor, type PlanVersionBase, type PlanVersionDraft } from "./plan-version-editor";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { TableRegion } from "@/shared/ui/table-region";
+import { useShownRows, ListFooter } from "@/shared/ui/list-footer";
 
 export interface PlanItem {
   id: string;
@@ -45,7 +50,7 @@ const LAYOUTS = [
 
 const freezeText = (v: PlanVersionBase) => (v.freezeAllowed ? `${v.maxFreezeDays} days` : "None");
 
-/** Membership plans: the figures, the plans as cards or a table, and the owner's "Create new plan" panel. */
+/** Membership plans: the figures, the plans as cards or a table, and the owner's "New plan" form. */
 export function PlansWorkspace({
   isOwner,
   currency,
@@ -62,29 +67,17 @@ export function PlansWorkspace({
 }) {
   const editMode = useEditMode();
   const [layout, setLayout] = useState<PlansLayout>("cards");
-  const [creating, setCreating] = useState(true);
+  const [creating, setCreating] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const editing = isOwner && editMode.on;
-
-  const openPanel = () => {
-    setCreating(true);
-    // The panel may only be drawn after this click.
-    requestAnimationFrame(() => {
-      panelRef.current?.scrollIntoView({ block: "nearest" });
-      panelRef.current?.querySelector<HTMLInputElement>("input")?.focus();
-    });
-  };
 
   const show = (plans: PlanItem[]) =>
     plans.length === 0 ? (
-      <Card>
-        <p className="text-sm text-[var(--color-text-secondary)]">
-          {isOwner
-            ? "No membership plans created yet. Use the form on this page to create your first plan."
-            : "No membership plans created yet. Ask an Owner account to configure branch plans."}
-        </p>
-      </Card>
+      <EmptyState
+        icon={Layers}
+        title="No membership plans created yet."
+        description={isOwner ? "Use New plan to add the first one." : "Ask an Owner account to configure branch plans."}
+      />
     ) : (
       <PlanList
         plans={plans}
@@ -115,7 +108,7 @@ export function PlansWorkspace({
               ]}
             />
             {isOwner ? (
-              <Button type="button" onClick={openPanel}>
+              <Button type="button" onClick={() => setCreating(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>New plan</span>
               </Button>
@@ -125,32 +118,31 @@ export function PlansWorkspace({
       />
 
       <SecondaryLayout menu={MEMBERS_MENU} basePath="/members">
-        {feedback ? (
-          <p
-            role="status"
-            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm text-[var(--color-text-primary)]"
-          >
-            {feedback}
-          </p>
-        ) : null}
-        <div className={cn("grid items-start gap-5", isOwner && creating && "@4xl:grid-cols-[minmax(0,1fr)_20rem]")}>
-          <div className="@container min-w-0">{children(show)}</div>
-          {isOwner && creating ? (
-            <div ref={panelRef} className="scroll-mt-24">
-              <NewPlanCard
-                currency={currency}
-                onClose={() => setCreating(false)}
-                onCreate={async (draft) => {
-                  setFeedback(null);
-                  const problem = await actions.create(draft);
-                  if (!problem) setFeedback("Plan created with version v1.");
-                  return problem;
-                }}
-              />
-            </div>
-          ) : null}
-        </div>
+        <Notice tone="success">{feedback}</Notice>
+        <div className="@container min-w-0">{children(show)}</div>
       </SecondaryLayout>
+
+      {isOwner ? (
+        <FormSheet
+          open={creating}
+          onOpenChange={setCreating}
+          title="New plan"
+          description="On sale from today. Existing memberships and invoices stay as they are."
+        >
+          <NewPlanForm
+            currency={currency}
+            onCreate={async (draft) => {
+              setFeedback(null);
+              const problem = await actions.create(draft);
+              if (!problem) {
+                setCreating(false);
+                setFeedback("Plan created with version v1.");
+              }
+              return problem;
+            }}
+          />
+        </FormSheet>
+      ) : null}
     </div>
   );
 }
@@ -172,7 +164,8 @@ function PlanList({
 }) {
   const { getSectionView } = useCustomization();
   const view = getSectionView("plans");
-  const shown = plans.slice(0, view.pageSize);
+  const list = useShownRows(plans, view.pageSize);
+  const shown = list.rows;
   const figures = planFigures(plans);
   const strip = [
     { label: "Plans on sale", value: String(figures.onSale) },
@@ -205,7 +198,7 @@ function PlanList({
       {layout === "table" ? (
         <PlanTable plans={shown} />
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">
           {shown.map((plan) => (
             <PlanCard
               key={plan.id}
@@ -219,8 +212,9 @@ function PlanList({
         </div>
       )}
 
+      {list.footer.hasMore ? <ListFooter {...list.footer} label="Show more plans" /> : null}
+
       <p className="text-sm text-[var(--color-text-secondary)]">
-        {shown.length < plans.length ? `First ${shown.length} of ${plans.length} plans · ` : ""}
         {figures.onSale} active · {plans.length - figures.onSale} archived
       </p>
     </div>
@@ -345,13 +339,8 @@ function PlanTable({ plans }: { plans: PlanItem[] }) {
   const head = "whitespace-nowrap";
   const cell = "whitespace-nowrap tabular-nums";
   return (
-    <div
-      role="region"
-      aria-label="Membership plans table"
-      tabIndex={0}
-      className="glass-panel overflow-x-auto rounded-2xl border border-[var(--color-border)]"
-    >
-      <table className="data-table data-table-flush">
+    <TableRegion label="Membership plans table" className="glass-panel rounded-2xl border border-[var(--color-border)]">
+      <table className="data-table data-table-flush rounds-top">
         <caption className="sr-only">Membership plans</caption>
         <thead>
           <tr>
@@ -381,6 +370,6 @@ function PlanTable({ plans }: { plans: PlanItem[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </TableRegion>
   );
 }

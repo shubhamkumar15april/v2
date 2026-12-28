@@ -1,7 +1,7 @@
 import "server-only";
 import type { Context } from "../api/context";
 import { integer, object, string } from "../api/input";
-import { conflict, invalid, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { id } from "../platform/crypto";
 
 /** Shared by everything that writes payments, allocations and refunds. */
@@ -49,16 +49,54 @@ export async function lockInvoices(context: Context, branchId: string, ids: stri
   `,
     [branchId, unique],
   );
-  const rows = await context.db.rows<LedgerInvoice>(
+  const rows = await readInvoices(context, branchId, unique);
+  if (rows.length !== unique.length) missing("Invoice not found.");
+  return rows;
+}
+
+/** Locks the member's invoices that a payment can still go to. Read after the lock, so the amounts are the latest. */
+export async function lockPayableInvoices(
+  context: Context,
+  branchId: string,
+  memberId: string,
+  currency: string,
+): Promise<LedgerInvoice[]> {
+  const locked = await context.db.rows<{ id: string }>(
+    `
+    SELECT id FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND currency=$3 AND status NOT IN ('void','paid')
+    ORDER BY id FOR UPDATE
+  `,
+    [branchId, memberId, currency],
+  );
+  return locked.length
+    ? readInvoices(
+        context,
+        branchId,
+        locked.map((row) => row.id),
+      )
+    : [];
+}
+
+function readInvoices(context: Context, branchId: string, ids: string[]) {
+  return context.db.rows<LedgerInvoice>(
     `
     SELECT i.id,i.number,i.member_id AS "memberId",i.currency,i.status,i.version,i.due_date AS "dueDate",i.total_minor AS "totalMinor",
       coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0) AS "allocatedMinor"
     FROM forge.invoices i WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY i.due_date,i.id
   `,
-    [branchId, unique],
+    [branchId, ids],
   );
-  if (rows.length !== unique.length) missing("Invoice not found.");
-  return rows;
+}
+
+/**
+ * Called right before cash is written: the time to write it at. A cash desk that is being closed is waited for, so the
+ * cash counts either in the desk being closed or after it, never in neither. Cash saved side by side does not wait.
+ */
+export async function cashTime(context: Context, branchId: string): Promise<Date> {
+  await context.db.rows("SELECT id FROM forge.cash_sessions WHERE branch_id=$1 AND status='open' FOR SHARE", [
+    branchId,
+  ]);
+  return new Date();
 }
 
 export async function lockPayment(context: Context, branchId: string, paymentId: string): Promise<LedgerPayment> {
@@ -131,11 +169,20 @@ export async function insertAllocations(
     id: id("al"),
   }));
   if (!allocs.length) return allocs;
+  // One trip. The sum over the table cannot see the rows this same statement adds, so they are added to it.
   await context.db.rows(
     `
-    INSERT INTO forge.payment_allocations (id,branch_id,payment_id,invoice_id,amount_minor,refund_id,reason,created_by,created_at)
-    SELECT a.id,$1,$2,a.invoice_id,a.amount_minor,$3,$4,$5,now()
-    FROM unnest($6::text[],$7::text[],$8::bigint[]) a(id,invoice_id,amount_minor)
+    WITH added AS (
+      INSERT INTO forge.payment_allocations (id,branch_id,payment_id,invoice_id,amount_minor,refund_id,reason,created_by,created_at)
+      SELECT a.id,$1,$2,a.invoice_id,a.amount_minor,$3,$4,$5,now()
+      FROM unnest($6::text[],$7::text[],$8::bigint[]) a(id,invoice_id,amount_minor)
+      RETURNING invoice_id,amount_minor)
+    UPDATE forge.invoices i SET status=CASE WHEN totals.net<=0 THEN 'open'
+      WHEN totals.net>=i.total_minor THEN 'paid' ELSE 'partially_paid' END
+    FROM (SELECT a.invoice_id,sum(a.amount_minor)+coalesce((SELECT sum(p.amount_minor)
+        FROM forge.payment_allocations p WHERE p.invoice_id=a.invoice_id),0) AS net
+      FROM added a GROUP BY a.invoice_id) totals
+    WHERE i.id=totals.invoice_id AND i.branch_id=$1 AND i.status<>'void'
   `,
     [
       actor.branchId,
@@ -147,16 +194,6 @@ export async function insertAllocations(
       allocs.map((row) => row.invoiceId),
       allocs.map((row) => row.amountMinor),
     ],
-  );
-  await context.db.rows(
-    `
-    UPDATE forge.invoices i SET status=CASE WHEN totals.net<=0 THEN 'open'
-      WHEN totals.net>=i.total_minor THEN 'paid' ELSE 'partially_paid' END
-    FROM (SELECT invoice_id,sum(amount_minor) AS net FROM forge.payment_allocations
-      WHERE invoice_id=ANY($1::text[]) GROUP BY invoice_id) totals
-    WHERE i.id=totals.invoice_id AND i.branch_id=$2 AND i.status<>'void'
-  `,
-    [allocs.map((row) => row.invoiceId), actor.branchId],
   );
   return allocs;
 }

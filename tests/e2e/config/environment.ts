@@ -8,9 +8,9 @@ export interface E2eEnvironment {
   readonly target: E2eTarget;
   /** Origin the browser and API client talk to. */
   readonly baseURL: string;
-  /** True on CI: no server reuse, `test.only` forbidden. */
+  /** True on CI: `test.only` forbidden. */
   readonly ci: boolean;
-  /** Demo target only: port for the `next start` server Playwright launches. */
+  /** Demo target only: port of the built demo, which Playwright serves. */
   readonly demoPort: number;
   /** Absolute path of the Next.js app the demo server is started from. */
   readonly webAppDir: string;
@@ -44,7 +44,7 @@ export function loadEnvironment(env: NodeJS.ProcessEnv = process.env): E2eEnviro
     throw new Error(`FORGE_E2E_TARGET must be "demo" or "server", got "${target}".`);
   }
 
-  const demoPort = integer(env.FORGE_DEMO_PORT, 3000, "FORGE_DEMO_PORT");
+  const demoPort = integer(env.FORGE_DEMO_PORT, 3100, "FORGE_DEMO_PORT");
   const runId = env.FORGE_E2E_RUN_ID || `${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
   env.FORGE_E2E_RUN_ID = runId;
 

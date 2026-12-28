@@ -160,8 +160,7 @@ jobs:
           FORGE_E2E_BASE_URL=http://127.0.0.1:3005 npm --prefix tests/e2e run test:server
       - name: Run demo browser tests
         env:
-          NEXT_PUBLIC_FORGE_MODE: demo
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
-          npm run build
+          npm run demo:build
           npm --prefix tests/e2e run test:demo

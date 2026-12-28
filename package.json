@@ -9,7 +9,12 @@
   },
   "scripts": {
     "dev": "npm --prefix apps/web run dev",
-    "start:demo": "npm --prefix apps/web run dev:demo --",
+    "demo:dev": "npm --prefix apps/web run demo:dev --",
+    "demo:build": "npm --prefix apps/web run demo:build --",
+    "demo:start": "npm --prefix apps/web run demo:start --",
+    "demo:check": "npm --prefix apps/web run demo:check --",
+    "demo:deploy": "npm --prefix apps/web run demo:deploy --",
+    "start:demo": "npm run demo:dev --",
     "build": "npm --prefix apps/web run build",
     "build:static": "npm --prefix apps/web run build:static",
     "start": "npm --prefix apps/web run start",

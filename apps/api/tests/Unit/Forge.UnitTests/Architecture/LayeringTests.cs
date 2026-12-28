@@ -44,6 +44,23 @@ public sealed class LayeringTests
     public void Modularity_contract_has_no_persistence_or_host_dependencies() =>
         AssertNoDependency(Modularity, ["Forge.Infrastructure", "Forge.Modules", .. Hosts, "Microsoft.EntityFrameworkCore", "Npgsql", "Hangfire"]);
 
+    [Theory]
+    [MemberData(nameof(ModuleAssemblies))]
+    public void Module_has_no_object_relational_mapper(string module) => AssertNoOrm(Load(module));
+
+    /// <summary>ADR 0010: data access is plain Npgsql, in the infrastructure of the building blocks.</summary>
+    [Fact]
+    public void Building_blocks_have_no_object_relational_mapper()
+    {
+        foreach (var assembly in new[] { SharedKernel, Application, Modularity, Infrastructure })
+        {
+            AssertNoOrm(assembly);
+        }
+    }
+
+    private static void AssertNoOrm(Assembly assembly) =>
+        assembly.GetReferencedAssemblies().Select(name => name.Name).Should().NotContain(name => name!.Contains("EntityFramework", StringComparison.Ordinal));
+
     [Fact]
     public void Infrastructure_does_not_depend_on_hosts_or_modules() =>
         AssertNoDependency(Infrastructure, ["Forge.Modules", .. Hosts]);

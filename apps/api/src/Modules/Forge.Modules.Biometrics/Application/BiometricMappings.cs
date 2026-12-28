@@ -19,6 +19,7 @@ public sealed partial class BiometricMappings(
     IBiometricGateway gateway,
     IBiometricStore store,
     IKeysetCursorCodec cursors,
+    IMemberBiometricSync doors,
     BiometricSupport support)
 {
     private static readonly string[] SyncStatuses = ["pending", "synced", "failed", "suspended", "revoked"];
@@ -75,6 +76,10 @@ public sealed partial class BiometricMappings(
                     throw Problem.Conflict($"Device user ID \"{externalUserId}\" is already assigned to another member on {serial}.");
                 }
 
+                // Enrolled here before under another number: that number must stop opening the door.
+                await doors.QueueRemovalsAsync(
+                    branch.Id, await store.OtherDeviceUsersAsync(branch.Id, serial, memberId, externalUserId, ct).ConfigureAwait(false), ct)
+                    .ConfigureAwait(false);
                 var id = await store.UpsertMappingAsync(ForgeId.New("bm"), branch.Id, memberId, serial, externalUserId, cardNumber, now, ct)
                     .ConfigureAwait(false);
                 await audit.WriteAsync(
@@ -137,6 +142,7 @@ public sealed partial class BiometricMappings(
         var mappingId = Input.RequiredString(BiometricSupport.Element(idParam), "id", 64);
         var force = query.Get("force") == "true";
         var mapping = await support.MappingAsync(branch, mappingId, cancellationToken).ConfigureAwait(false);
+        var offDevice = false;
         if (!force)
         {
             var connector = await store.ConnectorAsync(branch.Id, forUpdate: false, cancellationToken).ConfigureAwait(false);
@@ -144,6 +150,7 @@ public sealed partial class BiometricMappings(
             {
                 await gateway.DeleteUserAsync(support.Connection(branch.Id, connector), mapping.ExternalUserId, mapping.DeviceSerial, cancellationToken)
                     .ConfigureAwait(false);
+                offDevice = true;
             }
         }
 
@@ -151,6 +158,13 @@ public sealed partial class BiometricMappings(
         return await unitOfWork.InTransactionAsync(
             async ct =>
             {
+                if (!offDevice)
+                {
+                    // Forced, or no gateway to ask: the person is still on the device, so the job takes them off when it can.
+                    await doors.QueueRemovalsAsync(branch.Id, [new BiometricDeviceUser(mapping.DeviceSerial, mapping.ExternalUserId)], ct)
+                        .ConfigureAwait(false);
+                }
+
                 await store.DeleteMappingAsync(branch.Id, mapping.Id, ct).ConfigureAwait(false);
                 await audit.WriteAsync(
                     "biometric.member_removed",

@@ -9,7 +9,10 @@ import { ApiProblemError } from "@/shared/api/client";
 let answer: () => Promise<unknown> = async () => ({ data: {} });
 const apiFetch = vi.fn(async () => answer());
 
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
   useSession: () => ({ user: { role: "owner" }, authenticated: true, apiFetch }),

@@ -3,16 +3,20 @@
 import React, { useState } from "react";
 import { Button, Card, CardTitle, Notice } from "@/shared/ui";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { formatDateTime } from "@/shared/lib/format";
+import { formatTime } from "@/shared/lib/format";
 import { checkOut, type Occupancy } from "../../api/desk";
+import { Avatar } from "@/shared/ui/avatar";
 
 /** WF-26: who is in the gym now, with a desk check-out. Members who leave without checking out stay counted. */
 export function OccupancyCard({
   occupancy,
+  timeZone,
   onChanged,
 }: {
   /** Comes with the attendance log: undefined until it has loaded, null when the database cannot record check-outs yet. */
   occupancy: Occupancy | null | undefined;
+  /** The gym's own time zone, for the check-in times. */
+  timeZone?: string;
   onChanged: () => Promise<void>;
 }) {
   const { apiFetch } = useSession();
@@ -47,13 +51,14 @@ export function OccupancyCard({
       ) : null}
       <Notice tone="error">{error}</Notice>
       {occupancy && occupancy.present.length > 0 ? (
-        <ul className="divide-y divide-[var(--color-border)] text-sm">
+        <ul className="grid gap-x-8 text-sm @3xl:grid-cols-2 @6xl:grid-cols-3">
           {occupancy.present.map((p) => (
-            <li key={p.attendanceId} className="flex items-center justify-between gap-2 py-2">
-              <span>
-                <span className="font-medium">{p.memberName}</span>{" "}
-                <span className="text-[var(--color-text-secondary)]">
-                  {p.memberCode} · in {formatDateTime(p.checkedInAt)}
+            <li key={p.attendanceId} className="flex items-center gap-3 border-t border-[var(--color-border)] py-2">
+              <Avatar name={p.memberName} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{p.memberName}</span>
+                <span className="block text-xs text-[var(--color-text-secondary)] tabular-nums">
+                  {p.memberCode} · in {formatTime(p.checkedInAt, timeZone)}
                 </span>
               </span>
               <Button size="sm" variant="secondary" onClick={() => void leave(p.attendanceId)}>

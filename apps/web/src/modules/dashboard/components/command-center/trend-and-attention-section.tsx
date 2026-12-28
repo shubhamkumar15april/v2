@@ -6,7 +6,8 @@ import { TREND_RANGES, TREND_RANGE_DAYS, plural, shortDay, type CommandCenterPro
 const W = 640;
 const H = 200;
 const PAD_X = 8;
-const PAD_TOP = 24;
+// Room above the highest point for its label.
+const PAD_TOP = 52;
 const PAD_BOTTOM = 8;
 
 interface ChartPoint {
@@ -72,9 +73,11 @@ export function TrendAndAttentionSection(
   const tickStep = Math.max(1, Math.ceil(points.length / 7));
   const ticks = points.filter((_, i) => i % tickStep === 0);
 
+  if (props.showsAttendanceHistory === false) return <>{attention}</>;
+
   return (
     <div className="grid min-w-0 gap-6 @4xl:grid-cols-3">
-      <Card className="@4xl:col-span-2">
+      <Card className="flex flex-col @4xl:col-span-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <CardTitle>Check-in trend</CardTitle>
@@ -90,15 +93,15 @@ export function TrendAndAttentionSection(
           />
         </div>
 
-        <div role="region" aria-label="Daily check-ins chart" className="mt-3">
+        <div role="region" aria-label="Daily check-ins chart" className="mt-3 flex flex-1 flex-col">
           {active ? (
             <>
-              <div className="relative" onMouseLeave={() => setHoverIdx(null)}>
+              <div className="relative min-h-44 flex-1" onMouseLeave={() => setHoverIdx(null)}>
                 <svg
                   viewBox={`0 0 ${W} ${H}`}
                   preserveAspectRatio="none"
                   aria-hidden="true"
-                  className="h-44 w-full overflow-visible"
+                  className="absolute inset-0 h-full w-full overflow-visible"
                 >
                   <defs>
                     <linearGradient id="forgeRevFill" x1="0" y1="0" x2="0" y2="1">

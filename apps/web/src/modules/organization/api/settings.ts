@@ -13,7 +13,8 @@ export interface BranchSettingsChange {
   currency: string;
   defaultCountryCode: string;
   financialYearStartMonth: number;
-  policiesJson: string;
+  /** The gym rules; null leaves them as they are. */
+  policiesJson: string | null;
   /** Printed on invoices; blank clears it. */
   address?: string;
   /** The UPI ID the payment QR pays; blank turns the QR off. */

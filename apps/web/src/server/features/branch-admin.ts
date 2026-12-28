@@ -1,7 +1,7 @@
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { choice, integer, json, limit, queryKeys, string, type Data } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
-import { conflict, invalid, Problem } from "../api/problem";
+import { conflict, invalid, Problem } from "../domain/problem";
 import { owners } from "../domain/access";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
@@ -20,7 +20,7 @@ import {
   requireBranchProfile,
   type Branch,
   type BranchProfile,
-} from "./branches";
+} from "../services/branches";
 import { verifyOwnerStepUp } from "./identity/mfa";
 
 function branchInput(body: Data, fallback: Branch) {
@@ -185,7 +185,7 @@ async function changesPayee(context: Context, b: Branch, input: Data): Promise<b
  */
 export async function confirmPayeeChange(context: Context, input: Data): Promise<boolean> {
   if (input.upiVpa == null && input.upiPayeeName == null) return false;
-  const b = await branch(context);
+  const b = await branch(context, false, identify(context).branchId);
   matchVersion(context, b.version);
   if (!(await changesPayee(context, b, input))) return false;
   await verifyOwnerStepUp(context, input, "branch.payment_payee");

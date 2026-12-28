@@ -24,7 +24,9 @@ public sealed record MemberListQuery(
     string BranchId, string? Pattern, LocalDate Today, string? AccessStatus, string? After, Instant HighWater,
     string? OwnTrainerId, string? TrainerId, bool RenewalDue, int Take);
 
-public sealed record MemberListRow(string Id, string MemberCode, string FirstName, string LastName, string? Phone, string AccessStatus, int Version);
+public sealed record MemberListRow(
+    string Id, string MemberCode, string FirstName, string LastName, string? Phone, string AccessStatus, int Version,
+    string? MembershipEndsOn, string? TrainerName, long? OutstandingMinor);
 
 /// <summary>A member with a current membership who has not checked in lately.</summary>
 public sealed record InactiveMemberRow(string MemberId, string MemberCode, string MemberName, string? Phone, string MembershipEndDate, Instant? LastCheckInAt);

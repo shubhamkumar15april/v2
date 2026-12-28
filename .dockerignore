@@ -15,6 +15,7 @@
 # Build output and caches
 **/node_modules
 **/.next*
+**/.demo
 **/.open-next
 **/.wrangler
 **/out
@@ -36,6 +37,7 @@ apps/web/tests
 .idea
 .vscode
 docs
+gitignore
 
 # Python (apps/analytics)
 **/.venv

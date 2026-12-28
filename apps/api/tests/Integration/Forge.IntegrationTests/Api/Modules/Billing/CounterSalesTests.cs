@@ -65,6 +65,14 @@ public sealed class CounterSalesTests(ApiDatabase database) : ApiModuleTest(data
         sale.Location.Should().Be($"/api/v1/invoices/{invoice.GetProperty("id").GetString()}");
         (await PostAsync("/sales", desk, body, key)).Replays(sale).Should().BeTrue();
 
+        // A reprint says what the invoice was issued with, whatever the member or branch is called later.
+        async Task<string> IssuedAsAsync() =>
+            (await GetAsync($"/invoices/{invoice.GetProperty("id").GetString()}", desk)).Body.GetProperty("issuedAs").GetRawText();
+        var issued = await IssuedAsAsync();
+        await Database.ExecuteAsync("UPDATE forge.members SET last_name='Later' WHERE id=@m", ("m", member));
+        await Database.ExecuteAsync("UPDATE forge.branches SET name='Later',address='Later' WHERE id=@b", ("b", owner.BranchId));
+        (await IssuedAsAsync()).Should().Be(issued).And.NotContain("Later");
+
         var items = (await GetAsync("/inventory", desk)).Body.GetProperty("items").EnumerateArray().ToList();
         items.Select(i => (i.GetProperty("name").GetString(), i.GetProperty("onHand").GetInt64())).Should().Equal(("Shake", 1), ("Water", 2));
         items.Should().OnlyContain(i => i.GetProperty("salePriceMinor").GetInt64() > 0);

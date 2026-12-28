@@ -277,6 +277,7 @@ describe("a member's phone, email and notes (S-13)", () => {
     phone: "+919812345678",
     email: "ravi@example.com",
     notes: "Pays late",
+    duplicatePhoneReason: "Uses the phone of Sunita Kumar",
     status: "active",
     version: 1,
   };
@@ -285,8 +286,9 @@ describe("a member's phone, email and notes (S-13)", () => {
       if (sql.includes("forge.branches")) return branchRow;
       return sql.includes('AS "outstandingMinor"') ? { outstandingMinor: 0, unallocatedMinor: 0 } : member;
     });
-  const hidden = { phone: null, email: null, notes: null };
-  const shown = { phone: member.phone, email: member.email, notes: member.notes };
+  const hidden = { phone: null, email: null, notes: null, duplicatePhoneReason: null };
+  const { phone, email, notes, duplicatePhoneReason } = member;
+  const shown = { phone, email, notes, duplicatePhoneReason };
 
   it.each([
     ["owner", shown],

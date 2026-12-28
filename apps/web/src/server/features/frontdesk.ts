@@ -1,16 +1,16 @@
 // Front-desk workflows added from the workflow specification (docs/audit/WORKFLOWS.md, round 8):
 // WF-26 check-out and occupancy, WF-13/14 member suspension and reactivation.
-import type { Branch } from "./branches";
+import type { Branch } from "../services/branches";
 import { desk, management } from "../domain/access";
 import { json, optional, string, type Data } from "../api/input";
 import { audit } from "../services/audit";
-import { conflict, invalid, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { identify, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
-import { member } from "./members";
-import { syncMemberBiometricsBestEffort } from "./biometrics";
+import { member } from "../services/member-records";
+import { syncMemberDoorAccess } from "../services/door-access";
 import { openSuspension } from "../services/suspensions";
 import { tableReady } from "../services/table-ready";
 
@@ -91,7 +91,7 @@ async function suspend(context: Context, input: Data) {
     await audit(context, "member.suspended", "member", m.id, { suspensionId: row.id });
     return { id: row.id, memberId: m.id, suspended: true, changedAt: row.suspendedAt.toISOString() };
   });
-  await syncMemberBiometricsBestEffort(context, result.memberId);
+  await syncMemberDoorAccess(context, result.memberId);
   return result;
 }
 
@@ -110,7 +110,7 @@ async function reactivate(context: Context, input: Data) {
     await audit(context, "member.reactivated", "member", m.id, { suspensionId: open.id });
     return { id: open.id, memberId: m.id, suspended: false, changedAt: liftedAt.toISOString() };
   });
-  await syncMemberBiometricsBestEffort(context, result.memberId);
+  await syncMemberDoorAccess(context, result.memberId);
   return result;
 }
 

@@ -1,6 +1,6 @@
 import type { Context } from "../api/context";
 import { choice, day, object, optional } from "../api/input";
-import { conflict, invalid } from "../api/problem";
+import { conflict, invalid } from "../domain/problem";
 
 /**
  * The optional details of a member or an enquiry (`details` on forge.members and forge.leads). Fields that were not

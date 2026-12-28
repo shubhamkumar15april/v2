@@ -4,8 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const apiFetch = vi.fn();
 
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
-vi.mock("@/shared/lib/use-branch-time-zone", () => ({ useBranchToday: () => "2026-12-24" }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
+vi.mock("@/shared/lib/use-branch-time-zone", () => ({
+  useBranchToday: () => "2026-12-24",
+}));
 vi.mock("@/shared/lib/use-branch-profile", () => ({
   useBranchProfile: () => ({ timeZone: "Asia/Kolkata", currency: "INR", financialYearStartMonth: 4 }),
 }));

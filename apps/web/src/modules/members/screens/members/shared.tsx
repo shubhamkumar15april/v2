@@ -8,6 +8,7 @@ import type { DerivedMemberStatus } from "@/demo/types";
 import { PageHeader } from "@/shared/layout/page-header";
 import { MemberAccountPanel, MemberIssuesPanel } from "../../components/member-workspace-panels";
 import { useDemoStore } from "@/demo/demo-store";
+import { isDemoMode } from "@/shared/config/mode";
 import { useSession } from "@/shared/auth/session-context";
 import { MEMBERS_MENU, SecondaryNav } from "@/shared/navigation";
 import { inactiveHref, isInactiveStatus } from "../../lib/status-filter";
@@ -118,13 +119,9 @@ const TAB_TITLES: Record<MembersTabId, { title: string; subtitle: string }> = {
 };
 
 export function MembersHubFrame({
-  demo,
-  directoryActions,
   directoryContent,
   issuesBadge,
 }: {
-  demo: boolean;
-  directoryActions: React.ReactNode;
   directoryContent: React.ReactNode;
   issuesBadge?: string;
 }) {
@@ -132,7 +129,7 @@ export function MembersHubFrame({
   const searchParams = useSearchParams();
   const { user } = useSession();
   const { state: demoState } = useDemoStore();
-  const effectiveRole = demo ? demoState.activeRole : (user?.role ?? null);
+  const effectiveRole = isDemoMode() ? demoState.activeRole : (user?.role ?? null);
   const isDesk = effectiveRole === "owner" || effectiveRole === "manager" || effectiveRole === "reception";
 
   const rawTab = searchParams.get("tab") as MembersTabId | null;
@@ -190,14 +187,13 @@ export function MembersHubFrame({
               ? inactiveHref(null)
               : undefined
         }
-        actions={activeTab === "directory" ? <div className="flex flex-wrap gap-2">{directoryActions}</div> : undefined}
       />
 
       <div className="space-y-5">
         <SecondaryNav
           menu={MEMBERS_MENU}
           basePath="/members"
-          audience={{ role: effectiveRole, demo }}
+          audience={{ role: effectiveRole }}
           tab={rawTab}
           decorate={issuesBadge ? { issues: { badge: issuesBadge, badgeTone: "danger" } } : undefined}
           hrefFor={(item) =>

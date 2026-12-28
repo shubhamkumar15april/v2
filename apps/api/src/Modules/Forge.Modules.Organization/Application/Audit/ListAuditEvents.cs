@@ -26,14 +26,13 @@ public sealed record AuditCursor(string OccurredAt, string Id);
 public sealed record AuditFilter(string BranchId, string? ActorUserId, string? EntityType, string? FromDay, string? ToDay, string TimeZone, string? Pattern);
 
 /// <summary>GET /audit (owners): the branch's audit log, newest first, filtered by actor, entity, days and text.</summary>
-public sealed class ListAuditEvents(ICurrentSession currentSession, IBranchDirectory branches, IKeysetCursorCodec cursors, IOrganizationStore store)
+public sealed class ListAuditEvents(ICurrentSession currentSession, IKeysetCursorCodec cursors, IOrganizationStore store)
 {
     public async Task<AuditEventPage> ExecuteAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Allow("from", "to", "actor", "entity", "q", "cursor", "limit");
         var actor = currentSession.Require();
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var fromDay = Input.QueryDay(Trimmed(query.Get("from")), "from");
         var toDay = Input.QueryDay(Trimmed(query.Get("to")), "to");
         var actorFilter = NullIfEmpty(query.Get("actor"));
@@ -43,7 +42,7 @@ public sealed class ListAuditEvents(ICurrentSession currentSession, IBranchDirec
         var filterKey = cursors.FilterKey("audit", actorFilter, entityFilter, fromDay, toDay, pattern);
         var after = cursors.Decode<AuditCursor>(query.Get("cursor"), filterKey);
         var rows = await store.AuditAsync(
-            new AuditFilter(actor.BranchId, actorFilter, entityFilter, fromDay, toDay, branch.TimeZone, pattern), after, pageSize + 1, cancellationToken)
+            new AuditFilter(actor.BranchId, actorFilter, entityFilter, fromDay, toDay, actor.BranchTimeZone, pattern), after, pageSize + 1, cancellationToken)
             .ConfigureAwait(false);
         var page = cursors.Finalize(rows, pageSize, filterKey, row => new AuditCursor(row.OccurredAt, row.Id));
         return new AuditEventPage(page.Items, page.NextCursor);

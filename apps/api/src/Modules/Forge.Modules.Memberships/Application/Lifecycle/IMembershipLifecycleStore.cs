@@ -45,5 +45,10 @@ public interface IMembershipLifecycleStore
     Task RecordRunAsync(LifecycleRun run, CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// One <c>job_runs</c> row. The status is <c>completed</c>, <c>partial</c> (some members failed, the others are saved) or
+/// <c>failed</c>; the errors are SQLSTATE codes, with the member id where one member failed, never free text.
+/// </summary>
 public sealed record LifecycleRun(
-    string Id, string BranchId, Instant StartedAt, Instant CompletedAt, LocalDate From, LocalDate Through, bool Succeeded, int Processed, string? SqlState);
+    string Id, string BranchId, Instant StartedAt, Instant CompletedAt, LocalDate From, LocalDate Through, string Status, int Processed, int Failed,
+    string? Errors);

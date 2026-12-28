@@ -2,6 +2,7 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiProblemError } from "@/shared/api/client";
+import { markPeek } from "@/shared/api/read-cache";
 import { useScreenRead } from "@/shared/api/use-screen-read";
 import type { ApiFetch } from "@/shared/auth/session-context";
 
@@ -41,6 +42,16 @@ describe("useScreenRead", () => {
     await result.current.pages("rows", rows, { main: true })(apiFetch);
     await result.current.feed("staff", staff)(apiFetch);
     expect(calls.slice(2)).toEqual(["/rows?cursor=c1", "/rows?cursor=", "/staff"]);
+  });
+
+  it("shows an earlier answer without using up the opening read", async () => {
+    const { apiFetch, calls } = server(page);
+    const earlier = markPeek(server({ ...page, rows: { items: ["old"] } }).apiFetch);
+    const { result } = renderHook(() => useScreenRead<Page>("/page"));
+    const read = result.current.pages("rows", rows, { main: true });
+    expect(await read(earlier)).toEqual({ items: ["old"] });
+    expect(await read(apiFetch)).toEqual({ items: ["r"] });
+    expect(calls).toEqual(["/page"]);
   });
 
   it("does not answer a changed search from the opening read, but still answers the other sections", async () => {

@@ -6,6 +6,7 @@ import { useSession } from "@/shared/auth/session-context";
 import { Button } from "@/shared/ui/button";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Notice, fieldClass } from "@/shared/ui/notice";
+import { CurrencySelect, TimeZoneSelect } from "@/shared/ui/region-selects";
 import { RequiredMark } from "@/shared/ui/required-mark";
 
 /** Adds a branch. It starts with the current branch's gym rules and every Owner on its staff. */
@@ -57,10 +58,10 @@ export function NewBranchForm({ onCreated }: { onCreated: (message: string) => P
             <label htmlFor="new-branch-page-zone" className="mb-1 block text-xs font-medium">
               Time zone
             </label>
-            <input
+            <TimeZoneSelect
               id="new-branch-page-zone"
               value={timeZone}
-              onChange={(e) => setTimeZone(e.target.value)}
+              onValueChange={setTimeZone}
               className={fieldClass}
             />
           </div>
@@ -68,11 +69,10 @@ export function NewBranchForm({ onCreated }: { onCreated: (message: string) => P
             <label htmlFor="new-branch-page-currency" className="mb-1 block text-xs font-medium">
               Currency
             </label>
-            <input
+            <CurrencySelect
               id="new-branch-page-currency"
-              maxLength={3}
               value={currency}
-              onChange={(e) => setCurrency(e.target.value.toUpperCase())}
+              onValueChange={setCurrency}
               className={fieldClass}
             />
           </div>

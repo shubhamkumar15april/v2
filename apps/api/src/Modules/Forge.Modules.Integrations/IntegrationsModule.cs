@@ -29,6 +29,8 @@ public sealed class IntegrationsModule : IForgeModule
         services.AddScoped<CaptureSettlement>();
         services.AddScoped<OnlinePayments>();
         services.AddScoped<IOnlinePaymentCloser>(sp => sp.GetRequiredService<OnlinePayments>());
+        services.AddScoped<OpenPaymentsTask>();
+        services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<OpenPaymentsTask>());
         services.AddScoped<PaymentWebhooks>();
     }
 

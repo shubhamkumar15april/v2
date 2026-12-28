@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Role, Session } from "../domain/access";
 import type { Database } from "../platform/postgres";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
 import { apiPrefix } from "./paths";
 
 export interface Context {
@@ -15,6 +15,8 @@ export interface Context {
   csrfToken: string;
   traceId: string;
   respond: (body?: unknown, status?: number) => NextResponse;
+  /** An answer that is written while it is sent. */
+  respondWith: (body: ReadableStream<Uint8Array>) => NextResponse;
   finalize: (response: Response) => Response;
   cookie: (name: string, value: string, maxAge?: number) => void;
 }
@@ -74,6 +76,11 @@ export function makeContext(request: NextRequest, db: Database, params: Record<s
       return status === 204
         ? new NextResponse(null, { status, headers })
         : NextResponse.json(body ?? null, { status, headers });
+    },
+    respondWith(body) {
+      const response = new NextResponse(body, { status: 200, headers });
+      response.headers.set("Content-Type", "application/json");
+      return response;
     },
     finalize(result) {
       for (const value of response.headers.getSetCookie()) result.headers.append("Set-Cookie", value);

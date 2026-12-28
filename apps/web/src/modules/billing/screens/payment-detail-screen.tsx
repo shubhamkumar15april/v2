@@ -8,8 +8,9 @@ import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { OwnerStepUpFields, ownerStepUp } from "@/shared/ui/owner-step-up-fields";
 import { useDemoStore } from "@/demo/demo-store";
-import { formatMoneyMinor } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDateTime, formatStatus } from "@/shared/lib/format";
 import { isDemoMode } from "@/shared/config/mode";
+import { cn } from "@/shared/lib/utils";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import {
   getPayment,
@@ -20,9 +21,14 @@ import {
 import { ProviderRefundList, RefundWayChoice } from "../components/provider-refund";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
+import { PAYMENT_METHOD_LABELS } from "../lib/payment-methods";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { LoadingCard } from "@/shared/ui/loading-card";
+import { Notice } from "@/shared/ui/notice";
 
 function ServerPaymentDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
+  const timeZone = useBranchTimeZone();
   const [pay, setPay] = useState<ServerPaymentDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refundRupees, setRefundRupees] = useState("500");
@@ -63,18 +69,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Payment" backHref="/billing" />
-        {loadError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-          >
-            {loadError}
-          </p>
-        ) : (
-          <Card>
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading payment...</p>
-          </Card>
-        )}
+        {loadError ? <Notice tone="error">{loadError}</Notice> : <LoadingCard label="payment" />}
       </div>
     );
   }
@@ -100,8 +95,8 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Payment ${pay.id.slice(0, 14)}...`}
-        subtitle={pay.disclaimer}
+        title={pay.memberName ? `Payment from ${pay.memberName}` : "Payment"}
+        subtitle={`${formatDateTime(pay.receivedAt, timeZone)} · ${PAYMENT_METHOD_LABELS[pay.method] ?? formatStatus(pay.method)} · ${pay.disclaimer}`}
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
@@ -114,26 +109,26 @@ function ServerPaymentDetailView({ id }: { id: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 @3xl:grid-cols-2">
+      <div className="grid items-start gap-6 @3xl:grid-cols-2">
         <Card>
-          <CardTitle>Ledger summary (append-only)</CardTitle>
+          <CardTitle>Where the money is</CardTitle>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex justify-between">
-              <dt>Original amount</dt>
+              <dt>Amount received</dt>
               <dd className="tabular-nums font-semibold">{formatMoneyMinor(pay.amountMinor, pay.currency)}</dd>
             </div>
             <div className="flex justify-between">
-              <dt>Net allocated</dt>
+              <dt>Used on invoices</dt>
               <dd className="tabular-nums">{formatMoneyMinor(pay.netAllocatedMinor, pay.currency)}</dd>
             </div>
             <div className="flex justify-between">
               <dt>Refunded</dt>
-              <dd className="tabular-nums text-[var(--color-danger-text)]">
+              <dd className={cn("tabular-nums", pay.refundedMinor > 0 && "text-[var(--color-danger-text)]")}>
                 {formatMoneyMinor(pay.refundedMinor, pay.currency)}
               </dd>
             </div>
             <div className="flex justify-between border-t border-[var(--color-border)] pt-2">
-              <dt>Unallocated credit</dt>
+              <dt>Left as credit</dt>
               <dd className="tabular-nums font-bold text-[var(--color-success-text)]">
                 {formatMoneyMinor(pay.unallocatedMinor, pay.currency)}
               </dd>
@@ -142,12 +137,12 @@ function ServerPaymentDetailView({ id }: { id: string }) {
         </Card>
 
         <Card>
-          <CardTitle>Owner refund</CardTitle>
+          <CardTitle>Refund this payment</CardTitle>
           <div className="mt-3 empty:hidden">
             <ProviderRefundList requests={pay.refundRequests} currency={pay.currency} />
           </div>
           {user?.role !== "owner" ? (
-            <p className="mt-2 text-sm text-[var(--color-danger-text)]">Only Owner accounts can create refunds.</p>
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Only the Owner can refund a payment.</p>
           ) : onItsWay ? (
             <div className="mt-3 space-y-3">
               <p className="text-sm text-[var(--color-text-secondary)]">
@@ -313,8 +308,8 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={`Payment ${pay.id}`}
-        subtitle={`${member ? `${member.firstName} ${member.lastName}` : pay.memberId} · Demo payment — not verified by a bank`}
+        title={member ? `Payment from ${member.firstName} ${member.lastName}` : "Payment"}
+        subtitle={`${formatDateTime(pay.receivedAt)} · ${PAYMENT_METHOD_LABELS[pay.method] ?? formatStatus(pay.method)} · Demo payment, not verified by a bank`}
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
@@ -327,26 +322,26 @@ function DemoPaymentDetailView({ id }: { id: string }) {
         </p>
       ) : null}
 
-      <div className="grid gap-6 @3xl:grid-cols-2">
+      <div className="grid items-start gap-6 @3xl:grid-cols-2">
         <Card>
-          <CardTitle>Ledger summary (append-only)</CardTitle>
+          <CardTitle>Where the money is</CardTitle>
           <dl className="mt-3 space-y-2 text-sm">
             <div className="flex justify-between">
-              <dt>Original amount</dt>
+              <dt>Amount received</dt>
               <dd className="tabular-nums font-semibold">{formatMoneyMinor(pay.amountMinor, pay.currency)}</dd>
             </div>
             <div className="flex justify-between">
-              <dt>Net allocated</dt>
+              <dt>Used on invoices</dt>
               <dd className="tabular-nums">{formatMoneyMinor(netAlloc, pay.currency)}</dd>
             </div>
             <div className="flex justify-between">
               <dt>Refunded</dt>
-              <dd className="tabular-nums text-[var(--color-danger-text)]">
+              <dd className={cn("tabular-nums", refunded > 0 && "text-[var(--color-danger-text)]")}>
                 {formatMoneyMinor(refunded, pay.currency)}
               </dd>
             </div>
             <div className="flex justify-between border-t border-[var(--color-border)] pt-2">
-              <dt>Unallocated credit</dt>
+              <dt>Left as credit</dt>
               <dd className="tabular-nums font-bold text-[var(--color-success-text)]">
                 {formatMoneyMinor(unalloc, pay.currency)}
               </dd>
@@ -355,9 +350,9 @@ function DemoPaymentDetailView({ id }: { id: string }) {
         </Card>
 
         <Card>
-          <CardTitle>Owner refund</CardTitle>
+          <CardTitle>Refund this payment</CardTitle>
           {state.activeRole !== "owner" ? (
-            <p className="mt-2 text-sm text-[var(--color-danger-text)]">Only Owner accounts can create refunds.</p>
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Only the Owner can refund a payment.</p>
           ) : (
             <div className="mt-3 space-y-3">
               {pay.method === "razorpay" ? <RefundWayChoice byHand={byHand} onChange={setByHand} /> : null}

@@ -3,10 +3,14 @@ name: Deploy (web)
 # Manual release of the Next.js app (UI + BFF) to Cloudflare Workers, with optional Supabase migrations,
 # a health smoke test and automatic rollback to the previous Worker version.
 #
+# Order: checks and database tests, then the build, then the database, then the app. Migrations are not rolled back, so
+# nothing touches the database before everything that can fail without it has passed. Production takes main only.
+#
 # Configure per GitHub environment (Settings -> Environments -> staging / production; add required reviewers
 # to production):
 #   secrets: CLOUDFLARE_API_TOKEN, SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD
-#   vars:    CLOUDFLARE_ACCOUNT_ID, FORGE_HYPERDRIVE_ID, SUPABASE_PROJECT_REF, FORGE_APP_URL (e.g. https://forge.example.com)
+#   vars:    CLOUDFLARE_ACCOUNT_ID, FORGE_HYPERDRIVE_ID, SUPABASE_PROJECT_REF, FORGE_APP_URL (e.g. https://forge.example.com),
+#            FORGE_DATABASE_REGION (optional, e.g. aws:ap-south-1: run the Worker next to the database)
 # Worker secrets (SUPABASE_*, FORGE_APP_SECRET, FORGE_IMPORT_SECRET, MFA keys) stay in Cloudflare; this workflow
 # never sees them (wrangler.jsonc has keep_vars: true).
 
@@ -85,6 +89,12 @@ jobs:
       run:
         working-directory: apps/web
     steps:
+      - name: Only main goes to production
+        if: ${{ inputs.environment == 'production' && github.ref != 'refs/heads/main' }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          echo "::error::Production releases run from main; this run is for ${GITHUB_REF}."
+          exit 1
       - name: Checkout repository (SHA-256)
         working-directory: ${{ github.workspace }}
         env:
@@ -106,15 +116,24 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
 
-  migrate:
+  database:
     if: ${{ inputs.rollback_to == '' }}
-    name: Database migrations (${{ inputs.environment }})
-    needs: verify
+    name: Migrations and API statements on PostgreSQL 17
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/web
     steps:
       - name: Checkout repository (SHA-256)
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -126,28 +145,24 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
-      - name: Pending migrations (dry run)
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      # Every operation of the live API, with the rights of forge_runtime. The other suites use a stand-in database,
+      # which accepts any statement.
+      - name: Database tests (Vitest)
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
-        run: |
-          npx --yes supabase@3.5.0 --workdir infra link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-          npx --yes supabase@3.5.0 --workdir infra db push --remote --dry-run --password "$SUPABASE_DB_PASSWORD"
-      - name: Apply migrations
-        if: ${{ inputs.apply_migrations }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx --yes supabase@3.5.0 --workdir infra db push --remote --password "$SUPABASE_DB_PASSWORD"
+          FORGE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: npm run test:database
 
   deploy:
     if: ${{ inputs.rollback_to == '' }}
-    name: Build, deploy, smoke test (${{ inputs.environment }})
-    needs: migrate
+    name: Build, migrate, deploy, smoke test (${{ inputs.environment }})
+    needs: [verify, database]
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: apps/web
@@ -174,6 +189,23 @@ jobs:
         run: |
           npm run cf:build
           npm run cf:verify
+      # The bundle above is the one deployed below; from here on the live database may change.
+      - name: Pending migrations (dry run)
+        working-directory: ${{ github.workspace }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          npx --yes supabase@3.5.0 --workdir infra link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          npx --yes supabase@3.5.0 --workdir infra db push --remote --dry-run --password "$SUPABASE_DB_PASSWORD"
+      - name: Apply migrations
+        working-directory: ${{ github.workspace }}
+        if: ${{ inputs.apply_migrations }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: npx --yes supabase@3.5.0 --workdir infra db push --remote --password "$SUPABASE_DB_PASSWORD"
       - name: Remember the live version
         id: previous
         env:
@@ -189,18 +221,31 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           FORGE_HYPERDRIVE_ID: ${{ vars.FORGE_HYPERDRIVE_ID }}
+          FORGE_DATABASE_REGION: ${{ vars.FORGE_DATABASE_REGION }}
         run: npm run cf:deploy
       - name: Smoke test
         id: smoke
         env:
           FORGE_APP_URL: ${{ vars.FORGE_APP_URL }}
+          APPLIED: ${{ inputs.apply_migrations }}
         run: |
           base="${FORGE_APP_URL%/}"
           body="$(curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 3 "$base/api/v1/health")"
           echo "$body"
           echo "$body" | grep -q '"database":"connected"'
+          # The app also works on a database that is behind, without what the missing updates add.
+          if ! echo "$body" | grep -q '"schema":"current"'; then
+            if [ "$APPLIED" = "true" ]; then
+              echo "::error::Migrations were applied, yet the app's database is behind: is FORGE_HYPERDRIVE_ID the same project as SUPABASE_PROJECT_REF?"
+              exit 1
+            fi
+            echo "::warning::The database is behind this version. Run this workflow again with apply_migrations."
+          fi
           # The login page must render and the API must refuse anonymous access.
-          curl --fail --silent --show-error -o /dev/null "$base/login"
+          page="$(curl --fail --silent --show-error -D - -o /dev/null "$base/login")"
+          # Pages come ready-made from the build, with the security headers (apps/web/open-next.config.ts).
+          echo "$page" | grep -qi '^content-security-policy:' || { echo "/login has no Content-Security-Policy"; exit 1; }
+          echo "$page" | grep -qi '^x-opennext-cache: *HIT' || echo "::warning::/login was rendered by the server instead of coming ready-made."
           status="$(curl --silent -o /dev/null -w '%{http_code}' "$base/api/v1/members")"
           [ "$status" = "401" ] || { echo "Expected 401 from /api/v1/members without a session, got $status"; exit 1; }
       - name: Roll back on failure

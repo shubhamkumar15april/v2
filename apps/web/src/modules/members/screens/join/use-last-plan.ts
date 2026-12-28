@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
+import { storageName } from "@/shared/config/mode";
 
-const key = (branchId: string) => `forge-last-plan:${branchId}`;
+const key = (branchId: string) => storageName(`last-plan:${branchId}`);
 const never = () => () => {};
 
 /** The plan last enrolled at this branch on this device, as the Plan step's default; "" when there is none. */

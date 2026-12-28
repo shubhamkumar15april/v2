@@ -5,6 +5,7 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { Button } from "@/shared/ui/button";
 import { Notice, fieldClass } from "@/shared/ui/notice";
 import { OwnerStepUpFields, ownerStepUp } from "@/shared/ui/owner-step-up-fields";
+import { CurrencySelect, TimeZoneSelect } from "@/shared/ui/region-selects";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { updateBranch, type ManagedBranch } from "../api/branches";
 import {
@@ -76,7 +77,7 @@ export function BranchDetailsForm({
     }
   };
 
-  const text = (key: "name" | "timeZone" | "currency" | "defaultCountryCode", label: string, maxLength: number) => (
+  const text = (key: "name" | "defaultCountryCode", label: string, maxLength: number) => (
     <div>
       <label htmlFor={`${id}-${key}`} className="mb-1 block text-xs font-medium">
         {label}
@@ -98,9 +99,31 @@ export function BranchDetailsForm({
     <form onSubmit={(e) => void save(e)} className="space-y-3">
       <div className="grid gap-3 @xl:grid-cols-2 @3xl:grid-cols-3">
         {text("name", "Branch name", 200)}
-        {text("timeZone", "Time zone", 100)}
-        {text("currency", "Currency", 3)}
-        {text("defaultCountryCode", "Default country code", 8)}
+        <div>
+          <label htmlFor={`${id}-timeZone`} className="mb-1 block text-xs font-medium">
+            Time zone
+          </label>
+          <TimeZoneSelect
+            id={`${id}-timeZone`}
+            disabled={busy}
+            value={fields.timeZone}
+            onValueChange={(timeZone) => setFields({ ...fields, timeZone })}
+            className={fieldClass}
+          />
+        </div>
+        <div>
+          <label htmlFor={`${id}-currency`} className="mb-1 block text-xs font-medium">
+            Currency
+          </label>
+          <CurrencySelect
+            id={`${id}-currency`}
+            disabled={busy}
+            value={fields.currency}
+            onValueChange={(currency) => setFields({ ...fields, currency })}
+            className={fieldClass}
+          />
+        </div>
+        {text("defaultCountryCode", "Country code for phone numbers", 8)}
         <div>
           <label htmlFor={`${id}-fy`} className="mb-1 block text-xs font-medium">
             Financial year starts in

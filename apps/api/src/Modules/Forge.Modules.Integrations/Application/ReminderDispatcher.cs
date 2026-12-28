@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -10,10 +11,14 @@ namespace Forge.Modules.Integrations.Application;
 /// <summary>
 /// Sends one branch's due reminders (25 per pass) through its signed messaging relay: the body of
 /// <c>POST /integrations/reminders/dispatch</c> (integrations.ts), shared with <see cref="ReminderDispatchTask"/>.
-/// Failed deliveries are rescheduled with backoff until <c>max_attempts</c>, then marked failed.
+/// Failed deliveries are rescheduled with backoff until <c>max_attempts</c>, then marked failed. A gateway that cannot be
+/// reached ends the pass: the rest is given back for the next one instead of waiting eight seconds each.
 /// </summary>
 public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity connectivity, IIntegrationStore store, IClock clock)
 {
+    /// <summary>The longest one pass keeps sending; a slow gateway gets the rest in the next pass.</summary>
+    private static readonly TimeSpan SendingBudget = TimeSpan.FromSeconds(60);
+
     private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>
@@ -37,8 +42,11 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
         var due = await store.DueRemindersAsync(branchId, maxAgeHours, cancellationToken).ConfigureAwait(false);
         int sent = 0, retried = 0, failed = 0;
         string? lastError = null;
-        foreach (var job in due)
+        var started = Stopwatch.GetTimestamp();
+        for (var index = 0; index < due.Count; index++)
         {
+            var job = due[index];
+            var reached = true;
             var attempt = job.AttemptCount + 1;
             try
             {
@@ -51,6 +59,8 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
             }
             catch (MessagingDeliveryException ex)
             {
+                // A gateway that answered with an error has no inner exception (IProviderConnectivity.DeliverAsync).
+                reached = ex.InnerException is null;
                 var exhausted = attempt >= job.MaxAttempts;
                 lastError = connectivity.Redact(ex.Message, [secret]);
                 await store.MarkReminderFailedAsync(
@@ -69,7 +79,15 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
                     retried += 1;
                 }
             }
+
+            if (index + 1 < due.Count && (!reached || Stopwatch.GetElapsedTime(started) >= SendingBudget))
+            {
+                await store.ReleaseRemindersAsync([.. due.Skip(index + 1).Select(left => left.Id)], cancellationToken).ConfigureAwait(false);
+                break;
+            }
         }
+
+        var processed = sent + retried + failed;
 
         // One accepted message proves the gateway works; when none was accepted the connection shows why.
         if (sent > 0)
@@ -85,10 +103,10 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
             "reminder.batch_dispatched",
             "branch",
             auditEntityId ?? branchId,
-            new Dictionary<string, object?> { ["processed"] = due.Count, ["sent"] = sent, ["retried"] = retried, ["failed"] = failed, ["skipped"] = skipped },
+            new Dictionary<string, object?> { ["processed"] = processed, ["sent"] = sent, ["retried"] = retried, ["failed"] = failed, ["skipped"] = skipped },
             actor,
             cancellationToken).ConfigureAwait(false);
-        return new ReminderDispatch(due.Count, sent, retried, failed, skipped);
+        return new ReminderDispatch(processed, sent, retried, failed, skipped);
     }
 
     /// <summary>The relay body exactly as <c>JSON.stringify</c> writes it (compact, payload keys in stored order).</summary>

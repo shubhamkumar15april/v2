@@ -1,5 +1,8 @@
-import React from "react";
+"use client";
+
+import React, { useRef } from "react";
 import { cn } from "../lib/utils";
+import { useScrollEdges } from "./use-scroll-edges";
 
 /**
  * One choice of a few, shown side by side ("Week | Agenda | Day"). `solid` fills the chosen one with the main button
@@ -21,12 +24,15 @@ export function SegmentedControl<T extends string>({
   solid?: boolean;
   className?: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollEdges(ref);
   return (
     <div
+      ref={ref}
       role="group"
       aria-label={label}
       className={cn(
-        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[var(--color-border)] p-0.5",
+        "scroll-fade inline-flex max-w-full scrollbar-none items-center gap-0.5 overflow-x-auto rounded-lg border border-[var(--color-border)] p-0.5",
         solid ? "bg-[var(--color-bg-surface)]" : "bg-[var(--color-bg-subtle)]",
         className,
       )}

@@ -1,5 +1,5 @@
-// Overview API: the whole command-center screen in one request. Feeds the role may not read come back null; feeds
-// that failed are named in `unavailable`.
+// Overview API: the whole command-center screen in one request, whose parts arrive one by one. Feeds the role may not
+// read come back null; feeds that failed are named in `unavailable`.
 import type { components } from "@/generated/api-schema";
 import { HOME_READ } from "@/shared/api/branch-overview";
 import type { PageRead } from "@/shared/api/use-screen-read";
@@ -9,8 +9,18 @@ export type OverviewWorkspace = PageRead<"overview", components["schemas"]["Over
   unavailable: string[];
 };
 
-export async function getOverviewWorkspace(apiFetch: ApiFetch): Promise<OverviewWorkspace> {
-  const { data } = await apiFetch<OverviewWorkspace["overview"]>(HOME_READ);
-  const { included, ...overview } = data;
-  return { overview, unavailable: [], ...included };
+type Answer = OverviewWorkspace["overview"];
+/** What is in so far: a part that is still on its way is absent. */
+export type OverviewSoFar = Pick<OverviewWorkspace, "overview" | "unavailable"> & Partial<OverviewWorkspace>;
+
+const partsOf = ({ included, ...overview }: Answer): OverviewSoFar => ({ overview, unavailable: [], ...included });
+
+export async function getOverviewWorkspace(
+  apiFetch: ApiFetch,
+  onPart?: (soFar: OverviewSoFar) => void,
+): Promise<OverviewSoFar> {
+  const { data } = await apiFetch<Answer>(HOME_READ, {
+    onPart: onPart && ((soFar: Answer) => onPart(partsOf(soFar))),
+  });
+  return partsOf(data);
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { Client, Pool, types, type PoolClient, type QueryResultRow } from "pg";
-import { Problem } from "../api/problem";
+import { Problem } from "../domain/problem";
 import { copyStream } from "./copy-stream";
 
 export interface Database {
@@ -47,6 +47,9 @@ function queryTimeoutMs(): number {
   return boundedIntEnv("FORGE_DB_QUERY_TIMEOUT_MS", 15000, 1000, 120000);
 }
 
+/** Below pg's own limit, so that PostgreSQL stops a slow statement itself and the connection stays usable. */
+const transactionTimeoutMs = () => queryTimeoutMs() - 500;
+
 function defaultPoolMax(connectionString: string): number {
   try {
     const port = new URL(connectionString).port;
@@ -86,7 +89,8 @@ async function connectNodePoolWithRetry(connectionString: string): Promise<PoolC
   try {
     return await pool.connect();
   } catch (err) {
-    if (!isConnectionError(err)) throw err;
+    // Every connection was busy for the whole wait: another wait would only make a full server's queue longer.
+    if (!isConnectionError(err) || (err as Error).message === "timeout exceeded when trying to connect") throw err;
     await new Promise((r) => setTimeout(r, 250));
     return pool.connect();
   }
@@ -94,35 +98,46 @@ async function connectNodePoolWithRetry(connectionString: string): Promise<PoolC
 
 function isConnectionError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  // Preserve pooled socket unless TCP/connection/admin-shutdown error occurred (skip SQLSTATE 22xxx/23xxx/40xxx/42xxx).
-  if (typeof code === "string" && /^(22|23|40|42|P0)/.test(code)) {
+  // An SQLSTATE is PostgreSQL's own answer to a statement, a lock timeout (55P03) included, so the connection is still
+  // good. Only lost or refused connections (08xxx, 53300) and a server shutting down (57P0x) are not.
+  if (typeof code === "string" && /^(?=.*\d)[0-9A-Z]{5}$/.test(code) && !/^(08|53300|57P)/.test(code)) {
     return false;
   }
   return error instanceof Error;
 }
 
+/** No connection could be had in the middle of a request. The caller answers it like a failure to connect at the start. */
+export class DatabaseUnavailable extends Error {
+  constructor(cause: unknown) {
+    super("No database connection is available", { cause });
+  }
+}
+
+/**
+ * Runs a request's database work. A pooled connection is held for one statement, or for one transaction, and goes back
+ * in between: a request that waits for a door device or a payment provider keeps none. On Cloudflare the request has its
+ * own client, and Hyperdrive shares the real connections in the same way.
+ */
 export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promise<T> {
   const cloudflare = (globalThis as Record<symbol, unknown>)[Symbol.for("__cloudflare-context__")];
   const binding = cloudflare ? (getCloudflareContext().env as ForgeBindings).HYPERDRIVE : undefined;
   const connectionString = binding?.connectionString ?? process.env.FORGE_DATABASE_URL;
   if (!connectionString) throw new Error("Forge database connection is not configured");
 
-  let standaloneClient: Client | null = null;
-  let poolClient: PoolClient | null = null;
-
-  if (cloudflare) {
-    standaloneClient = new Client({
+  const connect = async (): Promise<Client | PoolClient> => {
+    if (!cloudflare) return connectNodePoolWithRetry(connectionString);
+    const client = new Client({
       connectionString,
       connectionTimeoutMillis: 10000,
       query_timeout: queryTimeoutMs(),
       types: pgTypes,
     });
-    await standaloneClient.connect();
-  } else {
-    poolClient = await connectNodePoolWithRetry(connectionString);
-  }
+    await client.connect();
+    return client;
+  };
 
-  const activeClient = (poolClient ?? standaloneClient)!;
+  // The first statement uses this one, so an unreachable database is known before any work starts.
+  let client: Client | PoolClient | null = await connect();
   let streaming = false;
   let destroyConnection = false;
   let txDepth = 0;
@@ -132,77 +147,76 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   // statements inside transaction() still run.
   let lastStatement: Promise<unknown> = Promise.resolve();
   const query = <R extends QueryResultRow>(sql: string, values?: unknown[]) => {
-    const run = lastStatement.then(() => activeClient.query<R>(sql, values));
+    const run = lastStatement.then(async () => {
+      if (!client) {
+        client = await connect().catch((error: unknown) => {
+          throw new DatabaseUnavailable(error);
+        });
+      }
+      try {
+        return await client.query<R>(sql, values);
+      } catch (error) {
+        if (isConnectionError(error)) destroyConnection = true;
+        throw error;
+      } finally {
+        if (!cloudflare && txDepth === 0) releaseConnection();
+      }
+    });
     lastStatement = run.catch(() => undefined);
     return run;
   };
 
   const releaseConnection = () => {
-    if (poolClient) {
-      poolClient.release(destroyConnection);
-      poolClient = null;
-      return;
-    }
-    if (standaloneClient) {
-      const target = standaloneClient;
-      standaloneClient = null;
-      void target.end().catch(() => undefined);
-    }
+    const target = client;
+    client = null;
+    if (!target) return;
+    if ("release" in target) target.release(destroyConnection);
+    else void target.end().catch(() => undefined);
+    destroyConnection = false;
   };
 
   const db: Database = {
     async rows<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]> {
-      try {
-        return (await query<T>(sql, values)).rows;
-      } catch (error) {
-        if (isConnectionError(error)) destroyConnection = true;
-        throw error;
-      }
+      return (await query<T>(sql, values)).rows;
     },
     async one<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T | undefined> {
-      try {
-        const result = await query<T>(sql, values);
-        return result.rows[0];
-      } catch (error) {
-        if (isConnectionError(error)) destroyConnection = true;
-        throw error;
-      }
+      return (await query<T>(sql, values)).rows[0];
     },
     async transaction(action) {
       const savepoint = txDepth > 0 ? `forge_sp_${txDepth}` : null;
+      // From here to the end of the transaction, statements keep the connection.
+      txDepth += 1;
       try {
-        await query(savepoint ? `SAVEPOINT ${savepoint}` : "BEGIN");
-        if (!savepoint) {
-          // Enforce transaction-local statement and lock timeouts (safe across PgBouncer / Hyperdrive).
-          await query("SET LOCAL statement_timeout = 30000");
-          await query("SET LOCAL lock_timeout = 5000");
-        }
-        txDepth += 1;
-      } catch (error) {
-        if (isConnectionError(error)) destroyConnection = true;
-        throw error;
-      }
-      try {
+        // The time limits end with the transaction (safe across PgBouncer and Hyperdrive) and travel with BEGIN, so
+        // starting a save is one trip to the database.
+        await query(
+          savepoint
+            ? `SAVEPOINT ${savepoint}`
+            : `BEGIN; SET LOCAL statement_timeout = ${transactionTimeoutMs()}; SET LOCAL lock_timeout = 5000`,
+        );
         const result = await action();
-        if (savepoint) {
-          await query(`RELEASE SAVEPOINT ${savepoint}`);
-        } else {
-          await query("COMMIT");
-        }
+        await query(savepoint ? `RELEASE SAVEPOINT ${savepoint}` : "COMMIT");
         return result;
       } catch (error) {
-        if (isConnectionError(error)) destroyConnection = true;
-        await query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}` : "ROLLBACK").catch(() => {
-          destroyConnection = true;
-        });
+        // A connection that is about to be closed rolls back by itself; ROLLBACK would first wait for the lost statement.
+        if (client && !destroyConnection) {
+          await query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}` : "ROLLBACK").catch(() => {
+            destroyConnection = true;
+          });
+        }
         throw error;
       } finally {
-        txDepth = Math.max(0, txDepth - 1);
+        txDepth -= 1;
+        // A statement nobody waited for may still be queued on this connection.
+        if (!cloudflare && txDepth === 0) {
+          await lastStatement;
+          if (txDepth === 0) releaseConnection();
+        }
       }
     },
     copy(sql) {
       if (streaming) throw new Error("Only one export stream can use a database connection.");
-      // The export runs on its own connection, so this one goes back to the pool at once.
+      // The export runs on its own connection, so a held one goes back at once.
       if (cloudflare) {
         // No count here: an isolate serves few requests and may drop one without telling the stream.
         releaseConnection();
@@ -227,7 +241,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   try {
     return await run(db);
   } finally {
-    if (!streaming) releaseConnection();
+    releaseConnection();
   }
 }
 

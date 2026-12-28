@@ -12,8 +12,10 @@ import React, {
 } from "react";
 import { ApiProblemError, createForgeApiClient, parseProblemResponse, type SessionResponse } from "../api/client";
 import type { components } from "@/generated/api-schema";
-import { HOME_PARTS, HOME_READ } from "../api/branch-overview";
+import { Progress, readAnswer } from "../api/page-parts";
 import { createReadCache, isCacheablePath, type ReadCache } from "../api/read-cache";
+import { HOME_PATHS, LOGGED_OUT_SESSION_KEY, fetchSession, startIncludes } from "../api/early-session";
+import { StartReads, type StartAnswer } from "../api/start-reads";
 import { isDemoMode } from "../config/mode";
 import { OnlineStatusProvider, useOnlineStatus } from "./online-context";
 import {
@@ -28,7 +30,6 @@ import { trackUnsavedInput, type UnsavedInputTracker } from "./unsaved-input";
 import { CAPACITY_HEADER, parseCapacityHeader, sameCapacity, type CapacityNotice } from "@/shared/api/capacity";
 
 const LOGOUT_EVENT_STORAGE_KEY = "forge.auth.logout-at";
-const LOGGED_OUT_SESSION_KEY = "forge.auth.logged-out";
 
 function setLoggedOutMarkers() {
   if (typeof window === "undefined") return;
@@ -80,6 +81,11 @@ export interface ApiFetchOptions {
   ifMatch?: string | number;
   /** Skip the short-lived read cache (still shares an identical request already in flight). */
   fresh?: boolean;
+  /**
+   * For a page's read with an `include` list: gets the answer so far, first the page's own fields and then again with
+   * every part that arrives. Not called when the whole answer is on hand.
+   */
+  onPart?: (soFar: never) => void;
 }
 
 export interface ApiFetchResult<T> {
@@ -122,19 +128,8 @@ const SESSION_RECHECK_MS = 60_000;
 
 type StartPreferences = components["schemas"]["SessionIncludedDto"]["preferences"];
 
-/** Reads that the app start (GET /session, including them) already answered; the screens that need them find them cached. */
-const START_READS = [
-  ["branches", "/api/v1/branches"],
-  ["preferences", "/api/v1/me/preferences"],
-  ["overview", "/api/v1/overview"],
-  ["alerts", "/api/v1/alerts"],
-] as const;
-
-/** Where the gym desk is next: the page itself, the address that leads to it, and sign-in. */
-const HOME_PATHS: ReadonlySet<string> = new Set(["/", "/overview", "/login"]);
-
 /** Cached reads belong to one user and branch. */
-const cacheScopeOf = (session: SessionResponse | null) =>
+const cacheScopeOf = (session: Pick<SessionResponse, "authenticated" | "user" | "branchId"> | null) =>
   `${session?.authenticated ? "in" : "out"}:${session?.user?.id ?? ""}:${session?.branchId ?? ""}`;
 
 const noBranches: BranchListState = { items: [], status: "loading" };
@@ -185,10 +180,12 @@ interface SessionContextValue {
   setCsrfToken: (token: string | null) => void;
   logout: (options?: { redirect?: boolean }) => Promise<void>;
   apiFetch: ApiFetch;
+  /** Answers a list from an earlier visit without asking the server, or rejects; `useApiRead` shows it meanwhile. */
+  peekFetch?: ApiFetch;
   apiClient: ReturnType<typeof createForgeApiClient>;
 }
 
-const SessionContext = createContext<SessionContextValue | null>(null);
+export const SessionContext = createContext<SessionContextValue | null>(null);
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function SessionProviderInner({ children }: { children: React.ReactNode }) {
@@ -200,7 +197,11 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   // Kept strictly in memory (Part 1 section A6.1); never stored in localStorage/sessionStorage.
   const [csrfStore] = useState(() => new InMemoryCsrfStore());
   const inFlightSessionRef = useRef<Promise<SessionResponse | null> | null>(null);
-  const inFlightGetsRef = useRef<Map<string, Promise<ApiFetchResult<unknown>>>>(new Map());
+  const inFlightGetsRef = useRef<Map<string, { answer: Promise<ApiFetchResult<unknown>>; progress: Progress }>>(
+    new Map(),
+  );
+  // What the app start is still bringing.
+  const startReadsRef = useRef<StartReads | null>(null);
   const readCacheRef = useRef<ReadCache | null>(null);
   readCacheRef.current ??= createReadCache();
   const [startPreferences, setStartPreferences] = useState<StartPreferences>(null);
@@ -234,6 +235,43 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   const getCsrfToken = useCallback(() => csrfStore.get(), [csrfStore]);
   const setCsrfToken = useCallback((token: string | null) => csrfStore.set(token), [csrfStore]);
   const apiClient = useMemo(() => createForgeApiClient(() => csrfStore.get()), [csrfStore]);
+
+  /**
+   * The session, as soon as it and the user's preferences are in: the first page opens with their page sizes. The other
+   * parts of the app start are handed on as they arrive.
+   */
+  const openStart = useCallback(
+    (response: Response, opensHome: boolean, isCurrent: () => boolean): Promise<StartAnswer> => {
+      let latest: StartAnswer | null = null;
+      let reads: StartReads | null = null;
+      return new Promise((resolve, reject) => {
+        const take = (soFar: StartAnswer) => {
+          const cache = readCacheRef.current;
+          if (!latest && soFar.authenticated && soFar.included && cache && isCurrent()) {
+            cache.clear();
+            reads = startReadsRef.current = new StartReads(cache, opensHome);
+            seededScopeRef.current = cacheScopeOf(soFar);
+          }
+          latest = soFar;
+          if (soFar.included) reads?.take(soFar.included);
+          if (soFar.included?.preferences !== undefined) resolve(soFar);
+        };
+        readAnswer<StartAnswer>(response, take)
+          .then(take)
+          .then(
+            () => null,
+            (error: unknown) => error,
+          )
+          .then((error) => {
+            // Cut off after the session itself: the pages ask for the rest on their own.
+            reads?.end();
+            if (latest) resolve(latest);
+            else reject(error as Error);
+          });
+      });
+    },
+    [],
+  );
 
   const fetchSessionPayload = useCallback(
     async (force = false): Promise<{ session: SessionResponse | null; stale: boolean }> => {
@@ -273,16 +311,16 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
           // The first check, and the one after signing in or choosing a password, brings what every page needs; a
           // re-check of the session on screen asks for the session alone.
           const starting = !signedInRef.current || shownSessionRef.current?.mustChangePassword === true;
-          const opensHome = starting && HOME_PATHS.has(window.location.pathname);
-          const { data, response } = await apiClient.GET("/api/v1/session", {
-            params: {
-              query: starting
-                ? { include: [...START_READS.map(([key]) => key), ...(opensHome ? HOME_PARTS : [])] }
-                : {},
-            },
+          const opensHome = starting && HOME_PATHS.includes(window.location.pathname);
+          const { response } = await apiClient.GET("/api/v1/session", {
+            params: { query: starting ? { include: startIncludes(opensHome) } : {} },
+            fetch: fetchSession,
+            parseAs: "stream",
           });
+          const isCurrent = () => sessionReqSeqRef.current === reqSeq;
+          const data = response.ok ? await openStart(response, opensHome, isCurrent) : null;
           lastSessionCheckAtRef.current = Date.now();
-          if (sessionReqSeqRef.current !== reqSeq) {
+          if (!isCurrent()) {
             isStale = true;
             return null;
           }
@@ -293,20 +331,8 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
               clearLoggedOutMarker();
             }
             if (start && data.authenticated) {
-              const cache = readCacheRef.current;
-              cache?.clear();
-              for (const [key, path] of START_READS) {
-                if (start[key]) cache?.set(path, { data: start[key], etag: null });
-              }
-              if (opensHome && start.overview) {
-                const parts = HOME_PARTS.map((key) => [key, start[key] ?? null]);
-                const unavailable = start.unavailable.filter((key) => HOME_PARTS.some((part) => part === key));
-                const page = { ...start.overview, included: { ...Object.fromEntries(parts), unavailable } };
-                cache?.set(HOME_READ, { data: page, etag: null });
-              }
-              seededScopeRef.current = cacheScopeOf(data);
-              setStartPreferences(start.preferences);
-              const notice = parseCapacityHeader(response?.headers.get(CAPACITY_HEADER) ?? null);
+              setStartPreferences(start.preferences ?? null);
+              const notice = parseCapacityHeader(response.headers.get(CAPACITY_HEADER));
               setCapacity((current) => (sameCapacity(current, notice) ? current : notice));
             }
             return session;
@@ -331,7 +357,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       const sessionData = await requestPromise;
       return { session: sessionData, stale: isStale };
     },
-    [apiClient, csrfStore],
+    [apiClient, csrfStore, openStart],
   );
 
   const refreshSession = useCallback(async () => {
@@ -348,12 +374,20 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
 
   const apiFetch = useCallback(
     async <T,>(path: string, options: ApiFetchOptions = {}): Promise<ApiFetchResult<T>> => {
+      // Screens of the demo read its own store or `DemoData`. Anything else stops here: the demo has no server.
+      if (isDemoMode())
+        throw new ApiProblemError(404, {
+          title: "Not in the demo",
+          detail: "The demo has no server.",
+        });
       const method = (options.method ?? "GET").toUpperCase();
       const canCoalesce = SAFE_METHODS.has(method) && options.body === undefined;
 
       const cacheGeneration = readCacheRef.current?.generation ?? 0;
+      const progress = new Progress();
+      progress.follow(options.onPart);
       const execute = async (retriedCsrf: boolean, retriedAuth: boolean): Promise<ApiFetchResult<T>> => {
-        if (!SAFE_METHODS.has(method) && !csrfStore.get() && !isDemoMode()) {
+        if (!SAFE_METHODS.has(method) && !csrfStore.get()) {
           await fetchSessionPayload();
         }
 
@@ -405,7 +439,6 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
             response.status === 403 &&
             !SAFE_METHODS.has(method) &&
             !retriedCsrf &&
-            !isDemoMode() &&
             problemError.problem.type?.includes("csrf-validation-failed")
           ) {
             const refreshed = await fetchSessionPayload(true);
@@ -426,8 +459,10 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         }
 
         const etag = response.headers.get("ETag");
-        const text = await response.text();
-        const parsed = text ? (JSON.parse(text) as T) : ({} as T);
+        const parsed = await readAnswer<T>(
+          response,
+          method === "GET" && path.includes("include=") ? progress.report : undefined,
+        );
         if (
           parsed &&
           typeof parsed === "object" &&
@@ -457,25 +492,38 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         return execute(false, false);
       }
 
-      if (method === "GET" && !options.fresh && !isDemoMode()) {
+      if (method === "GET" && !options.fresh) {
         const cached = readCacheRef.current?.get<ApiFetchResult<T>>(path);
         if (cached) return cached;
       }
 
       const key = `${method}:${path}`;
-      const existing = inFlightGetsRef.current.get(key) as Promise<ApiFetchResult<T>> | undefined;
-      if (existing) return existing;
+      const existing = inFlightGetsRef.current.get(key);
+      if (existing) {
+        existing.progress.follow(options.onPart);
+        return existing.answer as Promise<ApiFetchResult<T>>;
+      }
 
-      const promise = execute(false, false).finally(() => {
-        if (inFlightGetsRef.current.get(key) === promise) {
-          inFlightGetsRef.current.delete(key);
-        }
+      const coming = method === "GET" && !options.fresh ? startReadsRef.current?.coming(path) : undefined;
+      const load = async (): Promise<ApiFetchResult<T>> => {
+        coming?.progress.follow(progress.report);
+        return ((await coming?.answer) as ApiFetchResult<T> | null | undefined) ?? execute(false, false);
+      };
+      const answer = (coming ? load() : execute(false, false)).finally(() => {
+        if (inFlightGetsRef.current.get(key)?.answer === answer) inFlightGetsRef.current.delete(key);
       });
-      inFlightGetsRef.current.set(key, promise as Promise<ApiFetchResult<unknown>>);
-      return promise;
+      inFlightGetsRef.current.set(key, { answer, progress });
+      return answer;
     },
     [csrfStore, fetchSessionPayload, handleSessionMoved],
   );
+
+  const peekFetch = useCallback(async <T,>(path: string, options: ApiFetchOptions = {}): Promise<ApiFetchResult<T>> => {
+    const earlier =
+      options.method === undefined && !options.fresh ? readCacheRef.current?.peek<ApiFetchResult<T>>(path) : undefined;
+    if (!earlier) throw new Error("No earlier answer.");
+    return earlier;
+  }, []);
 
   const readsBranches = !isDemoMode() && session?.authenticated === true && !session.mustChangePassword;
   const readBranches = useCallback(async (): Promise<BranchSummary[] | null> => {
@@ -701,6 +749,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       setCsrfToken,
       logout,
       apiFetch,
+      peekFetch,
       apiClient,
     }),
     [
@@ -719,6 +768,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       setCsrfToken,
       logout,
       apiFetch,
+      peekFetch,
       apiClient,
     ],
   );

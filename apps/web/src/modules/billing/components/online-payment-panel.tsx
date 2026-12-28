@@ -5,6 +5,7 @@
 import React, { useState } from "react";
 import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Loader2 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { isDemoMode } from "@/shared/config/mode";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { formatDateTime, formatMoneyMinor } from "@/shared/lib/format";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
@@ -134,7 +135,7 @@ export function OnlinePaymentPanel({
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-4">
-        {simulate ? (
+        {isDemoMode() && simulate ? (
           <Button type="button" onClick={simulate}>
             Simulate the payment (demo)
           </Button>

@@ -1,13 +1,12 @@
-import { RotateCcw } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { isDemoMode } from "@/shared/config/mode";
 import { useSession } from "@/shared/auth/session-context";
-import { useTheme } from "@/shared/theme/theme-context";
 import { ROLE_PRESETS, useCustomization, type RolePresetId } from "@/shared/customization/preferences";
 import type { NavAudience } from "@/shared/navigation";
 import { CardHeading, ThemeControls } from "../theme-controls";
+import { ResetUiButton } from "./reset-ui-button";
 import { SidebarMenuEditor } from "./sidebar-menu-editor";
 
 /** Theme, tagline, role presets and the sidebar's modules and pins. */
@@ -28,16 +27,8 @@ export function AppearanceCard({
 }) {
   const demo = isDemoMode();
   const { user } = useSession();
-  const { setMode: setThemeMode } = useTheme();
-  const {
-    prefs,
-    hasPersonalOverride,
-    updatePrefs,
-    applyRolePreset,
-    resetPrefs,
-    saveAsBranchDefaults,
-    savingBranchDefaults,
-  } = useCustomization();
+  const { prefs, hasPersonalOverride, updatePrefs, applyRolePreset, saveAsBranchDefaults, savingBranchDefaults } =
+    useCustomization();
 
   return (
     <div className="space-y-6">
@@ -84,7 +75,7 @@ export function AppearanceCard({
             <p className="font-display text-xl leading-6 font-bold tracking-tight text-[var(--color-text-primary)]">
               forge<span className="text-[var(--color-accent-text)]">.</span>
             </p>
-            <p className="mt-0.5 min-h-4 truncate text-[11px] font-medium tracking-wide text-[var(--color-text-secondary)] uppercase">
+            <p className="mt-0.5 min-h-4 truncate text-[11px] font-medium text-[var(--color-text-secondary)]">
               {prefs.brandTagline.trim()}
             </p>
           </div>
@@ -142,20 +133,12 @@ export function AppearanceCard({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setPrefSavedMsg(null);
+          <ResetUiButton
+            onReset={(message) => {
               setPrefSavedErr(null);
-              setThemeMode("dark");
-              resetPrefs();
-              setPrefSavedMsg("Workspace UI preferences reset to defaults.");
+              setPrefSavedMsg(message);
             }}
-          >
-            <RotateCcw className="h-4 w-4" aria-hidden="true" />
-            <span>Reset UI defaults</span>
-          </Button>
+          />
           {!demo && user?.role === "owner" ? (
             <Button
               type="button"
@@ -165,7 +148,7 @@ export function AppearanceCard({
                 setPrefSavedErr(null);
                 try {
                   await saveAsBranchDefaults();
-                  setPrefSavedMsg("Branch UI defaults saved for all staff.");
+                  setPrefSavedMsg("Saved. All branch staff start from this look and layout.");
                 } catch (err) {
                   setPrefSavedErr(err instanceof Error ? err.message : "Failed to save branch defaults.");
                 }

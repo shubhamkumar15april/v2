@@ -22,6 +22,8 @@ import {
   type BiometricMappingStatus,
 } from "../api/biometrics";
 import { formatDate } from "@/shared/lib/format";
+import { EmptyState, NoMatches } from "@/shared/ui/empty-state";
+import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
 
 const pageSize = 25;
 
@@ -171,6 +173,11 @@ export function BiometricMappingCard({
     }
   };
 
+  const clearFilters = () => {
+    setSearch("");
+    setStatus("");
+  };
+
   return (
     <Card className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -273,20 +280,18 @@ export function BiometricMappingCard({
         </div>
       </form>
 
-      <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-3">
-        <input
-          type="search"
-          aria-label="Search linked members"
+      <FilterBar active={filtered} onClear={clearFilters} className="border-t border-[var(--color-border)] pt-4">
+        <SearchField
+          label="Search linked members"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
           placeholder="Search name, code or device ID"
-          className="field field-sm min-w-52 flex-1"
         />
-        <select
-          aria-label="Filter by sync status"
+        <FilterSelect
+          label="Status"
+          name="Filter by sync status"
           value={status}
-          onChange={(e) => setStatus(e.target.value as BiometricMappingStatus | "")}
-          className="field field-sm"
+          onChange={(value) => setStatus(value as BiometricMappingStatus | "")}
         >
           <option value="">All statuses</option>
           <option value="failed">Failed</option>
@@ -294,17 +299,19 @@ export function BiometricMappingCard({
           <option value="synced">Synced</option>
           <option value="suspended">Suspended</option>
           <option value="revoked">Revoked</option>
-        </select>
-      </div>
+        </FilterSelect>
+      </FilterBar>
       <ReadSection read={mappings} label="linked members">
         {({ items }) =>
           items.length === 0 ? (
             filtered ? (
-              <p className="text-xs text-[var(--color-text-secondary)]">No linked members match this search.</p>
+              <NoMatches what="linked members" active onClear={clearFilters} />
             ) : (
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                No member-device links configured yet. Enroll a member above to push their access dates to a terminal.
-              </p>
+              <EmptyState
+                icon={UserPlus}
+                title="No members linked yet"
+                description="Enroll a member above to push their access dates to a terminal."
+              />
             )
           ) : (
             <div className="space-y-2">

@@ -3,6 +3,7 @@ apps/web/src/generated/
 apps/web/public/sw.js
 **/node_modules/
 **/.next*/
+**/.demo/
 **/.open-next/
 **/test-results/
 **/playwright-report/

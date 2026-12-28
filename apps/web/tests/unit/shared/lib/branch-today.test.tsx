@@ -7,8 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/shared/auth/session-context", () => ({
   useSession: () => ({ branches: [], branchTimeZone: "Asia/Kolkata" }),
 }));
-vi.mock("@/demo/demo-store", () => ({ useDemoStore: () => ({ state: { branch: { timeZone: "UTC" } } }) }));
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/demo/demo-store", () => ({
+  useDemoStore: () => ({ state: { branch: { timeZone: "UTC" } } }),
+}));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 
 import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
 

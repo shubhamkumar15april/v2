@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { isPeek } from "./read-cache";
 import { ApiProblemError, type ApiFetch } from "@/shared/auth/session-context";
 
 /**
@@ -59,9 +60,21 @@ export function useScreenRead<W extends object>(url: string, page?: Feeds<W>): S
   const opening = useRef<string | null>(null);
   const used = useRef(new Set<PropertyKey>());
 
+  const partOf = (answer: W & { included?: Partial<W> }, key: Feeds<W>): unknown =>
+    page === undefined ? answer[key] : key === page ? ownBody(answer) : answer.included?.[key];
+
   const feed: ScreenRead<W>["feed"] =
     (key, single, { main = false } = {}) =>
     async (apiFetch) => {
+      if (isPeek(apiFetch)) {
+        // Only shows what an earlier visit left: the opening request is still to come and is not used up by this.
+        if (used.current.has(key) || (main && opening.current !== null && url !== opening.current)) {
+          return single(apiFetch);
+        }
+        const { data: earlier } = await apiFetch<W & { included?: Partial<W> }>(url);
+        const shown = partOf(earlier, key);
+        return shown != null ? (shown as FeedOf<W, typeof key>) : single(apiFetch);
+      }
       opening.current ??= url;
       if (used.current.has(key) || (main && url !== opening.current)) {
         used.current.add(key);
@@ -70,7 +83,7 @@ export function useScreenRead<W extends object>(url: string, page?: Feeds<W>): S
       try {
         const { data: answer } = await apiFetch<W & { included?: Partial<W> }>(opening.current);
         used.current.add(key);
-        const part = page === undefined ? answer[key] : key === page ? ownBody(answer) : answer.included?.[key];
+        const part = partOf(answer, key);
         if (part != null) return part as FeedOf<W, typeof key>;
       } catch (cause) {
         // The other sections may still work without the list that failed.

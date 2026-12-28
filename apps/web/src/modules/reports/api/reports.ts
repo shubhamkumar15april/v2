@@ -36,11 +36,12 @@ export function reportExcelUrl(window: ReportWindow): string {
   return reportQuery(window, "xlsx");
 }
 
-/** KPI totals for a period and the attention counters. */
+/** Money and check-ins of a period, the days before it, and the attention counters. `fresh` skips the read cache. */
 export async function loadInsights(
   apiFetch: ApiFetch,
   period: InsightsPeriod,
-): Promise<{ summary: InsightsSummary; attention: AttentionList }> {
-  const { data } = await apiFetch<InsightsSummary>(`/api/v1/insights/summary?period=${period}`);
-  return { summary: data, attention: data.attention };
+  fresh = false,
+): Promise<InsightsSummary> {
+  const { data } = await apiFetch<InsightsSummary>(`/api/v1/insights/summary?period=${period}`, { fresh });
+  return data;
 }

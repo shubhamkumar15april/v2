@@ -1,4 +1,4 @@
-import { branch } from "./branches";
+import { branch } from "../services/branches";
 import { desk, management, owners, staff } from "../domain/access";
 import { queryKeys, limit, day, integer, json, optional, string, type Data } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
@@ -7,7 +7,7 @@ import { created, etag, identify, matchVersion, type Context, type Route } from 
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
-import { invalid, missing } from "../api/problem";
+import { invalid, missing } from "../domain/problem";
 
 type Trainer = {
   id: string;

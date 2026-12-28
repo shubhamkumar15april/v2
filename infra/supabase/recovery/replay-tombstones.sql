@@ -31,3 +31,7 @@ FROM (
   WHERE action_type='retention_wipe_assessments' GROUP BY branch_id,target_id
 ) t
 WHERE a.member_id=t.target_id AND a.branch_id=t.branch_id AND a.created_at<=t.effective_at AND a.deleted_at IS NULL;
+
+UPDATE forge.invoices i SET billed_to_name='Anonymized Member'
+FROM forge.members m WHERE m.id=i.member_id AND m.branch_id=i.branch_id AND m.status='anonymized'
+  AND i.billed_to_name IS DISTINCT FROM 'Anonymized Member';

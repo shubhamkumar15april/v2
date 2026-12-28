@@ -1,5 +1,5 @@
 import { identify, type Context } from "./context";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
 import { safeEqual, signature } from "../platform/crypto";
 
 export function ilikePattern(raw: string | null): string | null {

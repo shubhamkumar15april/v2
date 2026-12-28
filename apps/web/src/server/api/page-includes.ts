@@ -1,5 +1,6 @@
 import type { Context, Route } from "./context";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
+import { PageInParts, type PagePart } from "./page-stream";
 
 /**
  * One request opens a page (docs/architecture/api-platform.md, "One read per page"). The page's own read takes an
@@ -27,6 +28,8 @@ interface PageInclude {
   feeds: Feed[];
   /** Query parameters that only the included parts use, kept from the page's own read. */
   accepts?: string[];
+  /** Send each part as soon as it is read (page-stream.ts). For the pages whose screens show them one by one. */
+  inParts?: boolean;
 }
 
 export type ResolvedFeed = Feed & { route: Route };
@@ -96,8 +99,9 @@ export const pageIncludes: Readonly<Record<string, PageInclude>> = {
       { key: "alerts", path: "/alerts" },
       ...home,
     ],
+    inParts: true,
   },
-  "/overview": { feeds: home },
+  "/overview": { feeds: home, inParts: true },
   "/members": { feeds: [trainers, { key: "overview", path: "/overview" }] },
   "/members/{id}": {
     feeds: [
@@ -145,7 +149,27 @@ function askedFeeds(context: Context, feeds: readonly ResolvedFeed[]): ResolvedF
   return feeds.filter((feed) => names.includes(feed.key));
 }
 
-function withInclude(route: Route, feeds: readonly ResolvedFeed[], accepts: readonly string[]): Route {
+/** Sequential on purpose: one pg client runs one query at a time, and the whole page holds one connection. */
+async function* readParts(context: Context, page: unknown, asked: readonly ResolvedFeed[]): AsyncGenerator<PagePart> {
+  for (const feed of asked) {
+    const part: PagePart = { key: feed.key, body: null, failed: false };
+    const id = feed.id ? feed.id(context, page) : null;
+    if ((!feed.id || id !== null) && mayRead(context, feed.route)) {
+      try {
+        part.body = await runFeed(context, feed, id);
+      } catch {
+        part.failed = true;
+      }
+    }
+    yield part;
+  }
+}
+
+function withInclude(
+  route: Route,
+  feeds: readonly ResolvedFeed[],
+  { accepts = [], inParts = false }: PageInclude,
+): Route {
   return {
     ...route,
     async handler(context) {
@@ -157,21 +181,8 @@ function withInclude(route: Route, feeds: readonly ResolvedFeed[], accepts: read
       if (answer instanceof Response && !answer.ok) return answer;
       const page: unknown = answer instanceof Response ? await answer.json() : answer;
       if (!context.session || context.session.mustChangePassword) return page;
-
-      const included: Record<string, unknown> = {};
-      const unavailable: string[] = [];
-      // Sequential on purpose: one pg client runs one query at a time, and the whole page holds one connection.
-      for (const feed of asked) {
-        included[feed.key] = null;
-        const id = feed.id ? feed.id(context, page) : null;
-        if ((feed.id && id === null) || !mayRead(context, feed.route)) continue;
-        try {
-          included[feed.key] = await runFeed(context, feed, id);
-        } catch {
-          unavailable.push(feed.key);
-        }
-      }
-      return { ...(page as object), included: { ...included, unavailable } };
+      const parts = new PageInParts(page as object, readParts(context, page, asked));
+      return inParts ? parts : parts.whole();
     },
   };
 }
@@ -179,13 +190,13 @@ function withInclude(route: Route, feeds: readonly ResolvedFeed[], accepts: read
 /** The same routes, with `include` on the reads that open a page. */
 export function withPageIncludes(routes: readonly Route[]): Route[] {
   const pages = new Map(
-    Object.entries(pageIncludes).map(([path, { feeds, accepts = [] }]) => {
+    Object.entries(pageIncludes).map(([path, page]) => {
       if (!routes.some((r) => r.method === "GET" && r.path === path)) throw new Error(`missing route GET ${path}`);
-      return [path, { feeds: resolveFeeds(routes, feeds), accepts }] as const;
+      return [path, { feeds: resolveFeeds(routes, page.feeds), page }] as const;
     }),
   );
   return routes.map((route) => {
-    const page = route.method === "GET" ? pages.get(route.path) : undefined;
-    return page ? withInclude(route, page.feeds, page.accepts) : route;
+    const found = route.method === "GET" ? pages.get(route.path) : undefined;
+    return found ? withInclude(route, found.feeds, found.page) : route;
   });
 }

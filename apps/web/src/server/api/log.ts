@@ -20,6 +20,10 @@ export function sqlState(error: unknown): string | undefined {
   return typeof code === "string" && /^[A-Z0-9]{5}$/.test(code) ? code : undefined;
 }
 
+/** Whether pg stopped waiting for a statement at FORGE_DB_QUERY_TIMEOUT_MS (its own error, without an SQLSTATE). */
+export const isQueryTimeout = (error: unknown): boolean =>
+  error instanceof Error && error.message === "Query read timeout";
+
 /** Class name, SQLSTATE or system error code, and (for a missing table or column only) which one is missing. */
 export function describeError(error: unknown): Record<string, string> {
   const fields: Record<string, string> = {};

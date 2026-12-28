@@ -10,7 +10,7 @@ internal sealed class DatabaseReadinessCheck(IDatabaseHealthProbe probe) : IHeal
     {
         try
         {
-            await probe.CheckAsync(cancellationToken).ConfigureAwait(false);
+            await probe.SchemaIsCurrentAsync(cancellationToken).ConfigureAwait(false);
             return HealthCheckResult.Healthy();
         }
 #pragma warning disable CA1031 // A failed probe must report Unhealthy rather than throw.

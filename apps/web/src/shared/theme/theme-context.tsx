@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react";
+import { storageName } from "../config/mode";
 import type { ResolvedForgeTheme } from "./appearance";
 
 export type ForgeThemeMode = "system" | "light" | "dark";
@@ -12,7 +13,7 @@ interface ThemeContextValue {
   setMode: (next: ForgeThemeMode) => void;
 }
 
-const STORAGE_KEY = "forge-theme";
+const STORAGE_KEY = storageName("theme");
 const THEME_EVENT = "forge-theme-change";
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);

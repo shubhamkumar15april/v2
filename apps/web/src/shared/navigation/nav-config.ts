@@ -39,6 +39,7 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
+import { isDemoMode } from "../config/mode";
 import type { AppRole } from "../auth/route-access";
 import { ROLE_GROUPS } from "../auth/route-access";
 
@@ -322,7 +323,6 @@ export const ATTENDANCE_MENU: SecondaryMenu = {
           href: "/messages",
           icon: MessageSquare,
           description: "Reminders waiting and sent",
-          serverOnly: true,
           keywords: "sms whatsapp email reminders queue gateway relay integration",
         },
       ],
@@ -380,8 +380,8 @@ export const SETTINGS_MENU: SecondaryMenu = {
           label: "Branch & policies",
           href: "/settings/branch",
           icon: Building2,
-          description: "Timezone, currency & gym rules",
-          keywords: "timezone currency freeze grace renewal booking policy",
+          description: "Time zone, currency, UPI & gym rules",
+          keywords: "timezone time zone currency upi address freeze grace renewal booking policy rules",
         },
       ],
     },
@@ -405,18 +405,18 @@ export const SETTINGS_MENU: SecondaryMenu = {
       items: [
         {
           id: "desk",
-          label: "Gym desk layout",
+          label: "Gym desk & alerts",
           href: "/settings/desk",
           icon: LayoutGrid,
-          description: "KPIs, dashboard blocks & shortcuts",
-          keywords: "dashboard widgets kpi quick actions",
+          description: "What the Gym desk shows, and your alerts",
+          keywords: "layout dashboard widgets kpi quick actions alerts notifications bell",
         },
         {
           id: "appearance",
           label: "Appearance & menu",
           href: "/settings/appearance",
           icon: Palette,
-          description: "Light/dark glass, palette & sidebar pins",
+          description: "Light or dark, colours & the menu",
           keywords: "theme colour color dark light sidebar pins menu",
         },
         {
@@ -424,7 +424,7 @@ export const SETTINGS_MENU: SecondaryMenu = {
           label: "Account & security",
           href: "/settings/account",
           icon: UserCheck,
-          description: "Password, TOTP MFA & active sessions",
+          description: "Password, two-step sign-in & signed-in devices",
           serverOnly: true,
           keywords: "password mfa totp sessions sign out",
         },
@@ -623,7 +623,7 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
 
 /**
  * Pages that are steps of one workflow but live in different modules (navigation-review.md §4.6). Each page in a set
- * shows the others it can open as "Related" links under its title. A page is a route, or a Members tab
+ * shows the others it can open: as tabs under its title (`tabs`), or as "Related" links beside it. A page is a route, or a Members tab
  * (`/members?tab=…`) or status filter when that is the page. Health data stays with the member and their trainer (decided
  * 2026-12-22), so Assessments is not linked from the staff pages.
  */
@@ -632,10 +632,13 @@ export interface RelatedSet {
   /** What the pages have in common; names the "Related" row for screen readers. */
   label: string;
   pages: readonly string[];
+  /** The second-level menu of pages whose module has none of its own. */
+  tabs?: true;
 }
 
 export const RELATED_SETS: readonly RelatedSet[] = [
-  { id: "stock", label: "Stock", pages: ["/counter", "/inventory", "/admin/reconciliation"] },
+  { id: "money", label: "Money", pages: ["/billing", "/expenses"], tabs: true },
+  { id: "stock", label: "Stock", pages: ["/counter", "/inventory", "/admin/reconciliation"], tabs: true },
   { id: "renewals", label: "Renewals", pages: ["/renewals", "/members?status=not_active", "/messages"] },
   {
     id: "door",
@@ -643,7 +646,8 @@ export const RELATED_SETS: readonly RelatedSet[] = [
     pages: ["/attendance", "/attendance/punches", "/attendance/devices", "/members?tab=issues"],
   },
   { id: "privacy", label: "Privacy requests", pages: ["/retention", "/members?tab=issues"] },
-  { id: "people", label: "People", pages: ["/trainers", "/shifts", "/accounts"] },
+  { id: "people", label: "People", pages: ["/trainers", "/shifts", "/accounts"], tabs: true },
+  { id: "insights", label: "Insights", pages: ["/insights", "/reports"], tabs: true },
   { id: "class-team", label: "Class team", pages: ["/classes", "/trainers"] },
 ];
 
@@ -651,8 +655,8 @@ export const RELATED_SETS: readonly RelatedSet[] = [
  * The header's main button: a new enquiry. Demo has no enquiries, so there it is Enroll and pay, and the Members bar
  * leaves that one out.
  */
-export const headerAction = (demo: boolean) =>
-  demo ? { label: "Enroll and pay", href: "/members/new" } : { label: "New enquiry", href: "/leads/new" };
+export const headerAction = () =>
+  isDemoMode() ? { label: "Enroll and pay", href: "/members/new" } : { label: "New enquiry", href: "/leads/new" };
 
 /**
  * Views a related page can name that are not menu entries of their own: inactive members are a status in the Members

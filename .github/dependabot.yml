@@ -50,7 +50,7 @@ updates:
     open-pull-requests-limit: 0
     ignore:
       # Stay on the .NET 10.0.x line (see CLAUDE.md) and on Apache-2.0 FluentAssertions 7.x.
-      # dotnet-ef and Serilog.AspNetCore / Serilog.Settings.Configuration track the .NET major (11.x needs .NET 11).
+      # Serilog.AspNetCore / Serilog.Settings.Configuration track the .NET major (11.x needs .NET 11).
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:

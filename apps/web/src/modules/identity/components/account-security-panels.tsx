@@ -138,9 +138,8 @@ export function AccountSecurityPanels() {
               </p>
             ) : (
               <p className="text-xs text-[var(--color-text-secondary)]">
-                Required for production Owner accounts (Sec 11.1 / Sec 18.4) and strongly recommended for Managers, who
-                can void invoices and manage accounts. Enroll an authenticator app and store the 8 recovery codes
-                offline.
+                Required for owners, and strongly recommended for managers, who can void invoices and manage accounts.
+                Set up an authenticator app and keep the 8 recovery codes somewhere safe.
               </p>
             )}
 
@@ -230,7 +229,7 @@ export function AccountSecurityPanels() {
         ) : null}
       </div>
 
-      <Card>
+      <Card className="self-start">
         <CardTitle className="mb-3">Change password</CardTitle>
         <form onSubmit={handleChangePassword} className="space-y-4">
           <div>

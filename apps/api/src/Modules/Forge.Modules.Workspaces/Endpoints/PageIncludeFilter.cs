@@ -56,13 +56,16 @@ internal static class PageIncludeFilter
 
         var json = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
         var own = JsonSerializer.SerializeToElement(value, value.GetType(), json);
-        var (parts, unavailable) = await http.RequestServices.GetRequiredService<PageComposer>().ComposeAsync(
-            http,
-            [.. page.Feeds.Where(feed => names.Contains(feed.Key, StringComparer.Ordinal))],
-            http.Request.RouteValues["id"] as string,
-            name => query[name].FirstOrDefault(),
-            own,
-            http.RequestAborted).ConfigureAwait(false);
+        var composer = http.RequestServices.GetRequiredService<PageComposer>();
+        PageFeed[] asked = [.. page.Feeds.Where(feed => names.Contains(feed.Key, StringComparer.Ordinal))];
+        var id = http.Request.RouteValues["id"] as string;
+        string? Asked(string name) => query[name].FirstOrDefault();
+        if (page.InParts)
+        {
+            return new PageInParts(own, composer.ReadAsync(http, asked, id, Asked, own, http.RequestAborted), json);
+        }
+
+        var (parts, unavailable) = await composer.ComposeAsync(http, asked, id, Asked, own, http.RequestAborted).ConfigureAwait(false);
         var included = new JsonObject();
         foreach (var (key, part) in parts)
         {

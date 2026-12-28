@@ -10,7 +10,10 @@ const { apiFetch, refreshBranches, replace, state } = vi.hoisted(() => ({
   state: { role: "owner", path: "/attendance/devices" },
 }));
 
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => state.path,
   useSearchParams: () => new URLSearchParams(),
@@ -60,7 +63,7 @@ describe("connections where they are used", () => {
 
   it("the Attendance menu leads back from the devices page, and hides devices from the desk", async () => {
     const menu = (role: "owner" | "reception") => (
-      <SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role, demo: false }} />
+      <SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role }} />
     );
     render(menu("owner"));
     await waitFor(() =>

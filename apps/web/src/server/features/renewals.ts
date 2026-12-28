@@ -1,17 +1,18 @@
 // Retention and collections workflows (docs/audit/WORKFLOWS.md, round 8): WF-18 auto-renew run, WF-19 overdue
 // invoice reminders, WF-47 inactive member detection. The five-minute job (scheduled-jobs.ts) renews once an hour;
 // management can also start a run. Every run is safe to repeat.
-import { branch, type Branch } from "./branches";
+import { branch, type Branch } from "../services/branches";
 import { desk, management } from "../domain/access";
 import { choice, integer, json, limit, queryKeys } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { identify, type Context, type Route } from "../api/context";
-import { Problem } from "../api/problem";
+import { Problem } from "../domain/problem";
 import { throttle } from "./identity/credentials";
 import { addDays, gymDay } from "../domain/dates";
-import { createMembership, reconcileMember } from "./memberships";
-import { syncMemberBiometricsBestEffort } from "./biometrics";
+import { createMembership } from "./memberships";
+import { reconcileMember } from "../services/membership-lifecycle";
+import { syncMemberDoorAccess } from "../services/door-access";
 
 const renewalWindow = `coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings
   WHERE branch_id=$1 AND key='policies'),14)`;
@@ -80,7 +81,7 @@ export async function renewDueMemberships(context: Context, b: Branch) {
         newMembershipId: result.membership.id,
         invoiceNumber: result.invoice.number,
       });
-      await syncMemberBiometricsBestEffort(context, candidate.member_id);
+      await syncMemberDoorAccess(context, candidate.member_id);
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       skipped.push({ membershipId: candidate.id, reason: error.message });
@@ -124,7 +125,7 @@ async function overdueReminders(context: Context) {
        JOIN forge.messaging_consents mc ON mc.branch_id=i.branch_id AND mc.member_id=i.member_id AND mc.${optIn}
        CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations
          WHERE invoice_id=i.id) alloc
-       WHERE i.branch_id=$1 AND i.status<>'void' AND i.due_date<$2::text::date AND i.total_minor>alloc.net
+       WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.due_date<$2::text::date AND i.total_minor>alloc.net
          AND m.status<>'anonymized' AND coalesce(${recipient},'')<>''
        ON CONFLICT (branch_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
        RETURNING id`,

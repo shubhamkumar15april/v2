@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { identify, type Context } from "../../api/context";
 import { json, string } from "../../api/input";
 import { apiPrefix } from "../../api/paths";
-import { forbidden, missing, Problem } from "../../api/problem";
+import { forbidden, missing, Problem } from "../../domain/problem";
 import { roles, type Role, type Session } from "../../domain/access";
 import { hash, safeEqual, signature, token } from "../../platform/crypto";
 import { insert } from "../../platform/postgres";
@@ -128,13 +128,17 @@ export async function authenticate(context: Context): Promise<void> {
     WITH valid AS (
       SELECT s.id, u.id AS "userId", u.role, b.id AS "branchId", b.name AS "branchName",
         b.currency AS "branchCurrency", b.time_zone AS "branchTimeZone", b.closed AS "branchClosed",
+        json_build_object('id',b.id,'name',b.name,'timeZone',b.time_zone,'currency',b.currency,
+          'defaultCountryCode',b.default_country_code,'financialYearStartMonth',b.financial_year_start_month,
+          'isDefault',b.is_default,'version',b.version) AS branch,
         u.display_name AS "displayName", u.email, u.must_change_password AS "mustChangePassword",
         u.member_id AS "memberId", u.trainer_id AS "trainerId", u.auth_user_id AS "authUserId",
         s.auth_session_id AS "authSessionId", s.absolute_expires_at AS "expiresAt"
       FROM forge.sessions s
       JOIN forge.users u ON u.id=s.user_id
       JOIN LATERAL (
-        SELECT b.id, b.name, b.currency, b.time_zone,
+        SELECT b.id, b.name, b.currency, b.time_zone, b.default_country_code, b.financial_year_start_month,
+          b.is_default, b.version,
           EXISTS(SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure') AS closed
         FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
         WHERE ub.user_id=u.id

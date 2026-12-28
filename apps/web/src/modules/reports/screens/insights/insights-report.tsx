@@ -2,18 +2,30 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
+import { Download, ShieldAlert } from "lucide-react";
+import { Button } from "@/shared/ui/button";
 import { Card, CardTitle } from "@/shared/ui/card";
+import { downloadCsv } from "@/shared/lib/csv";
+import { currencyDigits } from "@/shared/lib/money";
 import { cn } from "@/shared/lib/utils";
 import { formatDate, formatMoneyMinor } from "@/shared/lib/format";
 import type { InsightsPeriod } from "../../api/reports";
-import { checkInFigures, formatAverage, type CheckInColumn, type DayCount } from "../../lib/insights-model";
+import {
+  checkInFigures,
+  columnsOf,
+  comparedWith,
+  everyDay,
+  formatAverage,
+  type DayCount,
+  type MoneyDay,
+} from "../../lib/insights-model";
+import { PeriodChart } from "./period-chart";
 
 export const INSIGHTS_PERIODS: readonly { value: InsightsPeriod; label: string }[] = [
   { value: "7d", label: "Last 7 days" },
   { value: "30d", label: "Last 30 days" },
   { value: "90d", label: "Last 90 days" },
-  { value: "ytd", label: "Financial YTD" },
+  { value: "ytd", label: "This financial year" },
 ];
 
 export const isInsightsPeriod = (value: string): value is InsightsPeriod =>
@@ -29,6 +41,16 @@ export interface InsightsFigures {
   /** Null where expenses are not kept (Demo Mode). */
   netExpensesMinor: number | null;
   attendanceSeries: DayCount[];
+  /** Days with a payment or refund. Missing when the answer has no daily money. */
+  moneySeries?: MoneyDay[];
+  /** The same number of days just before. Missing for a financial year. */
+  previous?: {
+    fromDay: string;
+    toDay: string;
+    netCashCollectedMinor: number;
+    netExpensesMinor: number | null;
+    checkInsCount: number;
+  };
   source: string;
   limitations: string;
   /** Null for a role that may not open the records check. */
@@ -45,8 +67,20 @@ export function InsightsReport({
   pageSize: number;
   compact: boolean;
 }) {
-  const { fromDay, toDay, attendanceSeries } = figures;
+  const { fromDay, toDay, attendanceSeries, moneySeries, previous } = figures;
   const checkIns = useMemo(() => checkInFigures(attendanceSeries, fromDay, toDay), [attendanceSeries, fromDay, toDay]);
+  const money = useMemo(
+    () =>
+      moneySeries
+        ? everyDay(
+            moneySeries.map((point) => ({ day: point.day, count: point.netCashCollectedMinor })),
+            fromDay,
+            toDay,
+          )
+        : null,
+    [moneySeries, fromDay, toDay],
+  );
+  const moneyColumns = useMemo(() => (money ? columnsOf(money) : null), [money]);
   return (
     <div className="space-y-6">
       <section aria-label="Period metrics" className="grid gap-6 @3xl:grid-cols-2">
@@ -56,6 +90,12 @@ export function InsightsReport({
           <p className="font-display text-3xl font-bold tabular-nums text-[var(--color-text-primary)]">
             {checkIns.total}
           </p>
+          {previous ? (
+            <Compared
+              text={comparedWith(checkIns.total, previous.checkInsCount, (count) => count.toLocaleString("en-IN"))}
+              previous={previous}
+            />
+          ) : null}
           <dl className="divide-y divide-[var(--color-border)] text-sm">
             <Row label="Daily average" value={formatAverage(checkIns.dailyAverage)} />
             <Row
@@ -70,6 +110,21 @@ export function InsightsReport({
         </Card>
       </section>
 
+      {moneyColumns ? (
+        <Card className="min-w-0 space-y-4">
+          <CardTitle>{checkIns.weekly ? "Money collected by week" : "Money collected by day"}</CardTitle>
+          {moneySeries?.length ? (
+            <PeriodChart
+              label="Money collected, after refunds"
+              columns={moneyColumns}
+              show={(minor) => formatMoneyMinor(minor, figures.currency)}
+            />
+          ) : (
+            <p className="text-sm text-[var(--color-text-secondary)]">No payments recorded in this period.</p>
+          )}
+        </Card>
+      ) : null}
+
       {checkIns.total === 0 ? (
         <Card className="space-y-2">
           <CardTitle>When members come</CardTitle>
@@ -79,12 +134,19 @@ export function InsightsReport({
         <div className="grid gap-6 @3xl:grid-cols-3">
           <Card className={cn("min-w-0 space-y-4", checkIns.weekdays ? "@3xl:col-span-2" : "@3xl:col-span-3")}>
             <CardTitle>{checkIns.weekly ? "Check-ins by week" : "Check-ins by day"}</CardTitle>
-            <CheckInChart columns={checkIns.columns} />
-            <FiguresTable days={checkIns.days} pageSize={pageSize} compact={compact} />
+            <PeriodChart label="Check-ins" columns={checkIns.columns} show={String} />
           </Card>
           {checkIns.weekdays ? <WeekdayCard weekdays={checkIns.weekdays} /> : null}
         </div>
       )}
+
+      <FiguresTable
+        checkIns={checkIns.days}
+        money={money}
+        currency={figures.currency}
+        pageSize={pageSize}
+        compact={compact}
+      />
 
       {figures.openRecordChecks ? (
         <Link
@@ -119,19 +181,34 @@ function Row({ label, value, strong = false }: { label: string; value: string; s
   );
 }
 
+function Compared({ text, previous }: { text: string; previous: { fromDay: string; toDay: string } }) {
+  return (
+    <p className="text-xs text-[var(--color-text-secondary)] tabular-nums">
+      {text} the days before ({formatDate(previous.fromDay)} to {formatDate(previous.toDay)})
+    </p>
+  );
+}
+
 /** One statement instead of separate cards for figures that are parts of each other. */
 function MoneyCard({ figures }: { figures: InsightsFigures }) {
-  const { netCashCollectedMinor: net, netExpensesMinor: expenses } = figures;
+  const { netCashCollectedMinor: net, netExpensesMinor: expenses, previous } = figures;
   const money = (minor: number) => formatMoneyMinor(minor, figures.currency);
+  const left = net - (expenses ?? 0);
   return (
     <Card className="space-y-4">
       <CardTitle>Money</CardTitle>
       <p className="font-display text-3xl font-bold tabular-nums text-[var(--color-text-primary)]">
-        {money(expenses === null ? net : net - expenses)}
+        {money(left)}
         <span className="ml-2 font-sans text-sm font-medium text-[var(--color-text-secondary)]">
           {expenses === null ? "collected after refunds" : "left after expenses"}
         </span>
       </p>
+      {previous ? (
+        <Compared
+          text={comparedWith(left, previous.netCashCollectedMinor - (previous.netExpensesMinor ?? 0), money)}
+          previous={previous}
+        />
+      ) : null}
       <dl className="divide-y divide-[var(--color-border)] text-sm">
         <Row label="Payments received" value={money(figures.grossPaymentsMinor)} />
         <Row label="Refunds" value={money(figures.refundsMinor === 0 ? 0 : -figures.refundsMinor)} />
@@ -139,55 +216,6 @@ function MoneyCard({ figures }: { figures: InsightsFigures }) {
         {expenses === null ? null : <Row label="Expenses" value={money(expenses === 0 ? 0 : -expenses)} />}
       </dl>
     </Card>
-  );
-}
-
-const columnLabel = (column: CheckInColumn) =>
-  column.fromDay === column.toDay
-    ? formatDate(column.fromDay)
-    : `${formatDate(column.fromDay)} to ${formatDate(column.toDay)}`;
-
-function CheckInChart({ columns }: { columns: CheckInColumn[] }) {
-  const [hovered, setHovered] = useState<number | null>(null);
-  const highest = Math.max(1, ...columns.map((column) => column.count));
-  const peak = columns.reduce((best, column, i) => (column.count > (columns[best]?.count ?? 0) ? i : best), 0);
-  const shown = columns[hovered ?? peak];
-  const first = columns[0];
-  const last = columns[columns.length - 1];
-  if (!shown || !first || !last) return null;
-  return (
-    <div className="space-y-2">
-      <p className="text-xs text-[var(--color-text-secondary)] tabular-nums">
-        {hovered === null ? "Highest: " : ""}
-        <span className="font-semibold text-[var(--color-text-primary)]">{shown.count}</span> on {columnLabel(shown)}
-      </p>
-      <div
-        role="img"
-        aria-label={`Check-ins from ${formatDate(first.fromDay)} to ${formatDate(last.toDay)}. Highest: ${columns[peak]?.count ?? 0} on ${columnLabel(columns[peak] ?? first)}.`}
-        className="flex h-48 items-stretch gap-0.5 border-b border-[var(--color-border-strong)]"
-        onMouseLeave={() => setHovered(null)}
-      >
-        {columns.map((column, i) => (
-          <div
-            key={column.fromDay}
-            className="flex min-w-0 flex-1 items-end justify-center"
-            onMouseEnter={() => setHovered(i)}
-          >
-            <div
-              className={cn(
-                "w-full max-w-6 rounded-t bg-[var(--color-chart)]",
-                hovered !== null && hovered !== i && "opacity-50",
-              )}
-              style={{ height: column.count > 0 ? `${Math.max(2, (column.count / highest) * 100)}%` : 0 }}
-            />
-          </div>
-        ))}
-      </div>
-      <div className="flex justify-between text-[11px] text-[var(--color-text-secondary)] tabular-nums">
-        <span>{formatDate(first.fromDay)}</span>
-        <span>{formatDate(last.toDay)}</span>
-      </div>
-    </div>
   );
 }
 
@@ -217,46 +245,78 @@ function WeekdayCard({ weekdays }: { weekdays: { label: string; average: number 
   );
 }
 
-function FiguresTable({ days, pageSize, compact }: { days: DayCount[]; pageSize: number; compact: boolean }) {
+/** Every day of the period. The download is made here from what is on screen, so it asks nothing of the server. */
+function FiguresTable({
+  checkIns,
+  money,
+  currency,
+  pageSize,
+  compact,
+}: {
+  checkIns: DayCount[];
+  money: DayCount[] | null;
+  currency: string;
+  pageSize: number;
+  compact: boolean;
+}) {
   const [all, setAll] = useState(false);
-  const newestFirst = [...days].reverse();
-  const rows = all ? newestFirst : newestFirst.slice(0, pageSize);
+  const days = checkIns.map((point, i) => ({ ...point, netMinor: money?.[i]?.count ?? 0 })).reverse();
+  const rows = all ? days : days.slice(0, pageSize);
   const cell = cn("tabular-nums", compact && "py-1");
+  const download = () => {
+    const header = ["Day", ...(money ? [`Net collected (${currency})`] : []), "Check-ins"];
+    const lines = days.map((point) => [
+      point.day,
+      ...(money ? [point.netMinor / 10 ** currencyDigits(currency)] : []),
+      point.count,
+    ]);
+    downloadCsv(`forge-analytics-${days[days.length - 1]?.day}-to-${days[0]?.day}.csv`, [header, ...lines]);
+  };
   return (
-    <details className="text-sm">
-      <summary className="cursor-pointer font-medium text-[var(--color-accent-text)]">Show figures</summary>
-      <div
-        tabIndex={0}
-        role="region"
-        aria-label="Daily check-ins data table container"
-        className="mt-3 max-h-72 overflow-auto"
-      >
-        <table className="data-table" aria-label="Daily check-ins data table">
-          <thead>
-            <tr>
-              <th>Day</th>
-              <th>Check-ins</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((point) => (
-              <tr key={point.day}>
-                <td className={cell}>{formatDate(point.day)}</td>
-                <td className={cn(cell, "font-semibold")}>{point.count}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length < days.length ? (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className="mt-2 text-xs font-semibold text-[var(--color-accent-text)] underline"
+    <Card>
+      <details className="text-sm">
+        <summary className="cursor-pointer font-medium text-[var(--color-accent-text)]">Show figures</summary>
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Daily figures data table container"
+          className="mt-3 max-h-72 overflow-auto"
         >
-          Show all {days.length} days
-        </button>
-      ) : null}
-    </details>
+          <table className="data-table" aria-label="Daily figures data table">
+            <thead>
+              <tr>
+                <th>Day</th>
+                {money ? <th>Net collected</th> : null}
+                <th>Check-ins</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((point) => (
+                <tr key={point.day}>
+                  <td className={cell}>{formatDate(point.day)}</td>
+                  {money ? <td className={cell}>{formatMoneyMinor(point.netMinor, currency)}</td> : null}
+                  <td className={cell}>{point.count}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button type="button" variant="secondary" size="sm" allowOffline onClick={download}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Download these figures (CSV)</span>
+          </Button>
+          {rows.length < days.length ? (
+            <button
+              type="button"
+              onClick={() => setAll(true)}
+              className="text-xs font-semibold text-[var(--color-accent-text)] underline"
+            >
+              Show all {days.length} days
+            </button>
+          ) : null}
+        </div>
+      </details>
+    </Card>
   );
 }

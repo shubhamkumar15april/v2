@@ -60,6 +60,8 @@ export interface WorkspacePreferences {
   };
   dashboard: {
     sectionOrder: DashboardSectionId[];
+    /** Which default order was current when this was saved; absent before check-in moved up. */
+    orderRevision?: number;
     hiddenSections: DashboardSectionId[];
     hiddenKpis: DashboardKpiId[];
     quickActionHrefs: string[];
@@ -121,6 +123,10 @@ export const ALL_QUICK_ACTIONS: { label: string; href: string }[] = [
   { label: "Reports", href: "/reports" },
 ];
 
+/** Raised when the default order changes, so people who only ever kept the old default get the new one. */
+const ORDER_REVISION = 2;
+const FIRST_DEFAULT_ORDER = "kpis,revenueAndAttention,scheduleAndAttendance,frontDesk,quickActions,activity";
+
 export const DEFAULT_QUICK_ACTION_HREFS = [
   "/attendance",
   "/billing",
@@ -146,7 +152,8 @@ export function createDefaultPreferences(): WorkspacePreferences {
       sidebarCollapsed: false,
     },
     dashboard: {
-      sectionOrder: ["kpis", "revenueAndAttention", "scheduleAndAttendance", "frontDesk", "quickActions", "activity"],
+      sectionOrder: ["kpis", "frontDesk", "revenueAndAttention", "scheduleAndAttendance", "quickActions", "activity"],
+      orderRevision: ORDER_REVISION,
       hiddenSections: [],
       hiddenKpis: [],
       quickActionHrefs: [...DEFAULT_QUICK_ACTION_HREFS],
@@ -436,9 +443,12 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
       : base.nav.collapsedGroups;
 
   const rawDash = obj.dashboard && typeof obj.dashboard === "object" ? obj.dashboard : undefined;
-  const providedOrder = Array.isArray(rawDash?.sectionOrder)
-    ? rawDash.sectionOrder.filter((id): id is DashboardSectionId => VALID_SECTION_IDS.has(id as DashboardSectionId))
-    : [];
+  const keptFirstDefault =
+    rawDash?.orderRevision === undefined && String(rawDash?.sectionOrder ?? "") === FIRST_DEFAULT_ORDER;
+  const providedOrder =
+    Array.isArray(rawDash?.sectionOrder) && !keptFirstDefault
+      ? rawDash.sectionOrder.filter((id): id is DashboardSectionId => VALID_SECTION_IDS.has(id as DashboardSectionId))
+      : [];
   const mergedOrder: DashboardSectionId[] = [
     ...providedOrder,
     ...base.dashboard.sectionOrder.filter((id) => !providedOrder.includes(id)),
@@ -496,6 +506,7 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
     },
     dashboard: {
       sectionOrder: mergedOrder,
+      orderRevision: ORDER_REVISION,
       hiddenSections: Array.from(new Set(dashHidden)),
       hiddenKpis: Array.from(new Set(kpiHidden)),
       quickActionHrefs: Array.from(new Set(quickActionHrefs)),

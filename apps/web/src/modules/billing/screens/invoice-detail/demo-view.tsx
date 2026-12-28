@@ -37,6 +37,7 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
     currency: inv.currency,
     memberName: member ? `${member.firstName} ${member.lastName}` : null,
     memberCode: member?.memberCode ?? null,
+    issuedAs: inv.issuedAs,
     lines: inv.lines,
     discount: inv.discount ?? null,
     totalMinor: inv.totalMinor,
@@ -52,7 +53,11 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
         title={inv.number}
         subtitle={`${member ? `${member.firstName} ${member.lastName}` : inv.memberId} · Issued ${formatDate(inv.issueDate, state.branch.timeZone)} · Due ${formatDate(inv.dueDate, state.branch.timeZone)}`}
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: inv.number }]}
-        status={<StatusBadge {...invoicePaymentStatus(inv.status, outstanding)} />}
+        status={
+          <StatusBadge
+            {...invoicePaymentStatus(inv.status, outstanding, { on: inv.dueDate, today: state.todayGymDay })}
+          />
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="secondary" onClick={() => printDocument(`Invoice ${inv.number}`)}>

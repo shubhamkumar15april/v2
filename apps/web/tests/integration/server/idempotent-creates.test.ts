@@ -12,7 +12,7 @@ const idempotent = vi.hoisted(() =>
   }),
 );
 vi.mock("@/server/services/idempotency", () => ({ idempotent }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_1", timeZone: "UTC", currency: "INR", defaultCountryCode: "+91" })),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},

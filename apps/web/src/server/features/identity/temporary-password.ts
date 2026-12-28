@@ -1,7 +1,7 @@
 // A temporary password (new account, password reset) works for 72 hours. The deadline counts only while the person still
 // has to choose their own password. A database without the column has no deadline, as before.
 import type { Context } from "../../api/context";
-import { Problem } from "../../api/problem";
+import { Problem } from "../../domain/problem";
 
 /** The deadline of `forge.users u`, or null: a password of their own, or no column yet. */
 export const temporaryPasswordDeadline = `CASE WHEN u.must_change_password THEN

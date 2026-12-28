@@ -102,7 +102,9 @@ export function ClassDeliveryCard({
           </div>
           <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">
             <UserCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Trainer: {trainer.id ? (trainer.name ?? "assigned") : "not assigned"}</span>
+            <span>
+              {!trainer.id ? "No trainer yet" : trainer.name ? `Trainer: ${trainer.name}` : "A trainer is assigned"}
+            </span>
           </p>
           {location ? (
             <p className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)]">

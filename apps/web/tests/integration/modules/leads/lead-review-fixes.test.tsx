@@ -79,6 +79,7 @@ const apiFetch = vi.fn(async (path: string, init?: Init) => {
         overdueDues: { count: 0, outstandingMinor: 0, items: [] },
         inactiveMembers: { count: 2, expired: 0, frozen: 0, noPlan: 2 },
         failedPayments: { count: 0, days: 7, items: [] },
+        backgroundJobs: { count: 0, items: [] },
       },
     };
   }

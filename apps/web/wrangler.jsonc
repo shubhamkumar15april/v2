@@ -9,6 +9,9 @@
     "directory": ".open-next/assets",
     "binding": "ASSETS",
   },
+  // Run near the database: a page or a payment needs several statements one after another, and each one pays the
+  // distance. "smart" lets Cloudflare work the place out from traffic; FORGE_DATABASE_REGION names it at deploy.
+  "placement": { "mode": "smart" },
   // Limits Cloudflare keeps per client address and location (worker/rate-limit.ts). `namespace_id` is any positive
   // integer not used by another Worker in the account. At most 30 sign-in attempts and 1200 API calls a minute.
   "ratelimits": [

@@ -4,14 +4,14 @@ export const THEME_COLOR_GROUPS = [
   {
     label: "Background & glass",
     colors: {
-      "bg-canvas": ["Page background", "#F3F4F8", "#070B14"],
-      "backdrop-primary": ["Backdrop glow", "#CFDCFB", "#1D4B9E"],
-      "backdrop-secondary": ["Secondary glow", "#E0EAFC", "#12305F"],
-      "bg-sidebar": ["Navigation", "#FFFFFF", "#121720"],
-      "bg-surface": ["Cards & dialogs", "#FFFFFF", "#11161F"],
-      "bg-subtle": ["Inputs & inset surfaces", "#F1F3F7", "#1A212D"],
-      "bg-hover": ["Hover surface", "#E8ECF2", "#232C3A"],
-      border: ["Border", "#E3E7EE", "#262F3D"],
+      "bg-canvas": ["Page background", "#F4F6FB", "#0A0D14"],
+      "backdrop-primary": ["Backdrop glow", "#BFD0FF", "#24479A"],
+      "backdrop-secondary": ["Secondary glow", "#C2ECEF", "#14566A"],
+      "bg-sidebar": ["Navigation", "#FFFFFF", "#121826"],
+      "bg-surface": ["Cards & dialogs", "#FFFFFF", "#131823"],
+      "bg-subtle": ["Inputs & inset surfaces", "#F2F4F9", "#1B2230"],
+      "bg-hover": ["Hover surface", "#E8ECF4", "#242D3E"],
+      border: ["Border", "#E4E8F0", "#242C3A"],
       "border-strong": ["Strong border", "#CCD3DE", "#3B4657"],
       scrim: ["Dialog overlay", "#0F172A", "#02040A"],
     },
@@ -20,12 +20,12 @@ export const THEME_COLOR_GROUPS = [
     label: "Text & accent",
     colors: {
       "text-primary": ["Main text", "#0F172A", "#F1F5F9"],
-      "text-secondary": ["Secondary text", "#5B6679", "#9BA7B9"],
-      accent: ["Primary accent", "#0F172A", "#F8FAFC"],
-      "accent-hover": ["Primary button hover", "#1E293B", "#DFE5EE"],
-      "accent-ink": ["Primary button text", "#FFFFFF", "#0F172A"],
-      "accent-text": ["Links & accent text", "#2563EB", "#7DB0FF"],
-      "accent-tint": ["Selected item tint", "#2563EB", "#3B82F6"],
+      "text-secondary": ["Secondary text", "#4F5A6E", "#9BA7B9"],
+      accent: ["Primary accent", "#2457E6", "#2F62EC"],
+      "accent-hover": ["Primary button hover", "#1C47C4", "#2454D6"],
+      "accent-ink": ["Primary button text", "#FFFFFF", "#FFFFFF"],
+      "accent-text": ["Links & accent text", "#1D4ED8", "#7DB0FF"],
+      "accent-tint": ["Selected item tint", "#2457E6", "#3B82F6"],
       chart: ["Charts", "#2563EB", "#3B82F6"],
     },
   },
@@ -68,7 +68,7 @@ export const THEME_COLOR_DEFINITIONS = Object.assign({}, ...THEME_COLOR_GROUPS.m
 >;
 
 const COLOR_KEYS = Object.keys(THEME_COLOR_DEFINITIONS) as ThemeColor[];
-export const DEFAULT_GLASS_TRANSPARENCY = 20;
+export const DEFAULT_GLASS_TRANSPARENCY = 45;
 
 export function createDefaultThemeAppearance(): ThemeAppearanceByMode {
   return {

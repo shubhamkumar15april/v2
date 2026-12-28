@@ -55,6 +55,8 @@ import {
 } from "./shared";
 import { TransferMemberControls } from "./transfer-member";
 import { memberSubtitle } from "../../lib/contact-details";
+import { LoadingCard } from "@/shared/ui/loading-card";
+import { Notice } from "@/shared/ui/notice";
 
 interface ServerMemberProfile {
   id: string;
@@ -221,11 +223,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Member not found" backHref="/members" />
-        <Card>
-          <p role="alert" className="text-sm text-[var(--color-danger-text)]">
-            {loadError}
-          </p>
-        </Card>
+        <Notice tone="error">{loadError}</Notice>
       </div>
     );
   }
@@ -234,9 +232,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Member profile" backHref="/members" />
-        <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">Loading member profile...</p>
-        </Card>
+        <LoadingCard label="member profile" />
       </div>
     );
   }
@@ -474,7 +470,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
                       inputMode="decimal"
                       value={renewDiscountMajor}
                       onChange={(e) => setRenewDiscountMajor(e.target.value)}
-                      className="field w-36"
+                      className="field w-44"
                     />
                     {discountMinor !== null ? (
                       <input

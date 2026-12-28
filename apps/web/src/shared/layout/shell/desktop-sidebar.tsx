@@ -2,6 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
+import { isDemoMode } from "../../config/mode";
 import { useCustomization } from "../../customization/preferences";
 import { cn } from "../../lib/utils";
 import { CollapseToggle } from "../../navigation/collapse-toggle";
@@ -13,16 +14,15 @@ export function DesktopSidebar({
   tagline,
   pathname,
   role,
-  demo,
   online,
 }: {
   homeHref: string;
   tagline: string;
   pathname: string;
   role: string | null;
-  demo: boolean;
   online: boolean;
 }) {
+  const demo = isDemoMode();
   const { prefs, updatePrefs } = useCustomization();
   const toggleSidebar = () =>
     updatePrefs((prev) => ({ ...prev, nav: { ...prev.nav, sidebarCollapsed: !prev.nav.sidebarCollapsed } }));
@@ -57,9 +57,7 @@ export function DesktopSidebar({
               </span>
             </Link>
             {tagline ? (
-              <p className="mt-0.5 truncate text-[11px] font-medium tracking-wide text-[var(--color-text-secondary)] uppercase">
-                {tagline}
-              </p>
+              <p className="mt-0.5 truncate text-[11px] font-medium text-[var(--color-text-secondary)]">{tagline}</p>
             ) : null}
           </div>
           <CollapseToggle collapsed={false} onToggle={toggleSidebar} name="sidebar" controls="forge-primary-nav" />
@@ -71,7 +69,6 @@ export function DesktopSidebar({
           id="forge-primary-nav"
           pathname={pathname}
           role={role}
-          demo={demo}
           collapsed={Boolean(prefs.nav.sidebarCollapsed)}
         />
       </div>

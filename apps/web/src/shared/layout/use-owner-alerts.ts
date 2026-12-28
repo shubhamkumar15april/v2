@@ -94,8 +94,14 @@ export function useOwnerAlerts(): {
 
   const { state, getDerivedMemberStatus, getInvoiceOutstandingMinor } = demoStore;
   const demoAlerts = useMemo(
-    () => (demo && enabled ? demoOwnerAlerts(state, { getDerivedMemberStatus, getInvoiceOutstandingMinor }) : null),
-    [demo, enabled, getDerivedMemberStatus, getInvoiceOutstandingMinor, state],
+    () =>
+      isDemoMode() && enabled
+        ? demoOwnerAlerts(state, {
+            getDerivedMemberStatus,
+            getInvoiceOutstandingMinor,
+          })
+        : null,
+    [enabled, getDerivedMemberStatus, getInvoiceOutstandingMinor, state],
   );
   // Another branch's answer is never shown.
   const current = answer.branchId === branchId ? answer : null;

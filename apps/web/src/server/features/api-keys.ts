@@ -1,6 +1,6 @@
 import { created, identify, type Context, type Route } from "../api/context";
 import { integer, json, queryKeys, string, type Data } from "../api/input";
-import { conflict, invalid, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { apiKeyPrefix, publicScopes } from "../api/public-api";
 import { owners } from "../domain/access";
 import { hash, id, token } from "../platform/crypto";

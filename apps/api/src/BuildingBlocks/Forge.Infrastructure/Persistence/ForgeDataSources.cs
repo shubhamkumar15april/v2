@@ -8,6 +8,7 @@ namespace Forge.Infrastructure.Persistence;
 /// Pooled data sources per database role. Pool sizing and timeouts mirror platform/postgres.ts
 /// (max 6 behind a session pooler on :5432 otherwise 15; idle 10 s; connect 8 s; query timeout 15 s). The API's
 /// connections may use the transaction pooler; the jobs hold session advisory locks, so theirs may not.
+/// The API borrows a connection per statement or transaction (<see cref="ForgeSession"/>), not per request.
 /// </summary>
 public sealed class ForgeDataSources : IAsyncDisposable
 {
@@ -25,7 +26,7 @@ public sealed class ForgeDataSources : IAsyncDisposable
         {
             var jobs = string.IsNullOrWhiteSpace(db.Jobs) ? db.Runtime : db.Jobs;
             _ = PostgresConnectionString.ParseSession(jobs, "Forge:Database:Jobs");
-            return Build(jobs, db, "forge-worker");
+            return Build(jobs, db, "forge-worker", session: true);
         });
     }
 
@@ -39,17 +40,19 @@ public sealed class ForgeDataSources : IAsyncDisposable
     /// <summary><c>forge_jobs</c> (Hangfire jobs).</summary>
     public NpgsqlDataSource Jobs => _jobs.Value;
 
-    public static NpgsqlDataSource Build(string connection, DatabaseOptions db, string applicationName)
+    /// <summary>A pool for one role. <paramref name="session"/>: its users keep session state, such as advisory locks.</summary>
+    public static NpgsqlDataSource Build(string connection, DatabaseOptions db, string applicationName, bool session = false)
     {
         ArgumentNullException.ThrowIfNull(db);
         var builder = PostgresConnectionString.Parse(connection);
         // Supabase session pooler (:5432) has tight upstream client slots (platform/postgres.ts defaultPoolMax).
         builder.MaxPoolSize = db.PoolMax ?? (builder.Port == 5432 ? 6 : 15);
         builder.ConnectionIdleLifetime = 10;
-        if (builder.Port == PostgresConnectionString.TransactionPoolerPort)
+        if (!session)
         {
-            // Npgsql's DISCARD ALL would reset whichever server connection the pooler picks next. The API leaves no
-            // session state behind: every SET is SET LOCAL.
+            // Npgsql's DISCARD ALL would run before every borrowed statement, and behind the transaction pooler it would
+            // reset whichever server connection comes next. The API leaves nothing to reset: every SET is SET LOCAL and
+            // every advisory lock belongs to a transaction. Npgsql still rolls back a transaction left open.
             builder.NoResetOnClose = true;
         }
 

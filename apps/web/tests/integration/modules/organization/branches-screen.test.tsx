@@ -136,7 +136,10 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/branches",
   useSearchParams: () => new URLSearchParams(mocks.tab),
 }));
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
   useSession: () => ({

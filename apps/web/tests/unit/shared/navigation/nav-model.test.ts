@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ROUTE_ROLES, canAccessRoute, type AppRole } from "@/shared/auth/route-access";
 import {
   ATTENDANCE_MENU,
@@ -31,6 +31,8 @@ import {
   visibleSections,
   type NavAudience,
 } from "@/shared/navigation/nav-model";
+
+afterEach(() => vi.unstubAllEnvs());
 
 const ROLES: AppRole[] = ["owner", "manager", "reception", "trainer", "member"];
 const PUBLIC_ROUTES = new Set(["/login", "/setup", "/403", "/404", "/offline"]);
@@ -117,18 +119,18 @@ describe("a way back from every page", () => {
       const home = role === "owner" || role === "manager" || role === "reception" ? "/overview" : "/portal";
       for (const route of ROUTES) {
         if (route === "/" || route === home || !canAccessRoute(route, role)) continue;
-        const trail = pageTrail({ title: "This page", pathname: route }, { role, demo: false });
+        const trail = pageTrail({ title: "This page", pathname: route }, { role });
         expect(trail.length, `${role} ${route}`).toBeGreaterThan(1);
         expect(trail[0]!.href, `${role} ${route}`).toBe(home);
         expect(trail.at(-1), `${role} ${route}`).toEqual({ label: "This page" });
         for (const item of trail.slice(0, -1)) expect(canAccessRoute(parseHref(item.href!).path, role)).toBe(true);
       }
-      expect(pageTrail({ title: "Home", pathname: home }, { role, demo: false })).toEqual([]);
+      expect(pageTrail({ title: "Home", pathname: home }, { role })).toEqual([]);
     }
   });
 
   it("names the module, then the parent the screen gives, without repeating either", () => {
-    const owner: NavAudience = { role: "owner", demo: false };
+    const owner: NavAudience = { role: "owner" };
     expect(labels("/billing", owner)).toEqual(["Gym desk", "This page"]);
     expect(labels("/billing/pay-now", owner)).toEqual(["Gym desk", "Payments & invoices", "This page"]);
     expect(labels("/billing/pay-now", owner, { backHref: "/billing" })).toEqual([
@@ -153,7 +155,7 @@ describe("a way back from every page", () => {
   });
 
   it("shows only the given parent to someone who is not signed in", () => {
-    expect(labels("/404", { role: null, demo: false }, { backHref: "/login", backLabel: "Sign in" })).toEqual([
+    expect(labels("/404", { role: null }, { backHref: "/login", backLabel: "Sign in" })).toEqual([
       "Sign in",
       "This page",
     ]);
@@ -209,9 +211,7 @@ describe("permissions", () => {
   it("shows a primary item exactly when the route guard lets the role open it", () => {
     for (const role of ROLES) {
       for (const item of PRIMARY_NAV) {
-        expect(isPrimaryVisible(item, { role, demo: false }), `${role} ${item.href}`).toBe(
-          canAccessRoute(item.href, role),
-        );
+        expect(isPrimaryVisible(item, { role }), `${role} ${item.href}`).toBe(canAccessRoute(item.href, role));
       }
     }
   });
@@ -219,16 +219,16 @@ describe("permissions", () => {
   it("never offers a secondary entry or palette entry the role can't open", () => {
     for (const role of ROLES) {
       for (const [menu, base] of MENUS) {
-        for (const section of visibleSections(menu, base, { role, demo: false })) {
+        for (const section of visibleSections(menu, base, { role })) {
           for (const item of section.items) {
             expect(canAccessRoute(parseHref(item.href, base).path, role), `${role} ${item.href}`).toBe(true);
           }
         }
       }
-      for (const entry of commandEntries({ role, demo: false })) {
+      for (const entry of commandEntries({ role })) {
         expect(canAccessRoute(parseHref(entry.href).path, role), `${role} palette ${entry.href}`).toBe(true);
       }
-      for (const { item } of customizableItems({ role, demo: false })) {
+      for (const { item } of customizableItems({ role })) {
         expect(canAccessRoute(item.href, role), `${role} customize ${item.href}`).toBe(true);
       }
     }
@@ -236,28 +236,29 @@ describe("permissions", () => {
 
   it("narrows desk-only Members tabs and the management-only import", () => {
     const ids = (role: AppRole) =>
-      visibleSections(MEMBERS_MENU, "/members", { role, demo: false }).flatMap((s) => s.items.map((i) => i.id));
+      visibleSections(MEMBERS_MENU, "/members", { role }).flatMap((s) => s.items.map((i) => i.id));
     expect(ids("trainer")).toEqual(["directory"]);
     expect(ids("reception")).not.toContain("import");
     expect(ids("manager")).toContain("import");
   });
 
   it("hides server-only screens in Demo Mode", () => {
-    const demoHrefs = visiblePrimaryGroups({ role: "owner", demo: true }).flatMap((g) => g.items.map((i) => i.href));
+    vi.stubEnv("NEXT_PUBLIC_FORGE_MODE", "demo");
+    const demoHrefs = visiblePrimaryGroups({ role: "owner" }).flatMap((g) => g.items.map((i) => i.href));
     for (const item of PRIMARY_NAV.filter((i) => i.serverOnly)) expect(demoHrefs).not.toContain(item.href);
-    const demoMembers = visibleSections(MEMBERS_MENU, "/members", { role: "owner", demo: true }).flatMap((s) =>
-      s.items.map((i) => i.id),
-    );
+    const demoMembers = visibleSections(MEMBERS_MENU, "/members", {
+      role: "owner",
+    }).flatMap((s) => s.items.map((i) => i.id));
     expect(demoMembers).not.toContain("leads");
     expect(demoMembers).not.toContain("import");
-    const demoAttendance = visibleSections(ATTENDANCE_MENU, "/attendance", { role: "owner", demo: true }).flatMap((s) =>
-      s.items.map((i) => i.id),
-    );
-    expect(demoAttendance).toEqual(["check-in", "activity-log", "renewals"]);
+    const demoAttendance = visibleSections(ATTENDANCE_MENU, "/attendance", {
+      role: "owner",
+    }).flatMap((s) => s.items.map((i) => i.id));
+    expect(demoAttendance).toEqual(["check-in", "activity-log", "renewals", "messages"]);
   });
 
   it("drops groups a role has nothing in", () => {
-    const memberGroups = visiblePrimaryGroups({ role: "member", demo: false }).map((g) => g.group);
+    const memberGroups = visiblePrimaryGroups({ role: "member" }).map((g) => g.group);
     expect(memberGroups).not.toContain("Administration");
     expect(memberGroups).not.toContain("Revenue");
   });
@@ -296,7 +297,7 @@ describe("active entry", () => {
 
 describe("command palette, mobile bar and Back labels", () => {
   it("builds the palette from the config with one entry per destination and no in-page anchors", () => {
-    const entries = commandEntries({ role: "owner", demo: false });
+    const entries = commandEntries({ role: "owner" });
     const hrefs = entries.map((e) => e.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
     expect(hrefs.some((h) => h.includes("#"))).toBe(false);
@@ -306,20 +307,21 @@ describe("command palette, mobile bar and Back labels", () => {
   });
 
   it("gives the desk its four shortcuts and members their self-service set", () => {
-    expect(mobileShortcuts({ role: "reception", demo: false }).map((i) => i.href)).toEqual([
+    expect(mobileShortcuts({ role: "reception" }).map((i) => i.href)).toEqual([
       "/overview",
       "/members",
       "/attendance",
       "/classes",
     ]);
-    expect(mobileShortcuts({ role: "member", demo: false }).map((i) => i.href)).toEqual([
+    expect(mobileShortcuts({ role: "member" }).map((i) => i.href)).toEqual([
       "/portal",
       "/workouts",
       "/assessments",
       "/classes",
     ]);
+    vi.stubEnv("NEXT_PUBLIC_FORGE_MODE", "demo");
     // A demo member can't open the desk screens, so only Classes remains.
-    expect(mobileShortcuts({ role: "member", demo: true }).map((i) => i.href)).toEqual(["/classes"]);
+    expect(mobileShortcuts({ role: "member" }).map((i) => i.href)).toEqual(["/classes"]);
   });
 
   it("names Back links after the place they return to", () => {
@@ -332,8 +334,7 @@ describe("command palette, mobile bar and Back labels", () => {
 });
 
 describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
-  const ids = (role: AppRole) =>
-    visiblePrimaryGroups({ role, demo: false }).map((g) => [g.label, g.items.map((item) => item.id)]);
+  const ids = (role: AppRole) => visiblePrimaryGroups({ role }).map((g) => [g.label, g.items.map((item) => item.id)]);
 
   it("groups the owner's sidebar by job, most used first", () => {
     expect(ids("owner")).toEqual([
@@ -376,7 +377,7 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
   });
 
   it("gives members one short list without headings", () => {
-    const groups = visiblePrimaryGroups({ role: "member", demo: false });
+    const groups = visiblePrimaryGroups({ role: "member" });
     expect(groups).toHaveLength(1);
     expect(groups[0]!.label).toBeNull();
     expect(groups[0]!.items.map((item) => item.id)).toEqual([
@@ -387,7 +388,7 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
       "announcements",
     ]);
     // Trainers keep their headings: they also see Members and the floor.
-    expect(visiblePrimaryGroups({ role: "trainer", demo: false }).every((g) => g.label !== null)).toBe(true);
+    expect(visiblePrimaryGroups({ role: "trainer" }).every((g) => g.label !== null)).toBe(true);
   });
 
   it("splits Settings into this branch, all branches and personal, with no duplicate of a sidebar page", () => {
@@ -408,9 +409,16 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
   });
 
   it("puts New enquiry in the header, and Enroll and pay as the only button on the Members bar", () => {
-    expect(headerAction(false)).toEqual({ label: "New enquiry", href: "/leads/new" });
+    expect(headerAction()).toEqual({
+      label: "New enquiry",
+      href: "/leads/new",
+    });
     // Demo Mode has no enquiries.
-    expect(headerAction(true)).toEqual({ label: "Enroll and pay", href: "/members/new" });
+    vi.stubEnv("NEXT_PUBLIC_FORGE_MODE", "demo");
+    expect(headerAction()).toEqual({
+      label: "Enroll and pay",
+      href: "/members/new",
+    });
     const items = [MEMBERS_MENU, CLASSES_MENU].flatMap((menu) => menu.sections.flatMap((section) => section.items));
     expect(items.filter((item) => item.ownButton).map((item) => item.href)).toEqual(["/leads/new", "/classes/new"]);
     expect(items.filter((item) => item.barButton).map((item) => [item.label, item.href, item.barButton])).toEqual([
@@ -426,16 +434,16 @@ describe("hierarchy (docs/architecture/navigation-review.md §7)", () => {
   });
 
   it("files palette entries under the group labels", () => {
-    const entries = commandEntries({ role: "owner", demo: false });
+    const entries = commandEntries({ role: "owner" });
     expect(entries.find((e) => e.href === "/billing")?.category).toBe("Finance");
     expect(entries.find((e) => e.href === "/renewals")?.category).toBe("Attendance");
-    const trainer = commandEntries({ role: "trainer", demo: false });
+    const trainer = commandEntries({ role: "trainer" });
     expect(trainer.find((e) => e.href === "/portal")?.category).toBe("Training");
   });
 });
 
 describe("related pages (navigation-review.md §4.6)", () => {
-  const labels = (page: string, role: AppRole, demo = false) => relatedPages(page, { role, demo }).map((p) => p.label);
+  const labels = (page: string, role: AppRole) => relatedPages(page, { role }).map((p) => p.label);
 
   it("names only pages or views the menus lead to, and every set links at least two of them", () => {
     const owners = [...PRIMARY_NAV, SETTINGS_NAV];
@@ -463,7 +471,8 @@ describe("related pages (navigation-review.md §4.6)", () => {
     expect(labels("/counter", "reception")).toEqual(["Inventory"]);
     expect(labels("/admin/reconciliation", "owner")).toEqual(["Counter sales", "Inventory"]);
     // Counter sales, Inventory and Reconciliation are server only.
-    expect(labels("/counter", "owner", true)).toEqual([]);
+    vi.stubEnv("NEXT_PUBLIC_FORGE_MODE", "demo");
+    expect(labels("/counter", "owner")).toEqual([]);
   });
 
   it("links renewals, door access, privacy requests and people across modules", () => {

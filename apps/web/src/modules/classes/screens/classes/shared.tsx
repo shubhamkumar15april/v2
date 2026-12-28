@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, CalendarDays } from "lucide-react";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
@@ -21,6 +21,7 @@ import { DateBar, type ClassesView } from "./classes-frame";
 import { MonthGrid } from "./month-grid";
 import { WeekGrid } from "./week-grid";
 import { WeekSummary } from "./week-summary";
+import { EmptyState } from "@/shared/ui/empty-state";
 
 export interface ClassDisplayItem {
   id: string;
@@ -109,7 +110,7 @@ export function DatedClasses({
     if (matching.length === 0) {
       return (
         <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No classes of this format this week.</p>
+          <EmptyState icon={CalendarDays} title="No classes of this format this week" />
         </Card>
       );
     }
@@ -161,7 +162,7 @@ function DayOfClasses({ classes, dates }: { classes: ClassDisplayItem[]; dates: 
         <AgendaCards classes={ofDay} />
       ) : (
         <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No classes on this day.</p>
+          <EmptyState icon={CalendarDays} title="No classes on this day" />
         </Card>
       )}
     </div>
@@ -190,7 +191,11 @@ function AgendaCards({ classes }: { classes: ClassDisplayItem[] }) {
                   {!clsView.hiddenColumns.includes("trainer") ||
                   (cls.location && !clsView.hiddenColumns.includes("location")) ? (
                     <p className="text-xs text-[var(--color-text-secondary)]">
-                      {!clsView.hiddenColumns.includes("trainer") ? `Trainer: ${cls.trainerName}` : ""}
+                      {!clsView.hiddenColumns.includes("trainer")
+                        ? cls.trainerName === "Unassigned"
+                          ? "No trainer yet"
+                          : cls.trainerName
+                        : ""}
                       {!clsView.hiddenColumns.includes("trainer") &&
                       cls.location &&
                       !clsView.hiddenColumns.includes("location")

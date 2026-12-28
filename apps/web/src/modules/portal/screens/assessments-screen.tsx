@@ -10,7 +10,6 @@ import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { MemberCombobox } from "@/modules/members";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
-import { isDemoMode } from "@/shared/config/mode";
 import { useApiRead } from "@/shared/api/use-api-read";
 import { useScreenRead } from "@/shared/api/use-screen-read";
 import { portalMembers } from "../lib/portal-members";
@@ -26,6 +25,13 @@ import {
 } from "../api/portal";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { formatDate } from "@/shared/lib/format";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { Activity, Plus } from "lucide-react";
+import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
+import { FilterBar, FilterCheck } from "@/shared/ui/filter-bar";
 
 interface ConsentRow {
   id: string;
@@ -43,6 +49,17 @@ interface AssessmentRow {
   consentId: string | null;
 }
 
+/** "weightKg" as "Weight (kg)", "bodyFatPercent" as "Body fat (%)"; any other name in plain words. */
+function measureLabel(key: string): string {
+  const unit = /(Kg|Cm|Percent)$/.exec(key)?.[1];
+  const words = (unit ? key.slice(0, -unit.length) : key)
+    .replace(/_/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+  const name = words.charAt(0).toUpperCase() + words.slice(1);
+  return unit ? `${name} (${unit === "Percent" ? "%" : unit.toLowerCase()})` : name;
+}
+
 function renderMeasures(raw: string) {
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -57,7 +74,7 @@ function renderMeasures(raw: string) {
               key={k}
               className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2.5 py-1 text-xs"
             >
-              <span className="font-medium text-[var(--color-text-secondary)]">{k}:</span>{" "}
+              <span className="font-medium text-[var(--color-text-secondary)]">{measureLabel(k)}:</span>{" "}
               <strong className="tabular-nums text-[var(--color-text-primary)]">{String(v ?? "—")}</strong>
             </span>
           ))}
@@ -73,7 +90,6 @@ function renderMeasures(raw: string) {
 function AssessmentsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
-  const demo = isDemoMode();
   const { user, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const asmView = prefs.views.assessments;
@@ -85,6 +101,7 @@ function AssessmentsContent() {
   const [measuresJson, setMeasuresJson] = useState('{"weightKg":70}');
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -167,6 +184,7 @@ function AssessmentsContent() {
         assessedOn: null,
       });
       setNotes("");
+      setAdding(false);
       setFeedback("Assessment recorded.");
       await read.reload();
     } catch (err) {
@@ -176,26 +194,12 @@ function AssessmentsContent() {
     }
   };
 
-  const filteredItems = useMemo(() => {
-    const filtered =
-      assessmentFilter === "with_notes" ? items.filter((a) => Boolean(a.notes && a.notes.trim())) : items;
-    return filtered.slice(0, asmView.pageSize);
-  }, [asmView.pageSize, assessmentFilter, items]);
-
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Assessments & consent" subtitle="Consent-gated fitness assessments" />
-        <HealthNotice />
-        <Card>
-          <CardTitle>Body assessments &amp; consent (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Consent-gated assessments run in server mode.
-          </p>
-        </Card>
-      </div>
-    );
-  }
+  const matching = useMemo(
+    () => (assessmentFilter === "with_notes" ? items.filter((a) => Boolean(a.notes && a.notes.trim())) : items),
+    [assessmentFilter, items],
+  );
+  const shown = useShownRows(matching, asmView.pageSize);
+  const filteredItems = shown.rows;
 
   return (
     <div className="space-y-6">
@@ -203,36 +207,29 @@ function AssessmentsContent() {
         title="Assessments & consent"
         subtitle="Fitness assessments, recorded only with member consent"
         actions={
-          <ViewCustomizer
-            sectionKey="assessments"
-            title="Assessments"
-            filterOptions={[
-              { value: "all", label: "All assessments" },
-              { value: "with_notes", label: "With trainer notes" },
-            ]}
-            onApplyFilter={setFilterOverride}
-          />
+          <>
+            {user?.role === "trainer" && selectedMemberId ? (
+              <Button
+                type="button"
+                disabled={!hasActiveConsent}
+                title={hasActiveConsent ? undefined : "The member has not given consent."}
+                onClick={() => {
+                  setError(null);
+                  setAdding(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Record assessment
+              </Button>
+            ) : null}
+          </>
         }
       />
 
       <HealthNotice text={disclaimer} />
 
-      {shownError ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {shownError}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{adding ? null : shownError}</Notice>
+      <Notice tone="success">{feedback}</Notice>
 
       {user?.role !== "trainer" && user?.role !== "member" ? (
         <Card>
@@ -257,9 +254,9 @@ function AssessmentsContent() {
             </Card>
           ) : null}
 
-          {selectedMemberId ? (
-            <div className="grid gap-6 @3xl:grid-cols-2">
-              <Card className="space-y-4">
+          <div className="grid items-start gap-6 @5xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            {selectedMemberId ? (
+              <Card className="space-y-4 @5xl:order-last">
                 <div className="flex items-center justify-between">
                   <CardTitle>Assessment consent</CardTitle>
                   <StatusBadge
@@ -320,72 +317,90 @@ function AssessmentsContent() {
                   </ul>
                 ) : null}
               </Card>
+            ) : null}
 
-              {user.role === "trainer" ? (
-                <Card>
-                  <CardTitle className="mb-3">Record assessment</CardTitle>
-                  <form onSubmit={handleCreateAssessment} className="space-y-3">
-                    <div>
-                      <label htmlFor="asm-measures" className="mb-1 block text-xs font-medium">
-                        Measures JSON
-                      </label>
-                      <textarea
-                        id="asm-measures"
-                        rows={3}
-                        value={measuresJson}
-                        onChange={(e) => setMeasuresJson(e.target.value)}
-                        className="field w-full"
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="asm-notes" className="mb-1 block text-xs font-medium">
-                        Notes
-                      </label>
-                      <input
-                        id="asm-notes"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        className="field w-full"
-                      />
-                    </div>
-                    <Button type="submit" disabled={!hasActiveConsent || submitting}>
-                      {submitting ? "Saving…" : "Save assessment"}
-                    </Button>
-                  </form>
-                </Card>
-              ) : null}
-            </div>
-          ) : null}
-
-          <Card>
-            <CardTitle className="mb-3">Recorded assessments</CardTitle>
-            {filteredItems.length === 0 ? (
-              <p className="text-sm text-[var(--color-text-secondary)]">No assessments match the selected view.</p>
-            ) : (
-              <div className={asmView.density === "compact" ? "space-y-1.5" : "space-y-2"}>
-                {filteredItems.map((a) => (
-                  <div
-                    key={a.id}
-                    className={`rounded-md border border-[var(--color-border)] text-sm ${asmView.density === "compact" ? "p-2" : "p-3"}`}
-                  >
-                    <p className="font-mono text-xs font-semibold">{a.assessedOn}</p>
-                    {renderMeasures(a.measuresJson)}
-                    {a.notes ? <p className="mt-1 text-xs">{a.notes}</p> : null}
-                  </div>
-                ))}
+            <Card>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <CardTitle>Recorded assessments</CardTitle>
+                <FilterBar>
+                  <FilterCheck
+                    label="With trainer notes"
+                    checked={assessmentFilter === "with_notes"}
+                    onChange={(on) => setFilterOverride(on ? "with_notes" : "all")}
+                  />
+                  <ViewCustomizer
+                    sectionKey="assessments"
+                    title="Assessments"
+                    filterOptions={[
+                      { value: "all", label: "All assessments" },
+                      { value: "with_notes", label: "With trainer notes" },
+                    ]}
+                    onApplyFilter={setFilterOverride}
+                  />
+                </FilterBar>
               </div>
-            )}
-          </Card>
+              {filteredItems.length === 0 ? (
+                <NoMatches
+                  what="assessments"
+                  active={assessmentFilter === "with_notes"}
+                  onClear={() => setFilterOverride("all")}
+                  icon={Activity}
+                />
+              ) : (
+                <div className={asmView.density === "compact" ? "space-y-1.5" : "space-y-2"}>
+                  {filteredItems.map((a) => (
+                    <div
+                      key={a.id}
+                      className={`rounded-md border border-[var(--color-border)] text-sm ${asmView.density === "compact" ? "p-2" : "p-3"}`}
+                    >
+                      <p className="tabular-nums text-xs font-semibold">{formatDate(a.assessedOn)}</p>
+                      {renderMeasures(a.measuresJson)}
+                      {a.notes ? <p className="mt-1 text-xs">{a.notes}</p> : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+              <ListFooter {...shown.footer} label="Show more assessments" className="mt-4" />
+            </Card>
+          </div>
         </>
       )}
+
+      <FormSheet open={adding} onOpenChange={setAdding} title="Record assessment" error={error}>
+        <form onSubmit={handleCreateAssessment} className="space-y-3">
+          <div>
+            <label htmlFor="asm-measures" className="mb-1 block text-xs font-medium">
+              Measures JSON
+            </label>
+            <textarea
+              id="asm-measures"
+              rows={3}
+              value={measuresJson}
+              onChange={(e) => setMeasuresJson(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="asm-notes" className="mb-1 block text-xs font-medium">
+              Notes
+            </label>
+            <input id="asm-notes" value={notes} onChange={(e) => setNotes(e.target.value)} className="field w-full" />
+          </div>
+          <Button type="submit" className="w-full" disabled={!hasActiveConsent || submitting}>
+            {submitting ? "Saving…" : "Save assessment"}
+          </Button>
+        </form>
+      </FormSheet>
     </div>
   );
 }
 
 export default function AssessmentsScreen() {
   return (
-    <Suspense fallback={null}>
-      <AssessmentsContent />
-    </Suspense>
+    <DemoData>
+      <Suspense fallback={null}>
+        <AssessmentsContent />
+      </Suspense>
+    </DemoData>
   );
 }

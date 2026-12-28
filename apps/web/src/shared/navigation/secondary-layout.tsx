@@ -8,12 +8,14 @@ import type { SecondaryMenu } from "./nav-config";
 import type { NavAudience } from "./nav-model";
 import { SecondaryNav } from "./secondary-nav";
 
-/** The signed-in (or demo) role and mode, as the navigation model needs them. No role outside the providers. */
+/** The signed-in (or demo) role, as the navigation model needs them. No role outside the providers. */
 export function useNavAudience(): NavAudience {
   const demo = isDemoMode();
   const session = useOptionalSession();
   const store = useOptionalDemoStore();
-  return { role: demo ? (store?.state.activeRole ?? null) : (session?.user?.role ?? null), demo };
+  return {
+    role: demo ? (store?.state.activeRole ?? null) : (session?.user?.role ?? null),
+  };
 }
 
 /**

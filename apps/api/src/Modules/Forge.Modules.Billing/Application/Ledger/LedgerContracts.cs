@@ -49,10 +49,14 @@ public sealed record InvoiceDetail(
     string Currency,
     int Version,
     string? VoidReason,
+    InvoiceIssuedAs IssuedAs,
     IReadOnlyList<InvoiceLineItem> Lines,
     InvoiceDiscount? Discount,
     IReadOnlyList<InvoicePaymentItem> Payments,
     WaitingOnlinePayment? OnlinePayment);
+
+/// <summary>What the printed invoice says: the names and address it was issued with, or today's where they were not kept.</summary>
+public sealed record InvoiceIssuedAs(string? MemberName, string BranchName, string? BranchAddress);
 
 /// <summary>A payment link somebody can still pay on this invoice; the desk picks it up again.</summary>
 public sealed record WaitingOnlinePayment(string Id, long AmountMinor, string ExpiresAt);
@@ -160,7 +164,7 @@ public interface ILedgerStore
 {
     Task<IReadOnlyList<InvoiceListItem>> InvoicesAsync(InvoiceFilter filter, InvoiceCursor? after, int take, CancellationToken cancellationToken);
 
-    Task<(InvoiceListItem Invoice, string? VoidReason)?> InvoiceAsync(string branchId, string invoiceId, string? onlyMemberId, CancellationToken cancellationToken);
+    Task<(InvoiceListItem Invoice, string? VoidReason, InvoiceIssuedAs IssuedAs)?> InvoiceAsync(string branchId, string invoiceId, string? onlyMemberId, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<InvoiceLineItem>> InvoiceLinesAsync(string invoiceId, CancellationToken cancellationToken);
 
@@ -178,8 +182,8 @@ public interface ILedgerStore
 
     Task VoidInvoiceAsync(string invoiceId, string reason, string actorUserId, CancellationToken cancellationToken);
 
-    /// <summary>The member's payable invoices in this currency (auto-allocation candidates).</summary>
-    Task<IReadOnlyList<string>> PayableInvoiceIdsAsync(string branchId, string memberId, string currency, CancellationToken cancellationToken);
+    /// <summary><c>lockPayableInvoices()</c>: finds and locks the member's payable invoices in this currency (auto-allocation candidates).</summary>
+    Task<IReadOnlyList<LockedInvoice>> LockPayableInvoicesAsync(string branchId, string memberId, string currency, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<PaymentListItem>> PaymentsAsync(PaymentFilter filter, PaymentCursor? after, int take, CancellationToken cancellationToken);
 
@@ -193,6 +197,12 @@ public interface ILedgerStore
     Task<LockedPayment?> LockPaymentAsync(string branchId, string paymentId, CancellationToken cancellationToken);
 
     Task<PaymentLedger> LedgerAsync(string paymentId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Called right before cash is written: waits for a cash desk that is being closed, so the cash counts either in that
+    /// desk or after it, never in neither. Take the time afterwards. Cash saved side by side does not wait.
+    /// </summary>
+    Task JoinCashDeskAsync(string branchId, CancellationToken cancellationToken);
 
     Task InsertPaymentAsync(NewPayment payment, CancellationToken cancellationToken);
 

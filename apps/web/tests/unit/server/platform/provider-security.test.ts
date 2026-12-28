@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { Problem } from "@/server/api/problem";
+import { Problem } from "@/server/domain/problem";
 import {
   computeRetryBackoffSeconds,
   normalizeProviderEndpointUrl,

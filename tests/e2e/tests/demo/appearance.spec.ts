@@ -2,7 +2,7 @@ import { expect, test } from "@fixtures";
 
 const lightBackground = { hex: "#E0F2FE", rgb: "rgb(224, 242, 254)" };
 const darkBackground = { hex: "#151B29", rgb: "rgb(21, 27, 41)" };
-const glassFilter = "blur(20px) saturate(1.35)";
+const glassFilter = "blur(24px) saturate(1.8)";
 
 test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
   test("theme colours and transparency persist separately for light and dark", async ({ app, page }) => {
@@ -15,7 +15,7 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
     await test.step("customise light mode", async () => {
       await settings.openAppearance();
       await settings.setColorMode("light");
-      await expect(settings.preview).toHaveCSS("backdrop-filter", glassFilter);
+      await expect(settings.previewBar).toHaveCSS("backdrop-filter", glassFilter);
       await settings.showBackgroundControls();
       await settings.setPageBackground(lightBackground.hex);
       await expect(settings.body).toHaveCSS("background-color", lightBackground.rgb);
@@ -25,7 +25,7 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
 
     await test.step("dark mode keeps its own settings", async () => {
       await settings.setColorMode("dark");
-      await expect(settings.transparency).toHaveValue("20");
+      await expect(settings.transparency).toHaveValue("45");
       await expect(settings.pageBackground).not.toHaveValue(lightBackground.hex);
       await settings.setPageBackground(darkBackground.hex);
       await expect(settings.body).toHaveCSS("background-color", darkBackground.rgb);
@@ -40,7 +40,7 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
       await expect(settings.transparency).toHaveValue("0");
       await expect(settings.body).toHaveCSS("background-color", lightBackground.rgb);
       await settings.resetLightCustomizations();
-      await expect(settings.transparency).toHaveValue("20");
+      await expect(settings.transparency).toHaveValue("45");
       await expect(settings.body).not.toHaveCSS("background-color", lightBackground.rgb);
       await settings.setColorMode("dark");
       await expect(settings.body).toHaveCSS("background-color", darkBackground.rgb);
@@ -49,9 +49,9 @@ test.describe("Demo appearance", { tag: ["@demo", "@appearance"] }, () => {
     await test.step("reduced-transparency preference is honoured until overridden", async () => {
       await reducedTransparency("reduce");
       await expect(settings.transparency).toHaveValue("0");
-      await expect(settings.preview).toHaveCSS("backdrop-filter", "none");
+      await expect(settings.previewBar).toHaveCSS("backdrop-filter", "none");
       await settings.setTransparency(70);
-      await expect(settings.preview).toHaveCSS("backdrop-filter", glassFilter);
+      await expect(settings.previewBar).toHaveCSS("backdrop-filter", glassFilter);
     });
   });
 });

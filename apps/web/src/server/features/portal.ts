@@ -1,8 +1,8 @@
-import { branch } from "./branches";
+import { branch, sessionBranch } from "../services/branches";
 import { portalRoles } from "../domain/access";
 import { jsonObjectString, day, json, optional, string } from "../api/input";
 import { audit } from "../services/audit";
-import { conflict, forbidden, missing } from "../api/problem";
+import { conflict, forbidden, missing } from "../domain/problem";
 import { created, identify, type Context, type Route } from "../api/context";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
@@ -10,7 +10,8 @@ import { openHealth, sealHealth } from "../platform/health-crypto";
 import { insert } from "../platform/postgres";
 import { csvDownload } from "../api/csv";
 import { throttle } from "./identity/credentials";
-import { member, memberAccess, membershipRows } from "./members";
+import { membershipsSql, type MembershipRow } from "./members";
+import { member, memberAccessSql } from "../services/member-records";
 
 const healthDisclaimer =
   "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.";
@@ -200,48 +201,43 @@ async function ownMember(context: Context, lock = false) {
   return member(context, a.memberId, { active: true, lock });
 }
 
-async function memberPortal(context: Context) {
-  const m = await ownMember(context);
-  const b = await branch(context);
-  const { id, memberCode, firstName, lastName, phone, email } = m;
-  const values = [b.id, id];
-  const invoices = await context.db.rows(
-    `
-    SELECT i.id,i.number,i.status,i.total_minor::float8 AS "totalMinor",i.currency,
+/** All a member's portal lists, in one statement: $1 branch, $2 member, $3 today. At most 100 invoices, unpaid ones first to stay. */
+const memberPortalSql = `SELECT coalesce(${memberAccessSql},'none') AS "accessStatus",
+  coalesce((SELECT json_agg(t) FROM (${membershipsSql}) t),'[]') AS memberships,
+  coalesce((SELECT json_agg(t) FROM (SELECT i.id,i.number,i.status,i.total_minor::float8 AS "totalMinor",i.currency,
       (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::float8 AS "outstandingMinor"
-    FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void' ORDER BY i.issue_date DESC,i.id
-  `,
-    values,
-  );
-  const recentAttendance = await context.db.rows(
-    `
-    SELECT id,gym_day AS "gymDay",source FROM forge.attendance WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10
-  `,
-    values,
-  );
-  const upcomingBookings = await context.db.rows(
-    `
-    SELECT b.id,b.class_id AS "classId",c.name AS "className",c.starts_at AS "startsAt",b.status,
+    FROM (SELECT * FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'
+      ORDER BY status='paid',issue_date DESC,id LIMIT 100) i ORDER BY i.issue_date DESC,i.id) t),'[]') AS "invoices",
+  coalesce((SELECT json_agg(t) FROM (SELECT id,gym_day AS "gymDay",source FROM forge.attendance WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10) t),'[]') AS "recentAttendance",
+  coalesce((SELECT json_agg(t) FROM (SELECT b.id,b.class_id AS "classId",c.name AS "className",c.starts_at AS "startsAt",b.status,
       c.delivery_mode AS "deliveryMode",c.meeting_url AS "meetingUrl",c.location
     FROM forge.bookings b JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
-    WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now() ORDER BY c.starts_at,b.id
-  `,
-    values,
-  );
-  const announcements = await context.db.rows(
-    `
-    SELECT id,title,body FROM forge.announcements WHERE branch_id=$1 AND audience='members'
-      AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC
-  `,
-    [b.id],
-  );
-  const accessStatus = await memberAccess(context, id, gymDay(b.timeZone));
+    WHERE b.branch_id=$1 AND b.member_id=$2 AND b.status IN ('booked','waitlisted') AND c.starts_at>=now() ORDER BY c.starts_at,b.id) t),'[]') AS "upcomingBookings",
+  coalesce((SELECT json_agg(t) FROM (SELECT id,title,body FROM forge.announcements WHERE branch_id=$1 AND audience='members'
+      AND publish_at<=now() AND (expires_at IS NULL OR expires_at>now()) ORDER BY publish_at DESC) t),'[]') AS "announcements"`;
+
+type MemberPortalRow = {
+  accessStatus: string;
+  memberships: MembershipRow[];
+  invoices: unknown[];
+  recentAttendance: unknown[];
+  upcomingBookings: { startsAt: string }[];
+  announcements: unknown[];
+};
+
+async function memberPortal(context: Context) {
+  const m = await ownMember(context);
+  const b = sessionBranch(context);
+  const { id, memberCode, firstName, lastName, phone, email } = m;
+  const row = await context.db.one<MemberPortalRow>(memberPortalSql, [b.id, id, gymDay(b.timeZone)]);
+  const { accessStatus, memberships, invoices, recentAttendance, upcomingBookings, announcements } = row!;
   return {
     member: { id, memberCode, firstName, lastName, phone, email, accessStatus, currency: b.currency },
-    memberships: await membershipRows(context, m),
+    memberships,
     invoices,
     recentAttendance,
-    upcomingBookings,
+    // Inside JSON PostgreSQL writes times its own way; the portal's have always been like every other time of the API.
+    upcomingBookings: upcomingBookings.map((booking) => ({ ...booking, startsAt: new Date(booking.startsAt) })),
     announcements,
     // The branch's IANA zone, so the portal shows class times in branch time.
     timeZone: b.timeZone,
@@ -267,7 +263,7 @@ async function trainerPortal(context: Context) {
   `,
     [a.branchId, a.trainerId, a.userId],
   );
-  return { ...portal, timeZone: (await branch(context)).timeZone };
+  return { ...portal, timeZone: sessionBranch(context).timeZone };
 }
 
 export const portalRoutes: Route[] = [

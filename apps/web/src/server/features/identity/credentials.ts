@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Context } from "../../api/context";
 import { string } from "../../api/input";
-import { conflict, invalid, Problem } from "../../api/problem";
+import { conflict, invalid, Problem } from "../../domain/problem";
 import { hash, signature } from "../../platform/crypto";
 import { authAdmin } from "../../platform/supabase-auth";
 import type { Session } from "../../domain/access";

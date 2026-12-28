@@ -2,13 +2,12 @@
 
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
-import { Card, CardTitle } from "@/shared/ui/card";
+import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { isDemoMode } from "@/shared/config/mode";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import {
   listReconciliationIncidents,
@@ -16,9 +15,12 @@ import {
   runReconciliationCheck,
 } from "../api/reconciliation";
 import { formatStatus, formatDateTime } from "@/shared/lib/format";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { EmptyState } from "@/shared/ui/empty-state";
+import { ShieldCheck } from "lucide-react";
 
-export default function ReconciliationScreen() {
-  const demo = isDemoMode();
+function ReconciliationView() {
   const { apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
   const incidents = useApiPages(
@@ -68,20 +70,6 @@ export default function ReconciliationScreen() {
     }
   };
 
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Reconciliation" subtitle="Nightly checks that payments, invoices and stock add up" />
-        <Card>
-          <CardTitle>Reconciliation admin (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Financial and stock reconciliation incidents run in server mode.
-          </p>
-        </Card>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -94,44 +82,29 @@ export default function ReconciliationScreen() {
         }
       />
 
-      {error ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {error}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{error}</Notice>
+      <Notice tone="success">{feedback}</Notice>
 
       <ReadSection read={incidents} label="reconciliation incidents">
         {({ items }) =>
           items.length === 0 ? (
-            <Card>
-              <p className="text-sm text-[var(--color-text-secondary)]">No reconciliation incidents recorded.</p>
-            </Card>
+            <EmptyState icon={ShieldCheck} title="No reconciliation incidents recorded." />
           ) : (
-            <div className="space-y-3">
+            <div className="grid items-start gap-5 @5xl:grid-cols-2">
               {items.map((inc) => (
                 <Card key={inc.id} className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
-                        <p className="font-mono text-sm font-semibold">{formatStatus(inc.category)}</p>
+                        <p className="text-sm font-semibold">{formatStatus(inc.category)}</p>
                         <StatusBadge
                           tone={inc.status === "resolved" ? "active" : "danger"}
                           label={formatStatus(inc.status)}
                         />
                       </div>
                       <p className="text-xs text-[var(--color-text-secondary)]">
-                        {inc.entityType}:{inc.entityId} · Detected {formatDateTime(inc.detectedAt, timeZone)}
+                        {formatStatus(inc.entityType)} {inc.entityId} · Detected{" "}
+                        {formatDateTime(inc.detectedAt, timeZone)}
                       </p>
                     </div>
                     {inc.status === "open" ? (
@@ -221,5 +194,13 @@ export default function ReconciliationScreen() {
       </ReadSection>
       <LoadMore read={incidents} label="Load older incidents" />
     </div>
+  );
+}
+
+export default function ReconciliationScreen() {
+  return (
+    <DemoData>
+      <ReconciliationView />
+    </DemoData>
   );
 }

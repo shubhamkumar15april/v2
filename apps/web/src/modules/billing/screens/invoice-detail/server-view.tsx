@@ -5,20 +5,22 @@ import Link from "next/link";
 import { CreditCard, Printer } from "lucide-react";
 import { printDocument } from "@/shared/lib/print-document";
 import { PageHeader } from "@/shared/layout/page-header";
-import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
-import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { useBranchTimeZone, useBranchToday } from "@/shared/lib/use-branch-time-zone";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { getInvoice, recordPayment, voidInvoice, type InvoiceDetail as ServerInvoiceDetail } from "../../api/ledger";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { InvoiceDocument, InvoicePaymentForm, isCollectable } from "./shared";
+import { LoadingCard } from "@/shared/ui/loading-card";
+import { Notice } from "@/shared/ui/notice";
 
 export function ServerInvoiceDetailView({ id }: { id: string }) {
   const { user, authenticated, apiFetch } = useSession();
   const timeZone = useBranchTimeZone();
+  const today = useBranchToday();
   const [inv, setInv] = useState<ServerInvoiceDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [voidOpen, setVoidOpen] = useState(false);
@@ -59,18 +61,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Invoice" backHref="/billing" />
-        {loadError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-          >
-            {loadError}
-          </p>
-        ) : (
-          <Card>
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading invoice...</p>
-          </Card>
-        )}
+        {loadError ? <Notice tone="error">{loadError}</Notice> : <LoadingCard label="invoice" />}
       </div>
     );
   }
@@ -91,7 +82,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
         title={inv.number}
         subtitle={`${inv.memberName ?? "Member"} · Issued ${formatDate(inv.issueDate, timeZone)} · Due ${formatDate(inv.dueDate, timeZone)}`}
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: inv.number }]}
-        status={<StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor)} />}
+        status={<StatusBadge {...invoicePaymentStatus(inv.status, inv.outstandingMinor, { on: inv.dueDate, today })} />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" variant="secondary" onClick={() => printDocument(`Invoice ${inv.number}`)}>

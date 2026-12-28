@@ -30,6 +30,12 @@ public sealed class BiometricPunchFetcher(
     IBiometricStore store,
     BiometricSupport support)
 {
+    /// <summary>
+    /// Punches in one transaction. A busy gym's first fetch, or one after an outage, is thousands: saved together they could
+    /// run into the statement limit and be lost each time, and would keep its members locked for the desk.
+    /// </summary>
+    internal const int PunchesPerSave = 200;
+
     public async Task<BiometricIngestSummary> FetchAsync(
         BranchInfo branch, PunchWindow window, PunchRecorder recorder, CancellationToken cancellationToken)
     {
@@ -59,23 +65,34 @@ public sealed class BiometricPunchFetcher(
                 branch.Id, usable.ConvertAll(p => p.Serial), usable.ConvertAll(p => p.User), usable.ConvertAll(p => p.Time), cancellationToken)
                 .ConfigureAwait(false);
         var punches = usable.FindAll(p => !stored.Contains((p.Serial, p.User, p.Time)));
-        var counts = new IngestCounts { Fetched = reply.Items.Count, ReplayedSkipped = usable.Count - punches.Count };
-        if (punches.Count > 0 || recorder.AuditEmpty)
+        var total = new IngestCounts { Fetched = reply.Items.Count, ReplayedSkipped = usable.Count - punches.Count };
+        var batches = punches.Count == 0 && recorder.AuditEmpty ? [[]] : punches.Chunk(PunchesPerSave);
+        var first = true;
+        foreach (var batch in batches)
         {
+            // Each batch has its own audit row; what was fetched and already stored is told once, in the first.
+            var counts = first ? new IngestCounts { Fetched = total.Fetched, ReplayedSkipped = total.ReplayedSkipped } : new IngestCounts();
+            var skippedBefore = counts.ReplayedSkipped;
+            first = false;
             await unitOfWork.InTransactionAsync(
                 async ct =>
                 {
                     // One ingest per branch at a time, so two runs cannot both admit a member inside the duplicate window.
                     await store.LockIngestAsync(branch.Id, ct).ConfigureAwait(false);
-                    await IngestAsync(recorder, branch, punches, counts, serverNow, window.MaxSkewMinutes, ct).ConfigureAwait(false);
+                    await IngestAsync(recorder, branch, [.. batch], counts, serverNow, window.MaxSkewMinutes, ct).ConfigureAwait(false);
                     return true;
                 },
                 cancellationToken).ConfigureAwait(false);
+            total.Inserted += counts.Inserted;
+            total.ReplayedSkipped += counts.ReplayedSkipped - skippedBefore;
+            total.Admitted += counts.Admitted;
+            total.NeedsReview += counts.NeedsReview;
+            total.CooldownDuplicates += counts.CooldownDuplicates;
         }
 
         return new BiometricIngestSummary(
-            reply.Message, window.FromDate, window.ToDate, counts.Fetched, counts.Inserted, counts.ReplayedSkipped, counts.Admitted,
-            counts.NeedsReview, counts.CooldownDuplicates);
+            reply.Message, window.FromDate, window.ToDate, total.Fetched, total.Inserted, total.ReplayedSkipped, total.Admitted,
+            total.NeedsReview, total.CooldownDuplicates);
     }
 
     private sealed record DevicePunch(JsonElement Raw, string Serial, string User, string Time);

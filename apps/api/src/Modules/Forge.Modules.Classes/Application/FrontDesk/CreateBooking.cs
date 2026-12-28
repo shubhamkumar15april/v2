@@ -60,8 +60,9 @@ public sealed class CreateBooking(
                         throw Problem.Conflict("Class is cancelled.");
                     }
 
-                    var window = WindowDays(await store.PoliciesAsync(branch.Id, ct).ConfigureAwait(false));
                     var classDay = GymCalendar.GymDay(branch.TimeZone, gymClass.StartsAt);
+                    var facts = await store.BookingFactsAsync(branch.Id, gymClass.Id, member.Id, classDay, ct).ConfigureAwait(false);
+                    var window = WindowDays(facts.Policies);
                     if (string.CompareOrdinal(classDay, today) < 0
                         || string.CompareOrdinal(classDay, GymCalendar.AddDays(today, window)) > 0
                         || gymClass.EndsAt <= clock.GetCurrentInstant())
@@ -69,19 +70,18 @@ public sealed class CreateBooking(
                         throw Problem.Invalid($"Class booking is outside the allowed {window}-day window.");
                     }
 
-                    if (await store.OpenBookingAsync(branch.Id, gymClass.Id, member.Id, ct).ConfigureAwait(false) is { } existing)
+                    if (facts.Existing is { } existing)
                     {
                         return new IdempotentResponse(200, existing);
                     }
 
-                    if (!await store.CoveredAsync(branch.Id, member.Id, classDay, ct).ConfigureAwait(false))
+                    if (!facts.Covered)
                     {
                         throw Problem.Invalid("Member does not hold an active or scheduled membership covering the class date.");
                     }
 
-                    var (booked, sequence) = await store.BookingCountsAsync(gymClass.Id, branch.Id, ct).ConfigureAwait(false);
-                    var status = booked >= gymClass.Capacity ? "waitlisted" : "booked";
-                    int? position = status == "waitlisted" ? sequence + 1 : null;
+                    var status = facts.Booked >= gymClass.Capacity ? "waitlisted" : "booked";
+                    int? position = status == "waitlisted" ? facts.Sequence + 1 : null;
                     var booking = new BookingCreated(ForgeId.New("bkg"), gymClass.Id, member.Id, status, position);
                     await store.InsertBookingAsync(
                             booking.Id, branch.Id, gymClass.Id, member.Id, status, position, session.UserId, clock.GetCurrentInstant(), ct)

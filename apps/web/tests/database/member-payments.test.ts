@@ -1,11 +1,13 @@
 // A member paying their own invoice in the portal, on a real PostgreSQL: which invoices they reach, who decides the
 // amount, and that the desk keeps control of its own links.
 import { randomBytes } from "node:crypto";
+import { NextRequest } from "next/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/server/platform/supabase-auth", () => import("./support/fake-auth"));
 
+import { runScheduledJobs } from "@/server/features/scheduled-jobs";
 import { Client } from "./support/client";
 import { useAuthDatabase } from "./support/fake-auth";
 import { fakeFetch, paymentLinks } from "./support/fake-outside";
@@ -102,6 +104,41 @@ describe.skipIf(!hasTestServer())("a member's own online payment", { timeout: 30
     ]);
     expect(paid).toEqual([{ member_id: "mem_own", amount_minor: "50000" }]);
     expect((await member.send("POST", path("inv_all"), {})).body.detail).toBe("This invoice has nothing left to pay.");
+  });
+
+  it("is recorded by the five-minute job when the screen was closed and no webhook came", async () => {
+    const job = () =>
+      runScheduledJobs(new NextRequest("http://localhost/api/internal/jobs"), new Date("2026-12-24T09:22:00Z"));
+    const state = async (id: string) =>
+      (await database.admin("SELECT status FROM forge.payment_requests WHERE id=$1", [id]))[0]?.status;
+    await invoice("inv_unseen");
+    await invoice("inv_waiting");
+    const [paid, waiting] = [
+      await member.ok("POST", path("inv_unseen"), {}),
+      await member.ok("POST", path("inv_waiting"), {}),
+    ];
+    Object.assign(linkOf(paid.id), {
+      status: "paid",
+      payments: [{ payment_id: "pay_unseen", status: "captured", amount: 50_000 }],
+    });
+    // Somebody may still have the screen open, which asks by itself.
+    expect(await job()).toMatchObject({ payments: 0, failures: 0 });
+    await database.admin(
+      "UPDATE forge.payment_requests SET last_checked_at=now()-interval '5 minutes', created_at=now()-interval '9 minutes'",
+    );
+    expect(await job()).toMatchObject({ payments: 1, failures: 0 });
+    expect(await job()).toMatchObject({ payments: 0, failures: 0 });
+    expect([await state(paid.id), await state(waiting.id)]).toEqual(["paid", "open"]);
+    const recorded = await database.admin(
+      "SELECT amount_minor FROM forge.payments WHERE external_reference='pay_unseen'",
+    );
+    expect(recorded).toEqual([{ amount_minor: "50000" }]);
+
+    // A link that ran out is closed too, so it no longer counts as a payment on its way.
+    linkOf(waiting.id).status = "expired";
+    await database.admin("UPDATE forge.payment_requests SET last_checked_at=now()-interval '5 minutes'");
+    await job();
+    expect(await state(waiting.id)).toBe("expired");
   });
 
   it("cannot reach somebody else's invoice, to start or to look", async () => {

@@ -11,7 +11,6 @@ import { MemberCombobox } from "@/modules/members";
 import { VideoLibrary } from "@/modules/media";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
-import { isDemoMode } from "@/shared/config/mode";
 import { useApiRead } from "@/shared/api/use-api-read";
 import { useScreenRead } from "@/shared/api/use-screen-read";
 import { portalMembers } from "../lib/portal-members";
@@ -27,6 +26,13 @@ import {
 } from "../api/portal";
 import { formatStatus } from "@/shared/lib/format";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { DemoData } from "@/shared/auth/demo-data";
+import { Notice } from "@/shared/ui/notice";
+import { FormSheet } from "@/shared/ui/form-sheet";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { Dumbbell, Plus } from "lucide-react";
+import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
+import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 
 interface WorkoutPlanItem {
   id: string;
@@ -74,7 +80,6 @@ function renderWorkoutSummary(raw: string) {
 function WorkoutsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
-  const demo = isDemoMode();
   const { user, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const wrkView = prefs.views.workouts;
@@ -86,6 +91,7 @@ function WorkoutsContent() {
   const [editPlanId, setEditPlanId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -118,6 +124,7 @@ function WorkoutsContent() {
     try {
       await createWorkoutPlan(apiFetch, selectedMemberId, { title: newTitle.trim(), contentJson: newContent.trim() });
       setNewTitle("");
+      setAdding(false);
       setFeedback("Draft workout plan created.");
       await read.reload();
     } catch (err) {
@@ -163,29 +170,13 @@ function WorkoutsContent() {
   };
 
   const filteredPlans = useMemo(() => {
-    const filtered = plans.filter((p) => {
+    return plans.filter((p) => {
       if (planFilter === "published") return p.versions.some((v) => v.published);
       if (planFilter === "draft") return p.versions.every((v) => !v.published);
       return true;
     });
-    return filtered.slice(0, wrkView.pageSize);
-  }, [planFilter, plans, wrkView.pageSize]);
-
-  if (demo) {
-    return (
-      <div className="space-y-6">
-        <PageHeader title="Workout plans" subtitle="Build workout plans; each published version is kept as-is" />
-        <HealthNotice />
-        <Card>
-          <CardTitle>Workout plans (Demo)</CardTitle>
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            Versioned workout plans run in server mode for assigned Trainers and Members.
-          </p>
-        </Card>
-        <VideoLibrary kind="exercise" title="Exercise videos" />
-      </div>
-    );
-  }
+  }, [planFilter, plans]);
+  const shown = useShownRows(filteredPlans, wrkView.pageSize);
 
   return (
     <div className="space-y-6">
@@ -193,39 +184,27 @@ function WorkoutsContent() {
         title="Workout plans"
         subtitle="Build workout plans; each published version is kept as-is"
         actions={
-          <ViewCustomizer
-            sectionKey="workouts"
-            title="Workout plans"
-            filterOptions={[
-              { value: "all", label: "All plans" },
-              { value: "published", label: "Has published version" },
-              { value: "draft", label: "Drafts only" },
-            ]}
-            onApplyFilter={setPlanFilterOverride}
-          />
+          <>
+            {user?.role === "trainer" && selectedMemberId ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setAdding(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New plan
+              </Button>
+            ) : null}
+          </>
         }
       />
 
       <HealthNotice text={disclaimer} />
 
-      <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
-
-      {shownError ? (
-        <p
-          role="alert"
-          className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-        >
-          {shownError}
-        </p>
-      ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{adding ? null : shownError}</Notice>
+      <Notice tone="success">{feedback}</Notice>
 
       {user?.role !== "trainer" && user?.role !== "member" ? (
         <Card>
@@ -250,47 +229,37 @@ function WorkoutsContent() {
             </Card>
           ) : null}
 
-          {user.role === "trainer" && selectedMemberId ? (
-            <Card>
-              <CardTitle className="mb-3">Create workout plan (v1 draft)</CardTitle>
-              <form onSubmit={handleCreatePlan} className="space-y-3">
-                <div>
-                  <label htmlFor="wrk-title" className="mb-1 block text-xs font-medium">
-                    Title
-                    <RequiredMark />
-                  </label>
-                  <input
-                    id="wrk-title"
-                    required
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    className="field w-full"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="wrk-json" className="mb-1 block text-xs font-medium">
-                    Exercises JSON
-                  </label>
-                  <textarea
-                    id="wrk-json"
-                    rows={3}
-                    value={newContent}
-                    onChange={(e) => setNewContent(e.target.value)}
-                    className="field w-full"
-                  />
-                </div>
-                <Button type="submit">Create draft plan</Button>
-              </form>
-            </Card>
-          ) : null}
+          <FilterBar
+            view={
+              <ViewCustomizer
+                sectionKey="workouts"
+                title="Workout plans"
+                filterOptions={[
+                  { value: "all", label: "All plans" },
+                  { value: "published", label: "Has published version" },
+                  { value: "draft", label: "Drafts only" },
+                ]}
+                onApplyFilter={setPlanFilterOverride}
+              />
+            }
+          >
+            <FilterSelect label="Plans" value={planFilter} neutral="all" onChange={setPlanFilterOverride}>
+              <option value="all">All plans</option>
+              <option value="published">Has published version</option>
+              <option value="draft">Drafts only</option>
+            </FilterSelect>
+          </FilterBar>
 
-          <div className={wrkView.density === "compact" ? "space-y-2.5" : "space-y-4"}>
+          <div className={`grid items-start @5xl:grid-cols-2 ${wrkView.density === "compact" ? "gap-3" : "gap-5"}`}>
             {filteredPlans.length === 0 ? (
-              <Card>
-                <p className="text-sm text-[var(--color-text-secondary)]">No workout plans match the selected view.</p>
-              </Card>
+              <NoMatches
+                what="workout plans"
+                active={planFilter !== "all"}
+                onClear={() => setPlanFilterOverride("all")}
+                icon={Dumbbell}
+              />
             ) : null}
-            {filteredPlans.map((p) => (
+            {shown.rows.map((p) => (
               <Card key={p.id} className={wrkView.density === "compact" ? "space-y-2 p-4" : "space-y-3"}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>{p.title}</CardTitle>
@@ -366,16 +335,60 @@ function WorkoutsContent() {
               </Card>
             ))}
           </div>
+          {shown.footer.hasMore ? <ListFooter {...shown.footer} label="Show more plans" /> : null}
         </>
       )}
+
+      <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
+
+      <FormSheet
+        open={adding}
+        onOpenChange={setAdding}
+        title="New plan"
+        description="Saved as a draft. The member sees it once you publish it."
+        error={error}
+      >
+        <form onSubmit={handleCreatePlan} className="space-y-3">
+          <div>
+            <label htmlFor="wrk-title" className="mb-1 block text-xs font-medium">
+              Title
+              <RequiredMark />
+            </label>
+            <input
+              id="wrk-title"
+              required
+              value={newTitle}
+              onChange={(e) => setNewTitle(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <label htmlFor="wrk-json" className="mb-1 block text-xs font-medium">
+              Exercises JSON
+            </label>
+            <textarea
+              id="wrk-json"
+              rows={3}
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              className="field w-full"
+            />
+          </div>
+          <Button type="submit" className="w-full" loading={submitting}>
+            Create draft plan
+          </Button>
+        </form>
+      </FormSheet>
     </div>
   );
 }
 
 export default function WorkoutsScreen() {
   return (
-    <Suspense fallback={null}>
-      <WorkoutsContent />
-    </Suspense>
+    <DemoData>
+      <Suspense fallback={null}>
+        <WorkoutsContent />
+      </Suspense>
+    </DemoData>
   );
 }

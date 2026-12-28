@@ -26,6 +26,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 // Phase 1 of the branch design: branch details come from the session, and a failed read never looks like "not set".
+/** A rule above this page's range and one it does not know: saving something else must keep both. */
+const policiesJson = JSON.stringify({ maxFreezeDays: 200, graceDays: 0, setElsewhere: true });
+
 describe("branch details in server mode", () => {
   const originalMode = process.env.NEXT_PUBLIC_FORGE_MODE;
   let role: string;
@@ -87,7 +90,7 @@ describe("branch details in server mode", () => {
           const counts = path.includes("counts=true") ? { activeMembers: 42, staffCount: 5 } : {};
           return json({ currentBranchId: "br_1", items: [{ ...branch, ...counts }] });
         }
-        if (path === "/settings") return json({ branch, policiesJson: "{}", preferencesJson: "{}", integrations: [] });
+        if (path === "/settings") return json({ branch, policiesJson, preferencesJson: "{}", integrations: [] });
         return json({ items: [] });
       }),
     );
@@ -193,6 +196,43 @@ describe("branch details in server mode", () => {
       upiVpa: "new@okaxis",
       currentPassword: "correct horse",
     });
+  });
+
+  it("reads the branch form only where it is shown", async () => {
+    show(<SettingsHub initialSection="appearance" />);
+    expect(await screen.findByLabelText("Sidebar brand tagline")).toBeTruthy();
+    expect(sent("GET", "/settings")).toHaveLength(0);
+    fireEvent.change(screen.getByLabelText("Filter settings"), { target: { value: "grace" } });
+    expect(await screen.findByLabelText("Grace days after a membership ends")).toHaveProperty("value", "0");
+    expect(sent("GET", "/settings")).toHaveLength(1);
+  });
+
+  it("sends only the rules that were changed, with the rest of the stored rules as they were", async () => {
+    show(<SettingsHub initialSection="branch" />);
+    const grace = await screen.findByLabelText("Grace days after a membership ends");
+    fireEvent.click(screen.getByRole("switch", { name: "Edit mode" }));
+    fireEvent.change(screen.getByLabelText("Time zone"), { target: { value: "Asia/Kolkata" } });
+    expect(screen.getByText(/Each new day will start at midnight in this zone/)).toBeTruthy();
+    const saveButton = () => screen.getByRole("button", { name: /Save branch settings/ });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(sent("PATCH", "/settings")).toHaveLength(1));
+    expect(sent("PATCH", "/settings")[0]?.body).toMatchObject({ timeZone: "Asia/Kolkata", policiesJson: null });
+
+    await screen.findByText("Branch settings saved.");
+    fireEvent.click(screen.getByRole("switch", { name: "Edit mode" }));
+    fireEvent.change(grace, { target: { value: "5" } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(sent("PATCH", "/settings")).toHaveLength(2));
+    const body = sent("PATCH", "/settings")[1]?.body as { policiesJson: string };
+    expect(JSON.parse(body.policiesJson)).toEqual({ maxFreezeDays: 200, graceDays: 5, setElsewhere: true });
+  });
+
+  it("asks before it resets the look and layout, and says when it is done", async () => {
+    show(<SettingsHub initialSection={undefined} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Reset look and layout" }));
+    expect(screen.queryByText("Your look and layout are back to the defaults.")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults" }));
+    expect(await screen.findByText("Your look and layout are back to the defaults.")).toBeTruthy();
   });
 
   it("names the branch on the CSV preview, which does not go through apiFetch", async () => {

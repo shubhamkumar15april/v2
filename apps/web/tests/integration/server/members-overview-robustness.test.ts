@@ -8,16 +8,17 @@ const { syncBioMock, auditMock } = vi.hoisted(() => ({
   auditMock: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/server/features/biometrics", () => ({
-  syncMemberBiometricsBestEffort: syncBioMock,
-  deleteBiometricMappingsBestEffort: vi.fn(async () => undefined),
+vi.mock("@/server/services/door-access", () => ({
+  syncMemberDoorAccess: syncBioMock,
+  removeDoorUsers: vi.fn(async () => undefined),
+  queueDoorRemovals: vi.fn(async () => undefined),
 }));
 
 vi.mock("@/server/services/audit", () => ({
   audit: auditMock,
 }));
 
-vi.mock("@/server/features/branches", async () => {
+vi.mock("@/server/services/branches", async () => {
   return {
     branch: vi.fn(async () => ({
       id: "br_flagship",
@@ -29,6 +30,7 @@ vi.mock("@/server/features/branches", async () => {
       isDefault: true,
       version: 1,
     })),
+    sessionBranch: () => ({ id: "br_flagship", name: "Forge Flagship", timeZone: "Asia/Kolkata", currency: "INR" }),
     branchProjection: "b.id,b.name",
     branchProfileProjection: "b.address",
     branchProfile: vi.fn(async () => ({ address: null, upiVpa: null, upiPayeeName: null })),
@@ -38,7 +40,9 @@ vi.mock("@/server/features/branches", async () => {
 
 import { makeContext } from "@/server/api/context";
 import { adminRoutes } from "@/server/features/admin";
-import { memberRoutes, optionalEmail } from "@/server/features/members";
+import { memberPrivacyRoutes } from "@/server/features/member-privacy";
+import { memberRoutes } from "@/server/features/members";
+import { optionalEmail } from "@/server/services/member-records";
 
 function routeHandler(routes: typeof memberRoutes, method: string, path: string) {
   const found = routes.find((r) => r.method === method && r.path === path);
@@ -242,7 +246,7 @@ describe("Member & Overview API robustness", () => {
   });
 
   it("rejects invalid export format and unknown overview query parameters, and returns enriched overview totals", async () => {
-    const exportMember = routeHandler(memberRoutes, "GET", "/members/{id}/export");
+    const exportMember = routeHandler(memberPrivacyRoutes, "GET", "/members/{id}/export");
     const { db } = makeFakeDb();
 
     await expect(

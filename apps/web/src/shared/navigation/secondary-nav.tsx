@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
 import { cn } from "../lib/utils";
+import { useScrollEdges } from "../ui/use-scroll-edges";
 import { headerAction, type SecondaryItem, type SecondaryMenu } from "./nav-config";
 import { activeSecondaryId, parseHref, visibleSections, type NavAudience } from "./nav-model";
 
@@ -56,7 +57,7 @@ function ActionsMenu({ items, name }: { items: readonly SecondaryItem[]; name: s
   return (
     <div
       ref={rootRef}
-      className="relative shrink-0"
+      className="relative mb-2 shrink-0"
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
       }}
@@ -68,7 +69,7 @@ function ActionsMenu({ items, name }: { items: readonly SecondaryItem[]; name: s
         aria-controls={open ? panelId : undefined}
         aria-label={`Actions: ${name}`}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] lg:min-h-9"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-4 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] lg:min-h-9"
       >
         Actions
         <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
@@ -115,7 +116,7 @@ function ActionsMenu({ items, name }: { items: readonly SecondaryItem[]; name: s
  * - Destinations sit in the bar, with a divider between sections. The main actions are buttons at its end
  *   (`barButton`); the other quick actions sit in its "Actions" menu, without the ones that already have a button
  *   elsewhere (`ownButton`). Page filters never go here.
- * - The entries scroll sideways when they don't fit, with the current one brought into view.
+ * - The entries scroll sideways when they don't fit, with the current one brought into view and the cut-off side faded.
  */
 export function SecondaryNav({
   menu,
@@ -152,39 +153,48 @@ export function SecondaryNav({
 
   const sections = visibleSections(menu, basePath, audience);
   // Only entries this viewer can see may be current: in demo, Attendance starts at Check-in, not the hidden Occupancy.
-  const activeId = activeSecondaryId({ ...menu, sections }, basePath, { pathname, tab, hash });
+  const activeId = activeSecondaryId({ ...menu, sections }, basePath, {
+    pathname,
+    tab,
+    hash,
+  });
   const destinations = sections.filter((section) => section.kind === "destinations");
   const allActions = sections.filter((section) => section.kind === "actions").flatMap((section) => section.items);
   const actions = allActions.filter((item) => !item.ownButton && !item.barButton);
-  const inHeader = headerAction(audience.demo).href;
+  const inHeader = headerAction().href;
   const buttons = allActions.filter((item) => item.barButton && item.href !== inHeader);
 
+  useScrollEdges(navRef);
   useEffect(() => {
     const nav = navRef.current;
     const current = nav?.querySelector<HTMLElement>("[aria-current]");
     if (!nav || !current || nav.scrollWidth <= nav.clientWidth) return;
-    nav.scrollLeft = current.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+    // Measured from the bar itself: `offsetLeft` counts from the group, which is positioned after the first one.
+    const left = current.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
+    nav.scrollLeft = left - (nav.clientWidth - current.offsetWidth) / 2;
   }, [activeId]);
 
   return (
-    <div className="glass-panel no-print relative z-10 flex w-full min-w-0 flex-wrap items-center gap-2 rounded-2xl border border-[var(--color-border)] p-2">
+    <div className="tab-bar relative z-10">
       <nav
         ref={navRef}
         aria-label={menu.label}
         className={cn(
-          "relative min-w-0 flex-1 scrollbar-none overflow-x-auto",
+          "scroll-fade relative min-w-0 flex-1 scrollbar-none self-end overflow-x-auto",
           // The buttons go to a second row before the links have to scroll.
           buttons.length > 0 && "basis-[min(100%,32rem)]",
+          filterLabel && "basis-[min(100%,56rem)]",
         )}
       >
-        <div className="flex items-center">
+        <div className="flex w-max items-center">
           {destinations.map((section, index) => (
             <ul
               key={section.title}
               aria-label={section.title}
               className={cn(
-                "flex shrink-0 items-center gap-1",
-                index > 0 && "ml-1.5 border-l border-[var(--color-border)] pl-1.5",
+                "flex shrink-0 items-center",
+                index > 0 &&
+                  "relative ml-2 pl-2 before:absolute before:left-0 before:h-4 before:border-l before:border-[var(--color-border-strong)]",
               )}
             >
               {section.items.map((item) => {
@@ -213,12 +223,7 @@ export function SecondaryNav({
                   </>
                 );
                 const common = {
-                  className: cn(
-                    "flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-text)] lg:min-h-9",
-                    active
-                      ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent-text)]"
-                      : "text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]",
-                  ),
+                  className: "tab-link",
                   title: extra?.description ?? item.description,
                   onClick: () => onNavigate?.(item),
                 };
@@ -241,7 +246,7 @@ export function SecondaryNav({
         </div>
       </nav>
       {filterLabel ? (
-        <div className="relative w-full sm:w-36">
+        <div className="relative mb-2 w-full sm:w-44">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--color-text-secondary)]"
             aria-hidden="true"
@@ -252,12 +257,12 @@ export function SecondaryNav({
             value={query}
             onChange={(e) => onQueryChange?.(e.target.value)}
             placeholder={filterLabel}
-            className="field w-full pr-2.5 pl-8 lg:min-h-9"
+            className="field field-sm w-full pr-2.5 pl-8"
           />
         </div>
       ) : null}
       {buttons.length > 0 ? (
-        <div className="flex min-w-0 grow items-center gap-2 sm:grow-0">
+        <div className="mb-2 flex min-w-0 grow items-center gap-2 sm:grow-0">
           {[...buttons]
             // The main one sits at the right.
             .sort((a, b) => Number(a.barButton === "primary") - Number(b.barButton === "primary"))
@@ -269,9 +274,9 @@ export function SecondaryNav({
                   href={item.href}
                   title={item.description}
                   className={cn(
-                    "inline-flex min-h-11 grow items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent-text)] lg:min-h-9",
+                    "inline-flex min-h-11 grow items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent-text)] lg:min-h-9",
                     item.barButton === "primary"
-                      ? "bg-[var(--color-accent)] text-[var(--color-accent-ink)] hover:bg-[var(--color-accent-hover)]"
+                      ? "accent-button"
                       : "border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]",
                   )}
                 >

@@ -7,7 +7,7 @@ import { Eye, EyeOff, HelpCircle, KeyRound, Lock, ShieldCheck } from "lucide-rea
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
-import { getForgeMode } from "@/shared/config/mode";
+import { isDemoMode } from "@/shared/config/mode";
 import { answerMfaChallenge, isServerSetUp, login } from "../api/auth";
 
 function resolvePostLoginPath(role: string, mustChange: boolean): string {
@@ -31,16 +31,16 @@ export default function LoginScreen() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const mode = getForgeMode();
+  const demo = isDemoMode();
 
   useEffect(() => {
-    if (mode !== "server" || loading || !authenticated || !user || mfaChallengeToken || redirectingRef.current) return;
+    if (demo || loading || !authenticated || !user || mfaChallengeToken || redirectingRef.current) return;
     redirectingRef.current = true;
     router.replace(resolvePostLoginPath(user.role, mustChangePassword));
-  }, [authenticated, loading, mfaChallengeToken, mode, mustChangePassword, router, user]);
+  }, [authenticated, loading, demo, mfaChallengeToken, mustChangePassword, router, user]);
 
   useEffect(() => {
-    if (mode !== "server") return;
+    if (demo) return;
     let active = true;
     void isServerSetUp()
       .then((ready) => {
@@ -50,7 +50,7 @@ export default function LoginScreen() {
     return () => {
       active = false;
     };
-  }, [mode]);
+  }, [demo]);
 
   const finishAuthenticatedRedirect = async (role: string, mustChange: boolean, csrfToken?: string) => {
     redirectingRef.current = true;
@@ -63,7 +63,7 @@ export default function LoginScreen() {
     event.preventDefault();
     setError(null);
 
-    if (mode === "demo") {
+    if (demo) {
       router.push("/overview");
       return;
     }
@@ -112,7 +112,7 @@ export default function LoginScreen() {
     }
   };
 
-  if (mode === "server" && loading) {
+  if (!demo && loading) {
     return (
       <div className="mx-auto w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-6 text-center text-sm text-[var(--color-text-secondary)]">
         Checking active session...
@@ -157,7 +157,7 @@ export default function LoginScreen() {
 
         {!mfaChallengeToken ? (
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode !== "demo" ? (
+            {!demo ? (
               <>
                 <div>
                   <label
@@ -226,8 +226,8 @@ export default function LoginScreen() {
               </p>
             ) : null}
 
-            <Button type="submit" allowOffline={mode === "demo"} disabled={submitting} className="w-full">
-              {submitting ? "Signing in..." : mode === "demo" ? "Open Demo Overview" : "Sign in"}
+            <Button type="submit" allowOffline={demo} disabled={submitting} className="w-full">
+              {submitting ? "Signing in..." : demo ? "Open Demo Overview" : "Sign in"}
             </Button>
           </form>
         ) : (
@@ -318,7 +318,7 @@ export default function LoginScreen() {
           </form>
         )}
 
-        {mode !== "demo" ? (
+        {!demo ? (
           <div className="border-t border-[var(--color-border)] pt-3">
             <button
               type="button"

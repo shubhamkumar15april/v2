@@ -44,9 +44,11 @@ export function FrontDeskSection(
       : []),
     { label: "Check in first member", done: props.onboarding.hasCheckIn, href: "/attendance" },
   ];
+  // Classes and money taken are part of the checklist: nothing is called open before they are in.
+  const checklistReady = !props.waitingFor?.classes && !props.waitingFor?.figures;
   const onboardingDoneCount = onboardingSteps.filter((s) => s.done).length;
   return (
-    <div className="grid min-w-0 gap-6 @4xl:grid-cols-3">
+    <div className="grid min-w-0 items-start gap-6 @4xl:grid-cols-3">
       <Card className="flex flex-col justify-between space-y-4 @4xl:col-span-2">
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,14 +212,16 @@ export function FrontDeskSection(
               <CardTitle>Desk instructions</CardTitle>
             </div>
             <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-secondary)] tabular-nums">
-              {onboardingDoneCount} / {onboardingSteps.length} complete
+              {checklistReady ? `${onboardingDoneCount} / ${onboardingSteps.length} complete` : "Checking…"}
             </span>
           </div>
 
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--color-bg-subtle)]" aria-hidden="true">
             <div
               className="h-full rounded-full bg-[var(--color-chart)] transition-all duration-300"
-              style={{ width: `${Math.round((onboardingDoneCount / onboardingSteps.length) * 100)}%` }}
+              style={{
+                width: `${checklistReady ? Math.round((onboardingDoneCount / onboardingSteps.length) * 100) : 0}%`,
+              }}
             />
           </div>
 
@@ -272,7 +276,14 @@ export function FrontDeskSection(
           </ul>
         </div>
 
-        {onboardingDoneCount < onboardingSteps.length ? (
+        {!checklistReady ? (
+          <p
+            role="status"
+            className="border-t border-[var(--color-border)] pt-2.5 text-xs text-[var(--color-text-secondary)]"
+          >
+            Checking the setup checklist…
+          </p>
+        ) : onboardingDoneCount < onboardingSteps.length ? (
           <div className="border-t border-[var(--color-border)] pt-2.5">
             <p className="mb-1.5 text-[11px] font-medium text-[var(--color-text-secondary)]">Branch setup checklist</p>
             <div className="flex flex-wrap gap-1.5">

@@ -90,6 +90,27 @@ describe("Architecture scalability & resilience checks", () => {
     }
   });
 
+  it("lets a failed sign-in check fail only its own request, and asks again next time", async () => {
+    vi.stubEnv("SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "pk_test");
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const request = () =>
+        new NextRequest("http://127.0.0.1:3000/api/v1/overview", { headers: { cookie: "forge_auth=a" } });
+      const check = () => verifiedAuthClaims(makeContext(request(), {} as never, {}));
+      getClaimsMock.mockRejectedValueOnce(new Error("network"));
+      await expect(check()).rejects.toThrow("network");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(unhandled).not.toHaveBeenCalled();
+
+      getClaimsMock.mockResolvedValue({ data: { claims: { sub: "u", session_id: "s" } }, error: null });
+      expect(await check()).toEqual({ authUserId: "u", authSessionId: "s" });
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
   it("never keeps the Supabase cookie longer than the Forge session", async () => {
     vi.stubEnv("SUPABASE_URL", "https://proj.supabase.co");
     vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "pk_test");

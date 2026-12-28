@@ -95,7 +95,7 @@ function CompareBranches() {
       <Notice tone="error">{desk.error}</Notice>
       <ReadSection read={read} label="comparison" placeholderClassName="min-h-40">
         {(overview) => (
-          <>
+          <div className="space-y-6">
             {overview.items.length > 1 ? <BranchTotals totals={overview.totals} /> : null}
             <BranchComparisonTable
               items={overview.items}
@@ -108,7 +108,7 @@ function CompareBranches() {
               busy={desk.busy}
               onOpen={(item) => void desk.open(item.branchId, item.isCurrent)}
             />
-          </>
+          </div>
         )}
       </ReadSection>
     </>

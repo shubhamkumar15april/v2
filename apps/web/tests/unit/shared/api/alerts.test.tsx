@@ -15,6 +15,10 @@ const sample: OwnerAlerts = {
   overdueDues: { count: 1, outstandingMinor: 150000, items: [] },
   inactiveMembers: { count: 6, expired: 3, frozen: 1, noPlan: 2 },
   failedPayments: { count: 0, days: 7, items: [] },
+  backgroundJobs: {
+    count: 0,
+    items: [{ job: "membership_lifecycle", state: "ok", lastSucceededAt: "2026-12-22T00:05:00Z", lastError: null }],
+  },
 };
 
 describe("owner alerts", () => {
@@ -30,6 +34,37 @@ describe("owner alerts", () => {
 
     const off = alertLines(sample, { ...DEFAULT_ALERT_PREFERENCES, dues: false, planExpiries: false }, money);
     expect(off.map((l) => l.kind)).toEqual(["inactiveMembers"]);
+  });
+
+  it("puts a daily job that stopped or fails first, whatever the switches say", () => {
+    const allOff = { planExpiries: false, dues: false, inactiveMembers: false, failedPayments: false };
+    const lines = alertLines(
+      {
+        ...sample,
+        backgroundJobs: {
+          count: 2,
+          items: [
+            { job: "ledger_reconciliation", state: "late", lastSucceededAt: null, lastError: null },
+            {
+              job: "membership_lifecycle",
+              state: "failing",
+              lastSucceededAt: "2026-12-20T06:00:00Z",
+              lastError: "23514 mem_1",
+            },
+          ],
+        },
+      },
+      allOff,
+      money,
+    );
+    expect(lines.map((l) => [l.title, l.tone])).toEqual([
+      ["Daily ledger check has stopped", "danger"],
+      ["Daily membership update is failing", "danger"],
+    ]);
+    expect(lines[0]!.detail).toContain("never");
+    expect(lines[1]!.detail).toContain("20 Dec 2026");
+    // The code and record id are for whoever runs Forge, not for the bell.
+    expect(JSON.stringify(lines)).not.toContain("mem_1");
   });
 
   it("keeps every alert on by default and accepts only boolean overrides from saved preferences", () => {

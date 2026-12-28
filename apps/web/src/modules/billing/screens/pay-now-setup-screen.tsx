@@ -9,6 +9,8 @@ import { BranchUpiSetup } from "../components/payment-setup";
 /** Payments & invoices › Pay now setup: the branch's Razorpay account and, until it has one, its UPI ID. */
 export default function PayNowSetupScreen() {
   const profile = useBranchProfile();
+  const needsUpi = profile.details === "ready" && !profile.upiVpa;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -16,8 +18,10 @@ export default function PayNowSetupScreen() {
         subtitle="Set up once, then use Pay now on every payment screen"
         backHref="/billing"
       />
-      <PayNowConnection />
-      {profile.details === "ready" && !profile.upiVpa ? <BranchUpiSetup /> : null}
+      <div className={needsUpi ? "grid items-start gap-6 @5xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : undefined}>
+        <PayNowConnection />
+        {needsUpi ? <BranchUpiSetup /> : null}
+      </div>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { Notice } from "@/shared/ui/notice";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { SummaryCard } from "@/shared/ui/summary-card";
+import { MemberStatusBadge } from "../../components/member-status-badge";
 import { addDaysIso, formatDate, formatMoneyMinor, formatStatus } from "@/shared/lib/format";
 import {
   CollectPaymentForm,
@@ -51,7 +52,7 @@ export function MemberAtAGlance({
   const standing = membershipStanding(membership, today);
   const due = outstandingMinor ?? 0;
   return (
-    <section aria-label="Member at a glance" className="grid grid-cols-2 gap-3 @4xl:grid-cols-4">
+    <section aria-label="Member at a glance" className="stat-strip grid-cols-2 @4xl:grid-cols-4">
       <SummaryCard
         label="Membership"
         value={standing.value}
@@ -234,9 +235,7 @@ export function MembershipHeading({ membership }: { membership: MembershipFacts 
           {formatDate(membership.startDate)} to {formatDate(membership.endDate)}
         </p>
       </div>
-      <span className="rounded-full border border-[var(--color-border)] px-2.5 py-0.5 text-xs font-medium">
-        {formatStatus(membership.status)}
-      </span>
+      <MemberStatusBadge status={membership.status} />
     </div>
   );
 }

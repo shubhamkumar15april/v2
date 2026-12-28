@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storageName } from "../config/mode";
 
 export function useServiceWorkerUpdate() {
   const [updateReady, setUpdateReady] = useState<ServiceWorkerRegistration | null>(null);
@@ -20,7 +21,7 @@ export function useServiceWorkerUpdate() {
         void caches
           .keys()
           .then((keys) =>
-            Promise.all(keys.filter((k) => k.startsWith("forge-static-shell-")).map((k) => caches.delete(k))),
+            Promise.all(keys.filter((k) => k.startsWith(storageName("static-shell-"))).map((k) => caches.delete(k))),
           )
           .catch(() => {});
       }

@@ -8,7 +8,10 @@ const { apiFetch, refreshBranches } = vi.hoisted(() => ({
   refreshBranches: vi.fn(async () => {}),
 }));
 
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/billing",
   useSearchParams: () => new URLSearchParams(),

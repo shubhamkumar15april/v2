@@ -22,7 +22,10 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@/shared/config/mode", () => ({ isDemoMode: () => false }));
+vi.mock("@/shared/config/mode", async (original) => ({
+  ...(await original<object>()),
+  isDemoMode: () => false,
+}));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => {
   const branches = [{ id: "br_1", name: "Main", timeZone: "Asia/Kolkata", currency: "INR", isCurrent: true }];
   return {

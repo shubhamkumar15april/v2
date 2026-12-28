@@ -432,7 +432,8 @@ public sealed class MembershipWrites(
         CancellationToken ct)
     {
         var actor = currentSession.Require();
-        var plan = await store.PlanVersionAsync(branch.Id, versionId, ct).ConfigureAwait(false) ?? throw Problem.Missing("Plan version not found.");
+        var plan = await store.PlanVersionAsync(branch.Id, versionId, memberId, startDate, ct).ConfigureAwait(false)
+            ?? throw Problem.Missing("Plan version not found.");
         if (!plan.Active)
         {
             throw Problem.Invalid("Archived plans cannot be selected.");
@@ -446,14 +447,13 @@ public sealed class MembershipWrites(
         var chargedMinor = plan.PriceMinor - (discount?.Minor ?? 0);
 
         var endDate = startDate.PlusDays(plan.DurationDays - 1);
-        if (await store.OverlapsAsync(branch.Id, memberId, startDate, endDate, ct).ConfigureAwait(false))
+        if (plan.Overlaps)
         {
             throw Problem.Conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
         }
 
         var membership = new MembershipSummary(ForgeId.New("ms"), Text(startDate), Text(endDate), startDate > today ? "scheduled" : "active");
         var now = clock.GetCurrentInstant();
-        await store.ReactivateMemberAsync(branch.Id, memberId, ct).ConfigureAwait(false);
         await store.InsertAsync(
             new NewMembership(
                 membership.Id, branch.Id, memberId, plan.Id, startDate, endDate, membership.Status, chargedMinor, plan.Currency, previousMembershipId,

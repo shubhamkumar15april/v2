@@ -186,6 +186,8 @@ async function restore(dump, work, manifests) {
     `LOCK TABLE forge.branches IN ACCESS EXCLUSIVE MODE;
 DO $$ BEGIN IF EXISTS (SELECT 1 FROM forge.branches) OR EXISTS (SELECT 1 FROM auth.users)
 THEN RAISE EXCEPTION 'restore target already populated'; END IF; END $$;
+-- The updates create the shared member number counter; the backup brings its own.
+DELETE FROM forge.member_sequences;
 `,
     { mode: 0o600 },
   );
@@ -228,7 +230,7 @@ THEN RAISE EXCEPTION 'restore target already populated'; END IF; END $$;
       `INSERT INTO forge.privacy_action_tombstones SELECT * FROM pg_temp.forge_restore_tombstones ON CONFLICT (id) DO NOTHING;\n`,
     );
   } else throw new Error("independent_tombstone_snapshot_required");
-  const replay = fileURLToPath(new URL("../../../infra/supabase/recovery/replay-tombstones.sql", import.meta.url));
+  const recovery = (name) => fileURLToPath(new URL(`../../../infra/supabase/recovery/${name}`, import.meta.url));
   await run(
     "psql",
     [
@@ -240,11 +242,15 @@ THEN RAISE EXCEPTION 'restore target already populated'; END IF; END $$;
       "-f",
       preflight,
       "-f",
+      recovery("lift-record-links.sql"),
+      "-f",
       plainSql,
+      "-f",
+      recovery("restore-record-links.sql"),
       "-f",
       after,
       "-f",
-      replay,
+      recovery("replay-tombstones.sql"),
     ],
     env,
   );

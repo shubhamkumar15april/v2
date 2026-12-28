@@ -36,7 +36,7 @@ export function OwnerStepUpFields({
 }) {
   const field = "field w-full";
   return (
-    <div className="grid gap-2 @xl:grid-cols-2">
+    <div className="grid items-end gap-2 @xl:grid-cols-2">
       <div>
         <label htmlFor={`${idPrefix}-owner-password`} className="mb-1 block text-xs font-medium">
           {passwordLabel}

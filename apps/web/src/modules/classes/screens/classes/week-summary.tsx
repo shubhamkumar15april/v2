@@ -15,18 +15,20 @@ export function WeekSummary({
   span: "week" | "month";
 }) {
   const week = classes ? weekSummary(classes) : null;
+  // A part of the schedule proves "at least this many", but never "at least none".
   const more = partial ? "+" : "";
-  const count = (n: number, one: string, many: string) => `${n}${more} ${n === 1 && !more ? one : many}`;
+  // The label above names what is counted, so the figure stays short enough for a phone.
+  const count = (n: number) => (n === 0 && partial ? "—" : `${n}${more}`);
   return (
     <section
       aria-label={`This ${span} in figures`}
       aria-busy={!week}
-      className="grid grid-cols-2 gap-3 @4xl:grid-cols-4 @4xl:gap-4"
+      className="stat-strip grid-cols-2 @4xl:grid-cols-4"
     >
       <SummaryCard
         label="Sessions"
-        value={week ? count(week.sessions, "session", "sessions") : "…"}
-        hint={partial ? "Load more classes to count them all" : `In the ${span} shown`}
+        value={week ? count(week.sessions) : "…"}
+        hint={partial ? "So far; more are below" : `In the ${span} shown`}
       />
       <SummaryCard
         label="Avg. occupancy"
@@ -42,15 +44,11 @@ export function WeekSummary({
       />
       <SummaryCard
         label="On waitlists"
-        value={week ? count(week.waiting, "member", "members") : "…"}
+        value={week ? count(week.waiting) : "…"}
         tone={week && week.waiting > 0 ? "warning" : "neutral"}
-        hint="Waiting for a place"
+        hint="Members waiting for a place"
       />
-      <SummaryCard
-        label="Online / hybrid"
-        value={week ? count(week.online, "session", "sessions") : "…"}
-        hint="Can be joined online"
-      />
+      <SummaryCard label="Online / hybrid" value={week ? count(week.online) : "…"} hint="Can be joined online" />
     </section>
   );
 }

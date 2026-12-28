@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { UserPlus } from "lucide-react";
+import { UserPlus, CalendarDays } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
 import { Notice } from "@/shared/ui/notice";
@@ -13,6 +13,8 @@ import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { seatState } from "../../lib/class-week";
 import { AssignMemberDialog } from "./assign-member-dialog";
 import type { ClassDisplayItem } from "./shared";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 
 export interface ClassAssignmentsProps {
   classes: ClassDisplayItem[];
@@ -51,7 +53,7 @@ export function ClassAssignments({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-4">
+      <div className="stat-strip grid-cols-2 @3xl:grid-cols-4">
         <SummaryCard label="Classes" value={held.length} hint="Cancelled ones left out" />
         <SummaryCard label="With a trainer" value={held.length - unassigned.length} />
         <SummaryCard
@@ -66,9 +68,8 @@ export function ClassAssignments({
         />
       </div>
 
-      <label className="flex w-full flex-col gap-1 text-xs font-medium @xl:w-64">
-        Show
-        <select value={filter} onChange={(e) => setFilter(e.target.value)} className="field w-full font-normal">
+      <FilterBar>
+        <FilterSelect label="Show" value={filter} neutral={ALL} onChange={setFilter}>
           <option value={ALL}>All classes ({held.length})</option>
           <option value={NONE}>Without a trainer ({unassigned.length})</option>
           {trainers && trainers.length > 0 ? (
@@ -80,15 +81,21 @@ export function ClassAssignments({
               ))}
             </optgroup>
           ) : null}
-        </select>
-      </label>
+        </FilterSelect>
+      </FilterBar>
 
       {trainersError ? <Notice tone="error">{trainersError}</Notice> : null}
       {saved ? <Notice tone="success">{saved}</Notice> : null}
 
       {shown.length === 0 ? (
         <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">No classes match this week.</p>
+          <NoMatches
+            what="classes"
+            empty="No classes this week"
+            active={filter !== ALL}
+            onClear={() => setFilter(ALL)}
+            icon={CalendarDays}
+          />
         </Card>
       ) : (
         <ul

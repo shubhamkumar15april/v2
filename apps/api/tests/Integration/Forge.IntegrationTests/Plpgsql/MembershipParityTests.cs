@@ -81,6 +81,31 @@ public sealed class MembershipParityTests(ParityDatabase database) : ParityHarne
     }
 
     [Fact]
+    public async Task One_failing_member_leaves_the_others_saved_in_both()
+    {
+        var owner = await Database.SeedSessionAsync();
+        var version = await SeedPlanVersionAsync(owner.BranchId);
+        await SeedMembershipAsync(owner, version, await SeedMemberAsync(owner.BranchId), -40, -5, "active");
+        var bad = await SeedMemberAsync(owner.BranchId);
+        var refused = await SeedMembershipAsync(owner, version, bad, -40, -5, "active");
+        var rule = NewId("ck");
+        await ExecAsync($"ALTER TABLE forge.membership_events ADD CONSTRAINT {rule} CHECK (membership_id<>'{refused}') NOT VALID");
+        try
+        {
+            var (_, expected) = await RunSqlAsync("SELECT forge.run_membership_lifecycle()", MembershipSnapshot, ("b", owner.BranchId));
+            await RunCSharpAsync<MembershipLifecycleTask, int>(task => task.RunAsync(CancellationToken.None));
+
+            var actual = await SnapshotAsync(MembershipSnapshot, ("b", owner.BranchId));
+            actual.Should().Be(expected);
+            actual.Should().Contain("\"partial\"").And.Contain($"23514 {bad}").And.Contain("\"expired\"").And.Contain("\"checkpoints\": []", "the next run tries again");
+        }
+        finally
+        {
+            await ExecAsync($"ALTER TABLE forge.membership_events DROP CONSTRAINT {rule}");
+        }
+    }
+
+    [Fact]
     public async Task Reconcile_member_matches_for_a_future_day_with_its_count()
     {
         var owner = await SeedLifecycleBranchAsync();

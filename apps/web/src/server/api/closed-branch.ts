@@ -1,6 +1,6 @@
 import type { Session } from "../domain/access";
 import type { Route } from "./context";
-import { Problem } from "./problem";
+import { Problem } from "../domain/problem";
 
 /**
  * Operations a closed branch refuses: everything that starts new business there. An Owner closes a branch with

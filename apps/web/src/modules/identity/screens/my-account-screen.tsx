@@ -10,7 +10,7 @@ export default function MyAccountScreen() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My account" subtitle="Manage your session, password, and Owner TOTP MFA" />
+      <PageHeader title="My account" subtitle="Your sign-in, password and account security" />
 
       {mustChangePassword ? (
         <div

@@ -49,6 +49,28 @@ public sealed class ReportExportTests(ApiDatabase database) : IAsyncLifetime
         """,
         ("b", branchId));
 
+    /// <summary>The rows beyond the limit are counted by the database, not read.</summary>
+    [Fact]
+    public async Task Long_report_sends_2000_rows_and_records_the_full_count()
+    {
+        var (token, _, branchId) = await database.CreateSessionAsync();
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.members (id,branch_id,member_code,first_name,last_name,allow_duplicate_phone,status,version,created_at)
+            SELECT 'm' || n || @b, @b, 'R-' || lpad(n::text,6,'0'), 'Asha', 'Rao', false, 'active', 1, now() FROM generate_series(1,2003) n
+            """,
+            ("b", branchId));
+
+        var (status, text, _) = await GetAsync("/api/v1/reports/membership_status", token);
+        status.Should().Be(HttpStatusCode.OK, text);
+        var rows = JsonDocument.Parse(text).RootElement.GetProperty("rows");
+        rows.GetArrayLength().Should().Be(2000);
+        rows[1999].GetProperty("memberCode").GetString().Should().Be("R-002000");
+        (await database.ScalarAsync<string>(
+            "SELECT metadata::text FROM forge.audit_events WHERE branch_id=@b AND action='report.exported'", null, ("b", branchId)))
+            .Should().Contain("\"rowCount\": 2003");
+    }
+
     [Fact]
     public async Task Json_report_totals_every_row_and_records_an_audit_row()
     {

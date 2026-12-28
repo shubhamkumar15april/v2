@@ -4,7 +4,7 @@ import { ForgeApiClient } from "@api/forge-api-client";
 import { ExcelDataProvider } from "@data/excel-data-provider";
 import { ForgeApp } from "@pages/forge-app";
 import { AccessibilityAuditor } from "@utils/accessibility";
-import { ApiWriteRecorder } from "@utils/network";
+import { ApiWriteRecorder, requestsOutsideTheDemo } from "@utils/network";
 
 export interface ForgeTestFixtures {
   /** Every page object, created on first use: `app.expenses.recordExpense(...)`. */
@@ -17,6 +17,8 @@ export interface ForgeTestFixtures {
   a11y: AccessibilityAuditor;
   /** Records `/api/` write requests made by the page from the start of the test. */
   apiWrites: ApiWriteRecorder;
+  /** Runs by itself: a demo test fails when any page asked a server for something, whatever else it checks. */
+  demoStaysAlone: void;
 }
 
 export interface ForgeWorkerFixtures {
@@ -51,6 +53,15 @@ export const test = base.extend<ForgeTestFixtures, ForgeWorkerFixtures>({
     await use(recorder);
     recorder.stop();
   },
+
+  demoStaysAlone: [
+    async ({ page, env }, use) => {
+      const outside = env.target === "demo" ? requestsOutsideTheDemo(page, env.baseURL) : [];
+      await use();
+      expect(outside, "requests the demo sent to a server").toEqual([]);
+    },
+    { auto: true },
+  ],
 });
 
 export { expect };

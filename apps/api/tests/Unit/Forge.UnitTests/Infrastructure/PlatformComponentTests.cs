@@ -28,7 +28,7 @@ public sealed class PlatformComponentTests
     }
 
     [Fact]
-    public void Migrations_and_jobs_refuse_the_transaction_pooler_and_the_api_does_not_reset_it()
+    public void Migrations_and_jobs_refuse_the_transaction_pooler_and_only_jobs_reset_connections()
     {
         const string pooler = "postgresql://x:y@db.example.com:6543/postgres";
         const string session = "postgresql://x:y@db.example.com:5432/postgres";
@@ -36,14 +36,16 @@ public sealed class PlatformComponentTests
         parse.Should().Throw<InvalidOperationException>().WithMessage("Forge:Database:Jobs must not use the transaction pooler (port 6543)*");
         PostgresConnectionString.ParseSession(session, "Forge:Database:Jobs").Port.Should().Be(5432);
 
-        static bool NoReset(string connection)
+        static bool NoReset(string connection, bool jobs)
         {
-            using var source = ForgeDataSources.Build(connection, new DatabaseOptions(), "test");
+            using var source = ForgeDataSources.Build(connection, new DatabaseOptions(), "test", session: jobs);
             return new NpgsqlConnectionStringBuilder(source.ConnectionString).NoResetOnClose;
         }
 
-        NoReset(pooler).Should().BeTrue();
-        NoReset(session).Should().BeFalse();
+        // A request leaves no session state behind, so its connections go back as they are.
+        NoReset(pooler, jobs: false).Should().BeTrue();
+        NoReset(session, jobs: false).Should().BeTrue();
+        NoReset(session, jobs: true).Should().BeFalse();
     }
 
     [Theory]
@@ -65,7 +67,9 @@ public sealed class PlatformComponentTests
         scripts[1].Name.Should().Be("20261207000100_forge_schema.sql");
         scripts.Select(s => s.Name).Should().NotContain("20261207000700_schedule_jobs.sql");
         scripts.Skip(1).Select(s => s.Name).Should().BeInAscendingOrder(StringComparer.Ordinal);
-        scripts.Should().HaveCount(27, "twenty-six Supabase migrations (schedule_jobs excluded) plus the preamble");
+        scripts.Should().HaveCount(34, "thirty-three Supabase migrations (schedule_jobs excluded) plus the preamble");
+        scripts[^1].Name.Should().StartWith(BaselineScripts.NewestVersion);
+        scripts[^1].Sql.Should().Contain($"COMMENT ON SCHEMA forge IS 'schema version {BaselineScripts.NewestVersion}'", "GET /health reads it");
     }
 
     [Fact]

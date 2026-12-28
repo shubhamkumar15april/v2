@@ -26,6 +26,9 @@ import {
   type GymClass,
 } from "../../api/classes";
 import { formatDateTime } from "@/shared/lib/format";
+import { Notice } from "@/shared/ui/notice";
+import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
+import { LoadingCard } from "@/shared/ui/loading-card";
 
 /** Bookings carry only the member id; a member name may be joined in later. */
 type ServerBookingRow = Booking;
@@ -44,6 +47,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const editMode = useEditMode();
+  const timeZone = useBranchTimeZone();
 
   // Only for changing the class, so the page still opens with one request.
   const trainers = useApiRead(
@@ -88,18 +92,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Class details" backHref="/classes" />
-        {loadError ? (
-          <p
-            role="alert"
-            className="rounded-lg border border-[var(--color-danger)]/35 bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger-text)]"
-          >
-            {loadError}
-          </p>
-        ) : (
-          <Card>
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading class details...</p>
-          </Card>
-        )}
+        {loadError ? <Notice tone="error">{loadError}</Notice> : <LoadingCard label="class details" />}
       </div>
     );
   }
@@ -130,7 +123,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
       const data = await cancelBooking(apiFetch, bookingId);
       setFeedback(
         data.promotedBookingId
-          ? `Booking cancelled; waitlisted booking ${data.promotedBookingId} promoted.`
+          ? "Booking cancelled; the next person on the waitlist has the seat."
           : "Booking cancelled; FIFO waitlist evaluated.",
       );
       await refresh();
@@ -181,7 +174,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={cls.name}
-        subtitle={`${formatDateTime(cls.startsAt)} · Capacity ${booked.length}/${cls.capacity}`}
+        subtitle={`${formatDateTime(cls.startsAt, timeZone)} · Capacity ${booked.length}/${cls.capacity}`}
         backHref="/classes"
         status={
           <StatusBadge
@@ -201,88 +194,82 @@ export function ServerClassDetailView({ id }: { id: string }) {
         }
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="success">{feedback}</Notice>
 
-      <ClassDeliveryCard
-        key={editMode.on ? "edit" : "read"}
-        mode={editMode}
-        deliveryMode={cls.deliveryMode ?? "in_person"}
-        meetingUrl={cls.meetingUrl ?? null}
-        location={cls.location ?? null}
-        trainer={{
-          id: cls.trainerId ?? null,
-          name: trainers.data?.find((t) => t.id === cls.trainerId)?.name,
-          options: trainers.data,
-          error: trainers.error,
-        }}
-        scheduled={isDesk && cls.status === "scheduled"}
-        onSave={isDesk ? handleUpdateDelivery : undefined}
-      />
-
-      {isDesk && cls.status === "scheduled" ? (
-        <Card>
-          <CardTitle>Book member (staff only)</CardTitle>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <MemberCombobox
-              id="cls-book-member"
-              label="Member to book"
-              value={selectedMemberId}
-              onChange={(nextId) => setSelectedMemberId(nextId)}
-              placeholder="Search member by name, code, or phone…"
-              className="min-w-0 flex-1"
-            />
-            <Button type="button" onClick={() => void handleBook()}>
-              Book seat
-            </Button>
-          </div>
-        </Card>
-      ) : null}
-
-      <div className="grid gap-6 @3xl:grid-cols-3">
-        <BookedCard
-          seats={booked}
-          startsAt={cls.startsAt}
-          canEdit={isDesk && cls.status === "scheduled"}
-          onCancel={handleCancelBooking}
-          onMark={handleMark}
-        />
-
-        <Card>
-          <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
-          {waitlisted.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+      <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] @7xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
+        <div className="space-y-6">
+          {isDesk && cls.status === "scheduled" ? (
+            <Card>
+              <CardTitle>Book member (staff only)</CardTitle>
+              <div className="mt-3 flex flex-wrap items-end gap-2">
+                <MemberCombobox
+                  id="cls-book-member"
+                  label="Member to book"
+                  value={selectedMemberId}
+                  onChange={(nextId) => setSelectedMemberId(nextId)}
+                  placeholder="Search member by name, code, or phone…"
+                  className="min-w-0 flex-1"
+                />
+                <Button type="button" onClick={() => void handleBook()}>
+                  Book seat
+                </Button>
+              </div>
+            </Card>
           ) : null}
-          <ul className="mt-3 space-y-2 text-sm">
-            {waitlisted.map((b) => (
-              <li key={b.id} className="flex items-center justify-between border-b border-[var(--color-border)] pb-2">
-                <span>
-                  #{b.waitlistSeq} · {bookingMember(b)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+          <BookedCard
+            seats={booked}
+            startsAt={cls.startsAt}
+            canEdit={isDesk && cls.status === "scheduled"}
+            onCancel={handleCancelBooking}
+            onMark={handleMark}
+          />
+        </div>
 
-        <Card>
-          <CardTitle>Skipped log ({skipped.length})</CardTitle>
-          {skipped.length === 0 ? (
-            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody was skipped.</p>
+        <div className="@container space-y-6">
+          <ClassDeliveryCard
+            key={editMode.on ? "edit" : "read"}
+            mode={editMode}
+            deliveryMode={cls.deliveryMode ?? "in_person"}
+            meetingUrl={cls.meetingUrl ?? null}
+            location={cls.location ?? null}
+            trainer={{
+              id: cls.trainerId ?? null,
+              name: trainers.data?.find((t) => t.id === cls.trainerId)?.name,
+              options: trainers.data,
+              error: trainers.error,
+            }}
+            scheduled={isDesk && cls.status === "scheduled"}
+            onSave={isDesk ? handleUpdateDelivery : undefined}
+          />
+          <Card>
+            <CardTitle>Waitlist ({waitlisted.length})</CardTitle>
+            {waitlisted.length === 0 ? (
+              <p className="mt-3 text-sm text-[var(--color-text-secondary)]">Nobody is waiting.</p>
+            ) : null}
+            <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
+              {waitlisted.map((b) => (
+                <li key={b.id} className="flex items-center justify-between py-2.5">
+                  <span>
+                    #{b.waitlistSeq} · {bookingMember(b)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          {skipped.length > 0 ? (
+            <Card>
+              <CardTitle>Skipped log ({skipped.length})</CardTitle>
+              <ul className="mt-3 space-y-2 text-sm">
+                {skipped.map((b) => (
+                  <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
+                    <strong>{bookingMember(b)}</strong>: {b.skipReason}
+                  </li>
+                ))}
+              </ul>
+            </Card>
           ) : null}
-          <ul className="mt-3 space-y-2 text-sm">
-            {skipped.map((b) => (
-              <li key={b.id} className="rounded bg-[var(--color-bg-subtle)] p-2">
-                <strong>{bookingMember(b)}</strong>: {b.skipReason}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        </div>
       </div>
 
       <ConfirmDialog

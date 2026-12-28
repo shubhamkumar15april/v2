@@ -8,6 +8,7 @@ export class ExpensesPage extends BasePage {
 
   async recordExpense(expense: ExpenseData): Promise<void> {
     await this.step(`record ${expense.category} expense from ${expense.supplier}`, async () => {
+      await this.page.getByRole("button", { name: "Record expense", exact: true }).click();
       await this.page.locator("#exp-cat").selectOption(expense.category);
       await this.page.locator("#exp-amt").fill(String(expense.amountMajor));
       await this.page.locator("#exp-sup").fill(expense.supplier);

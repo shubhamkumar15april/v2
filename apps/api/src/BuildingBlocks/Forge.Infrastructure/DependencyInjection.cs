@@ -12,7 +12,6 @@ using Forge.Infrastructure.Security.Supabase;
 using Forge.Infrastructure.Security.Tokens;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -35,10 +34,8 @@ public static class DependencyInjection
         services.AddSingleton<IClock>(Time.MillisecondClock.System);
         services.AddSingleton<ForgeDataSources>();
         services.AddSingleton<Capacity.CapacityMonitor>();
-        services.AddDbContext<ForgeDbContext>((sp, builder) =>
-            ForgeDbContextOptions.Configure(builder, sp.GetRequiredService<ForgeDataSources>().Runtime));
-        services.AddScoped<ForgeUnitOfWork>();
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<ForgeUnitOfWork>());
+        services.AddScoped(sp => new ForgeSession(sp.GetRequiredService<ForgeDataSources>().Runtime));
+        services.AddScoped<IUnitOfWork, ForgeUnitOfWork>();
         services.AddScoped<ISqlExecutor, SqlExecutor>();
         services.AddScoped<IBranchDirectory, BranchDirectory>();
         // Shared key ring for every api/worker instance (antiforgery, auth handlers, Hangfire dashboard).
@@ -81,7 +78,8 @@ public static class DependencyInjection
         services.AddSingleton<IProviderConnectivity, ProviderConnectivity>();
         services.AddSingleton<IPaymentGateway, RazorpayGateway>();
         services.AddSingleton<IBiometricGateway, BiometricGateway>();
-        services.AddScoped<IMemberBiometricSync, MemberBiometricSync>();
+        services.AddScoped<MemberBiometricSync>();
+        services.AddScoped<IMemberBiometricSync>(sp => sp.GetRequiredService<MemberBiometricSync>());
 
         services.AddAuthentication(ForgeAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, ForgeAuthenticationHandler>(ForgeAuthenticationHandler.SchemeName, null);
@@ -91,7 +89,17 @@ public static class DependencyInjection
         services.AddScoped<IPersonDetailsStore, PersonDetailsStore>();
         services.AddScoped<MaintenanceJob>();
         services.AddScoped<RecurringTaskJob>();
+        services.AddSingleton<Forge.Application.Jobs.BranchRuns>();
         services.AddScoped<Forge.Application.Jobs.IMaintenanceTask, ExpiryCleanupTask>();
+        return services;
+    }
+
+    /// <summary>For the API: door updates run after the answer instead of holding a save up. Jobs do them directly.</summary>
+    public static IServiceCollection AddForgeDoorWorkQueue(this IServiceCollection services)
+    {
+        services.AddSingleton<DoorWorkQueue>();
+        services.AddHostedService(sp => sp.GetRequiredService<DoorWorkQueue>());
+        services.AddScoped<IMemberBiometricSync, QueuedMemberBiometricSync>();
         return services;
     }
 
@@ -102,10 +110,13 @@ public static class DependencyInjection
     public static IServiceCollection AddForgeDataProtection(this IServiceCollection services)
     {
         services.AddDataProtection()
-            .SetApplicationName("forge")
-            .PersistKeysToDbContext<ForgeDbContext>();
+            .SetApplicationName("forge");
         services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
-            .Configure<AppSecret>((options, secret) => options.XmlEncryptor = new AppSecretXmlEncryptor(secret));
+            .Configure<AppSecret, ForgeDataSources>((options, secret, dataSources) =>
+            {
+                options.XmlRepository = new DataProtectionKeyRepository(dataSources);
+                options.XmlEncryptor = new AppSecretXmlEncryptor(secret);
+            });
         return services;
     }
 

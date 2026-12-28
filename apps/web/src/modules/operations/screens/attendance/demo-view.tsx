@@ -5,16 +5,20 @@ import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
+import { Avatar } from "@/shared/ui/avatar";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { joinHref, MemberStatusBadge } from "@/modules/members";
 import { useDemoStore } from "@/demo/demo-store";
-import { formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatStatus, formatWhen } from "@/shared/lib/format";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
 import { exactLookup } from "../../lib/check-in-lookup";
 import { overrideReasonProblem } from "../../lib/override-reason";
+import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
+import { NoMatches } from "@/shared/ui/empty-state";
+import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 
 export function DemoAttendanceView() {
   const { state, getDerivedMemberStatus, getMemberOutstandingMinor, checkInMember } = useDemoStore();
@@ -54,27 +58,14 @@ export function DemoAttendanceView() {
   const selectedBalance = selectedMember ? getMemberOutstandingMinor(selectedMember.id) : 0;
   const filteredLog = state.attendance.filter((a) => sourceFilter === "all" || a.source === sourceFilter);
 
+  const shownLog = useShownRows(filteredLog, attView.pageSize);
+  const clearFilters = () => setManualSourceFilter("all");
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance"
         subtitle={`Check members in and monitor the front desk in real time · Today, ${formatDate(state.todayGymDay)}`}
-        actions={
-          <ViewCustomizer
-            sectionKey="attendance"
-            title="Attendance"
-            columns={[
-              { id: "source", label: "Check-in source / override" },
-              { id: "gymDay", label: "Date" },
-            ]}
-            filterOptions={[
-              { value: "all", label: "All activity" },
-              { value: "desk", label: "Desk check-ins only" },
-              { value: "manual_override", label: "Manual overrides only" },
-            ]}
-            onApplyFilter={(f) => setManualSourceFilter(f as "all" | "desk" | "manual_override")}
-          />
-        }
       />
 
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
@@ -118,7 +109,7 @@ export function DemoAttendanceView() {
                   No members matched &ldquo;{query.trim()}&rdquo;.
                 </p>
               ) : (
-                <ul className="space-y-1.5">
+                <ul className="-mx-2 space-y-0.5">
                   {candidates.map((m) => {
                     const st = getDerivedMemberStatus(m.id);
                     return (
@@ -130,17 +121,20 @@ export function DemoAttendanceView() {
                             setFeedback(null);
                           }}
                           className={cn(
-                            "flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors",
+                            "flex min-h-11 w-full items-center gap-3 rounded-xl border px-2 py-1.5 text-left text-sm transition-colors",
                             selectedId === m.id
                               ? "border-[var(--color-accent-text)] bg-[var(--color-accent-soft)]"
-                              : "border-[var(--color-border)] hover:bg-[var(--color-bg-subtle)]",
+                              : "border-transparent hover:bg-[var(--color-bg-subtle)]",
                           )}
                         >
-                          <span className="min-w-0 truncate">
-                            <strong>
+                          <Avatar name={`${m.firstName} ${m.lastName}`} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-semibold">
                               {m.firstName} {m.lastName}
-                            </strong>{" "}
-                            <span className="text-xs text-[var(--color-text-secondary)]">({m.memberCode})</span>
+                            </span>
+                            <span className="block text-xs text-[var(--color-text-secondary)] tabular-nums">
+                              {m.memberCode}
+                            </span>
                           </span>
                           <MemberStatusBadge status={st} />
                         </button>
@@ -257,32 +251,45 @@ export function DemoAttendanceView() {
           </Card>
 
           <Card id="activity-log" className="scroll-mt-24 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle>Activity log</CardTitle>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  {filteredLog.length} successful entries · Demo terminal
-                </p>
-              </div>
-              <select
-                aria-label="Filter attendance source"
+            <CardTitle>Activity log</CardTitle>
+            <FilterBar
+              active={sourceFilter !== "all"}
+              onClear={clearFilters}
+              view={
+                <ViewCustomizer
+                  sectionKey="attendance"
+                  title="Attendance"
+                  columns={[
+                    { id: "source", label: "Check-in source / override" },
+                    { id: "gymDay", label: "Time" },
+                  ]}
+                  filterOptions={[
+                    { value: "all", label: "All activity" },
+                    { value: "desk", label: "Desk check-ins only" },
+                    { value: "manual_override", label: "Manual overrides only" },
+                  ]}
+                  onApplyFilter={(f) => setManualSourceFilter(f as "all" | "desk" | "manual_override")}
+                />
+              }
+            >
+              <FilterSelect
+                label="Source"
+                name="Filter attendance source"
                 value={sourceFilter}
-                onChange={(e) => setManualSourceFilter(e.target.value as "all" | "desk" | "manual_override")}
-                className="field field-sm"
+                neutral="all"
+                onChange={(value) => setManualSourceFilter(value as "all" | "desk" | "manual_override")}
               >
                 <option value="all">All activity</option>
                 <option value="desk">Desk</option>
                 <option value="manual_override">Manual override</option>
-              </select>
-            </div>
+              </FilterSelect>
+            </FilterBar>
 
             {filteredLog.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[var(--color-text-secondary)]">
-                No attendance activity matches this filter yet.
-              </p>
+              <NoMatches what="check-ins" active={sourceFilter !== "all"} onClear={clearFilters} />
             ) : (
               <ul className="divide-y divide-[var(--color-border)] text-sm">
-                {filteredLog.slice(0, attView.pageSize).map((att) => {
+                {shownLog.rows.map((att) => {
                   const m = state.members.find((mem) => mem.id === att.memberId);
                   return (
                     <li
@@ -317,7 +324,7 @@ export function DemoAttendanceView() {
                       </div>
                       {!attView.hiddenColumns.includes("gymDay") ? (
                         <span className="tabular-nums shrink-0 text-xs text-[var(--color-text-secondary)]">
-                          {formatDate(att.gymDay)}
+                          {formatWhen(att.checkedInAt, att.gymDay, state.todayGymDay, state.branch.timeZone)}
                         </span>
                       ) : null}
                     </li>
@@ -325,6 +332,7 @@ export function DemoAttendanceView() {
                 })}
               </ul>
             )}
+            <ListFooter {...shownLog.footer} label="Show more check-ins" />
           </Card>
         </div>
       </SecondaryLayout>

@@ -14,3 +14,4 @@ const run = (args) => {
 
 run(["--no-warnings", "scripts/gen-headers.mjs"]);
 run(["node_modules/next/dist/bin/next", "build", "--webpack"]);
+run(["scripts/check-app-split.mjs", "live"]);

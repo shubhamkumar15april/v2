@@ -45,8 +45,9 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
         """;
 
     private static readonly string InvoiceSql = $"""
-        SELECT {InvoiceFields},i.void_reason
-        FROM forge.invoices i LEFT JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id {InvoiceTotals}
+        SELECT {InvoiceFields},i.void_reason,coalesce(i.billed_to_name,m.first_name||' '||m.last_name),coalesce(i.issued_by_name,b.name),
+          CASE WHEN i.issued_by_name IS NULL THEN b.address ELSE i.issued_by_address END
+        FROM forge.invoices i JOIN forge.branches b ON b.id=i.branch_id LEFT JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id {InvoiceTotals}
         WHERE i.branch_id=$1 AND i.id=$2 AND ($3::text IS NULL OR i.member_id=$3::text)
         """;
 
@@ -78,13 +79,13 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             cancellationToken);
     }
 
-    public async Task<(InvoiceListItem Invoice, string? VoidReason)?> InvoiceAsync(
+    public async Task<(InvoiceListItem Invoice, string? VoidReason, InvoiceIssuedAs IssuedAs)?> InvoiceAsync(
         string branchId, string invoiceId, string? onlyMemberId, CancellationToken cancellationToken)
     {
         var rows = await sql.QueryAsync(
                 InvoiceSql,
                 [branchId, invoiceId, onlyMemberId],
-                row => (ReadInvoice(row), Text(row, 13)),
+                row => (ReadInvoice(row), Text(row, 13), new InvoiceIssuedAs(Text(row, 14), row.GetString(15), Text(row, 16))),
                 cancellationToken)
             .ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
@@ -142,18 +143,7 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
         await sql.ExecuteAsync(
                 "SELECT id FROM forge.invoices WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY id FOR UPDATE", [branchId, ids], cancellationToken)
             .ConfigureAwait(false);
-        return await sql.QueryAsync(
-                """
-                SELECT i.id,i.number,i.member_id,i.currency,i.status,i.version,i.due_date::text,i.total_minor,
-                  coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0)::bigint
-                FROM forge.invoices i WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY i.due_date,i.id
-                """,
-                [branchId, ids],
-                row => new LockedInvoice(
-                    row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetString(6),
-                    row.GetInt64(7), row.GetInt64(8)),
-                cancellationToken)
-            .ConfigureAwait(false);
+        return await ReadLockedAsync(branchId, ids, cancellationToken).ConfigureAwait(false);
     }
 
     public Task VoidInvoiceAsync(string invoiceId, string reason, string actorUserId, CancellationToken cancellationToken) =>
@@ -162,12 +152,20 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             [invoiceId, reason, actorUserId],
             cancellationToken);
 
-    public Task<IReadOnlyList<string>> PayableInvoiceIdsAsync(string branchId, string memberId, string currency, CancellationToken cancellationToken) =>
-        sql.QueryAsync(
-            "SELECT id FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND currency=$3 AND status NOT IN ('void','paid')",
-            [branchId, memberId, currency],
-            row => row.GetString(0),
-            cancellationToken);
+    public async Task<IReadOnlyList<LockedInvoice>> LockPayableInvoicesAsync(
+        string branchId, string memberId, string currency, CancellationToken cancellationToken)
+    {
+        var ids = await sql.QueryAsync(
+                """
+                SELECT id FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND currency=$3 AND status NOT IN ('void','paid')
+                ORDER BY id FOR UPDATE
+                """,
+                [branchId, memberId, currency],
+                row => row.GetString(0),
+                cancellationToken)
+            .ConfigureAwait(false);
+        return ids.Count == 0 ? [] : await ReadLockedAsync(branchId, [.. ids], cancellationToken).ConfigureAwait(false);
+    }
 
     public Task<IReadOnlyList<PaymentListItem>> PaymentsAsync(PaymentFilter filter, PaymentCursor? after, int take, CancellationToken cancellationToken)
     {
@@ -229,6 +227,9 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
         return new PaymentLedger(amounts.ToDictionary(a => a.InvoiceId, a => a.Net, StringComparer.Ordinal), amounts.Sum(a => a.Net), refunded);
     }
 
+    public Task JoinCashDeskAsync(string branchId, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync("SELECT id FROM forge.cash_sessions WHERE branch_id=$1 AND status='open' FOR SHARE", [branchId], cancellationToken);
+
     public Task InsertPaymentAsync(NewPayment payment, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(payment);
@@ -254,27 +255,25 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             return;
         }
 
+        // One trip. The sum over the table cannot see the rows this same statement adds, so they are added to it.
         await sql.ExecuteAsync(
                 """
-                INSERT INTO forge.payment_allocations (id,branch_id,payment_id,invoice_id,amount_minor,refund_id,reason,created_by,created_at)
-                SELECT a.id,$1,$2,a.invoice_id,a.amount_minor,$3::text,$4::text,$5,now()
-                FROM unnest($6::text[],$7::text[],$8::bigint[]) a(id,invoice_id,amount_minor)
+                WITH added AS (
+                  INSERT INTO forge.payment_allocations (id,branch_id,payment_id,invoice_id,amount_minor,refund_id,reason,created_by,created_at)
+                  SELECT a.id,$1,$2,a.invoice_id,a.amount_minor,$3::text,$4::text,$5,now()
+                  FROM unnest($6::text[],$7::text[],$8::bigint[]) a(id,invoice_id,amount_minor)
+                  RETURNING invoice_id,amount_minor)
+                UPDATE forge.invoices i SET status=CASE WHEN totals.net<=0 THEN 'open'
+                  WHEN totals.net>=i.total_minor THEN 'paid' ELSE 'partially_paid' END
+                FROM (SELECT a.invoice_id,sum(a.amount_minor)+coalesce((SELECT sum(p.amount_minor)
+                    FROM forge.payment_allocations p WHERE p.invoice_id=a.invoice_id),0) AS net
+                  FROM added a GROUP BY a.invoice_id) totals
+                WHERE i.id=totals.invoice_id AND i.branch_id=$1 AND i.status<>'void'
                 """,
                 [
                     branchId, paymentId, refundId, reason, actorUserId,
                     allocations.Select(a => a.Id).ToArray(), allocations.Select(a => a.InvoiceId).ToArray(), allocations.Select(a => a.AmountMinor).ToArray(),
                 ],
-                cancellationToken)
-            .ConfigureAwait(false);
-        await sql.ExecuteAsync(
-                """
-                UPDATE forge.invoices i SET status=CASE WHEN totals.net<=0 THEN 'open'
-                  WHEN totals.net>=i.total_minor THEN 'paid' ELSE 'partially_paid' END
-                FROM (SELECT invoice_id,sum(amount_minor) AS net FROM forge.payment_allocations
-                  WHERE invoice_id=ANY($1::text[]) GROUP BY invoice_id) totals
-                WHERE i.id=totals.invoice_id AND i.branch_id=$2 AND i.status<>'void'
-                """,
-                [allocations.Select(a => a.InvoiceId).ToArray(), branchId],
                 cancellationToken)
             .ConfigureAwait(false);
     }
@@ -290,6 +289,20 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             [refund.Id, branchId, refund.PaymentId, refund.AmountMinor, refund.Reason, actorUserId, now],
             cancellationToken);
     }
+
+    /// <summary>Read after the lock, in its own statement: one that waited for the lock would still see the old allocations.</summary>
+    private Task<IReadOnlyList<LockedInvoice>> ReadLockedAsync(string branchId, string[] ids, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            SELECT i.id,i.number,i.member_id,i.currency,i.status,i.version,i.due_date::text,i.total_minor,
+              coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0)::bigint
+            FROM forge.invoices i WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY i.due_date,i.id
+            """,
+            [branchId, ids],
+            row => new LockedInvoice(
+                row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetString(6),
+                row.GetInt64(7), row.GetInt64(8)),
+            cancellationToken);
 
     private static InvoiceListItem ReadInvoice(DbDataReader row) =>
         new(

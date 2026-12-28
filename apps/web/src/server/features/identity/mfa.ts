@@ -4,7 +4,7 @@ import { identify, type Context, type Route } from "../../api/context";
 import { management } from "../../domain/access";
 import type { Data } from "../../api/input";
 import { json, string } from "../../api/input";
-import { conflict, forbidden, invalid, missing, Problem } from "../../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../../domain/problem";
 import { hash, id, safeEqual, secret } from "../../platform/crypto";
 import { authClient, passwordClient } from "../../platform/supabase-auth";
 import { audit } from "../../services/audit";

@@ -253,9 +253,10 @@ public sealed class MemberPrivacy(
                 return m;
             },
             cancellationToken).ConfigureAwait(false);
+        // The door first: a sign-in service that is down must not leave the person with access.
+        await biometrics.SyncBestEffortAsync(m.Id, cancellationToken).ConfigureAwait(false);
         await EraseIdentitiesAsync(m.Id, "The Forge record was anonymized. Retry to finish removing the Supabase identity.", cancellationToken)
             .ConfigureAwait(false);
-        await biometrics.SyncBestEffortAsync(m.Id, cancellationToken).ConfigureAwait(false);
         return new MemberAnonymized(m.Id, "anonymized", m.MemberCode);
     }
 
@@ -316,6 +317,7 @@ public sealed class MemberPrivacy(
                 }
 
                 var devices = await store.BiometricUsersAsync(actor.BranchId, m.Id, ct).ConfigureAwait(false);
+                await biometrics.QueueRemovalsAsync(actor.BranchId, devices, ct).ConfigureAwait(false);
                 await store.DeleteAsync(actor.BranchId, m.Id, actor.UserId, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                 await audit.WriteAsync(
                     "member.deleted",
@@ -327,9 +329,9 @@ public sealed class MemberPrivacy(
                 return (m, devices);
             },
             cancellationToken).ConfigureAwait(false);
+        await biometrics.DeleteBestEffortAsync(devices, cancellationToken).ConfigureAwait(false);
         await EraseIdentitiesAsync(m.Id, "The member was deleted. Retry cleanup or remove the Supabase portal identity.", cancellationToken)
             .ConfigureAwait(false);
-        await biometrics.DeleteBestEffortAsync(devices, cancellationToken).ConfigureAwait(false);
         return new MemberDeleted(m.Id, m.MemberCode, true);
     }
 

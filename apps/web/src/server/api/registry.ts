@@ -1,5 +1,6 @@
 import "server-only";
 import { adminRoutes } from "../features/admin";
+import { schemaState } from "../platform/schema-version";
 import { alertRoutes } from "../features/alerts";
 import { apiKeyRoutes } from "../features/api-keys";
 import { backOfficeRoutes } from "../features/backoffice";
@@ -7,6 +8,7 @@ import { complaintRoutes } from "../features/complaints";
 import { frontDeskRoutes } from "../features/frontdesk";
 import { renewalRoutes } from "../features/renewals";
 import { billingRoutes } from "../features/billing";
+import { biometricPunchRoutes } from "../features/biometric-punches";
 import { biometricRoutes } from "../features/biometrics";
 import { catalogRoutes } from "../features/catalog";
 import { classRoutes } from "../features/classes";
@@ -16,6 +18,7 @@ import { importRoutes } from "../features/imports";
 import { integrationRoutes } from "../features/integrations";
 import { leadRoutes } from "../features/leads";
 import { memberTransferRoutes } from "../features/member-transfer";
+import { memberPrivacyRoutes } from "../features/member-privacy";
 import { memberRoutes } from "../features/members";
 import { membershipRoutes } from "../features/memberships";
 import { onlinePaymentRoutes } from "../features/online-payments";
@@ -32,10 +35,12 @@ const featureRoutes: readonly Route[] = [
   ...mfaRoutes,
   ...billingRoutes,
   ...biometricRoutes,
+  ...biometricPunchRoutes,
   ...adminRoutes,
   ...catalogRoutes,
   ...classRoutes,
   ...memberRoutes,
+  ...memberPrivacyRoutes,
   ...leadRoutes,
   ...membershipRoutes,
   ...memberTransferRoutes,
@@ -57,8 +62,8 @@ const featureRoutes: readonly Route[] = [
     path: "/health",
     access: "public",
     async handler({ db }) {
-      await db.one("SELECT 1");
-      return { status: "ok", database: "connected", timestampUtc: new Date().toISOString() };
+      const schema = await schemaState(db);
+      return { status: "ok", database: "connected", schema, timestampUtc: new Date().toISOString() };
     },
   },
 ];

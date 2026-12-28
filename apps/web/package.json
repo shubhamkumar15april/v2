@@ -10,11 +10,15 @@
   },
   "scripts": {
     "dev": "next dev --webpack --port 3000",
-    "dev:demo": "node scripts/dev-demo.mjs",
-    "build": "next build --webpack",
+    "demo:dev": "node --no-warnings scripts/demo.mjs dev",
+    "demo:build": "node --no-warnings scripts/demo.mjs build",
+    "demo:start": "node --no-warnings scripts/demo.mjs start",
+    "demo:check": "node --no-warnings scripts/demo.mjs check",
+    "demo:deploy": "node --no-warnings scripts/demo.mjs deploy",
+    "build": "next build --webpack && node scripts/check-app-split.mjs live",
     "build:static": "node scripts/build-static.mjs",
     "start": "next start --port 3000",
-    "lint": "eslint . && node scripts/check-file-names.mjs && node scripts/check-data-flow.mjs && node --no-warnings scripts/gen-headers.mjs --check && npm run gen:api:check",
+    "lint": "eslint . && node scripts/check-file-names.mjs && node scripts/check-data-flow.mjs && node scripts/check-server-layers.mjs && node --no-warnings scripts/gen-headers.mjs --check && npm run gen:api:check",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
@@ -33,7 +37,6 @@
     "headers": "node --no-warnings scripts/gen-headers.mjs"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.2",
     "@radix-ui/react-dialog": "^1.3.6",
     "@radix-ui/react-slot": "^1.2.4",
     "@supabase/ssr": "^0.12.7",

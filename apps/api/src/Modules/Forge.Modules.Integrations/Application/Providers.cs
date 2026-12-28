@@ -98,6 +98,13 @@ public sealed partial class Providers(
                     throw Problem.Invalid($"A webhook/API signing secret is required to enable {category} integration.");
                 }
 
+                // The gateway receives the secret with every message, so a stored one never follows the address to another host.
+                if (category == "messaging" && endpointUrl is not null && secret is null && existing?.SecretCiphertext is not null
+                    && !SameOrigin(existing.EndpointUrl, endpointUrl))
+                {
+                    throw Problem.Invalid("Enter the API secret again when you change the gateway address.");
+                }
+
                 var aad = $"provider:{branch.Id}:{category}";
                 var saved = await store.UpsertProviderAsync(
                     new ProviderWrite(
@@ -175,6 +182,11 @@ public sealed partial class Providers(
 
     [GeneratedRegex(@"^(?:[01][0-9]|2[0-3]):[0-5][0-9]\z", RegexOptions.CultureInvariant)]
     private static partial Regex TimeOfDay();
+
+    private static bool SameOrigin(string? stored, string chosen) =>
+        stored is not null && Uri.Compare(
+            new Uri(stored), new Uri(chosen), UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
     /// <summary>The Razorpay API keys in a PUT body; null when they are left out, which keeps the stored ones.</summary>
     private PaymentGatewayKeys? ApiKeys(JsonElement input)
     {

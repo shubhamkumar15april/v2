@@ -29,7 +29,7 @@ export function AlertPreferencesCard() {
       <div className="flex items-center gap-2">
         <BellRing className="h-4 w-4 text-[var(--color-accent-text)]" aria-hidden="true" />
         <div>
-          <CardTitle>Owner alerts</CardTitle>
+          <CardTitle>Your alerts</CardTitle>
           <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
             Choose which alerts appear in the notification bell and on the dashboard. Owners and managers only.
           </p>

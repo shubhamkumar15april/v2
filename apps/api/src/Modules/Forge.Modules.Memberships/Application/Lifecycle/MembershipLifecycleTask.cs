@@ -10,11 +10,15 @@ namespace Forge.Modules.Memberships.Application.Lifecycle;
 /// <summary>
 /// <c>forge.run_membership_lifecycle()</c>: for each branch (skipping one another runner is processing), reconciles every
 /// member with something due by the branch's local today, then moves the branch checkpoint and records a completed
-/// <c>job_runs</c> row. A failing branch is rolled back and recorded as failed with its SQLSTATE; the others continue.
+/// <c>job_runs</c> row. A member whose update fails is undone alone: the others are saved, the run is recorded as partial
+/// and the checkpoint stays, so the next run tries again. A failing branch is recorded as failed; the others continue.
 /// One transaction per branch (the SQL ran all branches in one transaction), so locks are held for less time.
 /// </summary>
 public sealed class MembershipLifecycleTask(IUnitOfWork unitOfWork, IMembershipLifecycleStore store, ReconcileMember reconcile, IClock clock) : IMaintenanceTask
 {
+    /// <summary>Failures named in <c>safe_error_summary</c>; <c>failed_count</c> holds them all.</summary>
+    private const int NamedFailures = 5;
+
     public int Order => 10;
 
     public string Name => "membership_lifecycle";
@@ -45,25 +49,42 @@ public sealed class MembershipLifecycleTask(IUnitOfWork unitOfWork, IMembershipL
                         }
 
                         var processed = 0;
+                        var errors = new List<string>();
                         foreach (var memberId in await store.MembersDueAsync(branch.Id, today, ct).ConfigureAwait(false))
                         {
-                            processed += await reconcile.ExecuteAsync(branch.Id, memberId, today, branch.TimeZone, ct).ConfigureAwait(false);
+                            try
+                            {
+                                // Inside this transaction, so a savepoint: only this member's changes are undone.
+                                processed += await unitOfWork.InTransactionAsync(
+                                    member => reconcile.ExecuteAsync(branch.Id, memberId, today, branch.TimeZone, member), ct).ConfigureAwait(false);
+                            }
+                            catch (Exception error) when (error is DbException or InvalidOperationException)
+                            {
+                                errors.Add($"{SqlState(error)} {memberId}");
+                            }
                         }
 
                         var completedAt = clock.GetCurrentInstant();
-                        await store.SaveCheckpointAsync(branch.Id, today, runId, completedAt, ct).ConfigureAwait(false);
-                        await store.RecordRunAsync(new LifecycleRun(runId, branch.Id, startedAt, completedAt, from, today, true, processed, null), ct).ConfigureAwait(false);
+                        if (errors.Count == 0)
+                        {
+                            await store.SaveCheckpointAsync(branch.Id, today, runId, completedAt, ct).ConfigureAwait(false);
+                        }
+
+                        await store.RecordRunAsync(
+                            new LifecycleRun(
+                                runId, branch.Id, startedAt, completedAt, from, today, errors.Count == 0 ? "completed" : "partial", processed, errors.Count,
+                                errors.Count == 0 ? null : string.Join(", ", errors.Take(NamedFailures))),
+                            ct).ConfigureAwait(false);
                         return processed;
                     },
                     cancellationToken).ConfigureAwait(false);
             }
             catch (Exception error) when (error is DbException or InvalidOperationException)
             {
-                var sqlState = (error as DbException)?.SqlState ?? "XX000";
                 await unitOfWork.InTransactionAsync(
                     async ct =>
                     {
-                        await store.RecordRunAsync(new LifecycleRun(runId, branch.Id, startedAt, clock.GetCurrentInstant(), from, today, false, 0, sqlState), ct).ConfigureAwait(false);
+                        await store.RecordRunAsync(new LifecycleRun(runId, branch.Id, startedAt, clock.GetCurrentInstant(), from, today, "failed", 0, 1, SqlState(error)), ct).ConfigureAwait(false);
                         return 0;
                     },
                     cancellationToken).ConfigureAwait(false);
@@ -72,4 +93,6 @@ public sealed class MembershipLifecycleTask(IUnitOfWork unitOfWork, IMembershipL
 
         return total;
     }
+
+    private static string SqlState(Exception error) => (error as DbException)?.SqlState ?? "XX000";
 }

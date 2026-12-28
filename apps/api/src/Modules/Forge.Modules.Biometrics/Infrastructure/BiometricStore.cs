@@ -297,6 +297,102 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetBoolean(6), row.GetInt32(7)),
             cancellationToken);
 
+    public Task<IReadOnlyList<BiometricDeviceUser>> OtherDeviceUsersAsync(
+        string branchId, string serial, string memberId, string externalUserId, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            SELECT device_serial, external_user_id FROM forge.biometric_member_mappings
+            WHERE branch_id=$1 AND device_serial=$2 AND member_id=$3 AND external_user_id<>$4
+            """,
+            [branchId, serial, memberId, externalUserId],
+            row => new BiometricDeviceUser(row.GetString(0), row.GetString(1)),
+            cancellationToken);
+
+    public Task<IReadOnlyList<BranchInfo>> BranchesWithDoorsAsync(CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            SELECT b.id,b.name,b.time_zone,b.currency,b.default_country_code,b.financial_year_start_month,b.is_default,b.version
+            FROM forge.branches b JOIN forge.biometric_connectors c ON c.branch_id=b.id AND c.enabled
+            ORDER BY b.id
+            """,
+            [],
+            row => new BranchInfo(
+                row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetBoolean(6), row.GetInt32(7)),
+            cancellationToken);
+
+    public async Task<IReadOnlyList<BiometricDeviceUser>> DueRemovalsAsync(string branchId, int limit, CancellationToken cancellationToken)
+    {
+        // The device user belongs to somebody again: the mapping decides from now on.
+        await sql.ExecuteAsync(
+            """
+            DELETE FROM forge.biometric_user_removals r USING forge.biometric_member_mappings mp
+            WHERE r.branch_id=$1 AND mp.branch_id=r.branch_id AND mp.device_serial=r.device_serial AND mp.external_user_id=r.external_user_id
+            """,
+            [branchId],
+            cancellationToken).ConfigureAwait(false);
+        return await sql.QueryAsync(
+            """
+            SELECT device_serial, external_user_id FROM forge.biometric_user_removals
+            WHERE branch_id=$1 AND next_attempt_at <= now() ORDER BY next_attempt_at LIMIT $2
+            """,
+            [branchId, limit],
+            row => new BiometricDeviceUser(row.GetString(0), row.GetString(1)),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public Task CompleteRemovalAsync(string branchId, BiometricDeviceUser user, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            "DELETE FROM forge.biometric_user_removals WHERE branch_id=$1 AND device_serial=$2 AND external_user_id=$3",
+            [branchId, user.DeviceSerial, user.ExternalUserId],
+            cancellationToken);
+
+    /// <summary>Waits longer after each refusal, up to a day.</summary>
+    public Task PostponeRemovalAsync(string branchId, BiometricDeviceUser user, string reason, CancellationToken cancellationToken) =>
+        sql.ExecuteAsync(
+            """
+            UPDATE forge.biometric_user_removals SET attempts = attempts + 1, last_error = $4,
+              next_attempt_at = now() + least(attempts * attempts, 288) * interval '5 minutes'
+            WHERE branch_id=$1 AND device_serial=$2 AND external_user_id=$3
+            """,
+            [branchId, user.DeviceSerial, user.ExternalUserId, reason],
+            cancellationToken);
+
+    /// <summary>
+    /// Mappings a save could not finish, and devices that no longer match the records although nobody marked them: a
+    /// freeze, cancellation or renewal that started today. A membership that simply ran out needs no call, since the
+    /// device has its last day (and keeps the fingerprint for when the member renews).
+    /// </summary>
+    public Task<IReadOnlyList<MappingTarget>> OutdatedMappingsAsync(
+        string branchId, string today, string timeZone, int limit, CancellationToken cancellationToken) =>
+        sql.QueryAsync(
+            """
+            WITH grace AS MATERIALIZED (
+              SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st
+                WHERE st.branch_id=$1 AND st.key='policies'), 0), 0) AS days)
+            SELECT mp.id, mp.member_id, mp.device_serial, mp.external_user_id, mp.card_number
+            FROM forge.biometric_member_mappings mp
+            JOIN forge.biometric_devices d ON d.branch_id=mp.branch_id AND d.serial_number=mp.device_serial
+            JOIN forge.members m ON m.id=mp.member_id
+            LEFT JOIN LATERAL (
+              SELECT s.start_date, s.end_date + g.days AS end_date FROM forge.memberships s, grace g
+              WHERE s.branch_id=$1 AND s.member_id=mp.member_id AND s.status='active' AND s.start_date <= $2::date
+                AND s.end_date + g.days >= $2::date AND m.status='active'
+                AND NOT EXISTS (SELECT 1 FROM forge.member_suspensions sp
+                  WHERE sp.branch_id=mp.branch_id AND sp.member_id=mp.member_id AND sp.lifted_at IS NULL)
+              ORDER BY s.end_date DESC LIMIT 1) w ON true
+            WHERE mp.branch_id=$1 AND d.revoked_at IS NULL
+              AND (mp.sync_status='pending' AND mp.updated_at < now() - interval '1 minute'
+                OR mp.sync_status='failed' AND mp.updated_at < now() - interval '10 minutes'
+                OR mp.sync_status='synced' AND w.end_date IS NULL AND (mp.access_to IS NULL OR mp.access_to > now())
+                OR mp.sync_status IN ('synced','suspended') AND w.end_date IS NOT NULL
+                  AND ((mp.access_to AT TIME ZONE $3)::date IS DISTINCT FROM w.end_date
+                    OR (mp.access_from AT TIME ZONE $3)::date IS DISTINCT FROM w.start_date))
+            ORDER BY w.end_date IS NOT NULL, mp.updated_at LIMIT $4
+            """,
+            [branchId, today, timeZone, limit],
+            row => new MappingTarget(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4)),
+            cancellationToken);
+
     public Task ConfirmConnectorAsync(string branchId, CancellationToken cancellationToken) =>
         sql.ExecuteAsync(
             """
@@ -385,8 +481,9 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
               AND ($2::text IS NULL OR $2 = 'all' OR ($2 = 'needs_review' AND p.ingest_status IN ('unmapped','clock_skew_review','rejected_policy','revoked_device')) OR p.ingest_status = $2)
               AND ($3::text IS NULL OR p.device_serial = $3)
               AND ($4::timestamptz IS NULL
-                OR (date_trunc('milliseconds', p.punch_at), date_trunc('milliseconds', p.created_at), p.id) < ($4::timestamptz, $5::timestamptz, $6::text))
-            ORDER BY date_trunc('milliseconds', p.punch_at) DESC, date_trunc('milliseconds', p.created_at) DESC, p.id DESC
+                OR (date_trunc('milliseconds', p.punch_at AT TIME ZONE 'UTC'), date_trunc('milliseconds', p.created_at AT TIME ZONE 'UTC'), p.id)
+             < ($4::timestamptz AT TIME ZONE 'UTC', $5::timestamptz AT TIME ZONE 'UTC', $6::text))
+            ORDER BY date_trunc('milliseconds', p.punch_at AT TIME ZONE 'UTC') DESC, date_trunc('milliseconds', p.created_at AT TIME ZONE 'UTC') DESC, p.id DESC
             LIMIT $7
             """,
             [branchId, status, serial, after?.PunchAt, after?.CreatedAt, after?.Id, take],

@@ -28,7 +28,11 @@ public sealed record ReportWorkbook(string FileName, byte[] File) : ReportResult
 /// </summary>
 public interface IReportStore
 {
+    /// <summary>The rows; for JSON at most <see cref="ExportReport.JsonRowLimit"/> of a report that <see cref="CountAsync"/> can count.</summary>
     IAsyncEnumerable<object?[]> RowsAsync(ReportQuery query, CancellationToken cancellationToken);
+
+    /// <summary>All rows of a long report, counted without reading them; null for a report that <see cref="RowsAsync"/> returns whole.</summary>
+    Task<int?> CountAsync(ReportQuery query, CancellationToken cancellationToken);
 
     Task<(long GrossPaymentsMinor, long RefundsMinor)> CashTotalsAsync(
         string branchId, string fromDay, string toDay, string timeZone, CancellationToken cancellationToken);

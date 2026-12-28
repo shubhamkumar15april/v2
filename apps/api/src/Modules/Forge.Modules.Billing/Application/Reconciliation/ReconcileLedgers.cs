@@ -18,6 +18,9 @@ public interface ILedgerReconciliationStore
     Task<bool> HasLedgerWritesSinceAsync(string branchId, Instant since, CancellationToken cancellationToken);
 
     Task SaveCheckpointAsync(string branchId, Instant now, CancellationToken cancellationToken);
+
+    /// <summary>Leaves a failed <c>job_runs</c> row, so the owner's alerts and the operator's log show it.</summary>
+    Task RecordFailureAsync(string branchId, Instant startedAt, Instant completedAt, string sqlState, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -33,7 +36,7 @@ public sealed class ReconcileLedgers(IUnitOfWork unitOfWork, ILedgerReconciliati
 /// <summary>
 /// The reconciliation loop of <c>forge.run_maintenance()</c>: a branch is reconciled when it never was, when the last run
 /// is 24 hours old, or when ledger rows were written since (15 minutes back when there is no checkpoint); then its
-/// checkpoint moves. A failing branch is skipped and the others continue.
+/// checkpoint moves. A failing branch is recorded in <c>job_runs</c> and the others continue.
 /// </summary>
 public sealed class LedgerReconciliationTask(IUnitOfWork unitOfWork, ILedgerReconciliationStore store, IClock clock) : IMaintenanceTask
 {
@@ -46,6 +49,7 @@ public sealed class LedgerReconciliationTask(IUnitOfWork unitOfWork, ILedgerReco
         var opened = 0;
         foreach (var branchId in await store.ListBranchesAsync(cancellationToken).ConfigureAwait(false))
         {
+            var startedAt = clock.GetCurrentInstant();
             try
             {
                 opened += await unitOfWork.InTransactionAsync(
@@ -67,9 +71,10 @@ public sealed class LedgerReconciliationTask(IUnitOfWork unitOfWork, ILedgerReco
                     },
                     cancellationToken).ConfigureAwait(false);
             }
-            catch (DbException)
+            catch (DbException error)
             {
-                // Isolate per-branch reconciliation errors so other branches and the clean-up still run (as the SQL did).
+                // Isolate per-branch reconciliation errors so other branches and the clean-up still run, but leave a record.
+                await store.RecordFailureAsync(branchId, startedAt, clock.GetCurrentInstant(), error.SqlState ?? "XX000", cancellationToken).ConfigureAwait(false);
             }
         }
 

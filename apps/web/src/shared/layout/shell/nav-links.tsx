@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { Minus, Plus } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useCustomization } from "../../customization/preferences";
 import { cn } from "../../lib/utils";
 import { FIXED_NAV_GROUPS, type PrimaryItem } from "../../navigation/nav-config";
@@ -28,17 +28,17 @@ function NavItemLink({
       aria-label={collapsed ? item.label : undefined}
       title={collapsed ? item.label : undefined}
       className={cn(
-        "relative flex min-h-11 items-center rounded-lg py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent-text)] lg:min-h-8.5",
+        "relative flex min-h-11 items-center rounded-xl py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent-text)] lg:min-h-8.5",
         collapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
         active
-          ? "bg-[var(--color-bg-hover)]/70 text-[var(--color-text-primary)] before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:rounded-full before:bg-[var(--color-accent-text)]"
+          ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent-text)]"
           : "text-[var(--color-text-primary)]/85 hover:bg-[var(--color-bg-subtle)]/60 hover:text-[var(--color-text-primary)]",
       )}
     >
       <Icon
         className={cn(
           "h-4 w-4 shrink-0",
-          active ? "text-[var(--color-text-primary)]" : "text-[var(--color-text-secondary)]",
+          active ? "text-[var(--color-accent-text)]" : "text-[var(--color-text-secondary)]",
         )}
       />
       {!collapsed ? <span className="truncate">{item.label}</span> : null}
@@ -50,14 +50,12 @@ function NavItemLink({
 export function NavLinks({
   pathname,
   role,
-  demo,
   collapsed = false,
   onNavigate,
   id,
 }: {
   pathname: string;
   role: string | null;
-  demo: boolean;
   collapsed?: boolean;
   onNavigate?: () => void;
   id?: string;
@@ -80,7 +78,7 @@ export function NavLinks({
     }));
   };
 
-  const groups = visiblePrimaryGroups({ role, demo });
+  const groups = visiblePrimaryGroups({ role });
   const allAllowedItems = groups.flatMap((g) => g.items);
   const pinnedItems = prefs.nav.pinnedHrefs
     .map((href) => allAllowedItems.find((i) => i.href === href))
@@ -93,9 +91,7 @@ export function NavLinks({
       {pinnedItems.length > 0 ? (
         <div>
           {!collapsed ? (
-            <p className="mb-0.5 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--color-accent-text)] uppercase">
-              Pinned
-            </p>
+            <p className="mb-0.5 px-2.5 py-1 text-xs font-medium text-[var(--color-accent-text)]">Pinned</p>
           ) : null}
           <ul className="space-y-0.5">
             {pinnedItems.map((item) => (
@@ -131,17 +127,19 @@ export function NavLinks({
                 onClick={() => toggleGroup(section.group)}
                 aria-expanded={!isCollapsed}
                 aria-controls={listId}
-                className="mb-0.5 flex min-h-6 w-full items-center justify-between rounded-md px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--color-text-secondary)] uppercase hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)]"
+                className="mb-0.5 flex min-h-6 w-full items-center justify-between rounded-md px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)]"
               >
                 <span>{section.label}</span>
-                {isCollapsed ? (
-                  <Plus className="h-3 w-3 opacity-70" aria-hidden="true" />
-                ) : (
-                  <Minus className="h-3 w-3 opacity-70" aria-hidden="true" />
-                )}
+                <ChevronDown
+                  className={cn(
+                    "h-3.5 w-3.5 transition-transform motion-reduce:transition-none",
+                    isCollapsed && "-rotate-90",
+                  )}
+                  aria-hidden="true"
+                />
               </button>
             ) : section.label !== null ? (
-              <p className="mb-0.5 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[var(--color-text-secondary)] uppercase">
+              <p className="mb-0.5 px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]">
                 {section.label}
               </p>
             ) : null}

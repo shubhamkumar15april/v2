@@ -24,6 +24,18 @@ export class ApiWriteRecorder {
   }
 }
 
+/** Collects every request that is not for the demo's own files: the demo has no server and talks to nobody. */
+export function requestsOutsideTheDemo(page: Page, baseURL: string): string[] {
+  const outside: string[] = [];
+  const own = new URL(baseURL).origin;
+  page.context().on("request", (request) => {
+    const url = new URL(request.url());
+    if (!url.protocol.startsWith("http")) return;
+    if (url.origin !== own || url.pathname.startsWith("/api/")) outside.push(`${request.method()} ${request.url()}`);
+  });
+  return outside;
+}
+
 /** Waits for the app's single start-up read, which carries the saved preferences. */
 export function appStartResponse(page: Page) {
   return page.waitForResponse(

@@ -1,18 +1,17 @@
-import { openSuspension, suspendedProblem } from "../services/suspensions";
-import { branch, type Branch } from "./branches";
+import { branch, type Branch, sessionBranch } from "../services/branches";
 import { desk, management } from "../domain/access";
 import { limit, queryKeys, choice, day, instant, integer, json, object, optional, string } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing, Problem } from "../api/problem";
+import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
 import { occupancy } from "./frontdesk";
-import { member, memberAccess } from "./members";
-import { reconcileMember } from "./memberships";
+import { member } from "../services/member-records";
+import { reconcileVisitor } from "../services/membership-lifecycle";
 
 type Class = {
   id: string;
@@ -287,49 +286,46 @@ async function checkIn(context: Context) {
   const result = await context.db.transaction(async () => {
     const m = await member(context, memberId, { lock: true });
     if (m.status === "anonymized") conflict("Anonymized members cannot check in.");
-    if (await openSuspension(context, b.id, memberId)) throw suspendedProblem();
-    await reconcileMember(context, b, memberId, today);
-    const active = (await memberAccess(context, memberId, today)) === "active";
-    const totals = await context.db.one<{ duplicate: Date | null; amount: number }>(
+    await reconcileVisitor(context, b, memberId, today);
+    const attendanceId = id("att");
+    const source = override ? "manual_override" : "desk";
+    // One trip: the row is written only when nothing stands in its way, and what stood in its way comes back.
+    const found = await context.db.one<{ access: string | null; duplicate: Date | null; amount: number }>(
       `
-      SELECT (SELECT checked_in_at FROM forge.attendance WHERE branch_id=$1 AND member_id=$2
+      WITH found AS MATERIALIZED (SELECT forge.member_access_status($1,$2,$4::date) AS access,
+        (SELECT checked_in_at FROM forge.attendance WHERE branch_id=$1 AND member_id=$2
         AND checked_in_at >= $3::timestamptz - make_interval(mins=>coalesce(
           (SELECT (value->>'duplicateCheckInMinutes')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),60))
         ORDER BY checked_in_at DESC LIMIT 1) AS duplicate,
         coalesce((SELECT sum(i.total_minor - coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))
-          FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status IN ('open','partially_paid')),0)::float8 AS amount
+          FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status IN ('open','partially_paid')),0)::float8 AS amount),
+      saved AS (INSERT INTO forge.attendance
+          (id,branch_id,member_id,gym_day,checked_in_at,source,override_reason,recorded_by,created_at)
+        SELECT $5,$1,$2,$4::date,$3::timestamptz,$6,$7,$8,$3::timestamptz FROM found
+        WHERE duplicate IS NULL AND ($9::bool OR access='active'))
+      SELECT access,duplicate,amount FROM found
     `,
-      [b.id, memberId, now],
+      [b.id, memberId, now, today, attendanceId, source, reason, a.userId, override],
     );
-    if (totals?.duplicate)
+    const active = found?.access === "active";
+    if (found?.duplicate)
       return new Problem(
         409,
         "duplicate-checkin",
-        `Duplicate check-in rejected. Prior check-in at ${totals.duplicate.toISOString()}.`,
+        `Duplicate check-in rejected. Prior check-in at ${found.duplicate.toISOString()}.`,
       );
     if (!active && !override)
       return new Problem(403, "no-active-membership", "Member does not have an active membership covering today.");
     const result = {
-      id: id("att"),
+      id: attendanceId,
       memberId,
       checkedInAt: now,
       gymDay: today,
-      source: override ? "manual_override" : "desk",
+      source,
       accessStatus: active ? "active" : "override",
-      outstandingMinor: totals?.amount ?? 0,
+      outstandingMinor: found?.amount ?? 0,
       currency: b.currency,
     };
-    await insert(context.db, "attendance", {
-      id: result.id,
-      branch_id: b.id,
-      member_id: memberId,
-      gym_day: today,
-      checked_in_at: now,
-      source: result.source,
-      override_reason: reason,
-      recorded_by: a.userId,
-      created_at: now,
-    });
     if (override) await audit(context, "attendance.manual_override", "attendance", result.id, { memberId });
     return result;
   });
@@ -347,18 +343,34 @@ async function createBooking(context: Context) {
   return idempotent(context, input, async () => {
     const m = await member(context, memberId, { lock: true });
     if (m.status === "anonymized") conflict("Anonymized members cannot book.");
-    if (await openSuspension(context, b.id, m.id)) throw suspendedProblem();
-    await reconcileMember(context, b, m.id, today);
+    await reconcileVisitor(context, b, m.id, today);
     const c = await gymClass(context, classId, true);
     if (c.status !== "scheduled") conflict("Class is cancelled.");
-    const policyRow = await context.db.one<{ value: string }>(
-      "SELECT value::text AS value FROM forge.settings WHERE branch_id=$1 AND key='policies'",
-      [b.id],
+    const classDay = gymDay(b.timeZone, c.startsAt);
+    // Everything the rules below need, in one trip, read once the class is locked.
+    const found = await context.db.one<{
+      policies: string | null;
+      existing: Record<string, unknown> | null;
+      covered: boolean;
+      booked: number;
+      sequence: number;
+    }>(
+      `
+      SELECT (SELECT value::text FROM forge.settings WHERE branch_id=$1 AND key='policies') AS policies,
+        (SELECT jsonb_build_object('id',id,'classId',class_id,'memberId',member_id,'status',status,'waitlistPosition',waitlist_seq)
+          FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3
+            AND status IN ('booked','waitlisted','attended','no_show') LIMIT 1) AS existing,
+        EXISTS (SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$3 AND status IN ('active','scheduled')
+          AND start_date<=$4 AND end_date>=$4 AND (cancel_effective_date IS NULL OR cancel_effective_date>$4)) AS covered,
+        count(*) FILTER (WHERE status IN ${seatStatuses})::int AS booked,coalesce(max(waitlist_seq),0) AS sequence
+      FROM forge.bookings WHERE class_id=$2 AND branch_id=$1
+    `,
+      [b.id, c.id, m.id, classDay],
     );
     let bookingWindowDays = 14;
-    if (policyRow?.value) {
+    if (found?.policies) {
       try {
-        const parsed = JSON.parse(policyRow.value) as { bookingWindowDays?: unknown };
+        const parsed = JSON.parse(found.policies) as { bookingWindowDays?: unknown };
         if (typeof parsed.bookingWindowDays === "number" && Number.isInteger(parsed.bookingWindowDays)) {
           bookingWindowDays = Math.min(90, Math.max(1, parsed.bookingWindowDays));
         }
@@ -366,38 +378,13 @@ async function createBooking(context: Context) {
         // Fallback to default 14-day window
       }
     }
-    const classDay = gymDay(b.timeZone, c.startsAt);
     if (classDay < today || classDay > addDays(today, bookingWindowDays) || c.endsAt <= new Date()) {
       invalid(`Class booking is outside the allowed ${bookingWindowDays}-day window.`);
     }
-    const existing = await context.db.one(
-      `
-      SELECT id,class_id AS "classId",member_id AS "memberId",status,waitlist_seq AS "waitlistPosition"
-      FROM forge.bookings WHERE branch_id=$1 AND class_id=$2 AND member_id=$3
-        AND status IN ('booked','waitlisted','attended','no_show')
-    `,
-      [b.id, c.id, m.id],
-    );
-    if (existing) return { status: 200, body: existing };
-    if (
-      !(await context.db.one(
-        `
-      SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status IN ('active','scheduled')
-        AND start_date<=$3 AND end_date>=$3 AND (cancel_effective_date IS NULL OR cancel_effective_date>$3)
-    `,
-        [b.id, m.id, classDay],
-      ))
-    )
-      invalid("Member does not hold an active or scheduled membership covering the class date.");
-    const counts = await context.db.one<{ booked: number; sequence: number }>(
-      `
-      SELECT count(*) FILTER (WHERE status IN ${seatStatuses})::int AS booked,coalesce(max(waitlist_seq),0) AS sequence
-      FROM forge.bookings WHERE class_id=$1 AND branch_id=$2
-    `,
-      [c.id, b.id],
-    );
-    const status = (counts?.booked ?? 0) >= c.capacity ? "waitlisted" : "booked";
-    const waitlistPosition = status === "waitlisted" ? (counts?.sequence ?? 0) + 1 : null;
+    if (found?.existing) return { status: 200, body: found.existing };
+    if (!found?.covered) invalid("Member does not hold an active or scheduled membership covering the class date.");
+    const status = found.booked >= c.capacity ? "waitlisted" : "booked";
+    const waitlistPosition = status === "waitlisted" ? found.sequence + 1 : null;
     const bookingId = id("bkg");
     await insert(context.db, "bookings", {
       id: bookingId,
@@ -554,7 +541,7 @@ export const classRoutes: Route[] = [
     async handler(context) {
       const a = identify(context);
       queryKeys(context, ["from", "to", "trainerId", "cursor", "limit"]);
-      const b = await branch(context);
+      const b = sessionBranch(context);
       const fromDay = dateFilter(context.query.get("from"), "from");
       const toDay = dateFilter(context.query.get("to"), "to");
       const trainerFilter = context.query.get("trainerId") || null;

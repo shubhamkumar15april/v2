@@ -1,7 +1,10 @@
 namespace Forge.Application.Abstractions;
 
-/// <summary>Executes a trivial query (<c>SELECT 1</c>) to prove database connectivity.</summary>
+/// <summary>Proves database connectivity with one trivial query.</summary>
 public interface IDatabaseHealthProbe
 {
-    Task CheckAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Throws when the database cannot be reached. True when it has every migration this build knows (schema-version.ts).
+    /// </summary>
+    Task<bool> SchemaIsCurrentAsync(CancellationToken cancellationToken);
 }

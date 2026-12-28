@@ -10,7 +10,10 @@ using NodaTime.Text;
 
 namespace Forge.Modules.Members.Application.Members;
 
-public sealed record MemberListItem(string Id, string MemberCode, string DisplayName, string? Phone, string AccessStatus, int Version);
+/// <summary>One row of GET /members. Phone and balance are null for trainers.</summary>
+public sealed record MemberListItem(
+    string Id, string MemberCode, string DisplayName, string? Phone, string AccessStatus, int Version,
+    string? MembershipEndsOn, string? TrainerName, long? OutstandingMinor);
 
 public sealed record MemberList(IReadOnlyList<MemberListItem> Items, string? NextCursor);
 
@@ -53,7 +56,6 @@ public sealed record DeletionRequestList(IReadOnlyList<DeletionRequestItem> Item
 /// <summary>GET /members: keyset pages by id under a creation-time high-water mark, with the members.ts filters.</summary>
 public sealed class ListMembers(
     ICurrentSession currentSession,
-    IBranchDirectory branches,
     IMembersStore store,
     IKeysetCursorCodec cursors,
     IClock clock)
@@ -65,7 +67,6 @@ public sealed class ListMembers(
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Allow("q", "status", "trainerId", "renewalDue", "cursor", "limit");
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
         var actor = currentSession.Require();
         var pattern = cursors.IlikePattern(query.Get("q"));
         var rawStatus = Blank(query.Get("status"));
@@ -80,10 +81,10 @@ public sealed class ListMembers(
         var pageSize = Input.Limit(query.Get("limit"));
         var isTrainer = actor.Role == Roles.Trainer;
         var filter = cursors.FilterKey(pattern, status, trainerId, renewal, actor.Role, actor.TrainerId);
-        var (after, highWater) = Decode(query.Get("cursor"), filter, branch.Id);
-        var today = GymCalendar.ParseDate(GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()));
+        var (after, highWater) = Decode(query.Get("cursor"), filter, actor.BranchId);
+        var today = GymCalendar.ParseDate(GymCalendar.GymDay(actor.BranchTimeZone, clock.GetCurrentInstant()));
         var rows = (await store.ListAsync(
-            new MemberListQuery(branch.Id, pattern, today, status, after, highWater, isTrainer ? actor.TrainerId ?? string.Empty : null, trainerId, renewal, pageSize + 1),
+            new MemberListQuery(actor.BranchId, pattern, today, status, after, highWater, isTrainer ? actor.TrainerId ?? string.Empty : null, trainerId, renewal, pageSize + 1),
             cancellationToken).ConfigureAwait(false)).ToList();
         var more = rows.Count > pageSize;
         if (more)
@@ -96,7 +97,7 @@ public sealed class ListMembers(
         {
             next = cursors.SealRaw(
             [
-                new("branch", branch.Id),
+                new("branch", actor.BranchId),
                 new("filter", filter),
                 new("after", rows[^1].Id),
                 new("highWater", JsTimestamp.Format(highWater)),
@@ -104,7 +105,9 @@ public sealed class ListMembers(
         }
 
         return new MemberList(
-            rows.Select(r => new MemberListItem(r.Id, r.MemberCode, $"{r.FirstName} {r.LastName}", r.Phone, r.AccessStatus, r.Version)).ToList(),
+            rows.Select(r => new MemberListItem(
+                r.Id, r.MemberCode, $"{r.FirstName} {r.LastName}", r.Phone, r.AccessStatus, r.Version,
+                r.MembershipEndsOn, r.TrainerName, r.OutstandingMinor)).ToList(),
             next);
     }
 
@@ -176,7 +179,8 @@ public sealed class MemberQueries(
             m.Id, m.MemberCode, m.FirstName, m.LastName, trainer ? null : m.Phone, trainer ? null : m.Email, trainer ? null : m.Notes,
             trainer ? null : m.Details,
             m.Status, m.Version, m.AllowDuplicatePhone,
-            m.DuplicatePhoneReason, JsTimestamp.Format(m.CreatedAt), m.Status == "inactive" ? "inactive" : access.GetValueOrDefault(m.Id, "none"),
+            // It names whose phone it is, so it is hidden with the contact details.
+            trainer ? null : m.DuplicatePhoneReason, JsTimestamp.Format(m.CreatedAt), m.Status == "inactive" ? "inactive" : access.GetValueOrDefault(m.Id, "none"),
             attendance.Select(a => new AttendanceItem(a.Id, JsTimestamp.Format(a.CheckedInAt), a.GymDay, a.Source)).ToList(),
             trainers,
             bookings.Select(b => new UpcomingBookingItem(b.Id, b.ClassId, b.ClassName, JsTimestamp.Format(b.StartsAt), b.Status, b.WaitlistSeq)).ToList(),

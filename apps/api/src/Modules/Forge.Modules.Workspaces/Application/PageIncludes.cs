@@ -6,7 +6,8 @@ namespace Forge.Modules.Workspaces.Application;
 /// <param name="SchemaName">The contract's name for the shape of <c>included</c>.</param>
 /// <param name="Feeds">The parts, in the order they are read.</param>
 /// <param name="Accepts">Query parameters that only the parts use, kept from the page's own read.</param>
-public sealed record PageInclude(string SchemaName, IReadOnlyList<PageFeed> Feeds, IReadOnlyList<string> Accepts);
+/// <param name="InParts">Send each part as soon as it is read, for the pages whose screens show them one by one.</param>
+public sealed record PageInclude(string SchemaName, IReadOnlyList<PageFeed> Feeds, IReadOnlyList<string> Accepts, bool InParts = false);
 
 /// <summary>What each page's read can include, by the read's path. The same table as <c>pageIncludes</c> in page-includes.ts.</summary>
 public static class PageIncludes
@@ -36,8 +37,9 @@ public static class PageIncludes
                 new("overview", "/overview"),
                 new("alerts", "/alerts"),
                 .. Home,
-            ]),
-        ["/overview"] = Page("OverviewIncludedDto", Home),
+            ]) with
+        { InParts = true },
+        ["/overview"] = Page("OverviewIncludedDto", Home) with { InParts = true },
         ["/members"] = Page("MembersIncludedDto", Trainers, new("overview", "/overview")),
         ["/members/{id}"] = Page(
             "MemberIncludedDto",

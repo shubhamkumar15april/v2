@@ -61,6 +61,55 @@ public sealed class BranchIsolationTests(ApiDatabase database) : ApiModuleTest(d
         string.Join("\n", wrong).Should().BeEmpty();
     }
 
+    /// <summary>
+    /// The same for a record id in the body or the query: another branch's record is answered like a missing one, and
+    /// a record of the branch itself is not. Each reference gets its own branch, so no request sees what an earlier one did.
+    /// </summary>
+    [Fact]
+    public async Task Another_branchs_id_in_a_body_or_filter_looks_like_a_missing_one()
+    {
+        var other = await Database.SeedSessionAsync(new SessionSeed { AuthUserId = Guid.NewGuid() });
+        var otherRecords = await SeedRecordsAsync(other);
+
+        var wrong = new List<string>();
+        foreach (var reference in Plan.GetProperty("references").EnumerateArray())
+        {
+            await Database.ExecuteAsync("DELETE FROM forge.auth_throttles");
+            var home = await Database.SeedSessionAsync(new SessionSeed { AuthUserId = Guid.NewGuid() });
+            var homeRecords = await SeedRecordsAsync(home);
+            // Attendance can only be marked in a class that has started.
+            await Database.ExecuteAsync("UPDATE forge.classes SET starts_at=now()-interval '1 hour' WHERE id=@c", ("c", homeRecords["class"]));
+            string[] sent = [.. homeRecords.Values, .. otherRecords.Values, "x_missing"];
+            var missing = await ReferAsync(homeRecords.ToDictionary(r => r.Key, _ => "x_missing", StringComparer.Ordinal));
+            var foreign = await ReferAsync(otherRecords);
+            if (Comparable(missing, sent) != Comparable(foreign, sent))
+            {
+                wrong.Add($"{reference}: another branch {Describe(foreign)}, missing {Describe(missing)}");
+            }
+
+            // The control: the branch's own record is found, so the answer above was about the branch.
+            var own = await ReferAsync(homeRecords);
+            if (!reference.TryGetProperty("sameWhenOwn", out _) && Comparable(own, sent) == Comparable(missing, sent))
+            {
+                wrong.Add($"{reference}: own branch {Describe(own)}, like a missing one");
+            }
+
+            async Task<ApiResult> ReferAsync(Dictionary<string, string> tested)
+            {
+                var ids = reference.TryGetProperty("ids", out var list) ? list.EnumerateArray().Select(i => homeRecords[i.GetString()!]).ToList() : [];
+                return await CallAsync(reference, await CallerAsync("owner", home.BranchId, homeRecords), ids, homeRecords, tested);
+            }
+        }
+
+        string.Join("\n", wrong).Should().BeEmpty();
+    }
+
+    /// <summary>The status, and the problem's text or the body with the ids that were sent taken out.</summary>
+    private static string Comparable(ApiResult result, string[] sent) =>
+        (int)result.Status < 400
+            ? $"{(int)result.Status} {sent.Aggregate(result.Body.ToString(), (text, id) => text.Replace(id, "id", StringComparison.Ordinal))}"
+            : Describe(result);
+
     private static string Describe(ApiResult result) =>
         (int)result.Status < 400 ? $"{(int)result.Status}" : $"{(int)result.Status} \"{result.Detail}\"";
 
@@ -80,13 +129,19 @@ public sealed class BranchIsolationTests(ApiDatabase database) : ApiModuleTest(d
         return session with { UserId = authUserId.ToString() };
     }
 
-    private Task<ApiResult> CallAsync(JsonElement testCase, SeededSession session, IReadOnlyList<string> ids, IReadOnlyDictionary<string, string> own)
+    private Task<ApiResult> CallAsync(JsonElement testCase, SeededSession session, IReadOnlyList<string> ids, IReadOnlyDictionary<string, string> own, IReadOnlyDictionary<string, string>? tested = null)
     {
         var parts = OpOf(testCase).Split(' ');
         var next = 0;
         var path = ContractOperations.Parameters().Replace(parts[1], _ => ids[next++]);
         var body = testCase.TryGetProperty("body", out var json) ? json.GetRawText() : "{}";
         body = own.Aggregate(body, (text, record) => text.Replace("{{" + record.Key + "}}", record.Value, StringComparison.Ordinal));
+        if (tested is not null)
+        {
+            string Fill(string text) => tested.Aggregate(text, (t, record) => t.Replace("[[" + record.Key + "]]", record.Value, StringComparison.Ordinal));
+            (path, body) = (Fill(path), Fill(body));
+        }
+
         if (Is(testCase, "stepUp"))
         {
             body = $$"""{"currentPassword":"password of {{session.UserId}}"{{(body == "{}" ? string.Empty : ",")}}{{body.TrimStart()[1..]}}""";
@@ -142,7 +197,8 @@ public sealed class BranchIsolationTests(ApiDatabase database) : ApiModuleTest(d
               VALUES (@class,@b,'Yoga',@trainer,now()+interval '1 day',now()+interval '25 hours',10,'scheduled',1,@u,now());
             INSERT INTO forge.bookings (id,branch_id,class_id,member_id,status,late_cancel,created_by,created_at) VALUES (@booking,@b,@class,@member,'booked',false,@u,now());
             INSERT INTO forge.leads (id,branch_id,first_name,last_name,phone,email,source,stage,owner_user_id,version,created_at)
-              VALUES (@lead,@b,'Riya','Shah','+919800000055','riya@example.com','walk_in','new',@u,1,now());
+              VALUES (@lead,@b,'Riya','Shah','+919800000055','riya@example.com','walk_in','new',@user,1,now());
+            UPDATE forge.leads l SET phone=m.phone FROM forge.members m WHERE l.id=@lead AND m.id=@member;
             INSERT INTO forge.media_videos (id,branch_id,bunny_video_id,title,kind,status,created_by,created_at,updated_at) VALUES (@video,@b,@video,'Squat','exercise','ready',@u,now(),now());
             INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,recorded_by,created_at) VALUES (@payment,@b,@member,5000,'INR','cash',now(),@u,now());
             INSERT INTO forge.reconciliation_incidents (id,branch_id,detected_at,category,entity_type,entity_id,details,status)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkInFigures, formatAverage } from "@/modules/reports/lib/insights-model";
+import { checkInFigures, comparedWith, formatAverage } from "@/modules/reports/lib/insights-model";
 
 describe("Analytics check-in figures", () => {
   it("counts days without a check-in towards the average", () => {
@@ -26,6 +26,16 @@ describe("Analytics check-in figures", () => {
       { fromDay: "2026-11-02", toDay: "2026-11-08", count: 0 },
     ]);
     expect(figures.columns.reduce((sum, column) => sum + column.count, 0)).toBe(figures.total);
+  });
+
+  it("compares with the days before in words, without a share of nothing or of a loss", () => {
+    expect(comparedWith(112, 100, String)).toBe("12% more than 100 in");
+    expect(comparedWith(50, 100, String)).toBe("50% less than 100 in");
+    expect(comparedWith(1001, 1000, String)).toBe("Slightly more than 1000 in");
+    expect(comparedWith(5, 5, String)).toBe("The same as");
+    expect(comparedWith(5, 0, String)).toBe("Compared with 0 in");
+    expect(comparedWith(5, -3, String)).toBe("Compared with -3 in");
+    expect(comparedWith(-5, 3, String)).toBe("Compared with 3 in");
   });
 
   it("has no busiest day in an empty period", () => {

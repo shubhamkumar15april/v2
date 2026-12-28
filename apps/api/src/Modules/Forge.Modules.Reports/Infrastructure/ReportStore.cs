@@ -14,12 +14,45 @@ namespace Forge.Modules.Reports.Infrastructure;
 /// </summary>
 internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
 {
-
     public IAsyncEnumerable<object?[]> RowsAsync(ReportQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         var (statement, args) = Query(query);
+        if (!query.Csv && CountSql(query) is not null)
+        {
+            statement += FormattableString.Invariant($"\nLIMIT {ExportReport.JsonRowLimit}");
+        }
+
         return sql.StreamAsync(statement, args, Row, cancellationToken);
+    }
+
+    public async Task<int?> CountAsync(ReportQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        return CountSql(query) is var (statement, args)
+            ? await sql.QuerySingleAsync(statement, args, row => row.GetInt32(0), cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    /// <summary>The reports that grow with the years and have no totals (reports.ts <c>count</c>).</summary>
+    private static (string Sql, object?[] Args)? CountSql(ReportQuery q)
+    {
+        var b = q.Branch;
+        return q.Name switch
+        {
+            "cash_summary" => (
+                $"SELECT count(*)::int FROM forge.payments WHERE branch_id=$1 AND received_at {Between("received_at")}",
+                [b.Id, q.From, q.To, b.TimeZone]),
+            "membership_status" => ("SELECT count(*)::int FROM forge.members WHERE branch_id=$1 AND status<>'anonymized'", [b.Id]),
+            "attendance" => ("SELECT count(*)::int FROM forge.attendance WHERE branch_id=$1 AND gym_day BETWEEN $2 AND $3", [b.Id, q.From, q.To]),
+            "class_bookings" => (
+                $"""
+                SELECT count(*)::int FROM forge.bookings b JOIN forge.classes c ON c.id=b.class_id AND c.branch_id=b.branch_id
+                WHERE b.branch_id=$1 AND c.starts_at {Between("c.starts_at")}
+                """,
+                [b.Id, q.From, q.To, b.TimeZone]),
+            _ => null,
+        };
     }
 
     public async Task<(long GrossPaymentsMinor, long RefundsMinor)> CashTotalsAsync(
@@ -66,7 +99,7 @@ internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
                 """
                 SELECT i.id,i.number,i.member_id,i.due_date,i.total_minor,i.total_minor-a.net,i.currency FROM forge.invoices i
                 CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a
-                WHERE i.branch_id=$1 AND i.status<>'void' AND i.total_minor>a.net ORDER BY i.due_date,i.id
+                WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.total_minor>a.net ORDER BY i.due_date,i.id
                 """,
                 [b.Id]),
             // F-16: leads created inside the window, each counted at its current stage.

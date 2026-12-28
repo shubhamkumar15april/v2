@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Forge.Infrastructure.Persistence;
 
@@ -10,17 +10,21 @@ public static class RolePasswords
 {
     private static readonly HashSet<string> AllowedRoles = new(StringComparer.Ordinal) { "forge_runtime", "forge_jobs", "forge_importer" };
 
-    public static async Task SetAsync(ForgeDbContext db, string role, string password, CancellationToken cancellationToken = default)
+    public static async Task SetAsync(NpgsqlDataSource admin, string role, string password, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(admin);
         if (!AllowedRoles.Contains(role))
         {
             throw new ArgumentOutOfRangeException(nameof(role), role, "Only Forge application roles can be updated.");
         }
 
-        var statement = await db.Database
-            .SqlQuery<string>($"SELECT format('ALTER ROLE %I PASSWORD %L', {role}, {password}) AS \"Value\"")
-            .SingleAsync(cancellationToken).ConfigureAwait(false);
-        await db.Database.ExecuteSqlRawAsync(statement, cancellationToken).ConfigureAwait(false);
+        await using var build = admin.CreateCommand("SELECT format('ALTER ROLE %I PASSWORD %L', $1, $2)");
+        build.Parameters.Add(new NpgsqlParameter { Value = role });
+        build.Parameters.Add(new NpgsqlParameter { Value = password });
+        var statement = (string)(await build.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false))!;
+#pragma warning disable CA2100 // Quoted by PostgreSQL itself, above.
+        await using var alter = admin.CreateCommand(statement);
+#pragma warning restore CA2100
+        await alter.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

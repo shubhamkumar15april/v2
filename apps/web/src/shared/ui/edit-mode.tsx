@@ -75,7 +75,7 @@ export function EditModeSwitch({ mode, disabled = false }: { mode: EditMode; dis
         disabled={disabled}
         onClick={() => mode.request(!mode.on)}
         className={cn(
-          "inline-flex min-h-11 items-center gap-2.5 rounded-xl border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)] disabled:opacity-50",
+          "inline-flex min-h-11 items-center gap-2.5 rounded-lg border px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)] disabled:opacity-50",
           mode.on
             ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)] text-[var(--color-accent-text)]"
             : "border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]",
@@ -96,7 +96,7 @@ export function EditModeSwitch({ mode, disabled = false }: { mode: EditMode; dis
             )}
           />
         </span>
-        <span aria-hidden="true" className="w-6 text-left text-xs">
+        <span aria-hidden="true" className="hidden w-6 text-left text-xs sm:inline">
           {mode.on ? "On" : "Off"}
         </span>
       </button>

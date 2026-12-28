@@ -1,24 +1,27 @@
-import { branch, type Branch } from "./branches";
+import { branch, type Branch } from "../services/branches";
 import { desk, management, owners } from "../domain/access";
 import { limit, queryKeys, choice, day, instant, integer, json, optional, string } from "../api/input";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing } from "../api/problem";
+import { conflict, forbidden, invalid, missing } from "../domain/problem";
 import { etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
-import { member } from "./members";
+import { member } from "../services/member-records";
 import { stopSettledOnlinePayments, waitingOnlinePayment } from "./online-payments";
 import { providerRefunds, refundPayment } from "./refunds";
 import {
+  cashTime,
   amountRows,
   insertAllocations,
   lockInvoices,
+  lockPayableInvoices,
   type Allocation,
   type LedgerInvoice,
 } from "../services/payment-ledger";
 import { PAYMENT_PROVIDER } from "../services/payment-provider";
+import { columnReadySql } from "../services/table-ready";
 
 /** What a receipt may claim: only payments that came from Razorpay itself were confirmed by anyone but the desk. */
 const disclaimer = (method: string) =>
@@ -42,33 +45,32 @@ export async function recordInvoice(
   const totalMinor = amounts.reduce((sum, amount) => sum + amount, 0n);
   if (totalMinor > BigInt(Number.MAX_SAFE_INTEGER)) invalid("Invoice total exceeds the supported monetary range.");
   const financialYear = +today.slice(0, 4) - (+today.slice(5, 7) < b.financialYearStartMonth ? 1 : 0);
-  const sequence = await context.db.one<{ last_number: number }>(
+  const sequence = await context.db.one<{ last_number: number; keepsNames?: boolean }>(
     `
     INSERT INTO forge.invoice_sequences (branch_id,financial_year,last_number) VALUES ($1,$2,1)
-    ON CONFLICT (branch_id,financial_year) DO UPDATE SET last_number=invoice_sequences.last_number+1 RETURNING last_number
+    ON CONFLICT (branch_id,financial_year) DO UPDATE SET last_number=invoice_sequences.last_number+1
+    RETURNING last_number,${columnReadySql("forge.invoices", "billed_to_name")} AS "keepsNames"
   `,
     [b.id, financialYear],
   );
   if (!sequence) throw new Error("Invoice sequence was not allocated");
   const invoiceId = id("inv");
   const number = `INV-${financialYear}-${String(sequence.last_number).padStart(6, "0")}`;
-  await insert(context.db, "invoices", {
-    id: invoiceId,
-    branch_id: b.id,
-    member_id: memberId,
-    membership_id: membershipId,
-    number,
-    issue_date: today,
-    due_date: dueDate,
-    status: "open",
-    total_minor: totalMinor.toString(),
-    currency,
-    version: 1,
-    created_by: a.userId,
-    created_at: new Date(),
-  });
+  // The names it is issued with stay on it (see `issuedAs`); a database still waiting for the columns goes without.
+  const names = sequence.keepsNames
+    ? {
+        columns: ",billed_to_name,issued_by_name,issued_by_address",
+        values: `,(SELECT first_name||' '||last_name FROM forge.members WHERE id=$9 AND branch_id=$8),
+        (SELECT name FROM forge.branches WHERE id=$8),(SELECT address FROM forge.branches WHERE id=$8)`,
+      }
+    : { columns: "", values: "" };
+  // The invoice and its lines in one trip.
   await context.db.rows(
     `
+    WITH invoice AS (
+      INSERT INTO forge.invoices (id,branch_id,member_id,membership_id,number,issue_date,due_date,status,total_minor,currency,
+        version,created_by,created_at${names.columns})
+      VALUES ($1,$8,$9,$10,$11,$12,$13,'open',$14,$15,1,$16,$17${names.values}))
     INSERT INTO forge.invoice_lines (id,invoice_id,description,quantity,unit_price_minor,amount_minor,plan_version_id)
     SELECT item.id,$1,item.description,item.quantity,item.price,item.amount,item.version
     FROM unnest($2::text[],$3::text[],$4::int[],$5::bigint[],$6::bigint[],$7::text[])
@@ -82,6 +84,16 @@ export async function recordInvoice(
       lines.map((line) => line.unitPriceMinor),
       amounts.map(String),
       lines.map((line) => line.planVersionId),
+      b.id,
+      memberId,
+      membershipId,
+      number,
+      today,
+      dueDate,
+      totalMinor.toString(),
+      currency,
+      a.userId,
+      new Date(),
     ],
   );
   return { id: invoiceId, number, totalMinor: Number(totalMinor), currency, status: "open" };
@@ -124,10 +136,10 @@ async function createPayment(context: Context) {
   const currency = string(input.currency, "currency", 3).toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) invalid("Invalid currency.");
   const method = choice(input.method, "method", ["cash", "card_manual", "bank_transfer", "upi_manual", "other"]);
-  const receivedAt = input.receivedAt ? instant(input.receivedAt, "receivedAt") : new Date();
+  const receivedAt = input.receivedAt ? instant(input.receivedAt, "receivedAt") : null;
   const externalReference = optional(input.externalReference, "externalReference", 128);
   const explicit = amountRows(input.allocations);
-  if (new Date(receivedAt).getTime() > Date.now() + FUTURE_RECEIPT_TOLERANCE_MS)
+  if (receivedAt && new Date(receivedAt).getTime() > Date.now() + FUTURE_RECEIPT_TOLERANCE_MS)
     invalid("receivedAt cannot be in the future.");
   if (currency !== (await branch(context)).currency) invalid("Payment currency must match the branch currency.");
   let paidInvoiceIds: string[] = [];
@@ -136,17 +148,13 @@ async function createPayment(context: Context) {
     if (m.status === "anonymized") conflict("Cannot record payment for an anonymized member.");
     const paymentId = id("pay");
     let remaining = BigInt(amountMinor);
-    const candidates = explicit.length
-      ? explicit.map((row) => row.invoiceId)
-      : (
-          await context.db.rows<{ id: string }>(
-            `
-      SELECT id FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND currency=$3 AND status NOT IN ('void','paid')
-    `,
-            [actor.branchId, memberId, currency],
-          )
-        ).map((row) => row.id);
-    const invoices = await lockInvoices(context, actor.branchId, candidates);
+    const invoices = explicit.length
+      ? await lockInvoices(
+          context,
+          actor.branchId,
+          explicit.map((row) => row.invoiceId),
+        )
+      : await lockPayableInvoices(context, actor.branchId, memberId, currency);
     const requests = [...explicit];
     if (explicit.length) remaining = checkAllocation(invoices, explicit, memberId, currency, remaining);
     else
@@ -159,6 +167,7 @@ async function createPayment(context: Context) {
         remaining -= amount;
         requests.push({ invoiceId: invoice.id, amountMinor: Number(amount) });
       }
+    const savedAt = method === "cash" ? await cashTime(context, actor.branchId) : new Date();
     await insert(context.db, "payments", {
       id: paymentId,
       branch_id: actor.branchId,
@@ -166,10 +175,10 @@ async function createPayment(context: Context) {
       amount_minor: amountMinor,
       currency,
       method,
-      received_at: receivedAt,
+      received_at: receivedAt ?? savedAt,
       external_reference: externalReference,
       recorded_by: actor.userId,
-      created_at: new Date(),
+      created_at: savedAt,
     });
     const allocations = await insertAllocations(context, actor, paymentId, requests);
     await audit(context, "payment.recorded", "payment", paymentId, { amountMinor, currency });
@@ -193,6 +202,12 @@ const invoiceList = `i.id,i.number,i.member_id AS "memberId",m.member_code AS "m
   m.first_name||' '||m.last_name AS "memberName",i.issue_date AS "issueDate",i.due_date AS "dueDate",
   i.status,i.total_minor::float8 AS "totalMinor",a.net::float8 AS "allocatedMinor",
   CASE WHEN i.status='void' THEN 0 ELSE (i.total_minor-a.net)::float8 END AS "outstandingMinor",i.currency,i.version`;
+/** What the printed invoice says: the names and address it was issued with, or today's where they were not kept. */
+const issuedAs = `json_build_object(
+    'memberName',coalesce(to_jsonb(i)->>'billed_to_name',m.first_name||' '||m.last_name),
+    'branchName',coalesce(to_jsonb(i)->>'issued_by_name',b.name),
+    'branchAddress',CASE WHEN to_jsonb(i)->>'issued_by_name' IS NULL THEN to_jsonb(b)->>'address'
+      ELSE to_jsonb(i)->>'issued_by_address' END) AS "issuedAs"`;
 const invoiceTotals = `CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a`;
 const paymentList = `p.id,p.member_id AS "memberId",m.member_code AS "memberCode",
   m.first_name||' '||m.last_name AS "memberName",p.amount_minor::float8 AS "amountMinor",
@@ -270,8 +285,8 @@ export const billingRoutes: Route[] = [
       if (a.role === "trainer") forbidden("Trainers cannot access invoices.");
       const invoice = await context.db.one<{ id: string; version: number }>(
         `
-      SELECT ${invoiceList},i.void_reason AS "voidReason"
-      FROM forge.invoices i LEFT JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id ${invoiceTotals}
+      SELECT ${invoiceList},i.void_reason AS "voidReason",${issuedAs}
+      FROM forge.invoices i JOIN forge.branches b ON b.id=i.branch_id LEFT JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id ${invoiceTotals}
       WHERE i.branch_id=$1 AND i.id=$2 AND (NOT $3::bool OR i.member_id=$4)
     `,
         [a.branchId, context.params.id, a.role === "member", a.memberId],

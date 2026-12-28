@@ -49,10 +49,11 @@ export function ViewCustomizer({
       <Dialog.Trigger asChild>
         <button
           type="button"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-xs font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)] sm:min-h-9"
+          title="Customize"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm font-medium text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)] sm:min-h-10"
         >
-          <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--color-accent-text)]" aria-hidden="true" />
-          <span>Customize</span>
+          <SlidersHorizontal className="h-3.5 w-3.5 " aria-hidden="true" />
+          <span className="sr-only sm:not-sr-only">Customize</span>
         </button>
       </Dialog.Trigger>
 

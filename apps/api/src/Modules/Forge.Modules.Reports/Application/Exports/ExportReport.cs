@@ -14,7 +14,7 @@ namespace Forge.Modules.Reports.Application.Exports;
 /// GET /reports/{name} (reports.ts <c>report()</c>): same validation order and messages, a 10-per-minute throttle per
 /// user and an audit row per export. The database only returns rows; this class adds membership access statuses (the
 /// Memberships module's C# port of <c>forge.member_access_status</c>), caps JSON at 2000 rows while counting and
-/// totalling all of them, and shapes the CSV columns.
+/// totalling all of them (long reports without totals are counted by the database), and shapes the CSV columns.
 /// </summary>
 public sealed class ExportReport(
     ICurrentSession currentSession,
@@ -127,6 +127,12 @@ public sealed class ExportReport(
 
                 items.Add(item);
             }
+        }
+
+        if (count == JsonRowLimit)
+        {
+            // Perhaps only the first rows were read; a shorter report is already counted.
+            count = await store.CountAsync(report, cancellationToken).ConfigureAwait(false) ?? count;
         }
 
         document[spec.ArrayName] = items;

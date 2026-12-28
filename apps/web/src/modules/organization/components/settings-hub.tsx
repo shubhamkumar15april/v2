@@ -3,24 +3,24 @@
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Layers, RotateCcw } from "lucide-react";
+import { Layers } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { Notice } from "@/shared/ui/notice";
 import { AccountSecurityPanels } from "@/modules/identity";
 import { AlertPreferencesCard } from "./alert-preferences-card";
 import type { SettingsSectionId } from "../lib/settings-sections";
 import { useSession } from "@/shared/auth/session-context";
 import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
-import { useTheme } from "@/shared/theme/theme-context";
-import { useCustomization } from "@/shared/customization/preferences";
 import { SETTINGS_MENU, SecondaryNav } from "@/shared/navigation";
 import { AppearanceCard } from "./settings-hub/appearance-card";
 import { BranchSettingsCard } from "./settings-hub/branch-settings-card";
 import { DeskLayoutCard } from "./settings-hub/desk-layout-card";
 import { LocationsCard } from "./settings-hub/locations-card";
 import { SECTION_META, SECTION_SEARCH_INDEX, type ActiveSettingsMode, type LeafSectionId } from "./settings-hub/model";
+import { ResetUiButton } from "./settings-hub/reset-ui-button";
 import { SettingsDirectory } from "./settings-hub/settings-directory";
 import { useBranchSettingsForm } from "./settings-hub/use-branch-settings-form";
 
@@ -28,9 +28,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   const demo = isDemoMode();
   const { state: demoState } = useDemoStore();
   const searchParams = useSearchParams();
-  const { user, branches } = useSession();
-  const { setMode: setThemeMode } = useTheme();
-  const { resetPrefs } = useCustomization();
+  const { user, branches, branchName, branchCurrency } = useSession();
 
   const effectiveRole = demo ? demoState.activeRole : (user?.role ?? null);
   const isOwnerOrManager = effectiveRole === "owner" || effectiveRole === "manager";
@@ -66,8 +64,6 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     else if (forwardToHub) router.replace("/settings");
   }, [forwardToHub, forwardToStaffAccounts, router]);
 
-  const form = useBranchSettingsForm(isOwnerOrManager);
-  const { data, error, saved } = form;
   const [prefSavedMsg, setPrefSavedMsg] = useState<string | null>(null);
   const [prefSavedErr, setPrefSavedErr] = useState<string | null>(null);
   const [deskMsg, setDeskMsg] = useState<string | null>(null);
@@ -84,6 +80,10 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     return activeMode === "all" || activeMode === id;
   };
 
+  // The branch form is read only where it is shown; the settings home and the personal sections do not need it.
+  const form = useBranchSettingsForm(isOwnerOrManager && showSection("branch"));
+  const { error, saved } = form;
+
   const visibleMatchedCount = (["branch", "locations", "desk", "appearance", "account"] as const).filter((id) => {
     if (id === "branch" || id === "locations") {
       return isOwnerOrManager && showSection(id);
@@ -92,12 +92,12 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     return showSection(id);
   }).length;
 
-  const navAudience = { role: effectiveRole, demo };
+  const navAudience = { role: effectiveRole };
   const settingsDecorations: Record<string, { description?: string; badge?: string }> = {
-    branch: data ? { description: `${data.branch.name} · ${data.branch.currency}` } : {},
+    branch: !demo && branchName ? { description: `${branchName} · ${branchCurrency}` } : {},
     locations:
       !demo && branches.length > 1
-        ? { description: `${branches.length} accessible locations`, badge: String(branches.length) }
+        ? { description: `${branches.length} branches you can open`, badge: String(branches.length) }
         : {},
   };
 
@@ -105,7 +105,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
     activeMode === "hub"
       ? {
           title: "Settings",
-          subtitle: "Organized directory of workspace policies, appearance, and security",
+          subtitle: "The branch, your screen and your account",
         }
       : SECTION_META[activeMode];
 
@@ -118,26 +118,17 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
         actions={
           activeMode === "hub" ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
+              <ResetUiButton
                 size="sm"
-                allowOffline
-                type="button"
-                onClick={() => {
-                  setPrefSavedMsg(null);
+                onReset={(message) => {
                   setPrefSavedErr(null);
-                  setThemeMode("dark");
-                  resetPrefs();
-                  setPrefSavedMsg("Workspace UI preferences reset to defaults.");
+                  setPrefSavedMsg(message);
                 }}
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Reset UI defaults</span>
-              </Button>
+              />
               <Button asChild variant="secondary" size="sm">
                 <Link href="/settings/all">
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Expand all sections</span>
+                  <span>Show all on one page</span>
                 </Link>
               </Button>
             </div>
@@ -154,8 +145,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
           role="alert"
           className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]"
         >
-          The requested settings section is restricted to authorized roles. Showing available sections for your account
-          below.
+          Your account cannot open that settings page. The ones you can open are below.
         </p>
       ) : null}
       {error ? (
@@ -174,6 +164,8 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
           {saved}
         </p>
       ) : null}
+
+      {activeMode === "hub" && !normalizedSearch ? <Notice tone="success">{prefSavedMsg}</Notice> : null}
 
       <div className="space-y-5">
         <SecondaryNav

@@ -1,0 +1,12 @@
+{
+  // The demo as its own Cloudflare site: files only, no Worker code, no settings, no database. Publish with
+  // `npm run demo:build` and `npm run demo:deploy`. Its name differs from the live app's, so it never replaces it.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "forge-demo",
+  "compatibility_date": "2026-12-07",
+  "assets": {
+    "directory": ".demo/out",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page",
+  },
+}

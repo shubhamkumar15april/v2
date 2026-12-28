@@ -43,19 +43,18 @@ public sealed record OverviewResult(
     string Limitations);
 
 /// <summary>GET /overview (desk): today's check-ins, members, classes, money owed and follow-ups (admin.ts <c>overview</c>).</summary>
-public sealed class GetOverview(ICurrentSession currentSession, IBranchDirectory branches, IOrganizationStore store, IClock clock)
+public sealed class GetOverview(ICurrentSession currentSession, IOrganizationStore store, IClock clock)
 {
     public async Task<OverviewResult> ExecuteAsync(QueryValues query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         query.Allow();
         var actor = currentSession.Require();
-        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var today = GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant());
-        var c = await store.OverviewAsync(branch.Id, today, branch.TimeZone, actor.Role == Roles.Owner, actor.UserId, cancellationToken)
+        var today = GymCalendar.GymDay(actor.BranchTimeZone, clock.GetCurrentInstant());
+        var c = await store.OverviewAsync(actor.BranchId, today, actor.BranchTimeZone, actor.Role == Roles.Owner, actor.UserId, cancellationToken)
             .ConfigureAwait(false);
         return new OverviewResult(
-            branch.Id, branch.Name, today, branch.Currency, c.CheckInsToday, c.DistinctCheckInsToday, c.ActiveMembers, c.FrozenMembers,
+            actor.BranchId, actor.BranchName, today, actor.BranchCurrency, c.CheckInsToday, c.DistinctCheckInsToday, c.ActiveMembers, c.FrozenMembers,
             c.ClassesToday, c.UnassignedClassesTodayCount, c.OutstandingMinor, c.OpenInvoicesCount, c.RenewalsDueCount, c.PlansCount,
             c.OverdueMaintenanceCount, c.FollowUpsDueTodayCount, c.TotalBranches, "As recorded in Forge; not bank-reconciled.");
     }

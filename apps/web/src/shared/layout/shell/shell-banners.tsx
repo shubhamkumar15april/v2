@@ -40,16 +40,21 @@ export function DemoBanner() {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-center gap-3 border-b border-[var(--color-warning)]/25 bg-[var(--color-warning-bg)] px-4 py-1.5 text-xs font-medium text-[var(--color-warning-text)] lg:mt-3 lg:rounded-xl lg:border"
+      className="flex items-center gap-2 px-4 py-1.5 text-xs font-medium text-[var(--color-text-on-canvas)] sm:gap-3 sm:px-6 lg:px-1 lg:pt-3 lg:pb-0"
     >
-      <span>Demo — fictional data. Nothing here is saved to a real system.</span>
+      <span className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--color-warning)]" aria-hidden="true" />
+        <span className="truncate">
+          Demo — fictional data. <span className="max-sm:sr-only">Nothing here is saved to a real system.</span>
+        </span>
+      </span>
       <label className="inline-flex items-center gap-1.5">
-        <span>Role:</span>
+        <span className="sr-only sm:not-sr-only">Role</span>
         <select
           aria-label="Demo role"
           value={demoStore.state.activeRole}
           onChange={(e) => demoStore.setActiveRole(e.target.value as Role)}
-          className="field field-sm"
+          className="field field-sm lg:min-h-8 lg:text-xs"
         >
           <option value="owner">Owner</option>
           <option value="manager">Manager</option>
@@ -59,10 +64,11 @@ export function DemoBanner() {
       <button
         type="button"
         onClick={demoStore.resetDemo}
-        className="inline-flex items-center gap-1 rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 py-0.5 font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+        title="Reset demo"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-2.5 font-medium sm:min-h-10 lg:min-h-8 text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
       >
-        <RotateCcw className="h-3 w-3" aria-hidden="true" />
-        <span>Reset demo</span>
+        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="sr-only sm:not-sr-only">Reset demo</span>
       </button>
     </div>
   );
@@ -83,7 +89,7 @@ export function RouteForbidden({ role, homeHref }: { role: string | null; homeHr
       </p>
       <Link
         href={homeHref}
-        className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-[var(--color-accent)] px-4 text-sm font-semibold text-[var(--color-accent-ink)] hover:bg-[var(--color-accent-hover)]"
+        className="mt-4 inline-flex min-h-10 items-center rounded-lg accent-button px-4 text-sm font-semibold"
       >
         Go to home
       </Link>

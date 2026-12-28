@@ -1,9 +1,10 @@
 using Forge.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using Forge.Infrastructure.Persistence.Migrations;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 
 // Operator CLI. Connection: Forge__Database__Migrator (URI or Npgsql keyword format), never the runtime role.
-//   forge-tools db migrate   Apply pending EF migrations (baseline first on an empty database).
+//   forge-tools db migrate   Apply pending migrations (baseline first on an empty database).
 //   forge-tools db adopt     Mark the baseline as applied on an existing Supabase-managed database.
 //   forge-tools db status    List applied and pending migrations.
 //   forge-tools db lock      Make the application roles read-only inside PostgreSQL (writes pause; data is frozen).
@@ -27,16 +28,14 @@ if (string.IsNullOrWhiteSpace(connection))
     return 2;
 }
 
-var options = new DbContextOptionsBuilder<ForgeDbContext>();
-ForgeDbContextOptions.Configure(options, PostgresConnectionString.ParseSession(connection, "Forge__Database__Migrator").ConnectionString);
-await using var db = new ForgeDbContext(options.Options);
+await using var db = NpgsqlDataSource.Create(PostgresConnectionString.ParseSession(connection, "Forge__Database__Migrator"));
 
 switch (args[1])
 {
     case "migrate":
-        var pending = (await db.Database.GetPendingMigrationsAsync().ConfigureAwait(false)).ToList();
+        var pending = await DatabaseMigrations.PendingAsync(db).ConfigureAwait(false);
         Console.WriteLine(pending.Count == 0 ? "Database is up to date." : $"Applying: {string.Join(", ", pending)}");
-        await db.Database.MigrateAsync().ConfigureAwait(false);
+        await DatabaseMigrations.MigrateAsync(db).ConfigureAwait(false);
         Console.WriteLine("Migrations applied.");
         return 0;
 
@@ -82,17 +81,17 @@ switch (args[1])
         return 0;
 
     case "adopt":
-        var adopted = await BaselineAdoption.AdoptAsync(db).ConfigureAwait(false);
+        var adopted = await DatabaseMigrations.AdoptBaselineAsync(db).ConfigureAwait(false);
         Console.WriteLine(adopted ? "Baseline marked as applied." : "Baseline already recorded; nothing to do.");
         return 0;
 
     default:
-        foreach (var applied in await db.Database.GetAppliedMigrationsAsync().ConfigureAwait(false))
+        foreach (var applied in await DatabaseMigrations.AppliedAsync(db).ConfigureAwait(false))
         {
             Console.WriteLine($"applied  {applied}");
         }
 
-        foreach (var pendingMigration in await db.Database.GetPendingMigrationsAsync().ConfigureAwait(false))
+        foreach (var pendingMigration in await DatabaseMigrations.PendingAsync(db).ConfigureAwait(false))
         {
             Console.WriteLine($"pending  {pendingMigration}");
         }

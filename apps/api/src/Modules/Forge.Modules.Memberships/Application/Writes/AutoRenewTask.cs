@@ -10,7 +10,8 @@ namespace Forge.Modules.Memberships.Application.Writes;
 /// is logged and the others still run.
 /// </summary>
 public sealed class AutoRenewTask(
-    IAutoRenewStore store, AutoRenewals renewals, IBranchDirectory branches, ISystemSession session, ILogger<AutoRenewTask> logger) : IRecurringTask
+    IAutoRenewStore store, AutoRenewals renewals, IBranchDirectory branches, ISystemSession session, BranchRuns runs, ILogger<AutoRenewTask> logger)
+    : IRecurringTask
 {
     public const string JobId = "forge-auto-renew";
 
@@ -20,23 +21,23 @@ public sealed class AutoRenewTask(
 
     public string Queue => "default";
 
-    public async Task<int> RunAsync(CancellationToken cancellationToken)
-    {
-        var renewed = 0;
-        foreach (var branchId in await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false))
-        {
-            using var _ = session.ActAs("auto-renew", branchId);
-            try
-            {
-                var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-                renewed += (await renewals.RenewDueAsync(branch, cancellationToken).ConfigureAwait(false)).Renewed.Count;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogError(ex, "Automatic renewals failed for branch {BranchId}", branchId);
-            }
-        }
+    public async Task<int> RunAsync(CancellationToken cancellationToken) =>
+        await runs.RunAsync<AutoRenewTask, string>(
+            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), (task, branchId, ct) => task.RenewAsync(branchId, ct), cancellationToken)
+            .ConfigureAwait(false);
 
-        return renewed;
+    private async Task<int> RenewAsync(string branchId, CancellationToken cancellationToken)
+    {
+        using var _ = session.ActAs("auto-renew", branchId);
+        try
+        {
+            var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+            return (await renewals.RenewDueAsync(branch, cancellationToken).ConfigureAwait(false)).Renewed.Count;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Automatic renewals failed for branch {BranchId}", branchId);
+            return 0;
+        }
     }
 }

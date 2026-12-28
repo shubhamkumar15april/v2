@@ -10,7 +10,7 @@ const { auditMock, punchDataMock } = vi.hoisted(() => ({
 
 vi.mock("@/server/services/audit", () => ({ audit: auditMock }));
 vi.mock("@/server/features/identity/credentials", () => ({ throttle: vi.fn(async () => 0) }));
-vi.mock("@/server/features/branches", () => ({
+vi.mock("@/server/services/branches", () => ({
   branch: vi.fn(async () => ({ id: "br_flagship", name: "Forge Flagship", timeZone: "Asia/Kolkata" })),
   branchProjection: "b.id,b.name",
   defaultPolicies: {},
@@ -22,7 +22,7 @@ vi.mock("@/server/platform/biometric-idms", async (importOriginal) => ({
 }));
 
 import { makeContext } from "@/server/api/context";
-import { biometricRoutes } from "@/server/features/biometrics";
+import { biometricPunchRoutes } from "@/server/features/biometric-punches";
 
 const MAPPINGS: Record<string, string> = {
   "DEV1\u0000u1": "mem_a",
@@ -128,7 +128,7 @@ function context(db: unknown) {
   return ctx;
 }
 
-const ingest = biometricRoutes.find(
+const ingest = biometricPunchRoutes.find(
   (r) => r.method === "POST" && r.path === "/integrations/biometrics/punches/ingest",
 )!.handler;
 
@@ -227,6 +227,27 @@ describe("biometric punch ingestion batching", () => {
     expect(calls.filter((c) => c.sql.includes("JOIN forge.biometric_punch_events"))).toHaveLength(1);
     expect(calls.some((c) => c.sql.includes("INSERT INTO forge.biometric_punch_events"))).toBe(false);
     expect(calls.some((c) => c.sql.includes("FROM forge.attendance"))).toBe(false);
+  });
+
+  it("saves a long list in parts, each with its audit row, and adds the parts up", async () => {
+    const at = (n: number) =>
+      `2026-12-13 ${String(8 + Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}:00`;
+    const punches = Array.from({ length: 450 }, (_, n) => ({ DeviceID: "DEV1", UserID: "u9", PunchTime: at(n) }));
+    punchDataMock.mockResolvedValue({ message: "ok", punches });
+    const { db, calls } = fakeDb();
+    expect(await ingest(context(db))).toMatchObject({
+      fetched: 450,
+      inserted: 450,
+      replayedSkipped: 0,
+      needsReview: 450,
+    });
+    expect(calls.filter((c) => c.sql.includes("pg_advisory_xact_lock"))).toHaveLength(3);
+    const audited = auditMock.mock.calls.map((call) => (call as unknown[])[4] as { fetched: number; inserted: number });
+    expect(audited.map((row) => [row.fetched, row.inserted])).toEqual([
+      [450, 200],
+      [0, 200],
+      [0, 50],
+    ]);
   });
 
   it("skips the mapping query when the device returned nothing usable", async () => {

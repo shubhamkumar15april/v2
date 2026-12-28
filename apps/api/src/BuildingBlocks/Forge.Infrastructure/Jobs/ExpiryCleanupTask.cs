@@ -5,9 +5,9 @@ using NodaTime;
 namespace Forge.Infrastructure.Jobs;
 
 /// <summary>
-/// The clean-up tail of <c>forge.run_maintenance()</c> (20261209000200_architecture_scale.sql), statement for statement,
+/// The clean-up tail of <c>forge.run_maintenance()</c> (20261228100000_job_reporting.sql), statement for statement,
 /// with <c>now()</c> replaced by the injected clock: expired export snapshots, import previews, sign-in throttles,
-/// idempotency records, MFA challenges and long-dead sessions.
+/// idempotency records, MFA challenges, job runs older than 30 days and long-dead sessions.
 /// </summary>
 public sealed class ExpiryCleanupTask(IUnitOfWork unitOfWork, ISqlExecutor sql, IClock clock) : IMaintenanceTask
 {
@@ -22,6 +22,7 @@ public sealed class ExpiryCleanupTask(IUnitOfWork unitOfWork, ISqlExecutor sql, 
         "DELETE FROM forge.auth_throttles WHERE minute < $1::timestamptz - interval '1 day'",
         "DELETE FROM forge.idempotency_records WHERE expires_at <= $1",
         "DELETE FROM forge.mfa_challenges WHERE expires_at <= $1",
+        "DELETE FROM forge.job_runs WHERE started_at <= $1::timestamptz - interval '30 days'",
         """
         DELETE FROM forge.sessions
           WHERE absolute_expires_at <= $1::timestamptz - interval '1 day'

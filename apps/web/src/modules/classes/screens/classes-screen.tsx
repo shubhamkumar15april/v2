@@ -7,8 +7,8 @@ import { isDemoMode } from "@/shared/config/mode";
 import { useNavAudience } from "@/shared/navigation";
 import { MediaLibraryPanel, VideoLibrary } from "@/modules/media";
 import { ClassesFrame } from "./classes/classes-frame";
-import { ServerClassesView } from "./classes/server-view";
 import { DemoClassesView } from "./classes/demo-view";
+import { ServerClassesView } from "./classes/server-view";
 
 function ClassesContent() {
   const tab = useSearchParams().get("tab");

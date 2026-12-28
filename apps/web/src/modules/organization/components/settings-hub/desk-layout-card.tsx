@@ -31,9 +31,9 @@ export function DeskLayoutCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div>
-            <CardTitle>Gym desk layout &amp; widgets</CardTitle>
+            <CardTitle>What the Gym desk shows</CardTitle>
             <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
-              Show, hide, and reorder Gym Desk sections, KPI cards, and Quick Action shortcuts.
+              Show, hide or move its sections, figures and quick actions.
             </p>
           </div>
         </div>
@@ -49,7 +49,7 @@ export function DeskLayoutCard({
               quickActionHrefs: [...DEFAULT_QUICK_ACTION_HREFS],
             };
             updatePrefs((prev) => ({ ...prev, dashboard: base }));
-            setDeskMsg("Desk layout reset to branch default.");
+            setDeskMsg("The Gym desk is back to the branch's layout.");
           }}
           className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)]"
         >
@@ -81,7 +81,7 @@ export function DeskLayoutCard({
       {!demo && user?.role === "owner" ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
           <p className="text-xs text-[var(--color-text-secondary)]">
-            Save current Gym Desk widget order as default for all branch staff.
+            Give this Gym desk layout to all branch staff as their starting point.
           </p>
           <Button
             type="button"
@@ -92,13 +92,13 @@ export function DeskLayoutCard({
               setDeskErr(null);
               try {
                 await saveAsBranchDefaults();
-                setDeskMsg("Desk layout saved as default for all branch staff.");
+                setDeskMsg("Saved. All branch staff start from this layout.");
               } catch (err) {
                 setDeskErr(err instanceof Error ? err.message : "Failed to save branch default.");
               }
             }}
           >
-            Save Desk as branch default
+            Save as branch default
           </Button>
         </div>
       ) : null}

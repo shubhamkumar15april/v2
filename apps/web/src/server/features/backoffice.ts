@@ -1,17 +1,17 @@
 // Back-office workflows added from the workflow specification (docs/audit/WORKFLOWS.md, round 8):
 // WF-43 staff shifts, WF-57/58 daily opening and closing (cash desk), WF-50 product sale.
-import { branch } from "./branches";
+import { branch } from "../services/branches";
 import { desk, management, staff } from "../domain/access";
 import { choice, instant, integer, json, limit, object, optional, queryKeys, string, type Data } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
 import { idempotent } from "../services/idempotency";
-import { conflict, invalid, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { addDays, gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
-import { member } from "./members";
+import { member } from "../services/member-records";
 import { recordInvoice } from "./billing";
 
 // ---- WF-43 staff shifts -------------------------------------------------------------------------

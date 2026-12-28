@@ -1,16 +1,17 @@
-import { branch } from "./branches";
+import { branch } from "../services/branches";
 import { desk } from "../domain/access";
 import { limit, queryKeys, choice, day, instant, json, optional, string, type Data } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { conflict, invalid, missing } from "../api/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
 import { personDetails, readPersonDetails, savePersonDetails, type PersonDetails } from "../services/person-details";
-import { createMemberRecord, member, normalizePhone } from "./members";
+import { createMemberRecord } from "./members";
+import { member, normalizePhone } from "../services/member-records";
 
 async function renewals(context: Context) {
   queryKeys(context, ["window", "q", "cursor", "limit"]);

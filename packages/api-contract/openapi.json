@@ -8616,7 +8616,7 @@
         "additionalProperties": false
       },
       "HealthStatusDto": {
-        "required": ["status", "database", "timestampUtc"],
+        "required": ["status", "database", "schema", "timestampUtc"],
         "type": "object",
         "properties": {
           "status": {
@@ -8624,6 +8624,11 @@
           },
           "database": {
             "type": "string"
+          },
+          "schema": {
+            "type": "string",
+            "enum": ["current", "behind"],
+            "description": "`behind`: the database still waits for an update this code knows. The app works, without what the update adds."
           },
           "timestampUtc": {
             "type": "string"
@@ -10841,6 +10846,62 @@
         },
         "additionalProperties": false
       },
+      "MoneyPointDto": {
+        "required": ["day", "netCashCollectedMinor"],
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "netCashCollectedMinor": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InsightsPreviousDto": {
+        "required": [
+          "fromDay",
+          "toDay",
+          "grossPaymentsMinor",
+          "refundsMinor",
+          "netCashCollectedMinor",
+          "netExpensesMinor",
+          "checkInsCount"
+        ],
+        "type": "object",
+        "description": "The totals of the same number of days just before the period.",
+        "properties": {
+          "fromDay": {
+            "type": "string"
+          },
+          "toDay": {
+            "type": "string"
+          },
+          "grossPaymentsMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "refundsMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netCashCollectedMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "netExpensesMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "checkInsCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "InsightsSummaryDto": {
         "required": [
           "period",
@@ -10896,6 +10957,16 @@
             "items": {
               "$ref": "#/components/schemas/AttendancePointDto"
             }
+          },
+          "moneySeries": {
+            "type": "array",
+            "description": "Payments less refunds, for each day that had one. Left out when the analytics service answers.",
+            "items": {
+              "$ref": "#/components/schemas/MoneyPointDto"
+            }
+          },
+          "previous": {
+            "$ref": "#/components/schemas/InsightsPreviousDto"
           },
           "source": {
             "type": "string"
@@ -12104,7 +12175,17 @@
         "description": "The invoice summary returned to callers (enrollment, renewal, plan change and sale bodies)."
       },
       "MemberListItemDto": {
-        "required": ["id", "memberCode", "displayName", "phone", "accessStatus", "version"],
+        "required": [
+          "id",
+          "memberCode",
+          "displayName",
+          "phone",
+          "accessStatus",
+          "version",
+          "membershipEndsOn",
+          "trainerName",
+          "outstandingMinor"
+        ],
         "type": "object",
         "properties": {
           "id": {
@@ -12126,6 +12207,19 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          },
+          "membershipEndsOn": {
+            "type": ["null", "string"],
+            "description": "Last day of the running or frozen plan, else of the upcoming one, else of the last that ended; `null` without a plan."
+          },
+          "trainerName": {
+            "type": ["null", "string"],
+            "description": "The member's current trainer; `null` when nobody is assigned."
+          },
+          "outstandingMinor": {
+            "type": ["null", "integer"],
+            "format": "int64",
+            "description": "What the member still owes. `null` for trainers, who do not see balances."
           }
         }
       },
@@ -12404,6 +12498,7 @@
           "currency",
           "version",
           "voidReason",
+          "issuedAs",
           "lines",
           "discount",
           "payments",
@@ -12457,6 +12552,9 @@
           "voidReason": {
             "type": ["null", "string"]
           },
+          "issuedAs": {
+            "$ref": "#/components/schemas/InvoiceIssuedAsDto"
+          },
           "lines": {
             "type": "array",
             "items": {
@@ -12492,6 +12590,23 @@
           }
         },
         "description": "`GET /invoices/{id}`."
+      },
+      "InvoiceIssuedAsDto": {
+        "required": ["memberName", "branchName", "branchAddress"],
+        "type": "object",
+        "properties": {
+          "memberName": {
+            "type": ["null", "string"]
+          },
+          "branchName": {
+            "type": "string"
+          },
+          "branchAddress": {
+            "type": ["null", "string"]
+          }
+        },
+        "additionalProperties": false,
+        "description": "What the printed invoice says: the names and address it was issued with, or today's where they were not kept."
       },
       "InvoiceVoidedDto": {
         "required": ["id", "number", "status", "voidReason"],
@@ -16022,8 +16137,58 @@
         },
         "additionalProperties": false
       },
+      "BackgroundJobDto": {
+        "required": ["job", "state", "lastSucceededAt", "lastError"],
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "enum": ["membership_lifecycle", "ledger_reconciliation"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["ok", "failing", "late"],
+            "description": "`failing`: the newest run failed for some or all records. `late`: no success for 26 hours."
+          },
+          "lastSucceededAt": {
+            "type": ["null", "string"]
+          },
+          "lastError": {
+            "type": ["null", "string"],
+            "description": "SQLSTATE codes and record ids of the newest failure since the last success."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BackgroundJobsAlertDto": {
+        "required": ["count", "items"],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many need somebody to look."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundJobDto"
+            },
+            "description": "Every daily job, also those that are fine."
+          }
+        },
+        "additionalProperties": false
+      },
       "OwnerAlertsDto": {
-        "required": ["gymDay", "currency", "expiringPlans", "overdueDues", "inactiveMembers", "failedPayments"],
+        "required": [
+          "gymDay",
+          "currency",
+          "expiringPlans",
+          "overdueDues",
+          "inactiveMembers",
+          "failedPayments",
+          "backgroundJobs"
+        ],
         "type": "object",
         "properties": {
           "gymDay": {
@@ -16043,10 +16208,13 @@
           },
           "failedPayments": {
             "$ref": "#/components/schemas/FailedPaymentsAlertDto"
+          },
+          "backgroundJobs": {
+            "$ref": "#/components/schemas/BackgroundJobsAlertDto"
           }
         },
         "additionalProperties": false,
-        "description": "Owner and manager alerts: plans expiring inside the renewal window, overdue invoices, members without an active plan and payment gateway events that failed or matched no invoice in the last days."
+        "description": "Owner and manager alerts: plans expiring inside the renewal window, overdue invoices, members without an active plan, payment gateway events that failed or matched no invoice in the last days, and whether the branch's daily jobs ran."
       },
       "InvoiceDiscountDto": {
         "required": ["listPriceMinor", "discountMinor", "reason"],

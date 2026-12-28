@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { BackToTop } from "./back-to-top";
 import { BranchClosedBanner } from "./branch-closed-banner";
 import { CapacityBanner } from "./capacity-banner";
 import { SessionMovedBanner } from "./session-moved-banner";
@@ -81,7 +82,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const demo = isDemoMode();
   const ownerAlerts = useOwnerAlerts();
   const install = useInstallPrompt();
-  const { branchName: serverBranchName, activeMembers: serverActiveMembers, desk: serverDesk } = useShellOverview(demo);
+  const { branchName: serverBranchName, activeMembers: serverActiveMembers, desk: serverDesk } = useShellOverview();
 
   const isPublicPath = PUBLIC_PATHS.has(pathname);
 
@@ -133,7 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isStaff = role === "owner" || role === "manager" || role === "reception";
   const canViewMaintenance = role === "owner" || role === "manager" || role === "trainer";
   const homeHref = !demo && (role === "trainer" || role === "member") ? "/portal" : "/overview";
-  const mainAction = headerAction(demo);
+  const mainAction = headerAction();
   // The tagline of Settings > Appearance; emptied there, the line goes away.
   const tagline = prefs.brandTagline.trim();
   // Screen-level role check (route-access.ts). The home screen always opens; the server still authorises every call.
@@ -141,19 +142,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (demo || authenticated) && !isPublicPath && pathname !== homeHref && !canAccessRoute(pathname, role);
 
   const activeOwnerId = ownerOf(pathname)?.id ?? null;
-  const mobileItems = mobileShortcuts({ role, demo });
+  const mobileItems = mobileShortcuts({ role });
 
   const blockProtectedRender =
     !demo && !isPublicPath && (loading || !authenticated || (mustChangePassword && pathname !== "/my-account"));
 
-  const demoActiveMembers = demoStore.state.members.filter(
-    (m) => demoStore.getDerivedMemberStatus(m.id) === "active",
-  ).length;
-
   const workspaceName = demo ? demoStore.state.branch.name : (sessionBranchName ?? serverBranchName ?? "Forge");
-  const activeMembersCount = demo ? demoActiveMembers : serverActiveMembers;
+  const activeMembersCount = demo
+    ? demoStore.state.members.filter((m) => demoStore.getDerivedMemberStatus(m.id) === "active").length
+    : serverActiveMembers;
   // The Gym desk builds its "Needs attention" list from the same function, so the bell and the page agree.
-  const desk = demo
+  const desk = isDemoMode()
     ? demoDeskCounts(demoStore.state, demoStore.getInvoiceOutstandingMinor)
     : serverDesk && { ...serverDesk, overdueMaintenance: canViewMaintenance ? serverDesk.overdueMaintenance : 0 };
   const attention = attentionLines({
@@ -176,13 +175,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isAuthLayout) {
     return (
-      <AuthLayout
-        authenticated={authenticated}
-        homeHref={homeHref}
-        demo={demo}
-        online={online}
-        workspaceName={workspaceName}
-      >
+      <AuthLayout authenticated={authenticated} homeHref={homeHref} online={online} workspaceName={workspaceName}>
         {children}
       </AuthLayout>
     );
@@ -198,24 +191,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {hasUpdate ? <UpdateBanner onApply={applyUpdate} /> : null}
 
-      <div className="flex min-h-0 w-full min-w-0 flex-1 lg:gap-5 lg:px-5">
-        <DesktopSidebar
-          homeHref={homeHref}
-          tagline={tagline}
-          pathname={pathname}
-          role={role}
-          demo={demo}
-          online={online}
-        />
+      <div className="mx-auto flex min-h-0 w-full max-w-[120rem] min-w-0 flex-1 lg:gap-5 lg:px-5">
+        <DesktopSidebar homeHref={homeHref} tagline={tagline} pathname={pathname} role={role} online={online} />
 
         {/* Main Content Column */}
         <div className="flex min-w-0 flex-1 flex-col pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
           {/* Desktop top bar: floats, with the page fading out behind the gap above it */}
           <header
             ref={headerMenusRef}
-            className="sticky top-0 z-20 hidden pt-4 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-8 before:backdrop-blur-lg before:[mask-image:linear-gradient(black_50%,transparent)] lg:block"
+            className="@container sticky top-0 z-20 hidden pt-4 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-8 before:backdrop-blur-lg before:[mask-image:linear-gradient(black_50%,transparent)] lg:block"
           >
-            <div className="glass-navigation flex min-h-15 flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] px-3 py-2">
+            <div className="glass-navigation flex min-h-15 items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] px-3 py-2 @max-lg:flex-wrap">
               <WorkspaceMenu
                 open={workspaceOpen}
                 onToggle={() => {
@@ -227,7 +213,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 workspaceName={workspaceName}
                 activeMembersCount={activeMembersCount}
                 online={online}
-                demo={demo}
                 role={role}
                 branchSubmitting={branchSubmitting}
                 setBranchSubmitting={setBranchSubmitting}
@@ -238,11 +223,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setSearchOpen(true)}
                 aria-label="Universal search command palette"
-                className="flex h-9 min-w-0 flex-1 max-w-sm items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)]"
+                className="flex h-9 min-w-40 flex-1 max-w-sm items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-3 text-sm text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)]"
               >
                 <span className="flex min-w-0 items-center gap-2.5">
                   <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">Search members, classes, invoices...</span>
+                  <span className="truncate xl:hidden">Search</span>
+                  <span className="hidden truncate xl:inline">Search members, classes, invoices...</span>
                 </span>
                 <kbd className="shrink-0 rounded-md bg-[var(--color-bg-subtle)] px-1.5 py-0.5 font-sans text-xs text-[var(--color-text-secondary)]">
                   ⌘K
@@ -265,7 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {isStaff ? (
                   <Link
                     href={mainAction.href}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3.5 text-sm font-semibold text-[var(--color-accent-ink)] transition-colors hover:bg-[var(--color-accent-hover)]"
+                    className="inline-flex h-9 items-center gap-1.5 accent-button rounded-lg px-3.5 text-sm font-semibold transition-colors"
                   >
                     <Plus className="h-4 w-4" aria-hidden="true" />
                     <span>{mainAction.label}</span>
@@ -311,17 +297,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   initials={accountInitials}
                   name={accountName}
                   sub={accountSub}
-                  demo={demo}
                   onSignOut={handleSignOut}
                 />
               </div>
             </div>
           </header>
 
-          {demo ? <DemoBanner /> : null}
+          {isDemoMode() ? <DemoBanner /> : null}
 
           {/* Mobile Sticky Top Header */}
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--color-border)] glass-navigation px-4 lg:hidden">
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--color-border)] glass-navigation glass-edgeless px-4 lg:hidden">
             <div className="flex min-w-0 items-center gap-2">
               <Link
                 href={homeHref}
@@ -371,7 +356,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--color-scrim)]/60" />
                   <Dialog.Content
                     aria-label="Navigation menu"
-                    className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-[var(--color-border)] glass-navigation p-4"
+                    className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-[var(--color-border)] glass-navigation glass-edgeless p-4"
                   >
                     <Dialog.Description className="sr-only">
                       Primary navigation links and branch switcher.
@@ -382,9 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           forge<span className="text-[var(--color-accent-text)]">.</span>
                         </Dialog.Title>
                         {tagline ? (
-                          <p className="mt-0.5 text-[11px] font-medium tracking-wide text-[var(--color-text-secondary)] uppercase">
-                            {tagline}
-                          </p>
+                          <p className="mt-0.5 text-[11px] font-medium text-[var(--color-text-secondary)]">{tagline}</p>
                         ) : null}
                       </div>
                       <Dialog.Close asChild>
@@ -401,7 +384,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <div className="mb-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2">
                         <label
                           htmlFor="mobile-branch-select"
-                          className="mb-1 block text-[10px] font-semibold tracking-wider text-[var(--color-text-secondary)] uppercase"
+                          className="mb-1 block text-xs font-medium text-[var(--color-text-secondary)]"
                         >
                           Active branch
                         </label>
@@ -431,7 +414,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </div>
                     ) : null}
                     <div className="flex-1 overflow-y-auto">
-                      <NavLinks pathname={pathname} role={role} demo={demo} onNavigate={() => setDrawerOpen(false)} />
+                      <NavLinks pathname={pathname} role={role} onNavigate={() => setDrawerOpen(false)} />
                     </div>
                     <div className="border-t border-[var(--color-border)] pt-3">
                       {isStaff ? (
@@ -439,7 +422,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <Link
                             href={mainAction.href}
                             onClick={() => setDrawerOpen(false)}
-                            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--color-accent)] px-2 text-sm font-semibold text-[var(--color-accent-ink)]"
+                            className="flex min-h-11 flex-1 items-center justify-center gap-1.5 accent-button rounded-xl px-2 text-sm font-semibold"
                           >
                             <Plus className="h-4 w-4" aria-hidden="true" />
                             <span>{mainAction.label}</span>
@@ -496,6 +479,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
 
+          <BackToTop />
+
           <main className="@container w-full min-w-0 flex-1 p-4 sm:p-6 lg:px-0 lg:pt-5">
             {blockProtectedRender ? (
               <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-6 text-sm text-[var(--color-text-secondary)]">
@@ -510,13 +495,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} role={role} demo={demo} isStaff={isStaff} />
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} role={role} isStaff={isStaff} />
 
       {/* Mobile bottom bar: floats above the home indicator */}
       <nav
         aria-label="Mobile shortcuts"
         style={{ gridTemplateColumns: `repeat(${mobileItems.length + 1}, minmax(0, 1fr))` }}
-        className="glass-popover fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto grid max-w-md gap-1 rounded-full border p-1.5 lg:hidden"
+        className="glass-navigation fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-30 mx-auto grid max-w-md gap-1 rounded-full border border-[var(--color-border)] p-1.5 shadow-lg lg:hidden"
       >
         {mobileItems.map((item) => {
           const Icon = item.icon;
@@ -529,7 +514,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className={cn(
                 "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium",
                 active
-                  ? "bg-[var(--color-bg-subtle)] font-semibold text-[var(--color-text-primary)]"
+                  ? "bg-[var(--color-accent-soft)] font-semibold text-[var(--color-accent-text)]"
                   : "text-[var(--color-text-secondary)]",
               )}
             >

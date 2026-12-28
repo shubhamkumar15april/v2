@@ -41,6 +41,12 @@ public interface IOnlinePaymentStore
     /// <summary>True when the provider may be asked about the request now (at most once per interval).</summary>
     Task<bool> ClaimCheckAsync(string requestId, int intervalSeconds, CancellationToken cancellationToken);
 
+    /// <summary>Branches that take online payments and have an open request the job should ask about, in random order.</summary>
+    Task<IReadOnlyList<string>> BranchesDueAsync(CancellationToken cancellationToken);
+
+    /// <summary>Claims up to <paramref name="take"/> of those requests, so two runs never ask about the same one.</summary>
+    Task<IReadOnlyList<PaymentRequestRow>> ClaimDueAsync(string branchId, int take, CancellationToken cancellationToken);
+
     Task CloseRequestAsync(string requestId, string status, string? reason, CancellationToken cancellationToken);
 
     /// <summary><c>finishRequest()</c>: paid or review; a request already paid is left alone.</summary>

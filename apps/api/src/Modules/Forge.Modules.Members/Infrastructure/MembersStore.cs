@@ -19,10 +19,22 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
     /// $6 is the caller's own trainer id, null for every other role. Trainers do not see contact details, so they get no
     /// phone and their search must also match on name and code alone. <c>search_text</c> starts with those and adds phone
     /// and email, so it stays the indexed filter for every role.
-    /// The page is picked first and the status worked out for its members only.
+    /// The page is picked first; the status, end date, trainer and balance are worked out for its members only.
+    /// The end date is that of the running or frozen plan, else of the upcoming one, else of the last that ended.
     /// </summary>
     private static string ListSql(string? status) => $"""
-        SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,{MemberStatusSql.Status},m.version FROM (
+        SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,{MemberStatusSql.Status},m.version,
+          (SELECT s.end_date::text FROM forge.memberships s WHERE s.branch_id=$1 AND s.member_id=m.id AND s.status<>'cancelled'
+            ORDER BY CASE WHEN s.status IN ('active','frozen') THEN 0 WHEN s.status='scheduled' THEN 1 ELSE 2 END,s.end_date DESC
+            LIMIT 1),
+          (SELECT t.name FROM forge.trainer_assignments ta JOIN forge.trainers t ON t.id=ta.trainer_id AND t.branch_id=ta.branch_id
+            WHERE ta.branch_id=$1 AND ta.member_id=m.id AND ta.assigned_to IS NULL),
+          CASE WHEN $6::text IS NULL THEN
+            (SELECT coalesce(sum(i.total_minor),0) FROM forge.invoices i
+                WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void')
+              -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.invoices i JOIN forge.payment_allocations a ON a.invoice_id=i.id
+                WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void') END
+        FROM (
           SELECT m.id,m.member_code,m.first_name,m.last_name,CASE WHEN $6::text IS NULL THEN m.phone END AS phone,m.status,m.version
           FROM forge.members m
           WHERE m.branch_id=$1 AND m.status<>'anonymized' AND {MemberStatusSql.Filter(status)}
@@ -243,7 +255,9 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             ListSql(query.AccessStatus),
             [query.BranchId, query.Pattern, Day(query.Today), query.After, query.HighWater, query.OwnTrainerId,
                 query.TrainerId, query.RenewalDue, query.Take],
-            row => new MemberListRow(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4), row.GetString(5), row.GetInt32(6)),
+            row => new MemberListRow(
+                row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4), row.GetString(5), row.GetInt32(6),
+                Text(row, 7), Text(row, 8), row.IsDBNull(9) ? null : Long(row, 9)),
             cancellationToken);
     }
 
@@ -420,6 +434,7 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
              UPDATE forge.leads SET first_name='Anonymized',last_name='Lead',phone='',email=NULL,lost_reason=NULL
              WHERE branch_id=$1 AND converted_member_id=$2
              """, [branchId, memberId]),
+            ("UPDATE forge.invoices SET billed_to_name='Anonymized Member' WHERE branch_id=$1 AND member_id=$2", [branchId, memberId]),
             ("""
              UPDATE forge.sessions SET revoked_at=$2,revoke_reason='member_anonymized'
              WHERE user_id IN (SELECT id FROM forge.users WHERE member_id=$1) AND revoked_at IS NULL

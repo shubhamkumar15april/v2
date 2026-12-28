@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { useSession } from "../../auth/session-context";
+import { isDemoMode } from "../../config/mode";
 import { cn } from "../../lib/utils";
 import { BranchListError } from "../branch-list-error";
 import { BranchMenuList } from "../branch-menu-list";
@@ -15,7 +16,6 @@ export function WorkspaceMenu({
   workspaceName,
   activeMembersCount,
   online,
-  demo,
   role,
   branchSubmitting,
   setBranchSubmitting,
@@ -26,29 +26,29 @@ export function WorkspaceMenu({
   workspaceName: string;
   activeMembersCount: number | null;
   online: boolean;
-  demo: boolean;
   role: string | null;
   branchSubmitting: boolean;
   setBranchSubmitting: (busy: boolean) => void;
 }) {
+  const demo = isDemoMode();
   const { branches, switchBranch, createBranch } = useSession();
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [newBranchName, setNewBranchName] = useState("");
   const [branchError, setBranchError] = useState<string | null>(null);
 
   return (
-    <div className="relative flex shrink-0 items-center gap-2">
+    <div className="relative flex min-w-0 items-center gap-2">
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex items-center gap-2 rounded-xl border border-transparent px-2 py-1 text-left transition-colors hover:border-[var(--color-border)] hover:bg-[var(--color-bg-subtle)]"
+        className="flex min-w-0 items-center gap-2 rounded-xl border border-transparent px-2 py-1 text-left transition-colors hover:border-[var(--color-border)] hover:bg-[var(--color-bg-subtle)]"
       >
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-sm font-semibold text-[var(--color-text-primary)]">{workspaceName}</span>
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--color-text-secondary)]" aria-hidden="true" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
           </div>
           <p className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
             <span

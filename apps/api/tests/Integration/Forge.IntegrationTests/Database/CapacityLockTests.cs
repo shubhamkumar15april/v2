@@ -1,7 +1,6 @@
 using Forge.Infrastructure.Capacity;
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -12,12 +11,7 @@ namespace Forge.IntegrationTests.Database;
 [Collection(PostgresCollection.Name)]
 public sealed class CapacityLockTests(PostgresFixture db)
 {
-    private ForgeDbContext AdminContext()
-    {
-        var options = new DbContextOptionsBuilder<ForgeDbContext>();
-        ForgeDbContextOptions.Configure(options, db.AdminConnection);
-        return new ForgeDbContext(options.Options);
-    }
+    private NpgsqlDataSource Admin() => NpgsqlDataSource.Create(db.AdminConnection);
 
     private CapacityMonitor Monitor(CapacityOptions capacity)
     {
@@ -37,7 +31,7 @@ public sealed class CapacityLockTests(PostgresFixture db)
     [Fact]
     public async Task Lock_makes_the_application_roles_read_only_until_unlocked()
     {
-        await using var admin = AdminContext();
+        await using var admin = Admin();
         var monitor = Monitor(new CapacityOptions());
         try
         {
@@ -68,7 +62,7 @@ public sealed class CapacityLockTests(PostgresFixture db)
     [Fact]
     public async Task Monitor_locks_writes_when_the_database_passes_its_size_limit()
     {
-        await using var admin = AdminContext();
+        await using var admin = Admin();
         var (bytes, connections, maxConnections) = await DatabaseWriteLock.UsageAsync(admin);
         bytes.Should().BePositive();
         connections.Should().BePositive();

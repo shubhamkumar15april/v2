@@ -59,7 +59,11 @@ public sealed class IntegrationsWorkingTests(ApiDatabase database) : IAsyncLifet
         // Saving the same settings keeps the verification; a new address starts over.
         await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/messaging", owner.RawToken, """{"provider":"webhook","endpointUrl":"https://relay.example.com/send","enabled":true}""");
         (await StatusAsync(owner.RawToken)).Should().StartWith("Connected and last verified on");
-        await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/messaging", owner.RawToken, """{"provider":"webhook","endpointUrl":"https://other.example.com/send","enabled":true}""");
+        // The stored secret never follows the address to another host: it has to be entered again.
+        var moved = await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/messaging", owner.RawToken, """{"provider":"webhook","endpointUrl":"https://other.example.com/send","enabled":true}""");
+        moved.Status.Should().Be(HttpStatusCode.UnprocessableEntity);
+        moved.Body.GetProperty("detail").GetString().Should().Be("Enter the API secret again when you change the gateway address.");
+        await SendAsync(HttpMethod.Put, "/api/v1/integrations/providers/messaging", owner.RawToken, gateway.Replace("relay.example.com", "other.example.com", StringComparison.Ordinal));
         (await StatusAsync(owner.RawToken)).Should().Be("Configured but not verified");
     }
 

@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.IntegrationTests.Api.Hosting;
 
-/// <summary>Shared PostgreSQL 17 instance migrated with the real EF migrations (<see cref="ForgeTestDatabase"/>).</summary>
+/// <summary>Shared PostgreSQL 17 instance migrated with the real migrations (<see cref="ForgeTestDatabase"/>).</summary>
 public sealed class ApiDatabase : ForgeTestDatabase
 {
     public const string AppSecretValue = "q5h2k9cX1wQe7m0Yb3Zt8LrNfVu4jSaPdGo6iHlKyEw";

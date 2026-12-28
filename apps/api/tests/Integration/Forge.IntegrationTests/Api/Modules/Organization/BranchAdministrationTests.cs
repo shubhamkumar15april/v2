@@ -219,6 +219,9 @@ public sealed class BranchAdministrationTests(ApiDatabase database) : ApiModuleT
         await Database.ExecuteAsync("UPDATE forge.branches SET currency='AED' WHERE id=@b", ("b", dubai));
         await Database.ExecuteAsync(
             """
+            -- Other tests share this database and leave their own rollups.
+            DELETE FROM forge.analytics_rollup_state;
+            DELETE FROM forge.analytics_daily;
             INSERT INTO forge.analytics_daily (branch_id,day,gross_payments_minor,refunds_minor,expenses_minor,check_ins,new_members,renewals,class_capacity,class_booked,computed_at)
               SELECT id,@today::date,1000,100,300,7,2,1,20,10,now() FROM forge.branches
               UNION ALL SELECT id,@old::date,9999,0,0,0,0,0,0,0,now() FROM forge.branches;

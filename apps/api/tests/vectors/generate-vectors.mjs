@@ -16,7 +16,7 @@ const dates = await import("../../../web/src/server/domain/dates.ts");
 const bio = await import("../../../web/src/server/platform/biometric-idms.ts");
 const pagination = await import("../../../web/src/server/api/pagination.ts");
 const credentials = await import("../../../web/src/server/features/identity/credentials.ts");
-const members = await import("../../../web/src/server/features/members.ts");
+const members = await import("../../../web/src/server/services/member-records.ts");
 const classes = await import("../../../web/src/server/features/classes.ts");
 const health = await import("../../../web/src/server/platform/health-crypto.ts");
 
@@ -261,7 +261,8 @@ const vectors = {
         try {
           out.push({ code, raw, result: members.normalizePhone(raw, code) });
         } catch (error) {
-          out.push({ code, raw, error: error.detail ?? error.message });
+          if (!error.status) throw error; // A broken script, not an answer from Forge.
+          out.push({ code, raw, error: error.message });
         }
       }
     }
@@ -285,7 +286,8 @@ const vectors = {
         try {
           out.push({ mode, url, result: classes.delivery(mode, url, "Studio 1") });
         } catch (error) {
-          out.push({ mode, url, error: error.detail ?? error.message });
+          if (!error.status) throw error; // A broken script, not an answer from Forge.
+          out.push({ mode, url, error: error.message });
         }
       }
     }

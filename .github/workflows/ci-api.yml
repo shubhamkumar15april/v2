@@ -44,7 +44,7 @@ jobs:
           node -e "
             const fresh=require('./apps/api/tests/vectors/parity-vectors.json');
             const committed=JSON.parse(require('child_process').execSync('git show HEAD:apps/api/tests/vectors/parity-vectors.json'));
-            for (const k of ['signature','hash','csrf','mask','cursor','canonical','numbers','dates']) {
+            for (const k of ['signature','hash','csrf','mask','cursor','canonical','numbers','phones','meetingUrls','dates']) {
               if (JSON.stringify(fresh[k])!==JSON.stringify(committed[k])) { console.error('Stale parity vectors: '+k); process.exit(1); }
             }"
       - name: Restore

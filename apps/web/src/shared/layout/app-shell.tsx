@@ -199,9 +199,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Desktop top bar: floats, with the page fading out behind the gap above it */}
           <header
             ref={headerMenusRef}
-            className="sticky top-0 z-20 hidden pt-4 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-8 before:backdrop-blur-lg before:[mask-image:linear-gradient(black_50%,transparent)] lg:block"
+            className="@container sticky top-0 z-20 hidden pt-4 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-8 before:backdrop-blur-lg before:[mask-image:linear-gradient(black_50%,transparent)] lg:block"
           >
-            <div className="glass-navigation flex min-h-15 items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] px-3 py-2">
+            <div className="glass-navigation flex min-h-15 items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] px-3 py-2 @max-lg:flex-wrap">
               <WorkspaceMenu
                 open={workspaceOpen}
                 onToggle={() => {

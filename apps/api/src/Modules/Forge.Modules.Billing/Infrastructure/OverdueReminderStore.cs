@@ -1,4 +1,5 @@
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Billing.Application.Reminders;
 
 namespace Forge.Modules.Billing.Infrastructure;
@@ -27,9 +28,8 @@ internal sealed class OverdueReminderStore(ISqlExecutor sql) : IOverdueReminderS
             FROM forge.invoices i
             JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id
             JOIN forge.messaging_consents mc ON mc.branch_id=i.branch_id AND mc.member_id=i.member_id AND {optIn}
-            CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations
-              WHERE invoice_id=i.id) alloc
-            WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.due_date<$2::text::date AND i.total_minor>alloc.net
+            CROSS JOIN LATERAL (SELECT {BalanceRules.AllocatedSql()} AS net) alloc
+            WHERE i.branch_id=$1 AND {BalanceRules.OverdueSql("$2::text::date", "alloc.net")}
               AND m.status<>'anonymized' AND coalesce({recipient},'')<>''
             ON CONFLICT (branch_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
             """,

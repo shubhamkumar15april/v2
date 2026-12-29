@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Leads.Application.Renewals;
 using NodaTime;
 using NodaTime.Text;
@@ -10,15 +11,15 @@ namespace Forge.Modules.Leads.Infrastructure;
 /// <summary>SQL from leads.ts (renewals window and follow-ups).</summary>
 internal sealed class RenewalStore(ISqlExecutor sql) : IRenewalStore
 {
-    private const string ListSql = """
+    /// <summary>$3 is the asked window in days; without it, the branch's own, as on the dashboard.</summary>
+    private static readonly string ListSql = $"""
         SELECT s.id AS "membershipId",m.id AS "memberId",m.member_code AS "memberCode",
           m.first_name||' '||m.last_name AS "memberName",s.start_date AS "startDate",s.end_date AS "endDate",s.status,
           CASE WHEN f.id IS NOT NULL THEN jsonb_build_object('id',f.id,'outcome',f.outcome,'note',f.note,'followUpOn',f.follow_up_on)
             END AS "openFollowUp"
         FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
         LEFT JOIN forge.renewal_follow_ups f ON f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status='open'
-        WHERE s.branch_id=$1 AND m.status NOT IN ('anonymized','inactive') AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
-          AND s.end_date BETWEEN $2::date AND $3::date AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=s.id)
+        WHERE s.branch_id=$1 AND {RenewalRules.DueSql("s", "$2::date", $"coalesce($3::int,{RenewalRules.WindowSql()})")}
           AND ($4::text IS NULL OR m.search_text ILIKE $4)
           AND ($5::date IS NULL OR (s.end_date, s.id) > ($5::date, $6::text))
         ORDER BY s.end_date,s.id LIMIT $7
@@ -35,11 +36,11 @@ internal sealed class RenewalStore(ISqlExecutor sql) : IRenewalStore
         """;
 
     public async Task<List<RenewalItem>> ListAsync(
-        string branchId, string fromDay, string toDay, string? pattern, RenewalCursor? after, int take, CancellationToken cancellationToken) =>
+        string branchId, string today, int? days, string? pattern, RenewalCursor? after, int take, CancellationToken cancellationToken) =>
         [
             .. await sql.QueryAsync(
                     ListSql,
-                    [branchId, fromDay, toDay, pattern, after?.EndDate, after?.Id, take],
+                    [branchId, today, days, pattern, after?.EndDate, after?.Id, take],
                     row =>
                     {
                         JsonElement? followUp = null;

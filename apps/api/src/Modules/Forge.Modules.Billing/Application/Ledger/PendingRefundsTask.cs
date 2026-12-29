@@ -20,7 +20,7 @@ public sealed partial class PendingRefundsTask(IRefundRequestStore store, Provid
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
         await runs.RunAsync<PendingRefundsTask, string>(
-            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), (task, branchId, ct) => task.CheckAsync(branchId, ct), cancellationToken)
+            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), id => id, (task, branchId, ct) => task.CheckAsync(branchId, ct), cancellationToken)
             .ConfigureAwait(false);
 
     private async Task<int> CheckAsync(string branchId, CancellationToken cancellationToken)

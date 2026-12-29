@@ -28,6 +28,7 @@ import { TableRegion } from "@/shared/ui/table-region";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { CalendarCheck } from "lucide-react";
 import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 export function ServerRenewalsView() {
   const { apiFetch } = useSession();
@@ -35,8 +36,10 @@ export function ServerRenewalsView() {
   const renView = getSectionView("renewals");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [manualWindowDays, setManualWindowDays] = useState<number | null>(null);
-  const windowDays = manualWindowDays ?? (Number(renView.defaultFilter) || 14);
+  // "policy" leaves the window to the branch's settings, so the list and the dashboard count the same members.
+  const [chosenWindow, setChosenWindow] = useState<string | null>(null);
+  const windowChoice = chosenWindow ?? renView.defaultFilter;
+  const windowDays = Number(windowChoice) || undefined;
   const [selectedMsId, setSelectedMsId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState("contacted");
   const [note, setNote] = useState("");
@@ -53,7 +56,7 @@ export function ServerRenewalsView() {
   const query = { window: windowDays, limit: renView.pageSize, q: debouncedSearch || undefined };
   const screen = useScreenRead<RenewalsWorkspace>(renewalsWorkspaceUrl(query), "renewals");
   const renewals = useApiPages(
-    `renewals/${windowDays}/${renView.pageSize}/${debouncedSearch}`,
+    `renewals/${windowDays ?? "policy"}/${renView.pageSize}/${debouncedSearch}`,
     screen.pages("renewals", (api, cursor) => listRenewals(api, { ...query, cursor }), { main: true }),
     "Failed to load renewals.",
     { keepPrevious: true },
@@ -94,7 +97,7 @@ export function ServerRenewalsView() {
 
   const clearFilters = () => {
     setSearchQuery("");
-    setManualWindowDays(14);
+    setChosenWindow("policy");
   };
 
   return (
@@ -109,18 +112,11 @@ export function ServerRenewalsView() {
             {error}
           </p>
         ) : null}
-        {feedback ? (
-          <p
-            role="status"
-            className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-          >
-            {feedback}
-          </p>
-        ) : null}
+        <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
         <Card className="space-y-4">
           <FilterBar
-            active={Boolean(searchQuery) || windowDays !== 14}
+            active={Boolean(searchQuery) || Boolean(windowDays)}
             onClear={clearFilters}
             view={
               <ViewCustomizer
@@ -131,11 +127,12 @@ export function ServerRenewalsView() {
                   { id: "expiry", label: "Expiry date" },
                 ]}
                 filterOptions={[
+                  { value: "policy", label: "Branch setting" },
                   { value: "7", label: "±7 days" },
                   { value: "14", label: "±14 days" },
                   { value: "30", label: "±30 days" },
                 ]}
-                onApplyFilter={(f) => setManualWindowDays(Number(f) || 14)}
+                onApplyFilter={setChosenWindow}
               />
             }
           >
@@ -145,24 +142,20 @@ export function ServerRenewalsView() {
               onChange={setSearchQuery}
               placeholder="Search member name or code…"
             />
-            <FilterSelect
-              label="Window"
-              value={windowDays}
-              neutral={14}
-              onChange={(value) => setManualWindowDays(Number(value))}
-            >
+            <FilterSelect label="Window" value={windowDays ?? "policy"} neutral="policy" onChange={setChosenWindow}>
+              <option value="policy">Branch setting</option>
               <option value={7}>±7 days</option>
               <option value={14}>±14 days</option>
               <option value={30}>±30 days</option>
             </FilterSelect>
           </FilterBar>
-          <ReadSection read={renewals} label="renewals" placeholderClassName="min-h-64">
+          <ReadSection read={renewals} label="renewals" rows={6} avatars placeholderClassName="min-h-64">
             {({ items }) =>
               items.length === 0 ? (
                 <NoMatches
                   what="renewals"
                   empty="No renewals due in this window"
-                  active={Boolean(searchQuery) || windowDays !== 14}
+                  active={Boolean(searchQuery) || Boolean(windowDays)}
                   onClear={clearFilters}
                   icon={CalendarCheck}
                 />

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -56,7 +57,7 @@ public sealed class WriteWorkoutPlan(
         Input.RequireObject(input);
         var rawContent = Input.Get(input, "contentJson");
         var content = Input.IsTruthy(rawContent) ? Input.JsonObjectString(rawContent, "contentJson") : "{}";
-        if (session.Role != Roles.Trainer || string.IsNullOrEmpty(session.TrainerId))
+        if (!session.Can(Permissions.HealthRecord) || string.IsNullOrEmpty(session.TrainerId))
         {
             throw Problem.Missing("Workout plan not found.");
         }
@@ -104,7 +105,7 @@ public sealed class PublishWorkoutVersion(
     public async Task<WorkoutVersionPublished> ExecuteAsync(string planId, string versionId, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role != Roles.Trainer || string.IsNullOrEmpty(session.TrainerId))
+        if (!session.Can(Permissions.HealthRecord) || string.IsNullOrEmpty(session.TrainerId))
         {
             throw Problem.Missing("Workout plan not found.");
         }

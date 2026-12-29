@@ -51,6 +51,15 @@ export function DoneStep({ outcome, leadId, onRestart }: { outcome: Outcome; lea
         </div>
       ) : null}
 
+      {outcome.waiting ? (
+        <p
+          role="status"
+          className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]"
+        >
+          {outcome.waiting}
+        </p>
+      ) : null}
+
       {outcome.linkOpen && invoice ? (
         <div
           role="status"
@@ -73,7 +82,7 @@ export function DoneStep({ outcome, leadId, onRestart }: { outcome: Outcome; lea
           <SummaryRow term="Paid now" value={money(outcome.paidMinor)} />
           <SummaryRow term="Still due" value={money(dueMinor)} />
         </dl>
-      ) : (
+      ) : outcome.waiting ? null : (
         <p className="text-sm text-[var(--color-text-secondary)]">
           Saved without a plan. You can enroll them any time.
         </p>
@@ -94,7 +103,7 @@ export function DoneStep({ outcome, leadId, onRestart }: { outcome: Outcome; lea
                 <Link href={joinHref("message", ids)}>Send welcome message</Link>
               </Button>
             </>
-          ) : (
+          ) : outcome.waiting ? null : (
             <Button asChild variant="secondary">
               <Link href={`/members/new?memberId=${encodeURIComponent(outcome.memberId)}`}>Enroll in a plan</Link>
             </Button>

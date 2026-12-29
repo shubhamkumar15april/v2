@@ -4,6 +4,7 @@ using Forge.Application.Abstractions;
 using Forge.Infrastructure.Outbound;
 using Forge.Infrastructure.Security.Supabase;
 using Forge.IntegrationTests.Api.Pipeline;
+using Forge.IntegrationTests.Database;
 using Forge.Modules.Biometrics.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -272,7 +273,7 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
         (await SendAsync(HttpMethod.Put, $"/api/v1/integrations/biometrics/devices/{serial}/status", token, """{"status":"revoked","reason":"Stolen"}"""))
             .Status.Should().Be(HttpStatusCode.OK);
 
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = await _factory.Services.CreateSystemScopeAsync();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var store = scope.ServiceProvider.GetRequiredService<IBiometricStore>();
         DeviceWrite Online(string id) => new(id, 7, serial, "Front desk", null, "Online", 3, 1, 2, null, null);
@@ -368,7 +369,7 @@ public sealed class BiometricsTests(ApiDatabase database) : IAsyncLifetime
     {
         var owner = await database.SeedSessionAsync();
         var memberId = await SeedMemberAsync(owner);
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = await _factory.Services.CreateSystemScopeAsync();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var store = scope.ServiceProvider.GetRequiredService<IBiometricStore>();
 

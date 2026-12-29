@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -26,9 +27,11 @@ import { ArrowLeftRight, Package, Plus } from "lucide-react";
 import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter } from "@/shared/ui/list-footer";
 import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 function InventoryView() {
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
   const { prefs } = useCustomization();
   const invView = prefs.views.inventory;
   const [filterOverride, setFilterOverride] = useState<string | null>(null);
@@ -170,7 +173,7 @@ function InventoryView() {
     });
   }, [items, stockFilter]);
 
-  const canManage = user?.role === "owner" || user?.role === "manager";
+  const canManage = useCan()("inventory.manage");
   const showOnHand = !invView.hiddenColumns.includes("onHand");
   const showReorderAt = !invView.hiddenColumns.includes("reorderAt");
   const showUnitCost = !invView.hiddenColumns.includes("unitCost");
@@ -211,7 +214,7 @@ function InventoryView() {
       />
 
       <Notice tone="error">{form ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <Card className="space-y-4">
         <CardTitle className="sr-only">Stock items</CardTitle>
@@ -223,9 +226,9 @@ function InventoryView() {
               sectionKey="inventory"
               title="Inventory"
               columns={[
-                { id: "onHand", label: "On Hand" },
-                { id: "reorderAt", label: "Reorder At" },
-                { id: "unitCost", label: "Unit Cost" },
+                { id: "onHand", label: "On hand" },
+                { id: "reorderAt", label: "Reorder at" },
+                { id: "unitCost", label: "Unit cost" },
                 { id: "status", label: "Status" },
               ]}
               filterOptions={[
@@ -251,7 +254,7 @@ function InventoryView() {
         </FilterBar>
         {!loaded ? (
           error ? null : (
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading stock items…</p>
+            <SkeletonRows label="stock items" />
           )
         ) : filteredItems.length === 0 ? (
           <NoMatches

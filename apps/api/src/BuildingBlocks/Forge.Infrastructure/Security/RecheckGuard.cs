@@ -5,7 +5,7 @@ using Forge.SharedKernel.Problems;
 namespace Forge.Infrastructure.Security;
 
 /// <inheritdoc cref="IRecheckGuard"/>
-internal sealed class RecheckGuard(IUnitOfWork unitOfWork, ISqlExecutor sql, IAuditWriter audit, IWebSession web) : IRecheckGuard
+internal sealed class RecheckGuard(IUnitOfWork unitOfWork, ISqlExecutor sql, IUserSessions sessions, IAuditWriter audit, IWebSession web) : IRecheckGuard
 {
     /// <summary>The lock rule of <c>recordFailedLogin()</c>: the fifth wrong answer in a row locks for 15 minutes.</summary>
     private const string CountFailureSql = """
@@ -36,9 +36,7 @@ internal sealed class RecheckGuard(IUnitOfWork unitOfWork, ISqlExecutor sql, IAu
                     var nowLocked = await IsLockedAsync(actor.UserId, ct).ConfigureAwait(false);
                     if (nowLocked)
                     {
-                        await sql.ExecuteAsync(
-                                "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='step_up_locked' WHERE id=$1 AND revoked_at IS NULL", [actor.Id], ct)
-                            .ConfigureAwait(false);
+                        await sessions.EndThisAsync(actor.Id, "step_up_locked", ct).ConfigureAwait(false);
                     }
 
                     await audit.WriteAsync(

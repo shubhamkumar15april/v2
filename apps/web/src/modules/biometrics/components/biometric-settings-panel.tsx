@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useState } from "react";
 import { Clock, DownloadCloud, RefreshCw, ShieldCheck, Terminal } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -28,11 +29,12 @@ import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { dayInZone } from "@/shared/lib/zoned-time";
 import { ConnectorStatusBadge } from "@/shared/ui/connector-status-badge";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { SkeletonLines } from "@/shared/ui/skeleton";
 
 export function BiometricSettingsPanel() {
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
-  const isOwner = user?.role === "owner";
+  const { authenticated, apiFetch } = useSession();
+  const canConfigure = useCan()("devices.configure");
 
   const [connector, setConnector] = useState<BiometricConnectorView | null>(null);
   const [devices, setDevices] = useState<BiometricDeviceView[]>([]);
@@ -254,7 +256,7 @@ export function BiometricSettingsPanel() {
         ) : null}
 
         {loading ? (
-          <div className="h-28 animate-pulse rounded-xl bg-[var(--color-bg-subtle)]" />
+          <SkeletonLines label="the door gateway" className="min-h-28" />
         ) : (
           <form onSubmit={handleSaveConnector} className="space-y-3">
             <div className="grid gap-3 @xl:grid-cols-2">
@@ -269,7 +271,7 @@ export function BiometricSettingsPanel() {
                   type="url"
                   value={baseUrl}
                   onChange={(e) => setBaseUrl(e.target.value)}
-                  disabled={!isOwner}
+                  disabled={!canConfigure}
                   placeholder="https://idms.yourgym.com or http://192.168.1.66:8001"
                   className="field w-full"
                 />
@@ -286,7 +288,7 @@ export function BiometricSettingsPanel() {
                   autoComplete="new-password"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  disabled={!isOwner}
+                  disabled={!canConfigure}
                   required={!connector}
                   placeholder={
                     connector
@@ -303,7 +305,7 @@ export function BiometricSettingsPanel() {
                 <input
                   type="checkbox"
                   checked={allowLanHttp}
-                  disabled={!isOwner}
+                  disabled={!canConfigure}
                   onChange={(e) => setAllowLanHttp(e.target.checked)}
                 />
                 <span>Allow plaintext HTTP for private LAN gateway (Node.js self-hosted bridge only)</span>
@@ -313,14 +315,14 @@ export function BiometricSettingsPanel() {
                 <input
                   type="checkbox"
                   checked={enabled}
-                  disabled={!isOwner}
+                  disabled={!canConfigure}
                   onChange={(e) => setEnabled(e.target.checked)}
                 />
                 <span>Connector enabled</span>
               </label>
             </div>
 
-            {isOwner ? (
+            {canConfigure ? (
               <OwnerStepUpFields
                 idPrefix="bio"
                 password={ownerPassword}
@@ -332,14 +334,14 @@ export function BiometricSettingsPanel() {
             ) : null}
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              {isOwner ? (
+              {canConfigure ? (
                 <Button type="submit" loading={saving} disabled={!ownerPassword}>
                   <ShieldCheck className="h-4 w-4" aria-hidden="true" />
                   <span>{connector ? "Update gateway settings" : "Save & encrypt gateway"}</span>
                 </Button>
               ) : (
                 <span className="text-xs text-[var(--color-text-secondary)]">
-                  Only Owners can update gateway secrets.
+                  You can view these settings but not change them.
                 </span>
               )}
 
@@ -424,7 +426,7 @@ export function BiometricSettingsPanel() {
                       <DownloadCloud className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Pull Logs</span>
                     </Button>
-                    {isOwner ? (
+                    {canConfigure ? (
                       <Button
                         type="button"
                         variant={dev.revokedAt ? "secondary" : "danger"}

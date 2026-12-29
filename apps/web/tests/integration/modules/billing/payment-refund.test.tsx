@@ -11,10 +11,13 @@ const session = vi.hoisted(() => ({
   branches: [] as unknown[],
   branchesStatus: "ready",
 }));
-vi.mock("@/shared/auth/session-context", async (original) => ({
-  ...(await original<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => session,
-}));
+vi.mock("@/shared/auth/session-context", async (original) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await original<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => session,
+  });
+});
 vi.mock("next/navigation", async (original) => ({
   ...(await original<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }),

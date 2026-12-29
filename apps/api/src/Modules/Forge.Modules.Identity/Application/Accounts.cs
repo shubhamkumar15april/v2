@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Identity;
@@ -12,14 +13,18 @@ namespace Forge.Modules.Identity.Application;
 /// <summary>The account-management routes of admin.ts (<c>/users</c>).</summary>
 public sealed class Accounts(
     IIdentityStore store,
+    IUserSessions sessions,
     IIdentityProvider provider,
     ISecretHasher secrets,
     ICurrentSession currentSession,
     IKeysetCursorCodec cursors,
     IRequestThrottle throttle,
     IOwnerStepUp stepUp,
+    IRoleAssignments assignments,
+    PermissionMode mode,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
+    IApprovals approvals,
     IClock clock)
 {
     private const string OwnersLock = "forge-active-owners";
@@ -44,13 +49,22 @@ public sealed class Accounts(
         await stepUp.VerifyActorAsync(body, "user.create", ct).ConfigureAwait(false);
         var temporaryPassword = Credentials.TemporaryPassword(secrets);
         var branchIds = await SelectedBranchesAsync(actor, Input.Get(body, "branchIds"), allowDefault: true, ct).ConfigureAwait(false);
+        if (mode.ManagesAssignments)
+        {
+            await assignments.NeedAssignAsync(role, branchIds, ct).ConfigureAwait(false);
+        }
+
+        await NeedNoApprovalAsync(role, ct).ConfigureAwait(false);
         await ValidateProfileLinkAsync(role, memberId, trainerId, branchIds, ct).ConfigureAwait(false);
         if (await store.EmailExistsAsync(email, ct).ConfigureAwait(false))
         {
             throw Problem.Conflict("A user with this email already exists.");
         }
 
-        var authUserId = await provider.ProvisionAsync(email, temporaryPassword, secrets.Sign($"create-account:{actor.UserId}:{email}"), ct).ConfigureAwait(false);
+        var operation = secrets.Sign($"create-account:{actor.UserId}:{email}");
+        // Somebody invited who never finished joining can still be given a login here.
+        var authUserId = await provider.ProvisionAsync(email, temporaryPassword, operation, Invitations.IdentityOf(secrets, email), keepPassword: false, ct)
+            .ConfigureAwait(false);
         return await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
@@ -66,6 +80,8 @@ public sealed class Accounts(
                     await store.InsertUserAsync(
                             new NewUser(userId, email, displayName, authUserId, role, true, ForgeId.New("sec"), memberId, trainerId, clock.GetCurrentInstant()), valid, tx)
                         .ConfigureAwait(false);
+                    var changes = await assignments.AssignLikeAccountAsync(OrganizationOf(actor), userId, role, valid, actor.UserId, tx).ConfigureAwait(false);
+                    await AuditElsewhereAsync(actor, userId, changes, tx).ConfigureAwait(false);
                     var expiresAt = await store.StartTemporaryPasswordAsync(userId, tx).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "user.created", "user", userId,
@@ -88,7 +104,10 @@ public sealed class Accounts(
         var pageSize = Input.Limit(query.Get("limit"));
         var filter = cursors.FilterKey("users", scopeAll, pattern);
         var after = cursors.Decode<UserCursor>(query.Get("cursor"), filter);
-        var rows = await store.UsersAsync(scopeAll, actor.BranchId, pattern, after, pageSize + 1, ct).ConfigureAwait(false);
+        // An Owner's list used to hold everybody; with assignments in force it holds the branches whose accounts they may see.
+        IReadOnlyList<string>? readable = !mode.ManagesAssignments ? null
+            : scopeAll ? await assignments.BranchesWhereAsync("accounts.read", ct).ConfigureAwait(false) : [];
+        var rows = await store.UsersAsync(scopeAll, actor.BranchId, readable, pattern, after, pageSize + 1, ct).ConfigureAwait(false);
         var page = cursors.Finalize(rows.ToList(), pageSize, filter, row => new UserCursor(row.CreatedAt, row.Id));
         return new UserPage(page.Items, page.NextCursor);
     }
@@ -105,9 +124,20 @@ public sealed class Accounts(
                     await store.LockAsync(OwnersLock, tx).ConfigureAwait(false);
                     var target = await AccountAsync(actor, userId, forUpdate: true, crossBranch: true, tx).ConfigureAwait(false);
                     EntityVersion.Match(ifMatch, target.Version);
-                    await LastOwnerGuardAsync(target, branchIds, tx).ConfigureAwait(false);
+                    if (mode.ManagesAssignments)
+                    {
+                        await PlacedByBranchAsync(actor, target, tx).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await LastOwnerGuardAsync(actor, target, branchIds, tx).ConfigureAwait(false);
+                    }
+
                     await ValidateProfileLinkAsync(target.Role, target.MemberId, target.TrainerId, branchIds, tx).ConfigureAwait(false);
                     await store.ReplaceBranchesAsync(target.Id, branchIds, tx).ConfigureAwait(false);
+                    var changes = await assignments.AssignLikeAccountAsync(OrganizationOf(actor), target.Id, target.Role, branchIds, actor.UserId, tx)
+                        .ConfigureAwait(false);
+                    await AuditElsewhereAsync(actor, target.Id, changes, tx).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "user.branches_updated", "user", target.Id, new Dictionary<string, object?> { ["branches"] = string.Join(',', branchIds) },
                             cancellationToken: tx)
@@ -143,19 +173,34 @@ public sealed class Accounts(
                         throw Problem.Forbidden("Only Owners can change another user's role.");
                     }
 
+                    if (mode.ManagesAssignments && role != target.Role)
+                    {
+                        var held = await assignments.LiveAsync(OrganizationOf(actor), target.Id, forUpdate: false, tx).ConfigureAwait(false);
+                        await assignments.NeedAssignAsync(role, held.Select(a => a.BranchId), tx).ConfigureAwait(false);
+                        await NeedNoApprovalAsync(role, tx).ConfigureAwait(false);
+                    }
+
                     var statusInput = Input.Get(body, "status");
                     var statusGiven = !Input.IsNullish(statusInput);
                     var status = statusGiven ? Input.Choice(statusInput, "status", UserStatuses) : target.Status;
                     var disabling = statusGiven && status == "disabled";
                     if ((target.Role != role && target.Role == Roles.Owner) || disabling)
                     {
-                        await LastOwnerGuardAsync(target, [], tx).ConfigureAwait(false);
+                        await LastOwnerGuardAsync(actor, target, [], tx).ConfigureAwait(false);
                     }
 
                     await store.UpdateProfileAsync(target.Id, displayName, role, ForgeId.New("sec"), status, statusGiven, tx).ConfigureAwait(false);
+                    if (target.Role != role)
+                    {
+                        var branchIds = await store.UserBranchesAsync(target.Id, tx).ConfigureAwait(false);
+                        var changes = await assignments.AssignLikeAccountAsync(OrganizationOf(actor), target.Id, role, branchIds, actor.UserId, tx)
+                            .ConfigureAwait(false);
+                        await AuditElsewhereAsync(actor, target.Id, changes, tx).ConfigureAwait(false);
+                    }
+
                     if (target.Role != role || disabling)
                     {
-                        await store.RevokeUserSessionsAsync(target.Id, disabling ? "account_disabled" : "role_changed", consumeChallenges: true, tx)
+                        await sessions.EndAllAsync(target.Id, disabling ? "account_disabled" : "role_changed", tx)
                             .ConfigureAwait(false);
                     }
 
@@ -205,7 +250,7 @@ public sealed class Accounts(
                     }
 
                     await store.BeginPasswordResetAsync(locked.Id, operation, tx).ConfigureAwait(false);
-                    await store.RevokeUserSessionsAsync(locked.Id, "password_reset", consumeChallenges: true, tx).ConfigureAwait(false);
+                    await sessions.EndAllAsync(locked.Id, "password_reset", tx).ConfigureAwait(false);
                     return locked;
                 },
                 ct)
@@ -256,9 +301,13 @@ public sealed class Accounts(
             async tx =>
             {
                 var target = await AccountAsync(actor, userId, forUpdate: false, crossBranch: false, tx).ConfigureAwait(false);
-                var revoked = await store.OwnerRevokeSessionAsync(sessionId, target.Id, tx).ConfigureAwait(false) ?? throw Problem.Missing("Session not found.");
+                if (!await sessions.EndAsync(sessionId, target.Id, "owner_revoked", tx).ConfigureAwait(false))
+                {
+                    throw Problem.Missing("Session not found.");
+                }
+
                 await audit.WriteAsync(
-                        "session.revoked", "session", revoked.Length > 8 ? revoked[..8] : revoked,
+                        "session.revoked", "session", sessionId[..Math.Min(8, sessionId.Length)],
                         new Dictionary<string, object?> { ["targetUserId"] = target.Id }, cancellationToken: tx)
                     .ConfigureAwait(false);
                 return new SessionRevoked(true);
@@ -284,11 +333,56 @@ public sealed class Accounts(
             }
         }
 
+        await assignments.NeedManageAsync(target.Id, ct).ConfigureAwait(false);
         return target;
     }
 
-    private async Task LastOwnerGuardAsync(AccountRecord target, IReadOnlyList<string> remaining, CancellationToken ct)
+    /// <summary>This branch's log has the account's own entry; the other branches where somebody got or lost a role get theirs.</summary>
+    private async Task AuditElsewhereAsync(AuthenticatedSession actor, string userId, IReadOnlyList<RoleChange> changes, CancellationToken ct)
     {
+        if (!mode.ManagesAssignments)
+        {
+            return;
+        }
+
+        foreach (var (action, role, branchId) in changes.Where(change => change.BranchId is not null && change.BranchId != actor.BranchId))
+        {
+            var about = new Dictionary<string, object?> { ["targetUserId"] = userId, ["role"] = role, ["branchId"] = branchId };
+            await audit.WriteAsync(action, "user", userId, about, AuditActor.At(actor, branchId), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Until assignments decide, there is one organization.</summary>
+    private static string OrganizationOf(AuthenticatedSession actor) => actor.Access.OrganizationId ?? IRoleAssignments.MainOrganization;
+
+    /// <summary>Choosing branches is for people whose role is per branch, and never for oneself.</summary>
+    private async Task PlacedByBranchAsync(AuthenticatedSession actor, AccountRecord target, CancellationToken ct)
+    {
+        if (target.Id == actor.UserId)
+        {
+            throw Problem.Forbidden("You cannot change your own access.");
+        }
+
+        var held = await assignments.LiveAsync(OrganizationOf(actor), target.Id, forUpdate: false, ct).ConfigureAwait(false);
+        if (held.Any(a => a.BranchId is null))
+        {
+            throw Problem.Conflict("This person's role covers the whole organization. Change it in Roles & Assignments.");
+        }
+    }
+
+    private async Task LastOwnerGuardAsync(AuthenticatedSession actor, AccountRecord target, IReadOnlyList<string> remaining, CancellationToken ct)
+    {
+        // Named once, the Organization Head stays until they hand the role over, whether or not roles are switched on.
+        if (remaining.Count == 0 && await assignments.ReadyAsync(ct).ConfigureAwait(false))
+        {
+            await assignments.LastHeadGuardAsync(OrganizationOf(actor), target.Id, ct).ConfigureAwait(false);
+        }
+
+        if (mode.ManagesAssignments)
+        {
+            return;
+        }
+
         if (target.Role != Roles.Owner || target.Status != "active")
         {
             return;
@@ -301,6 +395,15 @@ public sealed class Accounts(
     }
 
     /// <summary><c>selectedBranches()</c> on request input.</summary>
+    /// <summary>A new Owner who needs a second person is asked for in Roles &amp; assignments, where the request can wait.</summary>
+    private async Task NeedNoApprovalAsync(string role, CancellationToken ct)
+    {
+        if (role == Roles.Owner && await approvals.OwnerNeedsApprovalAsync(role, ct).ConfigureAwait(false))
+        {
+            throw Problem.Conflict("A new Owner needs a second person. Ask for it in Settings, Roles & assignments.", "approval-required");
+        }
+    }
+
     private async Task<IReadOnlyList<string>> SelectedBranchesAsync(AuthenticatedSession actor, JsonElement? input, bool allowDefault, CancellationToken ct)
     {
         if (allowDefault && (Input.IsNullish(input) || input is { ValueKind: JsonValueKind.Array } empty && empty.GetArrayLength() == 0))
@@ -328,6 +431,17 @@ public sealed class Accounts(
         if (await store.ExistingBranchCountAsync(ids, ct).ConfigureAwait(false) != ids.Count)
         {
             throw Problem.Invalid("One or more selected branches do not exist.");
+        }
+
+        if (mode.ManagesAssignments)
+        {
+            foreach (var id in ids)
+            {
+                if (!await assignments.MayAtAsync(Permissions.AccountsManage, id, ct).ConfigureAwait(false))
+                {
+                    throw Problem.Forbidden();
+                }
+            }
         }
 
         return ids;

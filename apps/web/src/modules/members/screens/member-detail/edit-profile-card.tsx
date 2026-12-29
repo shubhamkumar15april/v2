@@ -34,7 +34,7 @@ interface ProfileCardProps {
   profile: Omit<MemberProfileEdit, "details"> & { details: PersonDetails | null };
   /** The branch's current day. */
   today: string;
-  isOwner: boolean;
+  canShareNumber: boolean;
   busy: boolean;
   onSave: (values: MemberProfileEdit) => void;
 }
@@ -54,7 +54,7 @@ export function ProfileCard({ mode, ...props }: ProfileCardProps & { mode: EditM
 function EditProfileForm({
   profile,
   today,
-  isOwner,
+  canShareNumber,
   busy,
   onSave,
   onTyping,
@@ -102,7 +102,7 @@ function EditProfileForm({
             email: email.trim() || null,
             notes: notes.trim() || null,
             ...(profile.details ? { details: detailsFromDraft(details) } : {}),
-            ...(isOwner
+            ...(canShareNumber
               ? {
                   allowDuplicatePhone: allowDuplicate,
                   duplicatePhoneReason: allowDuplicate ? duplicateReason.trim() : null,
@@ -188,7 +188,7 @@ function EditProfileForm({
             <div className={FORM_WIDE}>{notesField}</div>
           </FormSection>
         )}
-        {isOwner ? (
+        {canShareNumber ? (
           <div className="space-y-2 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-xs">
             <label className="inline-flex items-center gap-2 font-medium">
               <input type="checkbox" checked={allowDuplicate} onChange={(e) => setAllowDuplicate(e.target.checked)} />

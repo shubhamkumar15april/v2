@@ -16,7 +16,17 @@ export interface RateLimitEnv {
   FORGE_API_LIMITER?: RateLimiter;
 }
 
-const SIGN_IN_PATHS = new Set(["/api/v1/auth/login", "/api/v1/auth/mfa/challenge", "/api/v1/setup"]);
+const SIGN_IN_PATHS = new Set([
+  "/api/v1/auth/login",
+  "/api/v1/auth/mfa/challenge",
+  "/api/v1/auth/otp",
+  "/api/v1/auth/otp/verify",
+  "/api/v1/auth/recovery",
+  "/api/v1/auth/recovery/confirm",
+  "/api/v1/auth/invitations/lookup",
+  "/api/v1/auth/invitations/accept",
+  "/api/v1/setup",
+]);
 
 /** 429 when the address is over a limit, else null. A missing binding or a limiter failure never blocks a request. */
 export async function edgeRateLimit(request: Request, env: RateLimitEnv): Promise<Response | null> {

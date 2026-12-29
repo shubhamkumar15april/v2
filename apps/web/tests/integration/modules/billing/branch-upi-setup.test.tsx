@@ -18,6 +18,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
   const session = () => ({
     user: { role: "owner" },
     authenticated: true,
@@ -27,11 +28,11 @@ vi.mock("@/shared/auth/session-context", async (importOriginal) => {
     apiFetch,
     refreshBranches,
   });
-  return {
+  return withPermissions({
     ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
     useSession: session,
     useOptionalSession: session,
-  };
+  });
 });
 
 import { DemoStoreProvider } from "@/demo/demo-store";

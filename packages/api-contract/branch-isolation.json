@@ -149,6 +149,13 @@
     { "op": "POST /leads/{id}/convert", "ids": ["lead"], "idempotent": true, "body": {} },
     { "op": "POST /bookings/{id}/cancel", "ids": ["booking"], "body": {} },
     {
+      "op": "POST /refund-requests/{id}/decision",
+      "ids": ["refundRequest"],
+      "idempotent": true,
+      "stepUp": true,
+      "body": { "decision": "approve" }
+    },
+    {
       "op": "POST /payments/{id}/refunds",
       "ids": ["payment"],
       "idempotent": true,
@@ -360,6 +367,11 @@
     { "op": "GET /enroll/workspace?leadId=[[lead]]" }
   ],
   "exempt": {
+    "PATCH /role-assignments/{id}": "Roles belong to the organization; what a role reaches is tested with the organization operations.",
+    "POST /role-assignments/{id}/revoke": "Roles belong to the organization; what a role reaches is tested with the organization operations.",
+    "POST /invitations/{id}/revoke": "Invitations belong to the organization; what a role reaches is tested with the organization operations.",
+    "POST /approvals/{id}/decision": "Works only once roles are switched on; that another branch's request looks like a missing one is tested with the approvals.",
+    "POST /me/sessions/{id}/revoke": "The session is looked up among the caller's own.",
     "PUT /users/{id}/branches": "An Owner assigns accounts across branches by design; no other role may call it.",
     "PATCH /branches/{id}": "An Owner manages every branch by design; no other role may call it.",
     "GET /branches/{id}/history": "An Owner reads the history of every branch by design; no other role may call it.",

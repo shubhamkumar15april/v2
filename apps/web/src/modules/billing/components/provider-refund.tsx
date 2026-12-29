@@ -47,9 +47,21 @@ const states = {
   pending: { title: "On its way", tone: "warning" },
   failed: { title: "Failed. No money was sent", tone: "danger" },
   review: { title: "Sent back, but not recorded. Please check", tone: "danger" },
+  awaiting_approval: { title: "Waiting for a second person", tone: "warning" },
+  declined: { title: "Declined. No money was sent", tone: "info" },
 } as const;
 
-/** Refunds asked of Razorpay that did not simply go through. A processed one is an ordinary refund. */
+function explain(request: PaymentDetail["refundRequests"][number]): string | null {
+  const by = request.requestedByName ?? "somebody who left";
+  if (request.status === "awaiting_approval")
+    return `${request.reason}. Asked for by ${by}. Somebody else who may refund has to approve it.`;
+  if (request.status === "declined") return `By ${request.decidedByName ?? "somebody who left"}. Asked for by ${by}.`;
+  if (request.status === "pending")
+    return "Razorpay has not confirmed it yet. Forge checks by itself and records it when the money has gone back.";
+  return request.failureReason;
+}
+
+/** Refunds that did not simply go through. A processed one is an ordinary refund. */
 export function ProviderRefundList({
   requests,
   currency,
@@ -60,7 +72,7 @@ export function ProviderRefundList({
   const open = requests.filter((request) => request.status !== "processed");
   if (!open.length) return null;
   return (
-    <ul aria-label="Refunds through Razorpay" className="space-y-2">
+    <ul aria-label="Refunds that are not recorded" className="space-y-2">
       {open.map((request) => {
         const state = states[request.status as keyof typeof states];
         return (
@@ -76,11 +88,7 @@ export function ProviderRefundList({
             <span className="font-semibold">
               {formatMoneyMinor(request.amountMinor, currency)}: {state.title}
             </span>
-            <span className="block text-xs">
-              {request.status === "pending"
-                ? "Razorpay has not confirmed it yet. Forge checks by itself and records it when the money has gone back."
-                : request.failureReason}
-            </span>
+            <span className="block text-xs">{explain(request)}</span>
           </li>
         );
       })}

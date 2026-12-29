@@ -7,10 +7,7 @@ import { Button } from "@/shared/ui/button";
 import type { DerivedMemberStatus } from "@/demo/types";
 import { PageHeader } from "@/shared/layout/page-header";
 import { MemberAccountPanel, MemberIssuesPanel } from "../../components/member-workspace-panels";
-import { useDemoStore } from "@/demo/demo-store";
-import { isDemoMode } from "@/shared/config/mode";
-import { useSession } from "@/shared/auth/session-context";
-import { MEMBERS_MENU, SecondaryNav } from "@/shared/navigation";
+import { MEMBERS_MENU, SecondaryNav, useNavAudience } from "@/shared/navigation";
 import { inactiveHref, isInactiveStatus } from "../../lib/status-filter";
 
 type MembersTabId =
@@ -110,7 +107,7 @@ const TAB_TITLES: Record<MembersTabId, { title: string; subtitle: string }> = {
   payments: { title: "Payments & invoices", subtitle: "" },
   plans: { title: "Membership plans", subtitle: "" },
   complaints: { title: "Complaints", subtitle: "" },
-  leads: { title: "Leads", subtitle: "" },
+  leads: { title: "Enquiries", subtitle: "" },
   attendance: { title: "Attendance", subtitle: "" },
   renewals: { title: "Renewals", subtitle: "" },
   account: { title: "Member accounts", subtitle: "" },
@@ -127,10 +124,8 @@ export function MembersHubFrame({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user } = useSession();
-  const { state: demoState } = useDemoStore();
-  const effectiveRole = isDemoMode() ? demoState.activeRole : (user?.role ?? null);
-  const isDesk = effectiveRole === "owner" || effectiveRole === "manager" || effectiveRole === "reception";
+  const audience = useNavAudience();
+  const isDesk = audience.can("members.read_all");
 
   const rawTab = searchParams.get("tab") as MembersTabId | null;
   const activeTab: MembersTabId = isDesk && rawTab && VALID_TABS.has(rawTab) ? rawTab : "directory";
@@ -193,7 +188,7 @@ export function MembersHubFrame({
         <SecondaryNav
           menu={MEMBERS_MENU}
           basePath="/members"
-          audience={{ role: effectiveRole }}
+          audience={audience}
           tab={rawTab}
           decorate={issuesBadge ? { issues: { badge: issuesBadge, badgeTone: "danger" } } : undefined}
           hrefFor={(item) =>

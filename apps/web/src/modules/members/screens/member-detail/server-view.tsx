@@ -2,8 +2,10 @@
 
 // Server-mode member profile. Laid out like the other detail pages: header, an at-a-glance row, then cards that
 // each do one job (membership, trainer, history), with the owner's delete/anonymise in a separate danger zone.
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { isWaiting, waitingText } from "@/shared/api/approvals";
 import { useRouter, useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card } from "@/shared/ui/card";
@@ -132,7 +134,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
   const searchParams = useSearchParams();
   const enrolledParam = searchParams.get("enrolled") === "1";
   const invoiceIdParam = searchParams.get("invoiceId");
-  const { user, branchId, authenticated, apiFetch } = useSession();
+  const { branchId, authenticated, apiFetch } = useSession();
   const today = dayInZone(new Date(), useBranchTimeZone());
   const [profile, setProfile] = useState<ServerMemberProfile | null>(null);
   const [plans, setPlans] = useState<ServerPlanOption[]>([]);
@@ -154,8 +156,12 @@ export function ServerMemberDetailView({ id }: { id: string }) {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const isManagement = user?.role === "owner" || user?.role === "manager";
-  const isDesk = isManagement || user?.role === "reception";
+  const can = useCan();
+  const isDesk = can("members.update");
+  const seesDevices = can("devices.read");
+  const canCollect = can("payments.collect");
+  const canSell = can("memberships.sell");
+  const canUpdate = can("memberships.update");
 
   // One request for the whole screen (GET /members/{id}?include=…). Feeds the caller's role may not read,
   // or that failed, come back null and keep their previous/empty state, as the separate calls used to.
@@ -169,12 +175,12 @@ export function ServerMemberDetailView({ id }: { id: string }) {
       const latestVer = planItems.find((p) => p.active)?.versions.at(-1);
       if (latestVer) setRenewPlanVersionId((prev) => (refresh ? prev || latestVer.id : latestVer.id));
       setConsent(ws.member.messagingConsent);
-      if (!isManagement) return;
+      if (!seesDevices) return;
       setBioEnabled(Boolean(ws.biometrics?.connector?.enabled));
       setBioDevices((ws.biometrics?.devices ?? []).filter((d) => !d.revokedAt));
       setBioMappings(ws.biometricMappings?.items ?? []);
     },
-    [isDesk, isManagement],
+    [isDesk, seesDevices],
   );
 
   const loadProfile = useCallback(async () => {
@@ -201,7 +207,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
   }, [apiFetch, applyWorkspace, authenticated, branchId, id]);
 
   useEffect(() => {
-    if (!payOpen || !isDesk) return;
+    if (!payOpen || !canCollect) return;
     let active = true;
     listInvoices(apiFetch, { memberId: id, status: "outstanding", limit: 20 })
       .then((page) => {
@@ -217,7 +223,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     return () => {
       active = false;
     };
-  }, [apiFetch, id, invoiceIdParam, isDesk, payOpen]);
+  }, [apiFetch, id, invoiceIdParam, canCollect, payOpen]);
 
   if (loadError) {
     return (
@@ -232,7 +238,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Member profile" backHref="/members" />
-        <LoadingCard label="member profile" />
+        <LoadingCard label="member profile" stats={4} />
       </div>
     );
   }
@@ -247,7 +253,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
   const activeTrainerEntry = profile.trainerHistory.find((a) => !a.assignedTo);
   const trainerName = (entry: { trainerId: string; trainerName?: string | null }) =>
     trainers.find((t) => t.id === entry.trainerId)?.name ?? entry.trainerName ?? entry.trainerId;
-  const seesMoney = user?.role !== "trainer" && typeof profile.outstandingMinor === "number";
+  const seesMoney = can("payments.read") && typeof profile.outstandingMinor === "number";
   const planOptions = plans
     .filter((p) => p.active && p.versions.length > 0)
     .flatMap((p) => {
@@ -274,7 +280,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={`${profile.firstName} ${profile.lastName}`}
-        subtitle={memberSubtitle(profile, user?.role)}
+        subtitle={memberSubtitle(profile, can("members.read_all"))}
         breadcrumbs={[{ label: "Members", href: "/members" }, { label: `${profile.firstName} ${profile.lastName}` }]}
         status={<MemberStatusBadge status={profile.accessStatus} />}
         actions={
@@ -285,7 +291,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
                 <Link href={`/members/history?id=${profile.id}`}>History</Link>
               </Button>
             ) : null}
-            {user?.role === "owner" ? (
+            {can("members.export") ? (
               <Button asChild variant="secondary">
                 <a href={memberExportUrl(profile.id)} download>
                   Export CSV
@@ -309,7 +315,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
 
       <FeedbackNotice feedback={feedback} />
 
-      {isDesk && seesMoney ? (
+      {canCollect && seesMoney ? (
         <MemberPaymentPanel
           outstandingMinor={profile.outstandingMinor ?? 0}
           currency={profile.currency}
@@ -360,7 +366,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
           mode={editMode}
           profile={profile}
           today={today}
-          isOwner={user?.role === "owner"}
+          canShareNumber={can("members.duplicate_phone")}
           busy={busyAction}
           onSave={(values) =>
             void runAction(async () => {
@@ -376,7 +382,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
         <Card id="membership" className="space-y-4 @3xl:col-span-2">
           <MembershipHeading membership={currentMs} />
 
-          {isDesk && !anonymized ? (
+          {canUpdate && !anonymized ? (
             <div className="flex flex-wrap gap-2">
               {currentMs?.status === "active" && !plannedFreeze ? (
                 <Button
@@ -419,7 +425,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
               freeze={plannedFreeze}
               busy={busyAction}
               onCallOff={
-                isDesk
+                canUpdate
                   ? () =>
                       void runAction(async () => {
                         await resumeMembership(apiFetch, currentMs.id);
@@ -445,7 +451,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
             />
           ) : null}
 
-          {isDesk && currentMs && (currentMs.status === "active" || currentMs.status === "expired") ? (
+          {canSell && currentMs && (currentMs.status === "active" || currentMs.status === "expired") ? (
             <div id="renew" className="space-y-2 border-t border-[var(--color-border)] pt-3">
               <p className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase">Renew</p>
               <div className="flex flex-wrap gap-2">
@@ -462,7 +468,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
                     </option>
                   ))}
                 </select>
-                {isManagement ? (
+                {can("memberships.discount") ? (
                   <>
                     <input
                       aria-label="Renewal discount"
@@ -505,6 +511,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
                       );
                       setRenewDiscountMajor("");
                       setRenewDiscountReason("");
+                      if (isWaiting(data)) return waitingText(data.approval);
                       // Renewal raises an open invoice: open the payment form on its amount so the desk collects in one go.
                       if (data.invoice.totalMinor > 0) {
                         setPayPrefillMinor(data.invoice.totalMinor);
@@ -521,7 +528,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
             </div>
           ) : null}
 
-          {isDesk && currentMs && (currentMs.status === "active" || currentMs.status === "frozen") ? (
+          {canUpdate && currentMs && (currentMs.status === "active" || currentMs.status === "frozen") ? (
             editing ? (
               <MembershipControls
                 membershipId={currentMs.id}
@@ -545,7 +552,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
             />
           ) : null}
 
-          {editing && isManagement && !live ? (
+          {editing && can("members.suspend") && !live ? (
             <LeftGymControls
               left={profile.status === "inactive"}
               busy={busyAction}
@@ -558,7 +565,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
             />
           ) : null}
 
-          {editing && user?.role === "owner" && profile.status === "active" ? (
+          {editing && can("members.transfer") && profile.status === "active" ? (
             <TransferMemberControls
               memberName={`${profile.firstName} ${profile.lastName}`}
               busy={busyAction}
@@ -571,7 +578,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
             />
           ) : null}
 
-          {editing && isManagement && currentMs && live ? (
+          {editing && can("memberships.change") && currentMs && live ? (
             <CancelMembershipAction disabled={busyAction} onClick={() => setCancelConfirmOpen(true)} />
           ) : null}
         </Card>
@@ -616,7 +623,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
         />
       ) : null}
 
-      {isManagement && bioEnabled ? (
+      {seesDevices && bioEnabled ? (
         <BiometricCard
           key={bioDevices.map((d) => d.id).join(",")}
           apiFetch={apiFetch}
@@ -629,7 +636,7 @@ export function ServerMemberDetailView({ id }: { id: string }) {
         />
       ) : null}
 
-      {editing && user?.role === "owner" ? (
+      {editing && can("members.delete") ? (
         <DangerZoneCard
           apiFetch={apiFetch}
           profile={profile}

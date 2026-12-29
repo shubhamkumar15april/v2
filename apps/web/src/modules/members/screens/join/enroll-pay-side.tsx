@@ -9,13 +9,23 @@ import { SummaryRow } from "./enroll-pay-parts";
 import type { PlanDraft, PlanOption } from "./enroll-pay-model";
 
 /** What enrolling here depends on, from what the page already loaded. */
-export function BranchChecks({ planCount, onlineReady }: { planCount: number | null; onlineReady: boolean }) {
+export function BranchChecks({
+  planCount,
+  plansFailed,
+  onlineReady,
+}: {
+  /** `null` until the plans are in. */
+  planCount: number | null;
+  plansFailed: boolean;
+  onlineReady: boolean;
+}) {
   const checks = [
     { ok: true, text: "One member per mobile number" },
     {
-      ok: Boolean(planCount),
-      text:
-        planCount === null
+      ok: !plansFailed && Boolean(planCount),
+      text: plansFailed
+        ? "Plans could not be loaded"
+        : planCount === null
           ? "Loading plans…"
           : planCount === 0
             ? "No plans on sale yet"

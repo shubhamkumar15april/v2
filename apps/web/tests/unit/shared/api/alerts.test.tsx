@@ -19,6 +19,9 @@ const sample: OwnerAlerts = {
     count: 0,
     items: [{ job: "membership_lifecycle", state: "ok", lastSucceededAt: "2026-12-22T00:05:00Z", lastError: null }],
   },
+  approvals: { count: 0, items: [] },
+  cashShortages: { count: 0, days: 7, items: [] },
+  accountSecurity: { count: 0, days: 2, items: [] },
 };
 
 describe("owner alerts", () => {
@@ -138,5 +141,43 @@ describe("demo owner alerts and member messages", () => {
     expect(again?.data).toEqual({ deduplicated: true });
     expect(result.current.state.reminders).toHaveLength(2);
     expect(result.current.state.messagingConsents?.[0]?.updatedSource).toBe("enrollment_desk");
+  });
+
+  it("says when something waits for this person, cash was missing, or an account or a safety rule changed", () => {
+    const discount = {
+      id: "ap_1",
+      kind: "discount" as const,
+      amountMinor: 50_000,
+      currency: "INR",
+      createdAt: "2026-12-29T08:00:00Z",
+      requestedByName: "Pooja",
+    };
+    const shortage = { id: "csh_1", closedAt: "2026-12-28T16:00:00Z", shortMinor: 20_000, closedByName: null };
+    const event = { id: "aud_1", occurredAt: "2026-12-29T08:00:00Z", personName: "Asha", ipAddress: null };
+    const shown = (action: string, role: string | null) =>
+      alertLines(
+        {
+          ...sample,
+          approvals: { count: 1, items: [discount] },
+          cashShortages: { count: 2, days: 7, items: [shortage] },
+          accountSecurity: { count: 1, days: 2, items: [{ ...event, action, role }] },
+        },
+        DEFAULT_ALERT_PREFERENCES,
+        money,
+      ).filter((line) => ["approvals", "cashShortages", "accountSecurity"].includes(line.kind));
+    expect(shown("auth.sign_in_failed", null)).toMatchObject([
+      {
+        title: "1 request to approve",
+        detail: `A discount of ${money(50_000, "INR")}, asked for by Pooja`,
+        href: "/approvals",
+      },
+      { title: "Cash was missing 2 times", href: "/counter", tone: "danger" },
+      { title: "An account was locked", tone: "danger" },
+    ]);
+    expect(shown("role.assigned", "owner")[2]).toMatchObject({ detail: "Asha became an Owner", tone: "warning" });
+    expect(shown("organization.rule_changed", null)[2]).toMatchObject({
+      title: "A safety rule was changed",
+      tone: "warning",
+    });
   });
 });

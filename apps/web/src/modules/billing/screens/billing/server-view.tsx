@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CreditCard, Download, FileText, HandCoins } from "lucide-react";
@@ -8,7 +9,6 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge, invoicePaymentStatus } from "@/shared/ui/status-badge";
 import { formatMoneyMinor, formatStatus, formatDate, formatDateTime } from "@/shared/lib/format";
-import { useSession } from "@/shared/auth/session-context";
 import { getBranchOverview } from "@/shared/api/branch-overview";
 import { useApiPages, useApiRead, type ApiRead } from "@/shared/api/use-api-read";
 import { useBranchProfile } from "@/shared/lib/use-branch-profile";
@@ -24,10 +24,10 @@ import { TableRegion } from "@/shared/ui/table-region";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField } from "@/shared/ui/filter-bar";
 import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { Skeleton, SkeletonFigure } from "@/shared/ui/skeleton";
 
 export function ServerBillingView() {
-  const { user } = useSession();
-  const isManagement = user?.role === "owner" || user?.role === "manager";
+  const can = useCan();
   const { getSectionView } = useCustomization();
   const bilView = getSectionView("billing");
   const [manualTab, setManualTab] = useState<InvoiceTab | null>(null);
@@ -86,7 +86,7 @@ export function ServerBillingView() {
         subtitle="What members owe and what they have paid. Razorpay confirms online payments; the desk records the rest."
         actions={
           <div className="flex flex-wrap gap-2">
-            {isManagement ? (
+            {can("providers.read") ? (
               <Button asChild variant="secondary">
                 <Link href="/billing/pay-now">
                   <CreditCard className="h-4 w-4" aria-hidden="true" />
@@ -94,7 +94,7 @@ export function ServerBillingView() {
                 </Link>
               </Button>
             ) : null}
-            {isManagement ? (
+            {can("reports.read") ? (
               <Button asChild variant="secondary">
                 <Link href="/reports">
                   <Download className="h-4 w-4" aria-hidden="true" />
@@ -174,7 +174,7 @@ export function ServerBillingView() {
           <SearchField label="Search invoices by member" value={searchInv} onChange={setSearchInv} />
         </FilterBar>
 
-        <ReadSection read={invoiceRead} label="invoices" placeholderClassName="min-h-64">
+        <ReadSection read={invoiceRead} label="invoices" rows={8} placeholderClassName="min-h-64">
           {() =>
             filteredInvoices.length === 0 ? (
               <NoMatches
@@ -283,7 +283,7 @@ export function ServerBillingView() {
 
       <Card className="space-y-4">
         <CardTitle>Payments{paymentRead.data ? ` (${payments.length})` : ""}</CardTitle>
-        <ReadSection read={paymentRead} label="payments">
+        <ReadSection read={paymentRead} label="payments" rows={5}>
           {() =>
             payments.length === 0 ? (
               <p className="py-4 text-xs text-[var(--color-text-secondary)]">No payments recorded yet.</p>
@@ -349,7 +349,7 @@ function Kpi({
     <div className="p-4 @4xl:p-5" aria-busy={missing.some((read) => read.loading)}>
       <p className="text-sm text-[var(--color-text-secondary)]">{label}</p>
       <p className="stat-value font-display tabular-nums mt-1.5 text-[22px] leading-8 font-semibold @4xl:text-[26px] text-[var(--color-text-primary)]">
-        {missing.length === 0 ? value : "—"}
+        {missing.length === 0 ? value : failed.length > 0 ? "—" : <SkeletonFigure />}
       </p>
       <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
         {failed.length > 0 ? (
@@ -364,7 +364,10 @@ function Kpi({
             </button>
           </>
         ) : missing.length > 0 ? (
-          "Loading…"
+          <>
+            <Skeleton className="inline-block h-3 w-24 align-middle" />
+            <span className="sr-only">Loading…</span>
+          </>
         ) : (
           detail
         )}

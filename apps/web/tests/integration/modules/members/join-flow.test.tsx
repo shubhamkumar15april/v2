@@ -275,7 +275,7 @@ describe("Enroll and pay (member → plan → payment → done)", () => {
       await renderStep(<EnrollPayScreen />, "/members/new?memberId=m_08&leadId=lead_9");
       expect(screen.getByRole("heading", { name: "Enroll and pay" })).toBeInTheDocument();
       const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
-      expect(within(crumbs).getByRole("link", { name: /^Back to Lead: / })).toHaveAttribute(
+      expect(within(crumbs).getByRole("link", { name: /^Back to Enquiry: / })).toHaveAttribute(
         "href",
         "/leads/view?id=lead_9",
       );

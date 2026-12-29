@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -54,7 +55,7 @@ public sealed partial class OnlinePayments(
         var actor = currentSession.Require();
         Input.RequireObject(input);
         var requestId = Input.Optional(Input.Get(input, "requestId"), "requestId", 64);
-        var isMember = actor.Role == Roles.Member;
+        var isMember = !actor.Can(Permissions.PaymentsRead);
         long? amountMinor = requestId is null && !isMember ? Input.WholeNumber(Input.Get(input, "amountMinor"), "amountMinor", 1) : null;
         var number = await store.InvoiceNumberAsync(actor.BranchId, invoiceId, isMember, actor.MemberId, cancellationToken).ConfigureAwait(false)
             ?? throw Problem.Missing("Invoice not found.");

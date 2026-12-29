@@ -1,21 +1,15 @@
 "use client";
 
-import React from "react";
-import { useOptionalSession } from "../auth/session-context";
-import { useOptionalDemoStore } from "@/demo/demo-store";
-import { isDemoMode } from "../config/mode";
+import React, { useMemo } from "react";
+import { useCan } from "../auth/access";
 import type { SecondaryMenu } from "./nav-config";
 import type { NavAudience } from "./nav-model";
 import { SecondaryNav } from "./secondary-nav";
 
-/** The signed-in (or demo) role, as the navigation model needs them. No role outside the providers. */
+/** What the signed-in person (or the demo role) may do, as the navigation model needs it. */
 export function useNavAudience(): NavAudience {
-  const demo = isDemoMode();
-  const session = useOptionalSession();
-  const store = useOptionalDemoStore();
-  return {
-    role: demo ? (store?.state.activeRole ?? null) : (session?.user?.role ?? null),
-  };
+  const can = useCan();
+  return useMemo(() => ({ can }), [can]);
 }
 
 /**

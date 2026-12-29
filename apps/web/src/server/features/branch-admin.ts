@@ -1,10 +1,14 @@
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
+import { branchesWhere, needAt, mayAt } from "../services/authority";
+import { assignmentsReady, mainOrganization } from "../services/assignments";
+import { can, managesAssignments, usesAssignments } from "../domain/permissions";
 import { choice, integer, json, limit, queryKeys, string, type Data } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
-import { conflict, invalid, Problem } from "../domain/problem";
+import { conflict, invalid, Problem, missing } from "../domain/problem";
 import { owners } from "../domain/access";
 import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
+import { limitTo, sessionScope } from "../platform/data-scope";
 import { insert } from "../platform/postgres";
 import { audit } from "../services/audit";
 import { tableReady } from "../services/table-ready";
@@ -22,6 +26,7 @@ import {
   type BranchProfile,
 } from "../services/branches";
 import { verifyOwnerStepUp } from "./identity/mfa";
+import { endingSoonSql, renewalWindowSql } from "../services/renewal-rules";
 
 function branchInput(body: Data, fallback: Branch) {
   const name = body.name == null ? fallback.name : string(body.name, "name", 200);
@@ -70,7 +75,7 @@ async function listBranches(context: Context) {
   // The shell reads this list on every page load, so the counts are left out unless asked for (`counts=true`), and
   // they are for the desk only.
   const counts =
-    a.role === "member" || a.role === "trainer" || context.query.get("counts") !== "true"
+    !can(a, "desk.view") || context.query.get("counts") !== "true"
       ? ""
       : `,
       (SELECT count(*)::int FROM forge.members m WHERE m.branch_id=b.id AND m.status='active') AS "activeMembers",
@@ -83,7 +88,7 @@ async function listBranches(context: Context) {
       (SELECT 1 FROM forge.user_branches ub WHERE ub.branch_id=b.id AND ub.user_id=$3)
     ORDER BY b.is_default DESC,b.created_at,b.id
   `,
-    [a.branchId, a.role === "owner", a.userId],
+    [a.branchId, a.role === "owner" && !managesAssignments(), a.userId],
   );
   return { currentBranchId: a.branchId, items };
 }
@@ -107,13 +112,23 @@ async function createBranch(context: Context) {
   const body = await json(context);
   string(body.name, "name", 200);
   const data = branchInput(body, await branch(context));
+  await needAt(
+    context,
+    "branches.create",
+    null,
+    "Only somebody with a role in the whole organization can add a branch.",
+  );
   return context.db.transaction(async () => {
     await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-branch-names'))");
     if (await context.db.one("SELECT 1 FROM forge.branches WHERE lower(name)=lower($1)", [data.name]))
       conflict("A branch with this name already exists.");
     const branchId = id("br");
+    const ready = await assignmentsReady(context);
+    const organizationId = a.organization?.id ?? a.reach?.organizationId ?? mainOrganization;
+    await limitTo(context.db, sessionScope(a, branchId));
     await insert(context.db, "branches", {
       id: branchId,
+      ...(ready ? { organization_id: organizationId } : {}),
       name: data.name,
       time_zone: data.timeZone,
       currency: data.currency,
@@ -140,9 +155,14 @@ async function createBranch(context: Context) {
     const accounts = await context.db.rows(
       `
       INSERT INTO forge.user_branches (branch_id,user_id)
-      SELECT $1,id FROM forge.users WHERE role='owner' AND status='active' RETURNING user_id
+      SELECT $1,u.id FROM forge.users u WHERE u.status='active' AND ${
+        ready
+          ? `(EXISTS (SELECT 1 FROM forge.role_assignments ra WHERE ra.user_id=u.id AND ra.organization_id=$2
+              AND ra.branch_id IS NULL AND ra.revoked_at IS NULL)${managesAssignments() ? "" : " OR u.role='owner'"})`
+          : "u.role='owner'"
+      } RETURNING user_id
     `,
-      [branchId],
+      ready ? [branchId, organizationId] : [branchId],
     );
     await audit(
       context,
@@ -262,6 +282,7 @@ async function changeBranch(context: Context) {
   if (input.closed != null && typeof input.closed !== "boolean") invalid("closed must be true or false.");
   const closing = (input.closed ?? null) as boolean | null;
   const before = await branch(context, false, branchId);
+  if (!(await mayAt(context, "branches.manage", branchId))) missing("Branch not found.");
   matchVersion(context, before.version);
   const wasClosed = (await branchClosedAt(context, branchId)) !== null;
   const closureChanges = closing !== null && closing !== wasClosed;
@@ -319,6 +340,7 @@ const branchChangeActions = [
 async function branchHistory(context: Context) {
   queryKeys(context, ["cursor", "limit"]);
   const { id: branchId } = await branch(context, false, context.params.id!);
+  if (!(await mayAt(context, "branches.manage", branchId))) missing("Branch not found.");
   const pageSize = limit(context);
   const filter = JSON.stringify(["branch-history", branchId]);
   const cursor = decodeKeysetCursor<{ occurredAt: string; id: string }>(context, filter);
@@ -365,17 +387,18 @@ const rollupFigures = `
       coalesce(sum(d.new_members),0)::int AS new_members, coalesce(sum(d.renewals),0)::int AS renewals,
       coalesce(sum(d.class_booked),0)::int AS booked, coalesce(sum(d.class_capacity),0)::int AS capacity
     FROM forge.analytics_daily d WHERE d.branch_id=r.id AND d.day BETWEEN r.from_day AND r.to_day`;
+/** $4 lists the branches to compare; null is every branch. */
 const overviewSql = (figures: string) => `
   WITH b AS (
     SELECT b.*, ($1::timestamptz AT TIME ZONE b.time_zone)::date AS today FROM forge.branches b
+    WHERE $4::text[] IS NULL OR b.id=ANY($4::text[])
   ), p AS (
     SELECT b.*,
       CASE $2::text WHEN 'last-30-days' THEN today-29
         WHEN 'last-month' THEN (date_trunc('month',today::timestamp)-interval '1 month')::date
         ELSE date_trunc('month',today::timestamp)::date END AS from_day,
       CASE $2::text WHEN 'last-month' THEN date_trunc('month',today::timestamp)::date-1 ELSE today END AS to_day,
-      coalesce((SELECT (s.value->>'renewalWindowDays')::int FROM forge.settings s
-        WHERE s.branch_id=b.id AND s.key='policies'),14) AS window_days
+      ${renewalWindowSql("b.id")} AS window_days
     FROM b
   ), r AS (
     SELECT p.*, from_day::timestamp AT TIME ZONE time_zone AS lo, (to_day+1)::timestamp AT TIME ZONE time_zone AS hi FROM p
@@ -387,9 +410,8 @@ const overviewSql = (figures: string) => `
       AND m.start_date<=r.today AND m.end_date>=r.today) AS "activeMembers",
     k.check_ins AS "checkIns",k.payments AS "paymentsMinor",k.refunds AS "refundsMinor",k.expenses AS "expensesMinor",
     k.new_members AS "newMembers",k.renewals,
-    (SELECT count(*)::int FROM forge.memberships m WHERE m.branch_id=r.id AND m.status='active'
-      AND m.cancel_effective_date IS NULL AND m.end_date BETWEEN r.today AND r.today+r.window_days
-      AND NOT EXISTS (SELECT 1 FROM forge.memberships n WHERE n.previous_membership_id=m.id)) AS "expiringSoon",
+    (SELECT count(*)::int FROM forge.memberships m WHERE m.branch_id=r.id
+      AND ${endingSoonSql({ plan: "m", today: "r.today", days: "r.window_days" })}) AS "expiringSoon",
     k.booked AS "classBooked",k.capacity AS "classCapacity",
     (SELECT count(*)::int FROM forge.reconciliation_incidents i WHERE i.branch_id=r.id AND i.status='open') AS "openIncidents"
   FROM r CROSS JOIN LATERAL (${figures}
@@ -445,10 +467,13 @@ async function branchOverview(context: Context) {
   ]);
   const now = new Date();
   const rolledUp = await rollupsAsOf(context, now);
+  // With assignments in force somebody can be an Owner here and a Receptionist there: each branch has to allow it.
+  const allowed = usesAssignments() && a.organization ? await branchesWhere(context, "branches.compare") : null;
   const items = await context.db.rows<OverviewItem>(overviewSql(rolledUp ? rollupFigures : liveFigures), [
     now,
     period,
     a.branchId,
+    allowed,
   ]);
   return {
     period,

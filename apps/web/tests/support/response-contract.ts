@@ -19,13 +19,18 @@ export interface Schema {
   format?: string;
 }
 
+interface Answer {
+  $ref?: string;
+  content?: Record<string, { schema?: Schema }>;
+}
+
 interface Operation {
-  responses: Record<string, { content?: Record<string, { schema?: Schema }> }>;
+  responses: Record<string, Answer>;
 }
 
 export interface Contract {
   paths: Record<string, Record<string, Operation>>;
-  components: { schemas: Record<string, Schema> };
+  components: { schemas: Record<string, Schema>; responses?: Record<string, Answer> };
 }
 
 const checked = new Set(
@@ -43,7 +48,7 @@ const contract = () =>
 
 /**
  * What is wrong with an answer, one line per fault; empty when it matches. `path` is the contract's own
- * ("/api/v1/members/{id}"). Answers the contract does not describe (most errors, downloads) are not compared.
+ * ("/api/v1/members/{id}"). Errors are compared too; answers without a described body (downloads) are not.
  */
 export function responseFaults(
   method: string,
@@ -55,8 +60,10 @@ export function responseFaults(
 ): string[] {
   const operation = document.paths[path]?.[method.toLowerCase()];
   if (!operation) return [];
-  const response = operation.responses[String(status)];
-  if (!response) return status >= 200 && status < 300 ? [`status ${status} is not in the contract`] : [];
+  const listed = operation.responses[String(status)];
+  if (!listed) return [`status ${status} is not in the contract`];
+  const response = listed.$ref ? document.components.responses?.[listed.$ref.split("/").pop() ?? ""] : listed;
+  if (!response) throw new Error(`${listed.$ref} is not in the contract.`);
   if (!response.content) return [];
   const mediaType = contentType?.split(";")[0]?.trim() || "none";
   const media = response.content[mediaType];

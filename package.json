@@ -43,6 +43,7 @@
     "api:build": "dotnet build apps/api/Forge.slnx",
     "api:test": "dotnet test --solution apps/api/Forge.slnx",
     "api:format": "dotnet format apps/api/Forge.slnx",
+    "organization:head": "npm --prefix apps/web run organization:head --",
     "supabase:setup": "npm --prefix apps/web run supabase:setup --",
     "backup": "npm --prefix apps/web run backup --",
     "cf:build": "npm --prefix apps/web run cf:build",

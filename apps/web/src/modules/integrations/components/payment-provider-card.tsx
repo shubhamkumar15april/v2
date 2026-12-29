@@ -25,7 +25,7 @@ export function PaymentProviderCard({
   connector,
   events,
   moreEvents,
-  isOwner,
+  canConfigure,
   branchId,
   busy,
   onSave,
@@ -34,7 +34,7 @@ export function PaymentProviderCard({
   events: readonly PaymentWebhookEvent[];
   /** "Load more", under the payment messages. */
   moreEvents?: React.ReactNode;
-  isOwner: boolean;
+  canConfigure: boolean;
   branchId: string | null;
   busy: boolean;
   /** True once saved; the typed secrets are then forgotten. */
@@ -51,7 +51,7 @@ export function PaymentProviderCard({
   const enabled = enabledChoice ?? connector?.enabled ?? true;
   const payNowReady = Boolean(connector?.enabled && connector.keyId);
   const callbackUrl =
-    branchId && typeof window !== "undefined" ? paymentCallbackUrl(window.location.origin, branchId) : "";
+    branchId && typeof window !== "undefined" ? paymentCallbackUrl(window.location.origin, branchId) : null;
   const copy = (what: "url" | "secret", text: string) =>
     void navigator.clipboard?.writeText(text).then(() => setCopied(what));
 
@@ -99,7 +99,7 @@ export function PaymentProviderCard({
             {connector.keyId.startsWith("rzp_test_") ? " This is a test key: no real money moves." : ""}
           </p>
         ) : null}
-        {isOwner ? (
+        {canConfigure ? (
           <RazorpayKeyFields
             idPrefix="m5-pay"
             keyId={keyId}
@@ -115,15 +115,16 @@ export function PaymentProviderCard({
         <h3 className="text-sm font-semibold">2. Payment messages (webhook): recommended</h3>
         <p className="text-xs text-[var(--color-text-secondary)]">
           Records a payment even when nobody has the payment screen open. In Razorpay, open Account &amp; Settings ›
-          Webhooks, add the address below with the secret, and tick <span className="font-mono">payment_link.paid</span>{" "}
-          and <span className="font-mono">payment.captured</span>.
+          Webhooks, add the address below with the secret, and tick <span className="font-mono">payment_link.paid</span>
+          , <span className="font-mono">payment.captured</span>, <span className="font-mono">refund.processed</span> and{" "}
+          <span className="font-mono">refund.failed</span>.
         </p>
         {connector?.secretMask ? (
           <p className="text-xs text-[var(--color-text-secondary)]">
             Secret saved: <span className="font-mono">{connector.secretMask}</span>. Leave it empty to keep it.
           </p>
         ) : null}
-        {isOwner && callbackUrl ? (
+        {canConfigure && callbackUrl ? (
           <div className="flex flex-wrap items-center gap-2">
             <code className="min-w-0 flex-1 rounded bg-[var(--color-bg-subtle)] px-2.5 py-2 text-xs break-all">
               {callbackUrl}
@@ -133,8 +134,13 @@ export function PaymentProviderCard({
               <span>{copied === "url" ? "Copied" : "Copy callback URL"}</span>
             </Button>
           </div>
+        ) : canConfigure && branchId ? (
+          <p className="rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]">
+            Razorpay cannot reach this computer&apos;s address. Open Forge at its live web address (https) and copy the
+            callback address from there.
+          </p>
         ) : null}
-        {isOwner ? (
+        {canConfigure ? (
           <div>
             <label htmlFor="m5-pay-secret" className="mb-1 block text-xs font-medium">
               Webhook secret (at least 24 characters)
@@ -174,7 +180,7 @@ export function PaymentProviderCard({
         ) : null}
       </section>
 
-      {isOwner ? (
+      {canConfigure ? (
         <>
           <OwnerStepUpFields
             idPrefix="m5-pay"

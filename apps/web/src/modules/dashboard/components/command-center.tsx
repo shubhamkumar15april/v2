@@ -1,13 +1,12 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Button } from "@/shared/ui/button";
 import { Card } from "@/shared/ui/card";
-import { isDemoMode } from "@/shared/config/mode";
-import { useDemoStore } from "@/demo/demo-store";
-import { useSession } from "@/shared/auth/session-context";
+import { Skeleton, SkeletonStats } from "@/shared/ui/skeleton";
 import { useCustomization, type DashboardSectionId } from "@/shared/customization/preferences";
 import { useOwnerAlerts } from "@/shared/layout/use-owner-alerts";
 import { attentionLines } from "@/shared/api/attention";
@@ -39,8 +38,13 @@ function SectionPlaceholder({ label, className = "" }: { label: string; classNam
     <div
       role="status"
       aria-label={`Loading ${label}`}
-      className={`h-56 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] ${className}`}
-    />
+      className={`glass-panel h-56 space-y-4 rounded-2xl border border-[var(--color-border)] p-5 ${className}`}
+    >
+      <Skeleton className="mb-6 h-5 w-40 max-w-full" />
+      <Skeleton className="h-4 w-full" />
+      <Skeleton className="h-4 w-5/6" />
+      <Skeleton className="h-4 w-2/3" />
+    </div>
   );
 }
 
@@ -53,11 +57,7 @@ export function CommandCenterView(props: CommandCenterProps) {
   const [deskSavedMsg, setDeskSavedMsg] = useState<string | null>(null);
   const [deskSavedErr, setDeskSavedErr] = useState<string | null>(null);
 
-  const demo = isDemoMode();
-  const { state: demoState } = useDemoStore();
-  const { user } = useSession();
-  const role = demo ? demoState.activeRole : (user?.role ?? null);
-  const isOwnerOrManager = role === "owner" || role === "manager";
+  const can = useCan();
   const { prefs } = useCustomization();
   const ownerAlerts = useOwnerAlerts();
   // The same list as the bell's (app-shell.tsx), so the two never disagree.
@@ -65,7 +65,7 @@ export function CommandCenterView(props: CommandCenterProps) {
     ...attentionLines({
       ownerLines: ownerAlerts.alerts ? ownerAlerts.lines : null,
       showsDues: !ownerAlerts.enabled || prefs.alerts.dues,
-      desk: props.desk && { ...props.desk, overdueMaintenance: isOwnerOrManager ? props.desk.overdueMaintenance : 0 },
+      desk: props.desk && { ...props.desk, overdueMaintenance: can("assets.read") ? props.desk.overdueMaintenance : 0 },
       formatMoney: formatMoneyMinor,
     }),
     ...props.deskAttention,
@@ -85,7 +85,7 @@ export function CommandCenterView(props: CommandCenterProps) {
         title="Gym desk"
         subtitle={[
           formattedDate,
-          props.branchName,
+          ...(props.branchName ? [props.branchName] : []),
           ...(props.totalBranches && props.totalBranches > 1 ? [`${props.totalBranches} branches`] : []),
         ].join(" · ")}
         actions={
@@ -106,18 +106,13 @@ export function CommandCenterView(props: CommandCenterProps) {
       />
 
       {props.loading && !props.error ? (
-        <div role="status" className="space-y-4" aria-busy="true" aria-label="Loading Gym Desk metrics">
-          <div className="grid gap-4 @lg:grid-cols-2 @4xl:grid-cols-4">
-            {[1, 2, 3, 4].map((n) => (
-              <div
-                key={n}
-                className="h-[108px] animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-4"
-              />
-            ))}
-          </div>
-          <div className="grid gap-6 @4xl:grid-cols-12">
-            <div className="h-56 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] @4xl:col-span-7" />
-            <div className="h-56 animate-pulse rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] @4xl:col-span-5" />
+        <div className="space-y-6" aria-busy="true">
+          <SkeletonStats />
+          <div className="grid gap-6 @4xl:grid-cols-3">
+            <SectionPlaceholder label="the front desk" className="@4xl:col-span-2" />
+            <SectionPlaceholder label="desk instructions" />
+            <SectionPlaceholder label="check-ins over time" className="@4xl:col-span-2" />
+            <SectionPlaceholder label="what needs attention" />
           </div>
         </div>
       ) : (
@@ -132,12 +127,10 @@ export function CommandCenterView(props: CommandCenterProps) {
             />
           );
           const sectionNodes: Record<DashboardSectionId, React.ReactNode> = {
-            kpis: <KpiSection {...props} isOwnerOrManager={isOwnerOrManager} />,
+            kpis: <KpiSection {...props} />,
             frontDesk: (
               <FrontDeskSection
                 {...props}
-                role={role}
-                isOwnerOrManager={isOwnerOrManager}
                 checkInBusyId={checkInBusyId}
                 setCheckInBusyId={setCheckInBusyId}
                 checkInStatus={checkInStatus}
@@ -165,7 +158,7 @@ export function CommandCenterView(props: CommandCenterProps) {
               ) : (
                 <ScheduleSection {...props} />
               ),
-            quickActions: <QuickActionsSection {...props} isOwnerOrManager={isOwnerOrManager} />,
+            quickActions: <QuickActionsSection />,
             activity: waitingFor.activity ? (
               <SectionPlaceholder label="recent activity" />
             ) : (

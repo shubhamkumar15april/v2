@@ -3,6 +3,8 @@ import type { Context } from "../api/context";
 import { integer, object, string } from "../api/input";
 import { conflict, invalid, missing } from "../domain/problem";
 import { id } from "../platform/crypto";
+import { insert } from "../platform/postgres";
+import { allocatedSql } from "./balance-rules";
 
 /** Shared by everything that writes payments, allocations and refunds. */
 export type Allocation = { invoiceId: string; amountMinor: number };
@@ -81,7 +83,7 @@ function readInvoices(context: Context, branchId: string, ids: string[]) {
   return context.db.rows<LedgerInvoice>(
     `
     SELECT i.id,i.number,i.member_id AS "memberId",i.currency,i.status,i.version,i.due_date AS "dueDate",i.total_minor AS "totalMinor",
-      coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0) AS "allocatedMinor"
+      ${allocatedSql()} AS "allocatedMinor"
     FROM forge.invoices i WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY i.due_date,i.id
   `,
     [branchId, ids],
@@ -154,6 +156,38 @@ export async function checkRefund(
     remainingRefundableMinor: Number(original - refunded - refundAmount),
     unallocatedMinor: Number(credit + deallocated - refundAmount),
   };
+}
+
+interface NewPayment {
+  memberId: string;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  externalReference: string | null;
+  /** When the money came in, if that was not now. */
+  receivedAt?: Date | string | null;
+}
+
+/**
+ * Records money that came in and what it pays for: the one way in, for the desk and for online payments alike. The
+ * invoices must be locked and the allocations checked against what is left to pay. In .NET: IPaymentRecorder.RecordAsync.
+ */
+export async function recordPayment(context: Context, actor: LedgerActor, payment: NewPayment, requests: Allocation[]) {
+  const paymentId = id("pay");
+  const savedAt = payment.method === "cash" ? await cashTime(context, actor.branchId) : new Date();
+  await insert(context.db, "payments", {
+    id: paymentId,
+    branch_id: actor.branchId,
+    member_id: payment.memberId,
+    amount_minor: payment.amountMinor,
+    currency: payment.currency,
+    method: payment.method,
+    received_at: payment.receivedAt ?? savedAt,
+    external_reference: payment.externalReference,
+    recorded_by: actor.userId,
+    created_at: savedAt,
+  });
+  return { paymentId, allocations: await insertAllocations(context, actor, paymentId, requests) };
 }
 
 export async function insertAllocations(

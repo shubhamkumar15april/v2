@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
 import { renamePlan } from "@/demo/demo-desk";
 import { useDemoStore } from "@/demo/demo-store";
@@ -7,12 +8,13 @@ import { PlansWorkspace } from "../../components/plans-workspace";
 
 export function DemoPlansView() {
   const { state, apply, createPlan, createPlanVersion, archivePlan } = useDemoStore();
+  const can = useCan();
   const answer = (res: { ok: boolean; error?: string }, fallback: string) =>
     Promise.resolve(res.ok ? null : (res.error ?? fallback));
 
   return (
     <PlansWorkspace
-      isOwner={state.activeRole === "owner"}
+      canManage={can("plans.manage")}
       currency="INR"
       today={state.todayGymDay}
       actions={{

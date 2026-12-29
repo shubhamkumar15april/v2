@@ -1,4 +1,6 @@
 import "server-only";
+import { effectivePermissions } from "@/shared/lib/permissions";
+import { permissionMode } from "../domain/permissions";
 import type { NextRequest } from "next/server";
 import type { Session } from "../domain/access";
 import { hash } from "../platform/crypto";
@@ -83,6 +85,10 @@ export async function authenticateKey(context: Context, route: Route, key: strin
     trainerId: null,
     authUserId: "",
     authSessionId: "",
+    // A key works like the front desk of its branch, with nothing switched on or off.
+    permissions: new Set(
+      effectivePermissions(permissionMode(), "reception", [{ role: "reception", branchId: row.branchId, changes: {} }]),
+    ),
     apiKey: { id, name, scopes, requestsPerMinute, requestsPerDay, requestsToday },
   } satisfies Session;
 }

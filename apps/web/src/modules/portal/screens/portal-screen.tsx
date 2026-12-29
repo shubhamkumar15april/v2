@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, MapPin } from "lucide-react";
@@ -15,8 +16,11 @@ import { MyInvoices, type MyInvoice } from "../components/my-invoices";
 import { formatDate, formatDateTime, formatStatus } from "@/shared/lib/format";
 import { getDeliveryBadgeTone, getDeliveryLabel, getJoinButtonLabel } from "@/modules/classes";
 import { VideoLibrary } from "@/modules/media";
+import { WhenVisible } from "@/shared/ui/when-visible";
 import { DemoData } from "@/shared/auth/demo-data";
 import { Notice } from "@/shared/ui/notice";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonLines } from "@/shared/ui/skeleton";
 
 interface MemberPortalData {
   member: {
@@ -69,6 +73,7 @@ interface TrainerPortalData {
 
 function PortalView() {
   const { user, authenticated, apiFetch } = useSession();
+  const can = useCan();
   const [memberData, setMemberData] = useState<MemberPortalData | null>(null);
   const [trainerData, setTrainerData] = useState<TrainerPortalData | null>(null);
   const [delReason, setDelReason] = useState("");
@@ -86,7 +91,7 @@ function PortalView() {
         if (active) setLoadingPortal(true);
       })
       .then(() => {
-        if (user.role !== "member" && user.role !== "trainer") return undefined;
+        if (!can("portal.use")) return undefined;
         return getPortal(apiFetch).then((data) => {
           if (!active) return;
           if (data.member) setMemberData(data.member as MemberPortalData);
@@ -98,7 +103,7 @@ function PortalView() {
           setError(
             err instanceof ApiProblemError
               ? err.message
-              : `Failed to load ${user.role === "member" ? "member" : "trainer"} portal.`,
+              : `Failed to load ${can("health.own") ? "member" : "trainer"} portal.`,
           );
         }
       })
@@ -108,7 +113,7 @@ function PortalView() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, reloads, user]);
+  }, [apiFetch, authenticated, can, reloads, user]);
 
   const handleRequestDeletion = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -130,17 +135,17 @@ function PortalView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Self-service portal"
+        title="Portal"
         subtitle={
-          user?.role === "trainer"
+          can("health.record")
             ? "Your assigned members, classes, and tasks"
             : "Your membership, bookings, and data rights"
         }
       />
 
       <Notice tone="error">{error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
-      {user?.role !== "member" && user?.role !== "trainer" ? (
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
+      {!can("portal.use") ? (
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Portal views are scoped to signed-in Member and Trainer accounts. Use the staff Overview for front-desk
@@ -151,7 +156,7 @@ function PortalView() {
 
       {loadingPortal && !memberData && !trainerData && !error ? (
         <Card>
-          <p className="text-sm text-[var(--color-text-secondary)]">Loading portal…</p>
+          <SkeletonLines label="portal" lines={5} />
         </Card>
       ) : null}
 
@@ -322,11 +327,13 @@ function PortalView() {
         </div>
       ) : null}
 
-      {user?.role === "member" ? (
-        <div className="grid gap-6 @3xl:grid-cols-2">
-          <VideoLibrary kind="class" title="On-demand classes" emptyText="No on-demand classes yet." />
-          <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos shared yet." />
-        </div>
+      {can("health.own") ? (
+        <WhenVisible>
+          <div className="grid gap-6 @3xl:grid-cols-2">
+            <VideoLibrary kind="class" title="On-demand classes" emptyText="No on-demand classes yet." />
+            <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos shared yet." />
+          </div>
+        </WhenVisible>
       ) : null}
 
       {trainerData ? (

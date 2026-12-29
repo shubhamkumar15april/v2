@@ -1,7 +1,7 @@
 import { branch } from "../services/branches";
 import { desk } from "../domain/access";
 import { limit, queryKeys, choice, day, instant, json, optional, string, type Data } from "../api/input";
-import { addDays, gymDay } from "../domain/dates";
+import { gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
 import { conflict, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
@@ -12,13 +12,15 @@ import { idempotent } from "../services/idempotency";
 import { personDetails, readPersonDetails, savePersonDetails, type PersonDetails } from "../services/person-details";
 import { createMemberRecord } from "./members";
 import { member, normalizePhone } from "../services/member-records";
+import { renewalDueSql, renewalWindowSql } from "../services/renewal-rules";
 
 async function renewals(context: Context) {
   queryKeys(context, ["window", "q", "cursor", "limit"]);
   const b = await branch(context);
   const today = gymDay(b.timeZone);
   const width = Number(context.query.get("window"));
-  const days = Number.isInteger(width) && width >= 1 && width <= 60 ? width : 14;
+  // Without a window it is the branch's own, as on the dashboard.
+  const days = Number.isInteger(width) && width >= 1 && width <= 60 ? width : null;
   const q = ilikePattern(context.query.get("q"));
   const pageSize = limit(context);
   const filter = JSON.stringify(["renewals", days, q]);
@@ -31,13 +33,12 @@ async function renewals(context: Context) {
         END AS "openFollowUp"
     FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
     LEFT JOIN forge.renewal_follow_ups f ON f.membership_id=s.id AND f.branch_id=s.branch_id AND f.status='open'
-    WHERE s.branch_id=$1 AND m.status NOT IN ('anonymized','inactive') AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
-      AND s.end_date BETWEEN $2 AND $3 AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=s.id)
+    WHERE s.branch_id=$1 AND ${renewalDueSql({ plan: "s", today: "$2::date", days: `coalesce($3::int,${renewalWindowSql()})` })}
       AND ($4::text IS NULL OR m.search_text ILIKE $4)
       AND ($5::date IS NULL OR (s.end_date, s.id) > ($5::date, $6::text))
     ORDER BY s.end_date,s.id LIMIT $7
   `,
-    [b.id, addDays(today, -days), addDays(today, days), q, cursor?.endDate ?? null, cursor?.id ?? null, pageSize + 1],
+    [b.id, today, days, q, cursor?.endDate ?? null, cursor?.id ?? null, pageSize + 1],
   );
   return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({ endDate: row.endDate, id: row.membershipId }));
 }

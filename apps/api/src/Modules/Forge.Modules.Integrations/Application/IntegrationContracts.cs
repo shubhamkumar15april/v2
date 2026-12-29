@@ -97,6 +97,9 @@ public sealed record ReminderWrite(
     string Id, string BranchId, string MemberId, string Channel, string TemplateKey, string Recipient, string PayloadJson,
     string Status, string? LastError, string? IdempotencyKey, string CreatedBy);
 
+/// <summary>A branch with messages to send. Outside its sending hours only the ones about accounts go out.</summary>
+public sealed record DueBranch(string BranchId, bool AccountsOnly);
+
 public sealed record DueReminder(string Id, string Channel, string TemplateKey, string Recipient, string PayloadJson, int AttemptCount, int MaxAttempts);
 
 public sealed record WebhookEventWrite(
@@ -128,11 +131,11 @@ public interface IIntegrationStore
 
     Task ProviderFailedAsync(string branchId, string category, string reason, CancellationToken cancellationToken);
 
-    Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, int? maxAgeHours, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, int? maxAgeHours, bool accountsOnly, CancellationToken cancellationToken);
 
     /// <summary>Branches with an enabled messaging gateway and at least one due reminder (the background job's work list).</summary>
     /// <remarks>Only branches inside their own sending hours (messaging config <c>sendFrom</c>/<c>sendTo</c>, branch time).</remarks>
-    Task<IReadOnlyList<string>> BranchesWithDueRemindersAsync(int maxAgeHours, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DueBranch>> BranchesWithDueRemindersAsync(int maxAgeHours, CancellationToken cancellationToken);
 
     Task MarkReminderSentAsync(string id, int attempt, string deliveryId, CancellationToken cancellationToken);
 
@@ -147,12 +150,6 @@ public interface IIntegrationStore
 
     /// <summary>The payment already recorded for this provider reference (webhook duplicate guard).</summary>
     Task<string?> RecordedPaymentAsync(string branchId, string method, string externalReference, CancellationToken cancellationToken);
-
-    Task InsertWebhookPaymentAsync(
-        string paymentId, string allocationId, string branchId, WebhookInvoice invoice, long amountMinor, long allocatedMinor, string method,
-        string? externalReference, string recordedBy, Instant now, CancellationToken cancellationToken);
-
-    Task SetInvoiceStatusAsync(string invoiceId, string status, CancellationToken cancellationToken);
 
     Task FinishWebhookEventAsync(string id, string? invoiceId, string? paymentId, string status, CancellationToken cancellationToken);
 

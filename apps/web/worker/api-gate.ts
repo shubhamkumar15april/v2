@@ -24,6 +24,12 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   "POST /setup",
   "POST /auth/login",
   "POST /auth/mfa/challenge",
+  "POST /auth/otp",
+  "POST /auth/otp/verify",
+  "POST /auth/recovery",
+  "POST /auth/recovery/confirm",
+  "POST /auth/invitations/lookup",
+  "POST /auth/invitations/accept",
   "POST /webhooks/payments/{branchId}",
 ]);
 

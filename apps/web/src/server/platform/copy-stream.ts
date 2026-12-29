@@ -1,6 +1,7 @@
 import "server-only";
 import { Client } from "pg";
 import { to as copyTo } from "pg-copy-streams";
+import { scopeSql, type DataScope } from "./data-scope";
 
 /** How much of a report may wait in memory for a slow download before reading from the database pauses. */
 const BUFFER_BYTES = 8 * 1024 * 1024;
@@ -20,6 +21,7 @@ export function copyStream(
   connectionString: string,
   sql: string,
   onClose: () => void = () => undefined,
+  scope: DataScope | null = null,
 ): ReadableStream<Uint8Array> {
   const client = new Client({ connectionString, connectionTimeoutMillis: 10000 });
   // A connection lost during the COPY reaches the caller through the stream; without a listener it would end the process.
@@ -49,7 +51,7 @@ export function copyStream(
         try {
           await client.connect();
           await client.query("BEGIN");
-          await client.query(`SET LOCAL statement_timeout = ${TIMEOUT_MS}`);
+          await client.query(`SET LOCAL statement_timeout = ${TIMEOUT_MS}${scope ? `; ${scopeSql(scope)}` : ""}`);
         } catch (error) {
           await fail(error);
           return;

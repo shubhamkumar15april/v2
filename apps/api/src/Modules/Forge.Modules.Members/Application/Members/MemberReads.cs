@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Members.Application.Suspensions;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -79,7 +80,7 @@ public sealed class ListMembers(
 
         var renewal = string.Equals(query.Get("renewalDue"), "true", StringComparison.OrdinalIgnoreCase);
         var pageSize = Input.Limit(query.Get("limit"));
-        var isTrainer = actor.Role == Roles.Trainer;
+        var isTrainer = !actor.Can(Permissions.MembersReadAll);
         var filter = cursors.FilterKey(pattern, status, trainerId, renewal, actor.Role, actor.TrainerId);
         var (after, highWater) = Decode(query.Get("cursor"), filter, actor.BranchId);
         var today = GymCalendar.ParseDate(GymCalendar.GymDay(actor.BranchTimeZone, clock.GetCurrentInstant()));
@@ -171,7 +172,7 @@ public sealed class MemberQueries(
         var trainers = await store.TrainerHistoryAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
         var bookings = await store.UpcomingBookingsAsync(branch.Id, m.Id, now, cancellationToken).ConfigureAwait(false);
         var memberships = await store.MembershipsAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
-        var trainer = currentSession.Require().Role == Roles.Trainer;
+        var trainer = !currentSession.Require().Can(Permissions.MembersReadAll);
         // Suspensions are for the desk; a trainer gets null.
         var suspended = trainer ? null : await suspensions.ListAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);
         var consent = await store.MessagingConsentAsync(branch.Id, m.Id, cancellationToken).ConfigureAwait(false);

@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -58,8 +59,6 @@ public sealed class CreatePrivacyExport(
 /// <summary><c>GET /privacy-exports/{token}</c> (owners): the export CSV while the link is live.</summary>
 public sealed class DownloadPrivacyExport(ICurrentSession currentSession, IRequestThrottle throttle, IPrivacyExportStore store)
 {
-    private static readonly string[] Header = ["member_code", "first_name", "last_name", "phone", "email", "status"];
-
     public async Task<CsvFile> ExecuteAsync(string token, CancellationToken cancellationToken)
     {
         var actor = currentSession.Require();
@@ -70,6 +69,6 @@ public sealed class DownloadPrivacyExport(ICurrentSession currentSession, IReque
         var values = snapshot.RootElement.ValueKind == JsonValueKind.Array
             ? snapshot.RootElement.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String ? (object?)v.GetString() : v.ValueKind == JsonValueKind.Null ? null : v.GetRawText()).ToList()
             : [];
-        return new CsvFile($"forge-member-privacy-{artifact.MemberId}.csv", [Header, values]);
+        return new CsvFile($"forge-member-privacy-{artifact.MemberId}.csv", [MemberRules.PersonalDataColumns, values]);
     }
 }

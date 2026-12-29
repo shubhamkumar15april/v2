@@ -40,6 +40,7 @@ const lockExemptRoutes = new Set([
   "/auth/login",
   "/auth/logout",
   "/auth/mfa/challenge",
+  "/auth/otp/verify",
   "/auth/switch-branch",
   "/session",
 ]);

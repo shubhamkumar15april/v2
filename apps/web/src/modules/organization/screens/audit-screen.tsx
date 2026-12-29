@@ -18,6 +18,7 @@ import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter } from "@/shared/ui/list-footer";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 type AuditRow = AuditEvent;
 
@@ -58,7 +59,7 @@ function renderMetadataEntries(raw: string, currency: string) {
 }
 
 function AuditView() {
-  const { authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch, branches } = useSession();
   const timeZone = useBranchTimeZone();
   const { currency } = useBranchProfile();
   const { prefs } = useCustomization();
@@ -68,6 +69,7 @@ function AuditView() {
   const [loaded, setLoaded] = useState(false);
   const [manualEntityFilter, setManualEntityFilter] = useState<string | null>(null);
   const entityFilter = manualEntityFilter ?? (audView.defaultFilter === "all" ? "" : audView.defaultFilter);
+  const [everywhere, setEverywhere] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -83,6 +85,7 @@ function AuditView() {
       const data = await listAuditEvents(apiFetch, {
         entity: entityFilter,
         q: debouncedSearch,
+        everywhere,
         cursor,
         limit: audView.pageSize,
       });
@@ -97,7 +100,12 @@ function AuditView() {
   useEffect(() => {
     if (!authenticated) return;
     let active = true;
-    void listAuditEvents(apiFetch, { entity: entityFilter, q: debouncedSearch, limit: audView.pageSize })
+    void listAuditEvents(apiFetch, {
+      entity: entityFilter,
+      q: debouncedSearch,
+      everywhere,
+      limit: audView.pageSize,
+    })
       .then((data) => {
         if (!active) return;
         setItems(data.items);
@@ -111,7 +119,7 @@ function AuditView() {
     return () => {
       active = false;
     };
-  }, [apiFetch, audView.pageSize, authenticated, debouncedSearch, entityFilter]);
+  }, [apiFetch, audView.pageSize, authenticated, debouncedSearch, entityFilter, everywhere]);
 
   const clearFilters = () => {
     setSearchQuery("");
@@ -174,10 +182,20 @@ function AuditView() {
             <option value="booking">booking</option>
             <option value="health_record">health data views</option>
           </FilterSelect>
+          {branches.length > 1 ? (
+            <FilterSelect
+              label="Branch"
+              value={everywhere ? "all" : ""}
+              onChange={(value) => setEverywhere(value === "all")}
+            >
+              <option value="">This branch</option>
+              <option value="all">All my branches</option>
+            </FilterSelect>
+          ) : null}
         </FilterBar>
         {!loaded ? (
           error ? null : (
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading audit entries…</p>
+            <SkeletonRows label="audit entries" />
           )
         ) : items.length === 0 ? (
           <NoMatches what="audit entries" active={Boolean(searchQuery || entityFilter)} onClear={clearFilters} />
@@ -200,6 +218,9 @@ function AuditView() {
                     <tr key={row.id} className="stack-row">
                       <td className={cn("cell-figure whitespace-nowrap", pad)}>
                         {formatDateTime(row.occurredAt, timeZone)}
+                        {everywhere ? (
+                          <p className="text-xs text-[var(--color-text-secondary)]">{row.branchName}</p>
+                        ) : null}
                       </td>
                       {!audView.hiddenColumns.includes("actor") ? (
                         <td className={cn("cell-detail", pad)}>
@@ -209,6 +230,9 @@ function AuditView() {
                           >
                             {row.actorRole}
                           </p>
+                          {row.ipAddress ? (
+                            <p className="text-xs text-[var(--color-text-secondary)] tabular-nums">{row.ipAddress}</p>
+                          ) : null}
                         </td>
                       ) : null}
                       <td className={cn("cell-lead font-medium", pad)}>{words(row.action)}</td>

@@ -15,4 +15,10 @@ public enum ThrottleScope
 public interface IRequestThrottle
 {
     Task<int> HitAsync(string key, string subject, int maxAttempts, ThrottleScope scope, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <c>attemptsToday()</c>: how often <see cref="HitAsync"/> counted this in the last day (global scope), for what a limit
+    /// per minute alone would still let somebody guess.
+    /// </summary>
+    Task<int> AttemptsTodayAsync(string key, string subject, CancellationToken cancellationToken);
 }

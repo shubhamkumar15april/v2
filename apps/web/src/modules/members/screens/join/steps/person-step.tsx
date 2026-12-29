@@ -293,7 +293,7 @@ function ExistingMember({ member }: PersonStepProps) {
   return (
     <div className="space-y-3">
       {member.error ? <JoinAlert>{member.error}</JoinAlert> : null}
-      {member.loading ? <JoinLoading label="Loading member..." /> : null}
+      {member.loading ? <JoinLoading label="member" /> : null}
       {member.value ? (
         <dl className="rounded-xl border border-[var(--color-border)] px-4 py-1 text-xs">
           <SummaryRow term="Name" value={`${member.value.displayName} · ${member.value.memberCode}`} />
@@ -315,7 +315,7 @@ function LeadPerson({ lead, leadEmail, onLeadEmailChange, linkConfirmed, onLinkC
   return (
     <div className="space-y-3">
       {lead.error ? <JoinAlert>{lead.error}</JoinAlert> : null}
-      {lead.loading ? <JoinLoading label="Loading lead..." /> : null}
+      {lead.loading ? <JoinLoading label="lead" /> : null}
       {lead.value ? (
         <>
           <dl className="rounded-xl border border-[var(--color-border)] px-4 py-1 text-xs">
@@ -325,7 +325,7 @@ function LeadPerson({ lead, leadEmail, onLeadEmailChange, linkConfirmed, onLinkC
           </dl>
           {lead.value.convertedMemberId ? (
             <p className="text-sm text-[var(--color-text-secondary)]">
-              This lead is already a member. Continue to add a plan.
+              This person is already a member. Continue to add a plan.
             </p>
           ) : match ? (
             <label className="flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/35 bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning-text)]">
@@ -337,7 +337,7 @@ function LeadPerson({ lead, leadEmail, onLeadEmailChange, linkConfirmed, onLinkC
               />
               <span>
                 This mobile number belongs to <strong>{match.displayName}</strong> ({match.memberCode}). It is the same
-                person: link the lead to that member.
+                person: link the enquiry to that member.
               </span>
             </label>
           ) : !lead.value.email ? (
@@ -351,7 +351,7 @@ function LeadPerson({ lead, leadEmail, onLeadEmailChange, linkConfirmed, onLinkC
                 onChange={onLeadEmailChange}
               />
               <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-                This lead has no email, and members need one.
+                This enquiry has no email, and members need one.
               </p>
             </div>
           ) : null}

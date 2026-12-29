@@ -1,3 +1,4 @@
+using Forge.IntegrationTests.Database;
 using Forge.SharedKernel.Common;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
@@ -48,14 +49,14 @@ public abstract class ParityHarness(ForgeTestDatabase database) : IAsyncLifetime
     protected async Task<TResult> RunCSharpAsync<TService, TResult>(Func<TService, Task<TResult>> action)
         where TService : notnull
     {
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = await _factory.Services.CreateSystemScopeAsync();
         return await action(scope.ServiceProvider.GetRequiredService<TService>());
     }
 
     protected async Task<IReadOnlyList<TService>> AllAsync<TService>(Func<IReadOnlyList<TService>, Task> action)
         where TService : notnull
     {
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = await _factory.Services.CreateSystemScopeAsync();
         var services = scope.ServiceProvider.GetServices<TService>().ToList();
         await action(services);
         return services;

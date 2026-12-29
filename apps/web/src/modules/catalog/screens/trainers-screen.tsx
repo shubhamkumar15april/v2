@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/shared/layout/page-header";
@@ -21,12 +22,17 @@ import { FormSheet } from "@/shared/ui/form-sheet";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { Plus, Users } from "lucide-react";
 import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonCards } from "@/shared/ui/skeleton";
+
+const NO_TRAINERS: Trainer[] = [];
 
 function ServerTrainersView() {
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
   const { getSectionView } = useCustomization();
   const trView = getSectionView("trainers");
-  const [trainers, setTrainers] = useState<Trainer[]>([]);
+  const [trainers, setTrainers] = useState<Trainer[] | null>(null);
   const [name, setName] = useState("");
   const [specialty, setSpecialty] = useState("");
   const [email, setEmail] = useState("");
@@ -89,7 +95,7 @@ function ServerTrainersView() {
     }
   };
 
-  const shown = useShownRows(trainers, trView.pageSize);
+  const shown = useShownRows(trainers ?? NO_TRAINERS, trView.pageSize);
 
   return (
     <div className="space-y-6">
@@ -107,7 +113,7 @@ function ServerTrainersView() {
                 { id: "email", label: "Email" },
               ]}
             />
-            {user?.role === "owner" || user?.role === "manager" ? (
+            {can("trainers.manage") ? (
               <Button
                 type="button"
                 onClick={() => {
@@ -124,9 +130,17 @@ function ServerTrainersView() {
       />
 
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
-      {trainers.length === 0 ? (
+      {trainers === null ? (
+        error ? null : (
+          <SkeletonCards
+            label="trainers"
+            lines={2}
+            className="grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))]"
+          />
+        )
+      ) : trainers.length === 0 ? (
         <EmptyState icon={Users} title="No trainers registered yet." />
       ) : (
         <>

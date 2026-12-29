@@ -1,11 +1,9 @@
 import type { components } from "@/generated/api-schema";
 import { day } from "./demo-answer-parts";
+import { demoRenewalsDue } from "./demo-renewals";
 import type { DemoInvoice, DemoState } from "./types";
 
 type Dto = components["schemas"];
-
-/** Days before and after today that a membership counts as due for renewal, as the branch's default policy says. */
-const RENEWAL_WINDOW_DAYS = 14;
 
 const METHODS: Record<string, string> = {
   cash: "Cash",
@@ -15,10 +13,6 @@ const METHODS: Record<string, string> = {
   razorpay: "Online",
   other: "Other",
 };
-
-function addDays(date: string, days: number): string {
-  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
-}
 
 function monthsBetween(from: string, to: string): string[] {
   const months: string[] = [];
@@ -124,18 +118,13 @@ export function demoReport(
             id: m.id,
             memberCode: m.memberCode,
             name: `${m.firstName} ${m.lastName}`,
-            accessStatus: accessStatus(state, m.id),
+            accessStatus: m.status === "inactive" ? "inactive" : accessStatus(state, m.id),
           })),
       };
     case "renewals":
       return {
         ...window,
-        rows: state.memberships
-          .filter((s) => (s.status === "active" || s.status === "expired") && !s.cancelEffectiveDate)
-          .filter(
-            (s) =>
-              s.endDate >= addDays(today, -RENEWAL_WINDOW_DAYS) && s.endDate <= addDays(today, RENEWAL_WINDOW_DAYS),
-          )
+        rows: demoRenewalsDue(state)
           .sort((a, b) => a.endDate.localeCompare(b.endDate))
           .map((s) => ({
             membershipId: s.id,

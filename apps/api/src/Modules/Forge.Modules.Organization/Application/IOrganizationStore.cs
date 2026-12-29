@@ -25,10 +25,10 @@ public interface IOrganizationStore
 
     /// <summary>
     /// Counts and sums of every branch for a period, in each branch's own time zone and currency: the period's figures from
-    /// the daily rollups, or from the records themselves.
+    /// the daily rollups, or from the records themselves. <paramref name="onlyBranches"/> limits it to some branches.
     /// </summary>
     Task<IReadOnlyList<BranchOverviewItem>> BranchOverviewAsync(
-        Instant now, string period, string currentBranchId, bool rollups, CancellationToken cancellationToken);
+        Instant now, string period, string currentBranchId, IReadOnlyList<string>? onlyBranches, bool rollups, CancellationToken cancellationToken);
 
     /// <summary>Until when the daily rollups are complete for every branch; null when one is missing or over 90 minutes old (an hourly rollup, and some slack).</summary>
     Task<Instant?> RollupsAsOfAsync(Instant now, CancellationToken cancellationToken);
@@ -51,8 +51,11 @@ public interface IOrganizationStore
 
     Task UpdateBranchAsync(string id, BranchValues values, BranchProfile profile, CancellationToken cancellationToken);
 
-    /// <summary>Copies policies and workspace preferences, falls back to default policies, and links every active owner; returns the owner count.</summary>
-    Task<int> SeedBranchAsync(string branchId, string fromBranchId, string userId, string defaultPoliciesJson, CancellationToken cancellationToken);
+    /// <summary>
+    /// Copies policies and workspace preferences, falls back to default policies, puts the branch in its organization and links
+    /// everybody with a role in all of it, or (<c>byRole</c>, and without an organization) every active owner; returns how many.
+    /// </summary>
+    Task<int> SeedBranchAsync(string branchId, string fromBranchId, string userId, string defaultPoliciesJson, string? organizationId, bool byRole, CancellationToken cancellationToken);
 
     /// <summary>Setting values (jsonb as text) by key.</summary>
     Task<IReadOnlyDictionary<string, string>> SettingsAsync(string branchId, IReadOnlyCollection<string> keys, CancellationToken cancellationToken);

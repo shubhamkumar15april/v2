@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -12,14 +13,18 @@ import { markAttendance } from "@/demo/demo-desk";
 import { BookedCard, isSeat } from "./booked-card";
 import { ClassDeliveryCard } from "./shared";
 import { formatDateTime } from "@/shared/lib/format";
+import { Toast } from "@/shared/ui/toast";
 import { Notice } from "@/shared/ui/notice";
 
 export function DemoClassDetailView({ id }: { id: string }) {
   const { state, apply, updateClassDelivery, assignClassTrainer, bookClass, cancelBooking, cancelClass } =
     useDemoStore();
-  const isDesk = state.activeRole === "owner" || state.activeRole === "manager" || state.activeRole === "reception";
+  const can = useCan();
+  const isDesk = can("classes.manage");
+  const canBook = can("bookings.manage");
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const editMode = useEditMode();
 
@@ -69,11 +74,12 @@ export function DemoClassDetailView({ id }: { id: string }) {
         }
       />
 
-      <Notice tone="success">{feedback}</Notice>
+      <Notice tone="error">{problem}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] @7xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <div className="space-y-6">
-          {isDesk && cls.status === "scheduled" ? (
+          {canBook && cls.status === "scheduled" ? (
             <Card>
               <CardTitle>Book member (staff only)</CardTitle>
               <div className="mt-3 flex flex-wrap gap-2">
@@ -97,10 +103,12 @@ export function DemoClassDetailView({ id }: { id: string }) {
                   onClick={() => {
                     if (!selectedMemberId) return;
                     const res = bookClass(cls.id, selectedMemberId);
+                    const booked = res.ok ? res.data : undefined;
+                    setProblem(booked ? null : (res.error ?? "Booking failed."));
                     setFeedback(
-                      res.ok && res.data
-                        ? `Booking status: ${res.data.status}${res.data.waitlistSeq ? ` (#${res.data.waitlistSeq})` : ""}`
-                        : (res.error ?? "Booking failed."),
+                      booked
+                        ? `Booking status: ${booked.status}${booked.waitlistSeq ? ` (#${booked.waitlistSeq})` : ""}`
+                        : null,
                     );
                   }}
                 >
@@ -112,14 +120,16 @@ export function DemoClassDetailView({ id }: { id: string }) {
           <BookedCard
             seats={booked}
             startsAt={cls.startsAt}
-            canEdit={isDesk && cls.status === "scheduled"}
+            canEdit={canBook && cls.status === "scheduled"}
             onCancel={(bookingId) => {
               cancelBooking(bookingId);
+              setProblem(null);
               setFeedback("Booking cancelled; FIFO waitlist evaluated.");
             }}
             onMark={(marks) => {
               const res = apply((s) => markAttendance(s, cls.id, marks));
-              setFeedback(res.ok ? null : (res.error ?? "Attendance was not saved."));
+              setFeedback(null);
+              setProblem(res.ok ? null : (res.error ?? "Attendance was not saved."));
             }}
           />
         </div>

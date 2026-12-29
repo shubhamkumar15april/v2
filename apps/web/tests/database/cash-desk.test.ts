@@ -59,9 +59,29 @@ describe.skipIf(!hasTestServer())("closing the cash desk", { timeout: 30_000 }, 
     await paying;
 
     const rows = await database.admin(
-      "SELECT p.id FROM forge.payments p JOIN forge.cash_sessions s ON s.branch_id=p.branch_id AND p.received_at>s.closed_at WHERE p.branch_id=$1",
+      "SELECT p.id FROM forge.payments p JOIN forge.cash_sessions s ON s.branch_id=p.branch_id AND p.created_at>s.closed_at WHERE p.branch_id=$1",
       [branchId],
     );
     expect(rows).toHaveLength(1);
+  });
+
+  it("counts cash saved with an earlier date, and tells the management about a shortage", async () => {
+    await owner.ok("PUT", "/cash-desk", { status: "open", openingFloatMinor: 1_000 });
+    await owner.ok("POST", "/payments", {
+      memberId: "mem_cash",
+      amountMinor: 30_000,
+      currency: "INR",
+      method: "cash",
+      receivedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+    });
+    await owner.ok("PUT", "/cash-desk", { status: "closed", countedMinor: 6_000, note: "Counted twice" });
+    const [closed] = await database.admin(
+      "SELECT cash_in_minor::int AS cash_in,variance_minor::int AS variance FROM forge.cash_sessions ORDER BY opened_at DESC LIMIT 1",
+    );
+    expect(closed).toEqual({ cash_in: 30_000, variance: -25_000 });
+    expect((await owner.ok("GET", "/alerts")).cashShortages).toMatchObject({
+      count: 1,
+      items: [{ shortMinor: 25_000, closedByName: "Owner" }],
+    });
   });
 });

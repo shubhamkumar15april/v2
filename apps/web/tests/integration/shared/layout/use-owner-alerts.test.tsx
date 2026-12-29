@@ -8,7 +8,10 @@ const { apiFetch, session } = vi.hoisted(() => {
   const apiFetch = vi.fn(async () => ({ data: { currency: "INR" }, etag: null }));
   return { apiFetch, session: { authenticated: true, user: { role: "owner" }, branchId: "br_1", apiFetch } };
 });
-vi.mock("@/shared/auth/session-context", () => ({ useSession: () => session }));
+vi.mock("@/shared/auth/session-context", async () => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({ useSession: () => session });
+});
 vi.mock("@/shared/config/mode", async (original) => ({
   ...(await original<object>()),
   isDemoMode: () => false,

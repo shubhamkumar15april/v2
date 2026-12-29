@@ -3,10 +3,11 @@
  * command palette, the mobile bar and Settings › Appearance & menu are all built from it by `nav-model.ts`; no other
  * file keeps its own list of destinations.
  *
- * Visibility comes from `canAccessRoute` (route-access.ts), so an entry never carries its own role list. `roles`
+ * Visibility comes from `canAccessRoute` (route-access.ts), so an entry never carries its own rule. `needs`
  * on a secondary item can only narrow that further (for example a desk-only tab on a page staff may open).
  */
 import {
+  CheckCircle2,
   Activity,
   BarChart3,
   Building2,
@@ -20,9 +21,9 @@ import {
   Fingerprint,
   Gauge,
   Home,
+  IdCard,
   Layers,
   LayoutGrid,
-  MapPin,
   Megaphone,
   MessageSquare,
   Package,
@@ -31,48 +32,21 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   TrendingUp,
   Upload,
   UserCheck,
   UserPlus,
   Users,
   Video,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { isDemoMode } from "../config/mode";
-import type { AppRole } from "../auth/route-access";
-import { ROLE_GROUPS } from "../auth/route-access";
+import type { Permission } from "@/generated/permissions";
 
-/**
- * Group keys, in sidebar order. They are also keys of saved preferences (`nav.collapsedGroups`, role presets), so a
- * key never changes: rename a group through `NAV_GROUP_LABELS` instead.
- */
-export const NAV_GROUPS = [
-  "Operations",
-  "Revenue",
-  "Training & Floor",
-  "Training",
-  "Insights",
-  "Administration",
-] as const;
-export type NavGroupName = (typeof NAV_GROUPS)[number];
-
-/** What people read for each group (docs/architecture/navigation-review.md §5). */
-export const NAV_GROUP_LABELS: Readonly<Record<NavGroupName, string>> = {
-  Operations: "Front desk",
-  Revenue: "Finance",
-  "Training & Floor": "Team & floor",
-  Training: "Training",
-  Insights: "Insights",
-  Administration: "Administration",
-};
-
-/** Roles whose sidebar is one short list without group headings, in this order. */
-export const FLAT_NAV_ROLES: ReadonlySet<AppRole> = new Set(["member"]);
+/** Members get one short list without group headings, in this order. */
 export const FLAT_NAV_ORDER = ["portal", "classes", "workouts", "assessments", "announcements"] as const;
-
-/** Groups that start open and can't be folded. */
-export const FIXED_NAV_GROUPS: ReadonlySet<NavGroupName> = new Set(["Operations"]);
 
 export interface SecondaryItem {
   id: string;
@@ -82,7 +56,7 @@ export interface SecondaryItem {
   icon: LucideIcon;
   description?: string;
   /** Narrows the route's own access (never widens it). */
-  roles?: readonly AppRole[];
+  needs?: Permission;
   /** Hidden in Demo Mode, where the screen needs the server. */
   serverOnly?: boolean;
   /** An action that already has a button of its own (top bar or page header), so the bar's Actions menu leaves it out. */
@@ -113,7 +87,6 @@ export interface PrimaryItem {
   shortLabel?: string;
   href: string;
   icon: LucideIcon;
-  group: NavGroupName;
   /** Route prefixes this item owns; the longest match across all items wins. Defaults to `[href]`. */
   owns?: readonly string[];
   serverOnly?: boolean;
@@ -122,8 +95,6 @@ export interface PrimaryItem {
   paletteActions?: readonly SecondaryItem[];
   secondary?: SecondaryMenu;
 }
-
-const { desk, management, staff } = ROLE_GROUPS;
 
 export const MEMBERS_MENU: SecondaryMenu = {
   label: "Members menu",
@@ -146,17 +117,17 @@ export const MEMBERS_MENU: SecondaryMenu = {
           href: "/plans",
           icon: FileText,
           description: "Prices, duration and freeze rules",
-          roles: desk,
+          needs: "plans.read",
           keywords: "plans prices pricing duration days",
         },
         {
           id: "leads",
-          label: "Leads",
+          label: "Enquiries",
           href: "/leads",
           icon: Activity,
-          description: "Enquiry pipeline",
+          description: "People asking to join",
           serverOnly: true,
-          keywords: "enquiries prospects growth pipeline",
+          keywords: "leads prospects growth pipeline",
         },
         {
           id: "account",
@@ -164,7 +135,7 @@ export const MEMBERS_MENU: SecondaryMenu = {
           href: "/members?tab=account",
           icon: UserCheck,
           description: "Balances, invoices and history",
-          roles: desk,
+          needs: "members.read_all",
           keywords: "member account balance statement ledger",
         },
         {
@@ -173,7 +144,7 @@ export const MEMBERS_MENU: SecondaryMenu = {
           href: "/members?tab=issues",
           icon: ShieldAlert,
           description: "Dues, door sync and requests",
-          roles: desk,
+          needs: "members.read_all",
           keywords: "member needs attention dues door sync requests problems",
         },
       ],
@@ -187,9 +158,9 @@ export const MEMBERS_MENU: SecondaryMenu = {
           label: "Enroll and pay",
           href: "/members/new",
           icon: UserPlus,
-          description: "New member, existing member or lead",
+          description: "New member, existing member or enquiry",
           barButton: "primary",
-          roles: desk,
+          needs: "members.create",
           keywords: "add member new create register join enroll sell plan membership payment pay now razorpay",
         },
         {
@@ -200,7 +171,7 @@ export const MEMBERS_MENU: SecondaryMenu = {
           description: "Someone asking about the gym",
           serverOnly: true,
           ownButton: true,
-          roles: desk,
+          needs: "leads.manage",
           keywords: "add lead enquiry prospect walk in",
         },
         {
@@ -210,7 +181,7 @@ export const MEMBERS_MENU: SecondaryMenu = {
           icon: Upload,
           description: "Bring members in from a spreadsheet",
           serverOnly: true,
-          roles: management,
+          needs: "members.import_preview",
           keywords: "import members csv upload spreadsheet",
         },
       ],
@@ -239,7 +210,7 @@ export const CLASSES_MENU: SecondaryMenu = {
           href: "/classes?tab=assignments",
           icon: UserCheck,
           description: "Who teaches each class, and members to add",
-          roles: desk,
+          needs: "classes.manage",
           keywords: "assign trainer coach instructor teacher unassigned member seat",
         },
         {
@@ -248,7 +219,7 @@ export const CLASSES_MENU: SecondaryMenu = {
           href: "/classes?tab=bookings",
           icon: ClipboardList,
           description: "Seats taken, places left and who waits",
-          roles: staff,
+          needs: "members.read",
           keywords: "booked capacity full seats waitlist waiting attendance",
         },
         {
@@ -272,7 +243,7 @@ export const CLASSES_MENU: SecondaryMenu = {
           icon: CalendarPlus,
           description: "Studio, hybrid or online session",
           ownButton: true,
-          roles: desk,
+          needs: "classes.manage",
           keywords: "new class create add session",
         },
       ],
@@ -386,16 +357,17 @@ export const SETTINGS_MENU: SecondaryMenu = {
       ],
     },
     {
-      title: "All branches",
+      title: "Organization",
       kind: "destinations",
       items: [
         {
-          id: "locations",
-          label: "Branches",
-          href: "/settings/locations",
-          icon: MapPin,
-          description: "Switch between your branches",
-          keywords: "locations branches multi-branch switch",
+          id: "roles",
+          label: "Roles & assignments",
+          href: "/settings/roles",
+          icon: ShieldCheck,
+          description: "Who has which role, where, and invitations",
+          needs: "roles.read",
+          keywords: "organization role permission assign owner manager receptionist head invite invitation access",
         },
       ],
     },
@@ -433,15 +405,14 @@ export const SETTINGS_MENU: SecondaryMenu = {
   ],
 };
 
+/** Every module's main page. Where each one sits in the sidebar is `SIDEBAR`, below. */
 export const PRIMARY_NAV: readonly PrimaryItem[] = [
-  // Front desk: the desk's daily loop, most repeated first
   {
     id: "overview",
     label: "Gym desk",
     shortLabel: "Desk",
     href: "/overview",
     icon: Home,
-    group: "Operations",
     keywords: "home dashboard",
   },
   {
@@ -450,7 +421,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     shortLabel: "Check-in",
     href: "/attendance",
     icon: UserCheck,
-    group: "Operations",
     keywords: "check-in door",
     owns: ["/attendance", "/renewals", "/messages"],
     secondary: ATTENDANCE_MENU,
@@ -460,7 +430,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Members",
     href: "/members",
     icon: Users,
-    group: "Operations",
     owns: ["/members", "/enroll", "/leads", "/plans"],
     keywords: "membership plans leads",
     secondary: MEMBERS_MENU,
@@ -470,7 +439,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Classes",
     href: "/classes",
     icon: Calendar,
-    group: "Operations",
     keywords: "schedule sessions bookings",
     secondary: CLASSES_MENU,
   },
@@ -479,17 +447,14 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Complaints",
     href: "/complaints",
     icon: Megaphone,
-    group: "Operations",
     serverOnly: true,
     keywords: "feedback member service",
   },
-  // Finance
   {
     id: "billing",
     label: "Payments & invoices",
     href: "/billing",
     icon: CreditCard,
-    group: "Revenue",
     keywords: "billing ledger receipts razorpay upi pay now online",
     paletteActions: [
       {
@@ -497,10 +462,16 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
         label: "Collect payment",
         href: "/enroll/payment",
         icon: CreditCard,
-        roles: desk,
+        needs: "payments.collect",
         keywords: "pay now dues cash upi card advance",
       },
-      { id: "pay-now-setup", label: "Pay now setup", href: "/billing/pay-now", icon: CreditCard, roles: management },
+      {
+        id: "pay-now-setup",
+        label: "Pay now setup",
+        href: "/billing/pay-now",
+        icon: CreditCard,
+        needs: "providers.read",
+      },
     ],
   },
   {
@@ -508,7 +479,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Counter sales",
     href: "/counter",
     icon: CreditCard,
-    group: "Revenue",
     serverOnly: true,
     keywords: "counter cash desk pos sale shop",
   },
@@ -517,19 +487,16 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Inventory",
     href: "/inventory",
     icon: Package,
-    group: "Revenue",
     serverOnly: true,
     keywords: "stock products",
   },
-  { id: "expenses", label: "Expenses", href: "/expenses", icon: TrendingUp, group: "Revenue", serverOnly: true },
-  // Team & floor
-  { id: "trainers", label: "Trainers", href: "/trainers", icon: Dumbbell, group: "Training & Floor" },
+  { id: "expenses", label: "Expenses", href: "/expenses", icon: TrendingUp, serverOnly: true },
+  { id: "trainers", label: "Trainers", href: "/trainers", icon: Dumbbell },
   {
     id: "shifts",
     label: "Shifts",
     href: "/shifts",
     icon: Activity,
-    group: "Training & Floor",
     serverOnly: true,
     keywords: "rota roster team",
   },
@@ -538,7 +505,6 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Announcements",
     href: "/announcements",
     icon: Megaphone,
-    group: "Training & Floor",
     serverOnly: true,
     keywords: "notices",
   },
@@ -547,18 +513,15 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Equipment",
     href: "/assets",
     icon: Package,
-    group: "Training & Floor",
     serverOnly: true,
     keywords: "maintenance assets",
   },
-  // Training: the self-service set (trainers and members)
-  { id: "portal", label: "Portal", href: "/portal", icon: UserCheck, group: "Training", serverOnly: true },
+  { id: "portal", label: "Portal", href: "/portal", icon: UserCheck, serverOnly: true },
   {
     id: "workouts",
     label: "Workouts",
     href: "/workouts",
     icon: Dumbbell,
-    group: "Training",
     serverOnly: true,
     keywords: "workout plans",
   },
@@ -567,28 +530,23 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Assessments",
     href: "/assessments",
     icon: Activity,
-    group: "Training",
     serverOnly: true,
     keywords: "health measurements",
   },
-  // Insights
-  { id: "insights", label: "Analytics", href: "/insights", icon: BarChart3, group: "Insights" },
+  { id: "insights", label: "Analytics", href: "/insights", icon: BarChart3 },
   {
     id: "reports",
     label: "Reports & exports",
     href: "/reports",
     icon: FileText,
-    group: "Insights",
     serverOnly: true,
     keywords: "reports exports csv accounts accountant accounting day book monthly",
   },
-  // Administration: who can sign in, what happened, privacy and money checks
   {
     id: "accounts",
     label: "Staff accounts",
     href: "/accounts",
     icon: Shield,
-    group: "Administration",
     serverOnly: true,
     keywords: "staff team logins users roles",
   },
@@ -597,16 +555,21 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Branches",
     href: "/branches",
     icon: Building2,
-    group: "Administration",
     keywords: "locations gyms multi-branch add close reopen compare all branches",
   },
-  { id: "audit", label: "Audit log", href: "/audit", icon: Shield, group: "Administration", serverOnly: true },
+  { id: "audit", label: "Audit log", href: "/audit", icon: Shield, serverOnly: true },
+  {
+    id: "approvals",
+    label: "Approvals",
+    href: "/approvals",
+    icon: CheckCircle2,
+    keywords: "approve second person waiting refund discount void expense request",
+  },
   {
     id: "retention",
     label: "Health data & privacy",
     href: "/retention",
     icon: Shield,
-    group: "Administration",
     serverOnly: true,
     keywords: "retention privacy gdpr health data legal hold",
   },
@@ -615,16 +578,55 @@ export const PRIMARY_NAV: readonly PrimaryItem[] = [
     label: "Reconciliation",
     href: "/admin/reconciliation",
     icon: Shield,
-    group: "Administration",
     serverOnly: true,
     keywords: "ledger checks",
   },
 ];
 
+/** Pages of one area behind one sidebar entry. They are the tabs under each other's title, in this order. */
+export interface SidebarArea {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  /** `PRIMARY_NAV` ids. */
+  pages: readonly string[];
+}
+
+export interface SidebarGroup {
+  label: string;
+  /** A page on its own (a `PRIMARY_NAV` id), or an area. */
+  entries: readonly (string | SidebarArea)[];
+}
+
+/**
+ * The sidebar: one entry per area, so a page is either an entry or a tab, never both. An area opens on the first page
+ * the viewer may see; someone who may see only one of its pages gets that page under its own name.
+ */
+export const SIDEBAR: readonly SidebarGroup[] = [
+  { label: "Front desk", entries: ["overview", "attendance", "members", "classes"] },
+  {
+    label: "Operations",
+    entries: [
+      { id: "finance", label: "Finance", icon: Wallet, pages: ["billing", "expenses", "reconciliation"] },
+      { id: "stock", label: "Shop & stock", icon: Package, pages: ["counter", "inventory", "assets"] },
+      { id: "team", label: "Team", icon: IdCard, pages: ["trainers", "shifts", "accounts"] },
+      { id: "notices", label: "Notices & feedback", icon: Megaphone, pages: ["announcements", "complaints"] },
+    ],
+  },
+  { label: "Training", entries: ["portal", "workouts", "assessments"] },
+  {
+    label: "Management",
+    entries: [
+      { id: "insights", label: "Insights", icon: BarChart3, pages: ["insights", "reports", "audit"] },
+      { id: "administration", label: "Administration", icon: Shield, pages: ["branches", "approvals", "retention"] },
+    ],
+  },
+];
+
 /**
  * Pages that are steps of one workflow but live in different modules (navigation-review.md §4.6). Each page in a set
- * shows the others it can open: as tabs under its title (`tabs`), or as "Related" links beside it. A page is a route, or a Members tab
- * (`/members?tab=…`) or status filter when that is the page. Health data stays with the member and their trainer (decided
+ * shows the others it can open as "Related" links beside its title; pages of one sidebar area are its tabs instead
+ * (`SIDEBAR`). A page is a route, or a Members tab (`/members?tab=…`) or status filter when that is the page. Health data stays with the member and their trainer (decided
  * 2026-12-22), so Assessments is not linked from the staff pages.
  */
 export interface RelatedSet {
@@ -632,13 +634,9 @@ export interface RelatedSet {
   /** What the pages have in common; names the "Related" row for screen readers. */
   label: string;
   pages: readonly string[];
-  /** The second-level menu of pages whose module has none of its own. */
-  tabs?: true;
 }
 
 export const RELATED_SETS: readonly RelatedSet[] = [
-  { id: "money", label: "Money", pages: ["/billing", "/expenses"], tabs: true },
-  { id: "stock", label: "Stock", pages: ["/counter", "/inventory", "/admin/reconciliation"], tabs: true },
   { id: "renewals", label: "Renewals", pages: ["/renewals", "/members?status=not_active", "/messages"] },
   {
     id: "door",
@@ -646,9 +644,6 @@ export const RELATED_SETS: readonly RelatedSet[] = [
     pages: ["/attendance", "/attendance/punches", "/attendance/devices", "/members?tab=issues"],
   },
   { id: "privacy", label: "Privacy requests", pages: ["/retention", "/members?tab=issues"] },
-  { id: "people", label: "People", pages: ["/trainers", "/shifts", "/accounts"], tabs: true },
-  { id: "insights", label: "Insights", pages: ["/insights", "/reports"], tabs: true },
-  { id: "class-team", label: "Class team", pages: ["/classes", "/trainers"] },
 ];
 
 /**
@@ -669,7 +664,7 @@ export const RELATED_VIEWS: readonly SecondaryItem[] = [
     href: "/members?status=not_active",
     icon: Users,
     description: "Expired, frozen or no plan",
-    roles: desk,
+    needs: "members.read_all",
   },
 ];
 
@@ -679,7 +674,6 @@ export const SETTINGS_NAV: PrimaryItem = {
   label: "Settings",
   href: "/settings",
   icon: Settings,
-  group: "Administration",
   owns: ["/settings", "/my-account"],
   secondary: SETTINGS_MENU,
 };

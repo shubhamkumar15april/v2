@@ -1,3 +1,4 @@
+import { useCan } from "@/shared/auth/access";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -21,25 +22,24 @@ import type { CommandCenterProps } from "./model";
 /** Row 2: front-desk quick check-in, and the desk's instructions and set-up checklist. */
 export function FrontDeskSection(
   props: CommandCenterProps & {
-    role: string | null;
-    isOwnerOrManager: boolean;
     checkInBusyId: string | null;
     setCheckInBusyId: (id: string | null) => void;
     checkInStatus: { ok: boolean; message: string } | null;
     setCheckInStatus: (status: { ok: boolean; message: string } | null) => void;
   },
 ) {
-  const { role, isOwnerOrManager, checkInBusyId, setCheckInBusyId, checkInStatus, setCheckInStatus } = props;
+  const can = useCan();
+  const { checkInBusyId, setCheckInBusyId, checkInStatus, setCheckInStatus } = props;
   const demo = isDemoMode();
   const onboardingSteps = [
     {
       label: "Create a membership plan",
       done: props.onboarding.hasPlan,
-      href: role === "owner" ? "/plans" : "/overview",
+      href: can("plans.manage") ? "/plans" : "/overview",
     },
     { label: "Enroll your first member", done: props.onboarding.hasMember, href: "/members/new" },
     { label: "Create your first class", done: props.onboarding.hasClass, href: "/classes/new" },
-    ...(isOwnerOrManager
+    ...(can("providers.read")
       ? [{ label: "Set up Pay now", done: props.onboarding.hasPaymentConfig, href: "/billing/pay-now" }]
       : []),
     { label: "Check in first member", done: props.onboarding.hasCheckIn, href: "/attendance" },
@@ -185,7 +185,7 @@ export function FrontDeskSection(
             { label: "Check-in desk", href: "/attendance", icon: Fingerprint },
             { label: "Payments", href: "/billing", icon: CreditCard },
             { label: "Classes", href: "/classes", icon: Calendar },
-            ...(isOwnerOrManager
+            ...(can("accounts.read")
               ? [{ label: "Staff accounts", href: "/accounts", icon: Users }]
               : [{ label: "Renewals Queue", href: "/renewals", icon: RefreshCw }]),
           ].map((item) => {
@@ -239,8 +239,8 @@ export function FrontDeskSection(
                 >
                   Enroll and pay
                 </Link>{" "}
-                takes a new member, an existing member or a lead through plan and payment; nothing saves until you press
-                Save.
+                takes a new member, an existing member or an enquiry through plan and payment; nothing saves until you
+                press Save.
               </span>
             </li>
             <li className="flex items-start gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/50 px-2.5 py-1.5">
@@ -257,7 +257,7 @@ export function FrontDeskSection(
                 .
               </span>
             </li>
-            {isOwnerOrManager && !demo ? (
+            {can("accounts.read") && !demo ? (
               <li className="flex items-start gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-subtle)]/50 px-2.5 py-1.5">
                 <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--color-accent-text)]" aria-hidden="true" />
                 <span>

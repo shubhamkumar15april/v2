@@ -44,6 +44,8 @@ const ignore = () => {};
 
 export const NO_DEMO_STORE: DemoContextValue = {
   state: EMPTY_STATE,
+  permissions: [],
+  roleName: "",
   setActiveRole: ignore,
   resetDemo: ignore,
   getDerivedMemberStatus: () => "none",

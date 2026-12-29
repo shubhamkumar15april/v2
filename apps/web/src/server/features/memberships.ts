@@ -1,9 +1,12 @@
 import { branch, type Branch } from "../services/branches";
+import { need } from "../domain/permissions";
 import { desk, management } from "../domain/access";
 import { recordInvoice } from "./billing";
 import { addDays, gymDay } from "../domain/dates";
+import { branchClosedProblem } from "../api/closed-branch";
+import { askApproval, overLimit, type Approval } from "../services/approvals";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
+import { conflict, invalid, missing, Problem } from "../domain/problem";
 import { identify, type Context, type Route } from "../api/context";
 import { day, integer, json, object, optional, string, type Data } from "../api/input";
 import { id } from "../platform/crypto";
@@ -32,9 +35,14 @@ type PlanVersion = {
   currency: string;
 };
 
-async function lockedMembership(context: Context, b: Branch, today: string): Promise<Membership> {
+async function lockedMembership(
+  context: Context,
+  b: Branch,
+  today: string,
+  membershipId = context.params.id,
+): Promise<Membership> {
   const current = await context.db.one<Membership>("SELECT * FROM forge.memberships WHERE id=$1 AND branch_id=$2", [
-    context.params.id,
+    membershipId,
     b.id,
   ]);
   if (!current) missing("Membership not found.");
@@ -53,7 +61,7 @@ export function discountInput(context: Context, input: Data): Discount {
   if (input.discountMinor == null) return null;
   const minor = integer(input.discountMinor, "discountMinor");
   if (minor === 0) return null;
-  if (!["owner", "manager"].includes(identify(context).role)) forbidden("Only management can apply a discount.");
+  need(identify(context), "memberships.discount", "Only management can apply a discount.");
   return { minor, reason: string(input.discountReason, "discountReason", 200) };
 }
 
@@ -75,6 +83,9 @@ async function planVersion(context: Context, planVersionId: string, memberId: st
   return item;
 }
 
+const overlapping = (): never =>
+  conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
+
 export async function createMembership(
   context: Context,
   b: Branch,
@@ -87,10 +98,10 @@ export async function createMembership(
 ) {
   const a = identify(context);
   const plan = await planVersion(context, versionId, memberId, startDate);
-  if (discount && discount.minor > Number(plan.price_minor)) invalid("discountMinor cannot exceed the plan price.");
+  if (discount) withinPrice(plan, discount);
   const chargedMinor = Number(plan.price_minor) - (discount?.minor ?? 0);
   const endDate = addDays(startDate, plan.duration_days - 1);
-  if (plan.overlaps) conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
+  if (plan.overlaps) overlapping();
   const membership = { id: id("ms"), startDate, endDate, status: startDate > today ? "scheduled" : "active" };
   // WF-04: someone marked inactive who takes a plan again is back.
   await context.db.rows(
@@ -157,6 +168,77 @@ export async function createMembership(
   return { membership, invoice };
 }
 
+function withinPrice(plan: PlanVersion, discount: NonNullable<Discount>) {
+  if (discount.minor > Number(plan.price_minor)) invalid("discountMinor cannot exceed the plan price.");
+}
+
+/** What a discount that waits for a second person was for. Done again in full once it is approved. */
+type DiscountedSale = { versionId: string } & (
+  | { sale: "enroll"; memberId: string; startDate: string; trainerId: string | null }
+  | { sale: "renew"; membershipId: string; startDate: string | null }
+  | { sale: "change"; membershipId: string }
+);
+const saleNames = { enroll: "New membership", renew: "Renewal", change: "Plan change" };
+
+/** Stores the sale when its discount is more than one person may give. Null: go ahead and make it. */
+async function discountWaits(
+  context: Context,
+  memberId: string,
+  startDate: string,
+  discount: Discount,
+  sale: DiscountedSale,
+): Promise<Approval | null> {
+  if (!discount) return null;
+  const plan = await planVersion(context, sale.versionId, memberId, startDate);
+  withinPrice(plan, discount);
+  // A plan change makes room for the new membership itself.
+  if (plan.overlaps && sale.sale !== "change") overlapping();
+  if (!(await overLimit(context, "discount", discount.minor, plan.currency))) return null;
+  return askApproval(context, {
+    kind: "discount",
+    branchId: identify(context).branchId,
+    subjectId: memberId,
+    about: `${saleNames[sale.sale]}, ${plan.plan_name}`,
+    reason: discount.reason,
+    amountMinor: discount.minor,
+    currency: plan.currency,
+    payload: { ...sale, discount },
+  });
+}
+
+/** An approved discount (features/approvals.ts): the sale it was for is made now. */
+export async function discountApproved(context: Context, payload: Data) {
+  if (identify(context).branchClosed) throw branchClosedProblem();
+  const { discount, ...sale } = payload as unknown as DiscountedSale & { discount: Discount };
+  const b = await branch(context);
+  const today = gymDay(b.timeZone);
+  const memberId = await makeSale(context, b, today, sale as DiscountedSale, discount);
+  return () => syncMemberDoorAccess(context, memberId);
+}
+
+async function makeSale(context: Context, b: Branch, today: string, sale: DiscountedSale, discount: Discount) {
+  if (sale.sale === "enroll") {
+    const m = await member(context, sale.memberId, { lock: true });
+    if (m.status === "anonymized") conflict("Anonymized members cannot be enrolled.");
+    await reconcileMember(context, b, m.id, today);
+    await createMembership(context, b, m.id, sale.versionId, sale.startDate, today, null, discount);
+    if (sale.trainerId) await assignTrainer(context, m.id, sale.trainerId, today);
+    return m.id;
+  }
+  const current = await lockedMembership(context, b, today, sale.membershipId);
+  const m = await member(context, current.member_id, { active: true });
+  if (sale.sale === "change") {
+    await needChangeable(context, b, current, sale.versionId);
+    await switchPlan(context, b, today, current, sale.versionId, discount);
+  } else {
+    if (await renewalOf(context, b, current))
+      conflict("This membership has been renewed already.", "renewal-not-allowed");
+    const startDate = await renewalStart(context, b, today, current, sale.startDate);
+    await createMembership(context, b, m.id, sale.versionId, startDate, today, current.id, discount);
+  }
+  return m.id;
+}
+
 async function enroll(context: Context) {
   const input = await json(context);
   const b = await branch(context);
@@ -175,17 +257,57 @@ async function enroll(context: Context) {
       : await createMemberRecord(context, object(input.member));
     if (m.status === "anonymized") conflict("Anonymized members cannot be enrolled.");
     if (memberId) await reconcileMember(context, b, memberId, today);
+    const saved = { id: m.id, memberCode: m.memberCode };
+    const sale: DiscountedSale = { sale: "enroll", versionId, memberId: m.id, startDate, trainerId };
+    // A new member is saved all the same; only the membership waits.
+    const approval = await discountWaits(context, m.id, startDate, discount, sale);
+    if (approval) return { status: 202, location: `/members/${m.id}`, body: { approval, member: saved } };
     const result = await createMembership(context, b, m.id, versionId, startDate, today, null, discount);
     if (trainerId) await assignTrainer(context, m.id, trainerId, today);
     affectedMemberId = m.id;
     return {
       status: 201,
       location: `/members/${m.id}`,
-      body: { member: { id: m.id, memberCode: m.memberCode }, ...result },
+      body: { member: saved, ...result },
     };
   });
   if (affectedMemberId) await syncMemberDoorAccess(context, affectedMemberId);
   return response;
+}
+
+/** The membership that already follows this one, with its invoice. */
+const renewalOf = (context: Context, b: Branch, previous: Membership) =>
+  context.db.one<{ membership: unknown; invoice: unknown }>(
+    `
+    SELECT jsonb_build_object('id',s.id,'startDate',s.start_date,'endDate',s.end_date,'status',s.status) AS membership,
+      jsonb_build_object('id',i.id,'number',i.number,'totalMinor',i.total_minor,'currency',i.currency,'status',i.status) AS invoice
+    FROM forge.memberships s JOIN forge.invoices i ON i.membership_id=s.id
+    WHERE s.branch_id=$1 AND s.previous_membership_id=$2
+  `,
+    [b.id, previous.id],
+  );
+
+/** The day a renewal starts, asked for or the first possible one. Refuses a membership that cannot be renewed. */
+async function renewalStart(context: Context, b: Branch, today: string, previous: Membership, asked: string | null) {
+  if (
+    !["active", "expired"].includes(previous.status) ||
+    previous.cancel_effective_date ||
+    (await context.db.one(
+      `
+    SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status<>'cancelled' AND start_date>$3 LIMIT 1
+  `,
+      [b.id, previous.member_id, previous.start_date],
+    ))
+  ) {
+    conflict(
+      "Only the latest active or expired membership without scheduled cancellation can be renewed.",
+      "renewal-not-allowed",
+    );
+  }
+  const earliest = previous.end_date >= today ? addDays(previous.end_date, 1) : today;
+  const startDate = asked ?? earliest;
+  if (startDate < earliest) invalid(`Renewal startDate cannot precede ${earliest}.`);
+  return startDate;
 }
 
 async function renew(context: Context) {
@@ -198,34 +320,13 @@ async function renew(context: Context) {
   const response = await idempotent(context, input, async () => {
     const previous = await lockedMembership(context, b, today);
     const m = await member(context, previous.member_id, { active: true });
-    const existing = await context.db.one<{ membership: unknown; invoice: unknown }>(
-      `
-      SELECT jsonb_build_object('id',s.id,'startDate',s.start_date,'endDate',s.end_date,'status',s.status) AS membership,
-        jsonb_build_object('id',i.id,'number',i.number,'totalMinor',i.total_minor,'currency',i.currency,'status',i.status) AS invoice
-      FROM forge.memberships s JOIN forge.invoices i ON i.membership_id=s.id
-      WHERE s.branch_id=$1 AND s.previous_membership_id=$2
-    `,
-      [b.id, previous.id],
-    );
+    const existing = await renewalOf(context, b, previous);
     if (existing) return { status: 201, location: `/members/${m.id}`, body: existing };
-    if (
-      !["active", "expired"].includes(previous.status) ||
-      previous.cancel_effective_date ||
-      (await context.db.one(
-        `
-      SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status<>'cancelled' AND start_date>$3 LIMIT 1
-    `,
-        [b.id, m.id, previous.start_date],
-      ))
-    ) {
-      conflict(
-        "Only the latest active or expired membership without scheduled cancellation can be renewed.",
-        "renewal-not-allowed",
-      );
-    }
-    const earliest = previous.end_date >= today ? addDays(previous.end_date, 1) : today;
-    const startDate = input.startDate ? day(input.startDate, "startDate") : earliest;
-    if (startDate < earliest) invalid(`Renewal startDate cannot precede ${earliest}.`);
+    const asked = input.startDate ? day(input.startDate, "startDate") : null;
+    const startDate = await renewalStart(context, b, today, previous, asked);
+    const sale: DiscountedSale = { sale: "renew", versionId, membershipId: previous.id, startDate: asked };
+    const approval = await discountWaits(context, m.id, startDate, discount, sale);
+    if (approval) return { status: 202, location: `/members/${m.id}`, body: { approval } };
     const result = await createMembership(context, b, m.id, versionId, startDate, today, previous.id, discount);
     renewedMemberId = m.id;
     return { status: 201, location: `/members/${m.id}`, body: result };
@@ -440,6 +541,60 @@ async function cancelMembership(context: Context) {
   return out.body;
 }
 
+async function needChangeable(context: Context, b: Branch, current: Membership, versionId: string) {
+  if (current.status !== "active" || current.cancel_effective_date)
+    conflict("Only an active membership without a scheduled cancellation can change plan.", "plan-change-not-allowed");
+  if (current.plan_version_id === versionId) invalid("Choose a different plan version.");
+  if (
+    await context.db.one(
+      "SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND id<>$3 AND status<>'cancelled' AND start_date>$4 LIMIT 1",
+      [b.id, current.member_id, current.id, current.start_date],
+    )
+  ) {
+    conflict("Cannot change plan while a later membership exists.", "plan-change-not-allowed");
+  }
+}
+
+async function switchPlan(
+  context: Context,
+  b: Branch,
+  today: string,
+  current: Membership,
+  versionId: string,
+  discount: Discount,
+) {
+  const memberId = current.member_id;
+  // Keep future bookings for now: the bookings the new membership does not cover are cancelled below.
+  await context.db.rows("SELECT forge.cancel_membership($1,$2,$3,'infinity'::timestamptz,$4)", [
+    b.id,
+    current.id,
+    today,
+    identify(context).userId,
+  ]);
+  const result = await createMembership(context, b, memberId, versionId, today, today, null, discount);
+  await context.db.rows(
+    `UPDATE forge.bookings bk SET status='cancelled',cancelled_at=now()
+     FROM forge.classes c JOIN forge.branches br ON br.id=c.branch_id
+     WHERE c.id=bk.class_id AND c.branch_id=$1 AND bk.branch_id=$1 AND bk.member_id=$2
+       AND bk.status IN ('booked','waitlisted') AND c.starts_at>=now()
+       AND NOT EXISTS (SELECT 1 FROM forge.memberships o WHERE o.branch_id=$1 AND o.member_id=$2
+         AND o.status IN ('active','scheduled','frozen')
+         AND (c.starts_at AT TIME ZONE br.time_zone)::date BETWEEN o.start_date AND o.end_date)`,
+    [b.id, memberId],
+  );
+  await membershipEvent(context, current.id, "plan_changed", today, {
+    toMembershipId: result.membership.id,
+    fromPlanVersionId: current.plan_version_id,
+    toPlanVersionId: versionId,
+  });
+  await audit(context, "membership.plan_changed", "membership", current.id, {
+    memberId,
+    toMembershipId: result.membership.id,
+    invoiceNumber: result.invoice.number,
+  });
+  return result;
+}
+
 /**
  * WF-11/12 upgrade or downgrade, effective today: the current membership is cancelled today and a new one on the
  * chosen plan starts today with its own invoice. No automatic proration (policy default, see FINDINGS.md);
@@ -448,7 +603,6 @@ async function cancelMembership(context: Context) {
 async function changePlan(context: Context) {
   const input = await json(context);
   const b = await branch(context);
-  const a = identify(context);
   const today = gymDay(b.timeZone);
   const versionId = string(input.planVersionId, "planVersionId", 64);
   const discount = discountInput(context, input);
@@ -456,48 +610,11 @@ async function changePlan(context: Context) {
   const response = await idempotent(context, input, async () => {
     const current = await lockedMembership(context, b, today);
     const m = await member(context, current.member_id, { active: true });
-    if (current.status !== "active" || current.cancel_effective_date)
-      conflict(
-        "Only an active membership without a scheduled cancellation can change plan.",
-        "plan-change-not-allowed",
-      );
-    if (current.plan_version_id === versionId) invalid("Choose a different plan version.");
-    if (
-      await context.db.one(
-        "SELECT 1 FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND id<>$3 AND status<>'cancelled' AND start_date>$4 LIMIT 1",
-        [b.id, m.id, current.id, current.start_date],
-      )
-    ) {
-      conflict("Cannot change plan while a later membership exists.", "plan-change-not-allowed");
-    }
-    // Keep future bookings for now: the bookings the new membership does not cover are cancelled below.
-    await context.db.rows("SELECT forge.cancel_membership($1,$2,$3,'infinity'::timestamptz,$4)", [
-      b.id,
-      current.id,
-      today,
-      a.userId,
-    ]);
-    const result = await createMembership(context, b, m.id, versionId, today, today, null, discount);
-    await context.db.rows(
-      `UPDATE forge.bookings bk SET status='cancelled',cancelled_at=now()
-       FROM forge.classes c JOIN forge.branches br ON br.id=c.branch_id
-       WHERE c.id=bk.class_id AND c.branch_id=$1 AND bk.branch_id=$1 AND bk.member_id=$2
-         AND bk.status IN ('booked','waitlisted') AND c.starts_at>=now()
-         AND NOT EXISTS (SELECT 1 FROM forge.memberships o WHERE o.branch_id=$1 AND o.member_id=$2
-           AND o.status IN ('active','scheduled','frozen')
-           AND (c.starts_at AT TIME ZONE br.time_zone)::date BETWEEN o.start_date AND o.end_date)`,
-      [b.id, m.id],
-    );
-    await membershipEvent(context, current.id, "plan_changed", today, {
-      toMembershipId: result.membership.id,
-      fromPlanVersionId: current.plan_version_id,
-      toPlanVersionId: versionId,
-    });
-    await audit(context, "membership.plan_changed", "membership", current.id, {
-      memberId: m.id,
-      toMembershipId: result.membership.id,
-      invoiceNumber: result.invoice.number,
-    });
+    await needChangeable(context, b, current, versionId);
+    const sale: DiscountedSale = { sale: "change", versionId, membershipId: current.id };
+    const approval = await discountWaits(context, m.id, today, discount, sale);
+    if (approval) return { status: 202, location: `/members/${m.id}`, body: { approval } };
+    const result = await switchPlan(context, b, today, current, versionId, discount);
     changedMemberId = m.id;
     return {
       status: 201,

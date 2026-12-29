@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Persistence;
 using Npgsql;
@@ -10,6 +11,9 @@ namespace Forge.IntegrationTests.Database;
 /// </summary>
 public sealed class PostgresFixture : ForgeTestDatabase
 {
+    internal static ForgeSession SystemSession(NpgsqlDataSource source) =>
+        new(source, RowSecurity.Parse(Environment.GetEnvironmentVariable(RowSecurity.Setting)), DataScope.System);
+
     /// <summary>The runtime role's pool, like the API's.</summary>
     public NpgsqlDataSource CreateRuntimeSource(int poolMax = 4) =>
         ForgeDataSources.Build(RuntimeConnection, new DatabaseOptions { PoolMax = poolMax }, "forge-tests");

@@ -1,4 +1,5 @@
 using Forge.Application.Abstractions;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
 
@@ -16,18 +17,21 @@ public sealed class HealthMembers(ICurrentSession currentSession, IMemberRecords
     public Task<MemberRecord> FindAsync(string memberId, bool trainerOnly, bool lockRow, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role != Roles.Trainer && (trainerOnly || session.Role != Roles.Member || session.MemberId != memberId))
+        var own = !trainerOnly && session.Can(Permissions.HealthOwn) && session.MemberId == memberId;
+        if (!own && !session.Can(Permissions.HealthRecord))
         {
             throw Problem.Missing("Member not found.");
         }
 
-        return members.FindAsync(memberId, lockRow, active: true, cancellationToken);
+        return own
+            ? members.FindAsync(memberId, lockRow, active: true, cancellationToken)
+            : members.FindAssignedAsync(memberId, lockRow, active: true, cancellationToken);
     }
 
     public Task<MemberRecord> OwnAsync(bool lockRow, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role != Roles.Member || string.IsNullOrEmpty(session.MemberId))
+        if (!session.Can(Permissions.HealthOwn) || string.IsNullOrEmpty(session.MemberId))
         {
             throw Problem.Forbidden("Member portal requires a linked Member account.");
         }

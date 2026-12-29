@@ -4,7 +4,10 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/server/services/audit", () => ({
+  audit: vi.fn(async () => undefined),
+  accountActor: vi.fn(async () => null),
+}));
 const signOut = vi.hoisted(() => vi.fn(async () => ({ error: null })));
 vi.mock("@/server/platform/supabase-auth", () => ({
   passwordClient: () => ({
@@ -41,7 +44,13 @@ describe("POST /auth/change-password", () => {
         if (text.includes("SELECT b.id FROM forge.branches")) return { id: "br_1" };
         if (text.includes("locked_until>now()")) return null;
         if (text.startsWith("SELECT * FROM forge.users"))
-          return { id: "usr_1", display_name: "Mira", role: "manager", must_change_password: false };
+          return {
+            id: "usr_1",
+            email: "mira@example.test",
+            display_name: "Mira",
+            role: "manager",
+            must_change_password: false,
+          };
         return { id: "x" };
       }),
       rows: vi.fn(async (text: string, values: unknown[]) => {
@@ -61,6 +70,7 @@ describe("POST /auth/change-password", () => {
       userId: "usr_1",
       role: "manager",
       email: "m@example.test",
+      displayName: "Mira",
       authUserId: "auth_1",
       authSessionId: "11111111-1111-4111-8111-111111111111",
       branchId: "br_1",
@@ -71,7 +81,7 @@ describe("POST /auth/change-password", () => {
     expect(result).toMatchObject({ changed: true });
     const revoke = calls.find((c) => c.text.includes("UPDATE forge.sessions"))!;
     expect(revoke.text).not.toContain("id<>");
-    expect(revoke.values).toEqual(["usr_1"]);
+    expect(revoke.values).toEqual(["usr_1", "password_changed"]);
     expect(signOut).toHaveBeenCalledWith({ scope: "others" });
     const inserted = calls.find((c) => c.text.startsWith('INSERT INTO forge."sessions"'))!;
     expect(inserted.values).toContain("11111111-1111-4111-8111-111111111111");

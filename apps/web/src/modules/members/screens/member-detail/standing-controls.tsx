@@ -1,6 +1,8 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
+import { isWaiting, waitingText } from "@/shared/api/approvals";
 import { Button, Notice, StatusBadge, fieldClass } from "@/shared/ui";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { formatDate } from "@/shared/lib/format";
@@ -34,8 +36,8 @@ export function SuspensionControls({
   /** Reads the member again after a change. */
   onChanged: () => Promise<void>;
 }) {
-  const { apiFetch, user } = useSession();
-  const management = editing && (user?.role === "owner" || user?.role === "manager");
+  const { apiFetch } = useSession();
+  const management = useCan()("members.suspend") && editing;
   const [reason, setReason] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -119,8 +121,8 @@ export function MembershipControls({
   busy: boolean;
   run: Run;
 }) {
-  const { apiFetch, user } = useSession();
-  const management = user?.role === "owner" || user?.role === "manager";
+  const { apiFetch } = useSession();
+  const management = useCan()("memberships.change");
   const [versionId, setVersionId] = useState("");
   const [discountMajor, setDiscountMajor] = useState("");
   const [discountReason, setDiscountReason] = useState("");
@@ -191,6 +193,7 @@ export function MembershipControls({
                   setVersionId("");
                   setDiscountMajor("");
                   setDiscountReason("");
+                  if (isWaiting(data)) return waitingText(data.approval);
                   return `Plan changed. Created invoice ${data.invoice.number}.`;
                 })
               }

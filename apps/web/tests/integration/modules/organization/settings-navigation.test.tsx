@@ -69,12 +69,11 @@ describe("Settings navigation (demo, owner)", () => {
     else process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
   });
 
-  it("groups the hub into this branch, all branches and personal, without Team & compliance", async () => {
+  it("groups the hub into this branch and personal, without Branches or Team & compliance", async () => {
     await renderHub();
     expect(screen.getAllByText("This branch").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("All branches").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Personal").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: /Branches/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: /Branches/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Team & compliance/i)).not.toBeInTheDocument();
     expect(replaceMock).not.toHaveBeenCalled();
   }, 15_000);
@@ -85,6 +84,12 @@ describe("Settings navigation (demo, owner)", () => {
     expect(screen.getByText("Opening Staff accounts…")).toBeInTheDocument();
   }, 15_000);
 
+  it("forwards the old Settings branches address to Branches", async () => {
+    await renderHub("locations");
+    expect(replaceMock).toHaveBeenCalledWith("/branches");
+    expect(screen.getByText("Opening Branches…")).toBeInTheDocument();
+  }, 15_000);
+
   it("lets the demo Owner save the UPI ID the payment QR needs", async () => {
     await renderHub("branch");
     const upiId = screen.getByLabelText<HTMLInputElement>("UPI ID (VPA)");
@@ -93,6 +98,6 @@ describe("Settings navigation (demo, owner)", () => {
     expect(upiId).toBeEnabled();
     fireEvent.change(upiId, { target: { value: "forgegym@okaxis" } });
     fireEvent.click(screen.getByRole("button", { name: "Save invoice & UPI details" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Invoice and UPI details saved.");
+    expect(screen.getByText("Invoice and UPI details saved.").closest("[role=status]")).not.toBeNull();
   }, 15_000);
 });

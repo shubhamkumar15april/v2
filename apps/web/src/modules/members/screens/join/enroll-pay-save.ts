@@ -3,6 +3,7 @@
 import { convertLeadToMember } from "@/modules/leads";
 import { recordPayment, type PaymentFormValues, type PaymentMethod } from "@/modules/billing";
 import { enrollMember } from "@/modules/memberships";
+import { isWaiting, waitingText } from "@/shared/api/approvals";
 import { ApiProblemError, type ApiFetch } from "@/shared/auth/session-context";
 import { detailsFromDraft, hasDetails } from "@/shared/lib/person-details";
 import type { useDemoStore } from "@/demo/demo-store";
@@ -40,6 +41,8 @@ export interface Outcome {
   paidMinor: number;
   /** The member and invoice are saved but the payment was not: Done offers to collect it. */
   paymentError: string | null;
+  /** The member is saved, but the plan waits for a second person because of its discount. */
+  waiting?: string;
   /** The desk left while the invoice's online payment link still waits. */
   linkOpen?: boolean;
 }
@@ -72,20 +75,18 @@ function discountInput(plan: NonNullable<SaveRequest["plan"]>) {
     : {};
 }
 
-function profileOutcome(memberId: string, memberCode: string, displayName: string): SaveResult {
-  return {
-    ok: true,
-    outcome: {
-      memberId,
-      memberCode,
-      displayName,
-      membership: null,
-      invoice: null,
-      paymentId: "",
-      paidMinor: 0,
-      paymentError: null,
-    },
+function profileOutcome(memberId: string, memberCode: string, displayName: string) {
+  const outcome: Outcome = {
+    memberId,
+    memberCode,
+    displayName,
+    membership: null,
+    invoice: null,
+    paymentId: "",
+    paidMinor: 0,
+    paymentError: null,
   };
+  return { ok: true as const, outcome };
 }
 
 /** Records a payment on the invoice just saved, when Pay now was given up for another method. */
@@ -140,6 +141,12 @@ export async function saveOnServer(apiFetch: ApiFetch, request: SaveRequest): Pr
       trainerId: plan.trainerId || null,
       ...discountInput(plan),
     });
+    if (isWaiting(data)) {
+      const memberId = data.member?.id ?? data.approval.memberId ?? "";
+      const saved = profileOutcome(memberId, data.member?.memberCode ?? "", displayName);
+      const unpaid = payment && payment.amountMinor > 0 ? " No payment was recorded: take it once it is approved." : "";
+      return { ...saved, outcome: { ...saved.outcome, waiting: waitingText(data.approval) + unpaid } };
+    }
     const outcome: Outcome = {
       memberId: data.member.id,
       memberCode: data.member.memberCode,

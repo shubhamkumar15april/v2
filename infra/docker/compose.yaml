@@ -28,6 +28,9 @@ x-dotnet-env: &dotnet-env
   Forge__Capacity__WarnPercent: ${FORGE_CAPACITY_WARN_PERCENT:-80}
   Forge__Capacity__LockPercent: ${FORGE_CAPACITY_LOCK_PERCENT:-95}
   Forge__Capacity__WriteLock: ${FORGE_WRITE_LOCK:-false}
+  FORGE_PERMISSIONS: ${FORGE_PERMISSIONS:-off}
+  FORGE_EMAIL_CODES: ${FORGE_EMAIL_CODES:-off}
+  FORGE_ROW_SECURITY: ${FORGE_ROW_SECURITY:-off}
   Forge__Observability__Environment: ${FORGE_ENVIRONMENT:-production}
   Forge__Observability__TraceSampleRatio: ${FORGE_TRACE_SAMPLE_RATIO:-0.2}
 
@@ -74,6 +77,9 @@ services:
       FORGE_CAPACITY_WARN_PERCENT: ${FORGE_CAPACITY_WARN_PERCENT:-80}
       FORGE_CAPACITY_LOCK_PERCENT: ${FORGE_CAPACITY_LOCK_PERCENT:-95}
       FORGE_WRITE_LOCK: ${FORGE_WRITE_LOCK:-false}
+      FORGE_PERMISSIONS: ${FORGE_PERMISSIONS:-off}
+      FORGE_EMAIL_CODES: ${FORGE_EMAIL_CODES:-off}
+      FORGE_ROW_SECURITY: ${FORGE_ROW_SECURITY:-off}
       # Python analytics (ADR 0009): off unless FORGE_ANALYTICS_INSIGHTS=on and the `analytics` profile runs.
       FORGE_ANALYTICS_INSIGHTS: ${FORGE_ANALYTICS_INSIGHTS:-off}
       FORGE_ANALYTICS_URL: ${FORGE_ANALYTICS_URL:-http://analytics:8090}

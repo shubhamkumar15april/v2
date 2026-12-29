@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Billing.Application.Ledger;
 using NodaTime;
 
@@ -17,8 +18,7 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
           i.status,i.total_minor,a.net::bigint,CASE WHEN i.status='void' THEN 0 ELSE (i.total_minor-a.net)::bigint END,i.currency,i.version
         """;
 
-    private const string InvoiceTotals =
-        "CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a";
+    private static readonly string InvoiceTotals = $"CROSS JOIN LATERAL (SELECT {BalanceRules.AllocatedSql()} AS net) a";
 
     private const string PaymentFields = """
         p.id,p.member_id,m.member_code,m.first_name||' '||m.last_name,p.amount_minor,a.net::bigint,r.net::bigint,
@@ -278,24 +278,23 @@ internal sealed class LedgerStore(ISqlExecutor sql) : ILedgerStore
             .ConfigureAwait(false);
     }
 
-    public Task InsertRefundAsync(string branchId, RefundRecord refund, string actorUserId, Instant now, CancellationToken cancellationToken)
+    public Task InsertRefundAsync(string branchId, RefundRecord refund, string approvedBy, string requestedBy, Instant now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(refund);
         return sql.ExecuteAsync(
             """
             INSERT INTO forge.refunds (id,branch_id,payment_id,amount_minor,reason,approved_by,created_by,created_at)
-            VALUES ($1,$2,$3,$4,$5,$6,$6,$7)
+            VALUES ($1,$2,$3,$4,$5,$6,$8,$7)
             """,
-            [refund.Id, branchId, refund.PaymentId, refund.AmountMinor, refund.Reason, actorUserId, now],
+            [refund.Id, branchId, refund.PaymentId, refund.AmountMinor, refund.Reason, approvedBy, now, requestedBy],
             cancellationToken);
     }
 
     /// <summary>Read after the lock, in its own statement: one that waited for the lock would still see the old allocations.</summary>
     private Task<IReadOnlyList<LockedInvoice>> ReadLockedAsync(string branchId, string[] ids, CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            """
-            SELECT i.id,i.number,i.member_id,i.currency,i.status,i.version,i.due_date::text,i.total_minor,
-              coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0)::bigint
+            $"""
+            SELECT i.id,i.number,i.member_id,i.currency,i.status,i.version,i.due_date::text,i.total_minor,{BalanceRules.AllocatedSql()}::bigint
             FROM forge.invoices i WHERE branch_id=$1 AND id=ANY($2::text[]) ORDER BY i.due_date,i.id
             """,
             [branchId, ids],

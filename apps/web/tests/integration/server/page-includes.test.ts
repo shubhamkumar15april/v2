@@ -257,7 +257,8 @@ describe("the read Enroll and pay opens with", () => {
     };
     expect((await open(fakeRoutes({ "/leads/{id}": failing }), "?leadId=l_1")).unavailable).toEqual(["lead"]);
     await expect(open(fakeRoutes({ "/plans": failing }))).rejects.toMatchObject({ status: 500 });
-    await expect(open(fakeRoutes({}, { "/plans": { access: owners } }))).rejects.toMatchObject({ status: 403 });
+    const closed = { "/plans": { access: desk } };
+    await expect(open(fakeRoutes({}, closed), "", "member")).rejects.toMatchObject({ status: 403 });
     await expect(open(fakeRoutes(), "?limit=500")).rejects.toMatchObject({ status: 400 });
   });
 });

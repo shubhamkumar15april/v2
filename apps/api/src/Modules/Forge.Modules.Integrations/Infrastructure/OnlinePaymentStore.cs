@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Integrations.Application;
 using NodaTime;
 
@@ -48,9 +49,8 @@ internal sealed class OnlinePaymentStore(ISqlExecutor sql) : IOnlinePaymentStore
             "SELECT id FROM forge.invoices WHERE branch_id=$1 AND id=$2 FOR UPDATE", [branchId, invoiceId], row => row.GetString(0), cancellationToken)
             .ConfigureAwait(false);
         return await sql.QuerySingleAsync(
-            """
-            SELECT i.currency, i.status,
-              (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::bigint, m.status
+            $"""
+            SELECT i.currency, i.status, {BalanceRules.OutstandingSql()}::bigint, m.status
             FROM forge.invoices i JOIN forge.members m ON m.id=i.member_id WHERE i.branch_id=$1 AND i.id=$2
             """,
             [branchId, invoiceId],
@@ -83,8 +83,7 @@ internal sealed class OnlinePaymentStore(ISqlExecutor sql) : IOnlinePaymentStore
             SELECT {Columns}
             FROM forge.payment_requests r JOIN forge.invoices i ON i.id=r.invoice_id
             WHERE r.branch_id=$1 AND r.invoice_id=ANY($2::text[]) AND r.status='open'
-              AND (i.status='void' OR r.amount_minor > i.total_minor
-                - coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))
+              AND (i.status='void' OR r.amount_minor > {BalanceRules.OutstandingSql()})
             """,
             [branchId, invoiceIds.ToArray()],
             Read,

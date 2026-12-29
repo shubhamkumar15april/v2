@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/shared/ui/button";
@@ -64,13 +65,13 @@ function EnrollPayFlow({
 }) {
   const router = useRouter();
   const demo = isDemoMode();
-  const { apiFetch, user, branchId } = useSession();
+  const { apiFetch, branchId } = useSession();
   const demoStore = useDemoStore();
   const planBranch = demo ? demoStore.state.branch.id : (branchId ?? "");
   const lastPlanId = useLastPlan(planBranch);
-  const role = demo ? demoStore.state.activeRole : (user?.role ?? null);
-  // WF-22: only Owner and Manager may discount; the server enforces it too.
-  const canDiscount = role === "owner" || role === "manager";
+  const can = useCan();
+  // WF-22: the server enforces it too.
+  const canDiscount = can("memberships.discount");
   const firstLeadId = startMemberId ? "" : startLeadId;
   const screen = useScreenRead<EnrollWorkspace>(
     enrollWorkspaceUrl({ memberId: startMemberId, leadId: demo ? "" : firstLeadId }),
@@ -175,11 +176,11 @@ function EnrollPayFlow({
       if (!chosenMember) return { problem: member.error ?? "The member is still loading." };
       return { person: { kind, memberId, memberCode: chosenMember.memberCode } };
     }
-    if (!leadId) return { problem: "Choose the lead." };
-    if (!chosenLead) return { problem: lead.error ?? "The lead is still loading." };
+    if (!leadId) return { problem: "Choose the enquiry." };
+    if (!chosenLead) return { problem: lead.error ?? "The enquiry is still loading." };
     const match = chosenLead.matchingExistingMembers[0] ?? null;
     if (!chosenLead.convertedMemberId) {
-      if (match && !linkConfirmed) return { problem: "Confirm that the lead is this existing member." };
+      if (match && !linkConfirmed) return { problem: "Confirm that the enquiry is from this existing member." };
       if (!match && !chosenLead.email && !leadEmail.trim()) return { problem: "Add the member's email." };
     }
     return { person: { kind, leadId, email: leadEmail, confirmExistingMemberId: match?.id ?? null } };
@@ -252,7 +253,7 @@ function EnrollPayFlow({
         breadcrumbs={[
           { label: "Members", href: "/members" },
           ...(startLeadId
-            ? [{ label: displayName ? `Lead: ${displayName}` : "Lead", href: exitHref }]
+            ? [{ label: displayName ? `Enquiry: ${displayName}` : "Enquiry", href: exitHref }]
             : startMemberId && chosenMember
               ? [{ label: chosenMember.displayName, href: exitHref }]
               : []),
@@ -295,7 +296,7 @@ function EnrollPayFlow({
               onKindChange={edit(setKind)}
               details={details}
               onDetailsChange={edit((patch) => setDetails((current) => ({ ...current, ...patch })))}
-              canShareDuplicatePhone={!demo && role === "owner"}
+              canShareDuplicatePhone={!demo && can("members.duplicate_phone")}
               memberId={memberId}
               onMemberChange={edit(setMemberId)}
               member={{ value: chosenMember, loading: member.loading, error: member.error }}
@@ -320,7 +321,8 @@ function EnrollPayFlow({
               aside={
                 <>
                   <BranchChecks
-                    planCount={catalog.loaded && !catalog.failed ? catalog.plans.length : null}
+                    planCount={catalog.loaded ? catalog.plans.length : null}
+                    plansFailed={catalog.failed}
                     onlineReady={onlineReady}
                   />
                   <EnrollSummary
@@ -378,7 +380,7 @@ function EnrollPayFlow({
               />
             </>
           ) : (step === "plan" || step === "payment") && !catalog.loaded ? (
-            <JoinLoading label="Loading plans..." />
+            <JoinLoading label="plans" />
           ) : step === "plan" || step === "payment" ? (
             <div className="grid items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
               <div className="@container min-w-0">
@@ -495,7 +497,7 @@ function EnrollPayContent() {
  */
 export default function EnrollPayScreen() {
   return (
-    <Suspense fallback={<JoinLoading label="Loading..." />}>
+    <Suspense fallback={<JoinLoading label="enrollment" />}>
       <EnrollPayContent />
     </Suspense>
   );

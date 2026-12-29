@@ -1,65 +1,60 @@
+import type { Permission } from "@/generated/permissions";
+
 /**
- * Which roles may open each screen. Mirrors the server's access groups (server/domain/access.ts) and the spec's
- * role matrix (docs/product/spec.md §9.1); see docs/architecture/role-access.md.
+ * What each screen needs. The permission is one its main read asks for on the server (tests compare the two), so nobody
+ * lands on a page whose data they would be refused; see docs/architecture/role-access.md.
  *
- * This is a convenience only: it keeps people from landing on a page whose data the server will refuse them. Every
- * API call is still authorised on the server by role and branch.
+ * This is a convenience only: every API call is still authorised on the server.
  */
-export type AppRole = "owner" | "manager" | "reception" | "trainer" | "member";
-
-const owners: readonly AppRole[] = ["owner"];
-const management: readonly AppRole[] = ["owner", "manager"];
-const desk: readonly AppRole[] = ["owner", "manager", "reception"];
-const staff: readonly AppRole[] = ["owner", "manager", "reception", "trainer"];
-const maintenance: readonly AppRole[] = ["owner", "manager", "trainer"];
-const selfService: readonly AppRole[] = ["trainer", "member"];
-
-/** Path prefix → allowed roles. The longest matching prefix wins; a path that matches none is open to every role. */
-export const ROUTE_ROLES: Readonly<Record<string, readonly AppRole[]>> = {
-  "/overview": desk,
-  "/portal": selfService,
-  "/members": staff,
-  "/members/view": staff,
-  "/members/new": desk,
-  "/members/history": desk,
-  "/members/inactive": desk,
-  "/members/import": management,
-  "/enroll": desk,
-  "/attendance": desk,
-  "/attendance/devices": management,
-  "/messages": management,
-  "/classes/new": desk,
-  "/billing": desk,
-  "/billing/pay-now": management,
-  "/counter": desk,
-  "/plans": desk,
-  "/renewals": desk,
-  "/leads": desk,
-  "/complaints": desk,
-  "/inventory": desk,
-  "/trainers": desk,
-  "/trainers/view": staff,
-  "/shifts": staff,
-  "/assets": maintenance,
-  "/workouts": selfService,
-  "/assessments": selfService,
-  "/expenses": management,
-  "/insights": management,
-  "/reports": management,
-  "/accounts": management,
-  "/settings/branch": management,
-  "/settings/locations": management,
-  "/settings/team": management,
-  "/settings/desk": desk,
-  "/branches": owners,
-  "/audit": owners,
-  "/retention": owners,
-  "/admin": owners,
+/** Path prefix → the permission it needs. The longest matching prefix wins; a path that matches none is open to all. */
+export const ROUTE_PERMISSIONS: Readonly<Record<string, Permission>> = {
+  "/overview": "desk.view",
+  "/portal": "portal.use",
+  "/members": "members.read",
+  "/members/view": "members.read",
+  "/members/new": "members.create",
+  "/members/history": "members.read_all",
+  "/members/inactive": "members.read_all",
+  "/members/import": "members.import_preview",
+  "/enroll": "memberships.sell",
+  "/attendance": "attendance.read",
+  "/attendance/devices": "devices.read",
+  "/messages": "messages.send",
+  "/classes/new": "classes.manage",
+  "/billing": "payments.read",
+  "/billing/pay-now": "providers.read",
+  "/counter": "cash_desk.manage",
+  "/plans": "plans.read",
+  "/renewals": "renewals.manage",
+  "/leads": "leads.manage",
+  "/complaints": "complaints.manage",
+  "/inventory": "inventory.read",
+  "/trainers": "trainers.read",
+  "/trainers/view": "trainers.view",
+  "/shifts": "shifts.read",
+  "/assets": "assets.read",
+  "/workouts": "portal.use",
+  "/assessments": "portal.use",
+  "/expenses": "expenses.manage",
+  "/insights": "reports.read",
+  "/reports": "reports.read",
+  "/accounts": "accounts.read",
+  "/settings/branch": "settings.read",
+  "/settings/locations": "settings.read",
+  "/settings/team": "accounts.read",
+  "/settings/desk": "desk.view",
+  "/settings/organization": "organization.read",
+  "/settings/roles": "roles.read",
+  "/branches": "branches.compare",
+  "/audit": "audit.read",
+  "/approvals": "alerts.read",
+  "/retention": "retention.manage",
+  "/admin": "ledger.reconcile",
 };
 
 function matchingPrefix(pathname: string): string | null {
   let best: string | null = null;
-  for (const prefix of Object.keys(ROUTE_ROLES)) {
+  for (const prefix of Object.keys(ROUTE_PERMISSIONS)) {
     if ((pathname === prefix || pathname.startsWith(`${prefix}/`)) && (!best || prefix.length > best.length)) {
       best = prefix;
     }
@@ -67,12 +62,8 @@ function matchingPrefix(pathname: string): string | null {
   return best;
 }
 
-/** True when `role` may open `pathname`. Unknown roles are refused on restricted paths. */
-export function canAccessRoute(pathname: string, role: string | null | undefined): boolean {
+/** True when somebody who `can` do certain things may open `pathname`. */
+export function canAccessRoute(pathname: string, can: (permission: Permission) => boolean): boolean {
   const prefix = matchingPrefix(pathname);
-  if (!prefix) return true;
-  return role != null && (ROUTE_ROLES[prefix] as readonly string[]).includes(role);
+  return !prefix || can(ROUTE_PERMISSIONS[prefix]!);
 }
-
-/** The role groups above, for screens and menus that narrow a route further (for example a desk-only tab). */
-export const ROLE_GROUPS = { owners, management, desk, staff, maintenance, selfService } as const;

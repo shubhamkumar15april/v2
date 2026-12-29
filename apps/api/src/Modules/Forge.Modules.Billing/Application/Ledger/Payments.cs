@@ -102,12 +102,14 @@ public sealed partial class Payments(
     IBranchDirectory branches,
     IKeysetCursorCodec cursors,
     ILedgerStore store,
+    IPaymentRecorder recorder,
     IMemberRecords members,
     IIdempotencyService idempotency,
     IAuditWriter audit,
     IOwnerStepUp stepUp,
     IOnlinePaymentCloser onlinePayments,
     ProviderRefunds providerRefunds,
+    RefundApprovals approvals,
     IClock clock)
 {
     private static readonly string[] Methods = ["cash", "card_manual", "bank_transfer", "upi_manual", "other"];
@@ -138,7 +140,7 @@ public sealed partial class Payments(
         var p = await store.PaymentAsync(actor.BranchId, paymentId, cancellationToken).ConfigureAwait(false) ?? throw Problem.Missing("Payment not found.");
         var allocations = await store.PaymentAllocationsAsync(p.Id, cancellationToken).ConfigureAwait(false);
         var refunds = await store.PaymentRefundsAsync(p.Id, cancellationToken).ConfigureAwait(false);
-        var (requests, canRefundOnline) = await providerRefunds.OfPaymentAsync(actor.BranchId, p, cancellationToken).ConfigureAwait(false);
+        var (requests, canRefundOnline) = await providerRefunds.OfPaymentAsync(actor, p, cancellationToken).ConfigureAwait(false);
         return new PaymentDetail(
             p.Id, p.MemberId, p.MemberCode, p.MemberName, p.AmountMinor, p.NetAllocatedMinor, p.RefundedMinor, p.UnallocatedMinor, p.Currency, p.Method,
             p.ReceivedAt, p.ExternalReference, allocations, refunds, PaymentDisclaimer.For(p.Method), requests, canRefundOnline);
@@ -190,7 +192,6 @@ public sealed partial class Payments(
                         throw Problem.Conflict("Cannot record payment for an anonymized member.");
                     }
 
-                    var paymentId = ForgeId.New("pay");
                     var remaining = amountMinor;
                     var invoices = explicitRows.Count > 0
                         ? await Ledgers.LockInvoicesAsync(store, actor.BranchId, explicitRows.Select(r => r.InvoiceId), ct).ConfigureAwait(false)
@@ -221,17 +222,9 @@ public sealed partial class Payments(
                         }
                     }
 
-                    if (method == "cash")
-                    {
-                        await store.JoinCashDeskAsync(actor.BranchId, ct).ConfigureAwait(false);
-                    }
-
-                    var now = clock.GetCurrentInstant();
-                    await store.InsertPaymentAsync(
-                            new NewPayment(paymentId, actor.BranchId, memberId, amountMinor, currency, method, receivedAt ?? now, externalReference, actor.UserId, now), ct)
+                    var (paymentId, allocations) = await recorder.RecordAsync(
+                            new IncomingPayment(actor.BranchId, memberId, amountMinor, currency, method, externalReference, actor.UserId, receivedAt), requests, ct)
                         .ConfigureAwait(false);
-                    var allocations = Ledgers.Rows(requests, refund: false);
-                    await store.InsertAllocationsAsync(actor.BranchId, paymentId, allocations, null, null, actor.UserId, ct).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "payment.recorded", "payment", paymentId, new Dictionary<string, object?> { ["amountMinor"] = amountMinor, ["currency"] = currency },
                             cancellationToken: ct)
@@ -278,13 +271,19 @@ public sealed partial class Payments(
                     var payment = await RefundLedger.LockPaymentAsync(store, actor.BranchId, paymentId, ct).ConfigureAwait(false);
                     await providerRefunds.RefuseWhilePendingAsync(payment.Id, ct).ConfigureAwait(false);
                     var left = await RefundLedger.CheckAsync(store, actor.BranchId, payment, refund, ct).ConfigureAwait(false);
+                    if (await approvals.AreNeededAsync(amountMinor, payment.Currency, ct).ConfigureAwait(false))
+                    {
+                        var requestId = await approvals.StoreAsync(payment, refund, "awaiting_approval", RefundApprovals.ByHand, ct).ConfigureAwait(false);
+                        return new IdempotentResponse(202, await approvals.ItemAsync(requestId, ct).ConfigureAwait(false), $"/payments/{payment.Id}");
+                    }
+
                     if (payment.Method == "cash")
                     {
                         await store.JoinCashDeskAsync(actor.BranchId, ct).ConfigureAwait(false);
                     }
 
                     var (recorded, negative) = await RefundLedger.WriteAsync(
-                        store, actor.BranchId, actor.UserId, payment, refund, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
+                        store, actor.BranchId, actor.UserId, actor.UserId, payment, refund, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
                     await audit.WriteAsync(
                             "payment.refunded", "refund", recorded.Id, new Dictionary<string, object?> { ["paymentId"] = payment.Id, ["amountMinor"] = amountMinor },
                             cancellationToken: ct)

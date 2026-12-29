@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Forge.Application.Abstractions;
 using Forge.Infrastructure.Crypto;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
@@ -16,7 +17,7 @@ namespace Forge.Infrastructure.Security;
 /// counts the request against its minute limit and daily quota in one PostgreSQL row (so they hold across instances)
 /// and checks its scope. A key acts for one branch with the reception role.
 /// </summary>
-public sealed partial class ApiKeyAuthenticator(ISqlExecutor sql)
+public sealed partial class ApiKeyAuthenticator(ISqlExecutor sql, PermissionMode mode)
 {
     public const string KeyPrefix = "frg_key_";
 
@@ -70,6 +71,7 @@ public sealed partial class ApiKeyAuthenticator(ISqlExecutor sql)
                     r.GetBoolean(10), r.GetString(1), string.Empty, r.GetFieldValue<Instant>(5), false, null, null, null, null)
                 {
                     ApiKey = new ApiKeyGrant(r.GetString(0), r.GetString(1), r.GetFieldValue<string[]>(2), r.GetInt32(3), r.GetInt32(4), 0),
+                    Access = KeyAccess(r.GetString(6)),
                 },
                 cancellationToken).ConfigureAwait(false)
             ?? throw InvalidKey();
@@ -82,6 +84,12 @@ public sealed partial class ApiKeyAuthenticator(ISqlExecutor sql)
 
         return session with { ApiKey = grant with { RequestsToday = requestsToday } };
     }
+
+    /// <summary>A key works like the front desk of its branch, with nothing switched on or off.</summary>
+    private SessionAccess KeyAccess(string branchId) => SessionAccess.Of(Roles.Reception, null, mode) with
+    {
+        Permissions = PermissionCatalogue.Effective(mode, Roles.Reception, [new RoleGrant(Roles.Reception, branchId, new Dictionary<string, bool>())]),
+    };
 
     /// <summary>Refused requests do not use up the daily quota, unless the quota itself is what refuses them.</summary>
     private async Task<int> CountAsync(HttpResponse response, ApiKeyGrant key, CancellationToken ct)

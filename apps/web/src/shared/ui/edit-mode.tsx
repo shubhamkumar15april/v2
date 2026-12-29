@@ -64,14 +64,23 @@ export function useEditMode(initial = false, onOff?: () => void): EditMode {
 }
 
 /** The on/off switch for a page header. Render it only for people who may change the record. */
-export function EditModeSwitch({ mode, disabled = false }: { mode: EditMode; disabled?: boolean }) {
+export function EditModeSwitch({
+  mode,
+  disabled = false,
+  label = "Edit mode",
+}: {
+  mode: EditMode;
+  disabled?: boolean;
+  /** Says what it opens when that is only one thing, such as "Edit prices". */
+  label?: string;
+}) {
   return (
     <>
       <button
         type="button"
         role="switch"
         aria-checked={mode.on}
-        aria-label="Edit mode"
+        aria-label={label}
         disabled={disabled}
         onClick={() => mode.request(!mode.on)}
         className={cn(
@@ -81,7 +90,7 @@ export function EditModeSwitch({ mode, disabled = false }: { mode: EditMode; dis
             : "border-[var(--color-border)] bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]",
         )}
       >
-        <span aria-hidden="true">Edit mode</span>
+        <span aria-hidden="true">{label}</span>
         <span
           aria-hidden="true"
           className={cn(

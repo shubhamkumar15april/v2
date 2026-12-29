@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -29,6 +30,7 @@ import { formatDateTime } from "@/shared/lib/format";
 import { Notice } from "@/shared/ui/notice";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { LoadingCard } from "@/shared/ui/loading-card";
+import { Toast } from "@/shared/ui/toast";
 
 /** Bookings carry only the member id; a member name may be joined in later. */
 type ServerBookingRow = Booking;
@@ -37,13 +39,16 @@ const bookingMember = (b: ServerBookingRow) =>
   b.memberName ? `${b.memberName}${b.memberCode ? ` (${b.memberCode})` : ""}` : (b.memberCode ?? b.memberId);
 
 export function ServerClassDetailView({ id }: { id: string }) {
-  const { user, authenticated, apiFetch } = useSession();
-  const isDesk = user?.role === "owner" || user?.role === "manager" || user?.role === "reception";
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
+  const isDesk = can("classes.manage");
+  const canBook = can("bookings.manage");
   const [cls, setCls] = useState<GymClass | null>(null);
   const [etag, setEtag] = useState<string | null>(null);
   const [bookings, setBookings] = useState<ServerBookingRow[]>([]);
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const editMode = useEditMode();
@@ -108,17 +113,19 @@ export function ServerClassDetailView({ id }: { id: string }) {
   const handleBook = async () => {
     if (!selectedMemberId) return;
     setFeedback(null);
+    setProblem(null);
     try {
       const data = await bookClass(apiFetch, cls.id, selectedMemberId);
       setFeedback(`Booking status: ${data.status}${data.waitlistPosition ? ` (#${data.waitlistPosition})` : ""}`);
       await refresh();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Booking failed.");
+      setProblem(err instanceof ApiProblemError ? err.message : "Booking failed.");
     }
   };
 
   const handleCancelBooking = async (bookingId: string) => {
     setFeedback(null);
+    setProblem(null);
     try {
       const data = await cancelBooking(apiFetch, bookingId);
       setFeedback(
@@ -128,28 +135,30 @@ export function ServerClassDetailView({ id }: { id: string }) {
       );
       await refresh();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Failed to cancel booking.");
+      setProblem(err instanceof ApiProblemError ? err.message : "Failed to cancel booking.");
     }
   };
 
   const handleMark = async (marks: AttendanceMark[]) => {
     setFeedback(null);
+    setProblem(null);
     try {
       await markAttendance(apiFetch, cls.id, etag ?? cls.version, marks);
       await refresh();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Attendance was not saved.");
+      setProblem(err instanceof ApiProblemError ? err.message : "Attendance was not saved.");
     }
   };
 
   const handleCancelClass = async () => {
     setCancelConfirmOpen(false);
+    setProblem(null);
     try {
       await cancelClass(apiFetch, cls.id, etag ?? cls.version);
       setFeedback("Class and all linked bookings cancelled.");
       await refresh();
     } catch (err) {
-      setFeedback(err instanceof ApiProblemError ? err.message : "Failed to cancel class.");
+      setProblem(err instanceof ApiProblemError ? err.message : "Failed to cancel class.");
     }
   };
 
@@ -160,6 +169,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
     trainerId?: string;
   }): Promise<string | null> => {
     setFeedback(null);
+    setProblem(null);
     try {
       await updateClass(apiFetch, cls.id, etag ?? cls.version, next);
       setFeedback("Class updated.");
@@ -194,11 +204,12 @@ export function ServerClassDetailView({ id }: { id: string }) {
         }
       />
 
-      <Notice tone="success">{feedback}</Notice>
+      <Notice tone="error">{problem}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <div className="grid grid-cols-1 items-start gap-6 @4xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] @7xl:grid-cols-[minmax(0,1fr)_minmax(0,30rem)]">
         <div className="space-y-6">
-          {isDesk && cls.status === "scheduled" ? (
+          {canBook && cls.status === "scheduled" ? (
             <Card>
               <CardTitle>Book member (staff only)</CardTitle>
               <div className="mt-3 flex flex-wrap items-end gap-2">
@@ -219,7 +230,7 @@ export function ServerClassDetailView({ id }: { id: string }) {
           <BookedCard
             seats={booked}
             startsAt={cls.startsAt}
-            canEdit={isDesk && cls.status === "scheduled"}
+            canEdit={canBook && cls.status === "scheduled"}
             onCancel={handleCancelBooking}
             onMark={handleMark}
           />

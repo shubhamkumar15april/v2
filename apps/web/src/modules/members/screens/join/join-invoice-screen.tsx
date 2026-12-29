@@ -235,7 +235,7 @@ function JoinInvoiceContent() {
     >
       {current?.error ? <JoinAlert>{current.error}</JoinAlert> : null}
       {!current ? (
-        <JoinLoading label="Loading invoice..." />
+        <JoinLoading label="invoice" />
       ) : invoice ? (
         <>
           <div className="no-print grid gap-3 @xl:grid-cols-3">

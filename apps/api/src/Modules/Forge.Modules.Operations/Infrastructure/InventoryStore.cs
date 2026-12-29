@@ -23,11 +23,6 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10)
         """;
 
-    private const string InsertMovementSql = """
-        INSERT INTO forge.inventory_movements (id,branch_id,item_id,delta,reason,note,created_by,created_at)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-        """;
-
     public async Task<List<InventoryItem>> ListAsync(string branchId, string? pattern, InventoryCursor? after, int take, CancellationToken cancellationToken)
     {
         var rows = await sql.QueryAsync(
@@ -56,13 +51,6 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
             row => (LockedInventoryItem?)new LockedInventoryItem(row.GetInt32(0), row.GetString(1)),
             cancellationToken);
 
-    public async Task<long> StockAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
-        await sql.QuerySingleAsync(
-            "SELECT coalesce(sum(delta),0) AS stock FROM forge.inventory_movements WHERE item_id=$1 AND branch_id=$2",
-            [itemId, branchId],
-            row => Convert.ToInt64(row.GetValue(0), System.Globalization.CultureInfo.InvariantCulture),
-            cancellationToken).ConfigureAwait(false);
-
     public Task<SalePriceRow?> LockSalePriceAsync(string itemId, string branchId, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
             "SELECT id,sale_price_minor,version FROM forge.inventory_items WHERE id=$1 AND branch_id=$2 FOR UPDATE",
@@ -72,13 +60,4 @@ internal sealed class InventoryStore(ISqlExecutor sql) : IInventoryStore
 
     public Task UpdateSalePriceAsync(string itemId, long? salePriceMinor, CancellationToken cancellationToken) =>
         sql.ExecuteAsync("UPDATE forge.inventory_items SET sale_price_minor=$2,version=version+1 WHERE id=$1", [itemId, salePriceMinor], cancellationToken);
-
-    public Task InsertMovementAsync(NewInventoryMovement movement, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(movement);
-        return sql.ExecuteAsync(
-            InsertMovementSql,
-            [movement.Id, movement.BranchId, movement.ItemId, (int)movement.Delta, movement.Reason, movement.Note, movement.CreatedBy, movement.CreatedAt],
-            cancellationToken);
-    }
 }

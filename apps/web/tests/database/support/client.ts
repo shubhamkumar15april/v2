@@ -29,13 +29,15 @@ export const answered = new Set<string>();
 export class Client {
   private readonly cookies = new Map<string, string>();
   private csrf = "";
+  /** On for a test about the request limits; otherwise they start again with every request. */
+  limits = false;
 
   constructor(private readonly database: TestDatabase) {}
 
   async send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Answer> {
     // These tests are about SQL. The request limits have their own tests and would stop a long journey.
     clearBurstThrottle();
-    await this.database.admin("DELETE FROM forge.auth_throttles");
+    if (!this.limits) await this.database.admin("DELETE FROM forge.auth_throttles");
     const request = new NextRequest(`${origin}/api/v1${path}`, {
       method,
       headers: {

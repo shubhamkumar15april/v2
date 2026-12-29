@@ -51,7 +51,7 @@ public sealed class GetOverview(ICurrentSession currentSession, IOrganizationSto
         query.Allow();
         var actor = currentSession.Require();
         var today = GymCalendar.GymDay(actor.BranchTimeZone, clock.GetCurrentInstant());
-        var c = await store.OverviewAsync(actor.BranchId, today, actor.BranchTimeZone, actor.Role == Roles.Owner, actor.UserId, cancellationToken)
+        var c = await store.OverviewAsync(actor.BranchId, today, actor.BranchTimeZone, actor.Role == Roles.Owner && !actor.Access.Mode.ManagesAssignments, actor.UserId, cancellationToken)
             .ConfigureAwait(false);
         return new OverviewResult(
             actor.BranchId, actor.BranchName, today, actor.BranchCurrency, c.CheckInsToday, c.DistinctCheckInsToday, c.ActiveMembers, c.FrozenMembers,

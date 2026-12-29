@@ -10,7 +10,14 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { ApiProblemError, createForgeApiClient, parseProblemResponse, type SessionResponse } from "../api/client";
+import {
+  ApiProblemError,
+  createForgeApiClient,
+  parseProblemResponse,
+  retryDelay,
+  timeLimit,
+  type SessionResponse,
+} from "../api/client";
 import type { components } from "@/generated/api-schema";
 import { Progress, readAnswer } from "../api/page-parts";
 import { createReadCache, isCacheablePath, type ReadCache } from "../api/read-cache";
@@ -132,6 +139,10 @@ type StartPreferences = components["schemas"]["SessionIncludedDto"]["preferences
 const cacheScopeOf = (session: Pick<SessionResponse, "authenticated" | "user" | "branchId"> | null) =>
   `${session?.authenticated ? "in" : "out"}:${session?.user?.id ?? ""}:${session?.branchId ?? ""}`;
 
+/** Something about their own account comes first; until then the server refuses everything else. */
+const isHeldBack = (session: SessionResponse | null) =>
+  session?.mustChangePassword === true || session?.twoStepSetupRequired === true;
+
 const noBranches: BranchListState = { items: [], status: "loading" };
 
 /** The state after a read; null means it failed: the names stay for the switcher, everything else must not rely on them. */
@@ -144,6 +155,8 @@ interface SessionContextValue {
   loading: boolean;
   authenticated: boolean;
   mustChangePassword: boolean;
+  /** The organization asks this person for two-step sign-in: until it is set up only My Account works. */
+  twoStepSetupRequired: boolean;
   online: boolean;
   /** Server capacity warning or read-only lock, from the last API response. */
   capacity: CapacityNotice | null;
@@ -178,7 +191,8 @@ interface SessionContextValue {
   }) => Promise<BranchSummary>;
   getCsrfToken: () => string | null;
   setCsrfToken: (token: string | null) => void;
-  logout: (options?: { redirect?: boolean }) => Promise<void>;
+  /** Ends this device's session, or with `everywhere` all of the account's sessions (it rejects if those stay open). */
+  logout: (options?: { redirect?: boolean; everywhere?: boolean }) => Promise<void>;
   apiFetch: ApiFetch;
   /** Answers a list from an earlier visit without asking the server, or rejects; `useApiRead` shows it meanwhile. */
   peekFetch?: ApiFetch;
@@ -290,7 +304,9 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
             csrfToken: "",
             expiresAt: null,
             mustChangePassword: false,
+            twoStepSetupRequired: false,
             mfa: null,
+            emailCodes: false,
           },
           stale: false,
         };
@@ -306,11 +322,18 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
 
       const reqSeq = ++sessionReqSeqRef.current;
       let isStale = false;
+      // The server says "signed out" with a 200. No usable answer (busy, offline, too slow) says nothing about who is
+      // signed in, so a screen that is open stays open; its own requests report what is wrong.
+      const unanswered = (): SessionResponse | null => {
+        if (signedInRef.current && shownSessionRef.current) return shownSessionRef.current;
+        csrfStore.set(null);
+        return null;
+      };
       const requestPromise = (async (): Promise<SessionResponse | null> => {
         try {
           // The first check, and the one after signing in or choosing a password, brings what every page needs; a
           // re-check of the session on screen asks for the session alone.
-          const starting = !signedInRef.current || shownSessionRef.current?.mustChangePassword === true;
+          const starting = !signedInRef.current || isHeldBack(shownSessionRef.current);
           const opensHome = starting && HOME_PATHS.includes(window.location.pathname);
           const { response } = await apiClient.GET("/api/v1/session", {
             params: { query: starting ? { include: startIncludes(opensHome) } : {} },
@@ -337,14 +360,10 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
             }
             return session;
           }
-          csrfStore.set(null);
-          return null;
+          return unanswered();
         } catch {
-          if (sessionReqSeqRef.current === reqSeq) {
-            csrfStore.set(null);
-          } else {
-            isStale = true;
-          }
+          if (sessionReqSeqRef.current === reqSeq) return unanswered();
+          isStale = true;
           return null;
         } finally {
           if (sessionReqSeqRef.current === reqSeq) {
@@ -386,6 +405,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       const cacheGeneration = readCacheRef.current?.generation ?? 0;
       const progress = new Progress();
       progress.follow(options.onPart);
+      let waited = false;
       const execute = async (retriedCsrf: boolean, retriedAuth: boolean): Promise<ApiFetchResult<T>> => {
         if (!SAFE_METHODS.has(method) && !csrfStore.get()) {
           await fetchSessionPayload();
@@ -411,8 +431,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
           headers.set("Content-Type", "application/json");
         }
 
-        const timeoutSignal =
-          typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(30000) : undefined;
+        const timeoutSignal = timeLimit();
         if (!SAFE_METHODS.has(method)) {
           // Any write may change what earlier reads returned: drop them here and in the user's other tabs, and stop
           // later reads from joining a request that started before the write.
@@ -434,6 +453,13 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         }
 
         if (!response.ok) {
+          // A write is never repeated by itself: its screen decides, with the same Idempotency-Key.
+          const delay = SAFE_METHODS.has(method) && !waited ? retryDelay(response) : null;
+          if (delay !== null) {
+            waited = true;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            return execute(retriedCsrf, retriedAuth);
+          }
           const problemError = await parseProblemResponse(response);
           if (
             response.status === 403 &&
@@ -525,7 +551,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
     return earlier;
   }, []);
 
-  const readsBranches = !isDemoMode() && session?.authenticated === true && !session.mustChangePassword;
+  const readsBranches = !isDemoMode() && session?.authenticated === true && !isHeldBack(session);
   const readBranches = useCallback(async (): Promise<BranchSummary[] | null> => {
     try {
       const { data } = await apiFetch<{ currentBranchId: string | null; items: BranchSummary[] }>("/api/v1/branches");
@@ -609,13 +635,18 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(
-    async (options?: { redirect?: boolean }) => {
+    async (options?: { redirect?: boolean; everywhere?: boolean }) => {
       if (isDemoMode()) return;
       let logoutSucceeded = false;
       try {
-        await apiFetch("/api/v1/auth/logout", { method: "POST" });
+        await apiFetch("/api/v1/auth/logout", {
+          method: "POST",
+          ...(options?.everywhere ? { body: { scope: "everywhere" } } : {}),
+        });
         logoutSucceeded = true;
-      } catch {
+      } catch (cause) {
+        // The other devices are still signed in, so this must not look done.
+        if (options?.everywhere && !(cause instanceof ApiProblemError && cause.status === 401)) throw cause;
         // Ignore network/already-expired errors and clear client session state unconditionally
       }
       csrfStore.set(null);
@@ -691,7 +722,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
         setSession(null);
         setLoading(false);
         const path = window.location.pathname;
-        if (!["/", "/login", "/setup", "/offline", "/403", "/404"].includes(path)) {
+        if (!["/", "/login", "/setup", "/invitation", "/offline", "/403", "/404"].includes(path)) {
           window.location.replace("/login");
         }
       }
@@ -727,6 +758,7 @@ function SessionProviderInner({ children }: { children: React.ReactNode }) {
       loading,
       authenticated: Boolean(session?.authenticated),
       mustChangePassword: Boolean(session?.mustChangePassword),
+      twoStepSetupRequired: Boolean(session?.twoStepSetupRequired),
       online,
       capacity,
       sessionMoved,

@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Reports.Application.Exports;
 using NodaTime;
 using NodaTime.Text;
@@ -10,7 +11,7 @@ namespace Forge.Modules.Reports.Infrastructure;
 
 /// <summary>
 /// The row queries of reports.ts as plain SELECTs: filtering, joins and ordering only. Shaping (JSON, totals, row cap,
-/// CSV neutralization) and membership access statuses are done in C# by <see cref="ExportReport"/>.
+/// CSV neutralization) is done in C# by <see cref="ExportReport"/>.
 /// </summary>
 internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
 {
@@ -96,10 +97,10 @@ internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
                 """,
                 q.Csv ? [.. period, b.TimeZone, b.Currency] : [.. period, b.TimeZone]),
             "outstanding_balances" => (
-                """
+                $"""
                 SELECT i.id,i.number,i.member_id,i.due_date,i.total_minor,i.total_minor-a.net,i.currency FROM forge.invoices i
-                CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a
-                WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.total_minor>a.net ORDER BY i.due_date,i.id
+                CROSS JOIN LATERAL (SELECT {BalanceRules.AllocatedSql()} AS net) a
+                WHERE i.branch_id=$1 AND {BalanceRules.UnpaidSql("a.net")} ORDER BY i.due_date,i.id
                 """,
                 [b.Id]),
             // F-16: leads created inside the window, each counted at its current stage.
@@ -107,18 +108,16 @@ internal sealed class ReportStore(ISqlExecutor sql) : IReportStore
                 $"SELECT stage,count(*)::int FROM forge.leads WHERE branch_id=$1 AND created_at {Between("created_at")} GROUP BY stage ORDER BY stage",
                 [.. period, b.TimeZone]),
             "membership_status" => (
-                """
-                SELECT id,member_code,first_name||' '||last_name FROM forge.members
-                WHERE branch_id=$1 AND status<>'anonymized' ORDER BY member_code,id
+                $"""
+                SELECT m.id,m.member_code,m.first_name||' '||m.last_name,a.status
+                FROM ({MemberRules.BranchStatusSql}) a JOIN forge.members m ON m.id=a.id ORDER BY m.member_code,m.id
                 """,
-                [b.Id]),
+                [b.Id, q.Today]),
             "renewals" => (
-                """
+                $"""
                 SELECT s.id,m.id,m.member_code,m.first_name||' '||m.last_name,s.end_date,s.status
                 FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
-                WHERE s.branch_id=$1 AND m.status<>'anonymized' AND s.status IN ('active','expired')
-                  AND s.cancel_effective_date IS NULL
-                  AND s.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+                WHERE s.branch_id=$1 AND {RenewalRules.DueSql("s", "$2::date")}
                 ORDER BY s.end_date,s.id
                 """,
                 [b.Id, q.Today]),

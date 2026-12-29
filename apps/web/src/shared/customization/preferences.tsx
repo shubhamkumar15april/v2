@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "../auth/session-context";
 import { isDemoMode } from "../config/mode";
@@ -76,6 +77,7 @@ function resolveMyPreferences(data: MyPreferences): { branch: WorkspacePreferenc
 
 export function CustomizationProvider({ children }: { children: React.ReactNode }) {
   const { authenticated, branchId, user, apiFetch, startPreferences } = useSession();
+  const can = useCan();
   const { resolved: resolvedTheme } = useTheme();
   const demo = isDemoMode();
 
@@ -292,7 +294,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   }, [apiFetch, authenticated, branchDefaults, branchId, demo, storageKey]);
 
   const saveAsBranchDefaults = useCallback(async () => {
-    if (demo || !authenticated || user?.role !== "owner") return;
+    if (demo || !authenticated || !can("settings.manage")) return;
     if (syncTimerRef.current !== null) {
       window.clearTimeout(syncTimerRef.current);
       syncTimerRef.current = null;
@@ -319,7 +321,7 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     } finally {
       setSavingBranchDefaults(false);
     }
-  }, [apiFetch, authenticated, demo, effectivePrefs, storageKey, user?.role]);
+  }, [apiFetch, authenticated, demo, can, effectivePrefs, storageKey]);
 
   const getSectionView = useCallback((key: SectionViewKey) => effectivePrefs.views[key], [effectivePrefs]);
 

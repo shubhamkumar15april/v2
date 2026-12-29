@@ -1,10 +1,10 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "../ui/button";
-import { useSession } from "../auth/session-context";
 import { isDemoMode } from "../config/mode";
 import { createDefaultPreferences, useCustomization, type SectionViewKey } from "../customization/preferences";
 
@@ -37,7 +37,7 @@ export function ViewCustomizer({
   const [open, setOpen] = useState(false);
   const [branchSaveMsg, setBranchSaveMsg] = useState<string | null>(null);
   const [branchSaveErr, setBranchSaveErr] = useState<string | null>(null);
-  const { user } = useSession();
+  const can = useCan();
   const demo = isDemoMode();
   const { prefs, branchDefaults, updateSectionView, resetSectionView, saveAsBranchDefaults, savingBranchDefaults } =
     useCustomization();
@@ -216,7 +216,7 @@ export function ViewCustomizer({
             </button>
 
             <div className="flex items-center gap-2">
-              {!demo && user?.role === "owner" ? (
+              {!demo && can("settings.manage") ? (
                 <Button
                   type="button"
                   variant="secondary"

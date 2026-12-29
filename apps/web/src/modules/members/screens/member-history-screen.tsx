@@ -12,6 +12,7 @@ import { formatStatus, formatDate } from "@/shared/lib/format";
 import { Notice } from "@/shared/ui/notice";
 import { membershipEventDetail } from "../lib/membership-event";
 import { StatusBadge, type ForgeStatusTone } from "@/shared/ui/status-badge";
+import { SkeletonLines } from "@/shared/ui/skeleton";
 
 interface ServerHistoryResponse {
   memberships: { id: string; planName: string; startDate: string; endDate: string; status: string }[];
@@ -53,10 +54,12 @@ function MembershipLine({
 function ServerMemberHistoryView({ id }: { id: string }) {
   const { authenticated, apiFetch } = useSession();
   const [history, setHistory] = useState<ServerHistoryResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setError] = useState<string | null>(null);
+  // Opened without a member in the address: there is nothing to ask for.
+  const error = id ? loadError : "Choose a member first.";
 
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || !id) return;
     let active = true;
     void getMemberHistory(apiFetch, id)
       .then((data) => {
@@ -75,17 +78,21 @@ function ServerMemberHistoryView({ id }: { id: string }) {
       <PageHeader
         title="Membership & event history"
         subtitle="Every membership this member has had, and each change to it"
-        backHref={`/members/view?id=${id}`}
-        backLabel="Member profile"
+        backHref={id ? `/members/view?id=${id}` : "/members"}
+        backLabel={id ? "Member profile" : "Members"}
       />
       {error ? <Notice tone="error">{error}</Notice> : null}
 
       <Card>
         <CardTitle>Memberships</CardTitle>
         {!history || history.memberships.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            {history ? "No memberships recorded." : error ? "—" : "Loading memberships…"}
-          </p>
+          history || error ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+              {history ? "No memberships recorded." : "—"}
+            </p>
+          ) : (
+            <SkeletonLines label="memberships" className="mt-2" />
+          )
         ) : (
           <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {history.memberships.map((m) => (
@@ -100,9 +107,13 @@ function ServerMemberHistoryView({ id }: { id: string }) {
       <Card>
         <CardTitle>Changes</CardTitle>
         {!history || history.events.length === 0 ? (
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-            {history ? "No changes recorded yet." : error ? "—" : "Loading events…"}
-          </p>
+          history || error ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+              {history ? "No changes recorded yet." : "—"}
+            </p>
+          ) : (
+            <SkeletonLines label="events" className="mt-2" />
+          )
         ) : (
           <ul className="mt-2 divide-y divide-[var(--color-border)] text-sm">
             {history.events.map((ev) => (

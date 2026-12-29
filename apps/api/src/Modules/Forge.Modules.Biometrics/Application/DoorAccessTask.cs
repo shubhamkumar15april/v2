@@ -30,7 +30,7 @@ public sealed class DoorAccessTask(
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
         await runs.RunAsync<DoorAccessTask, BranchInfo>(
-            await store.BranchesWithDoorsAsync(cancellationToken).ConfigureAwait(false), (task, branch, ct) => task.CatchUpAsync(branch, ct), cancellationToken)
+            await store.BranchesWithDoorsAsync(cancellationToken).ConfigureAwait(false), branch => branch.Id, (task, branch, ct) => task.CatchUpAsync(branch, ct), cancellationToken)
             .ConfigureAwait(false);
 
     private async Task<int> CatchUpAsync(BranchInfo branch, CancellationToken cancellationToken)

@@ -1,5 +1,6 @@
 // Work that may follow the answer: the save is committed and the desk should not wait for somebody else's device.
 import { after } from "next/server";
+import { limitTo, sessionScope } from "../platform/data-scope";
 import { withDatabase } from "../platform/postgres";
 import { systemUserPrefix } from "./audit";
 import type { Context } from "../api/context";
@@ -15,6 +16,8 @@ async function runAll(context: Context, tasks: Task[]) {
   const stopAt = Date.now() + BUDGET_MS;
   // One after another on a connection of its own: the request's own one is gone by now.
   await withDatabase(async (db) => {
+    // The new connection knows nothing of the request, so it is told again whose rows it may see.
+    await limitTo(db, context.session ? sessionScope(context.session) : { purpose: "sign-in" });
     for (const task of tasks) if (Date.now() < stopAt) await task({ ...context, db });
   });
 }

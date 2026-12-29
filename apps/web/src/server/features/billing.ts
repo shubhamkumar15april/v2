@@ -1,20 +1,20 @@
 import { branch, type Branch } from "../services/branches";
+import { can } from "../domain/permissions";
 import { desk, management, owners } from "../domain/access";
-import { limit, queryKeys, choice, day, instant, integer, json, optional, string } from "../api/input";
+import { limit, queryKeys, choice, day, instant, integer, json, optional, string, type Data } from "../api/input";
+import { askApproval, overLimit } from "../services/approvals";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing } from "../domain/problem";
 import { etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
-import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
 import { member } from "../services/member-records";
 import { stopSettledOnlinePayments, waitingOnlinePayment } from "./online-payments";
-import { providerRefunds, refundPayment } from "./refunds";
+import { decideRefund, providerRefunds, refundPayment } from "./refunds";
 import {
-  cashTime,
   amountRows,
-  insertAllocations,
+  recordPayment,
   lockInvoices,
   lockPayableInvoices,
   type Allocation,
@@ -22,6 +22,7 @@ import {
 } from "../services/payment-ledger";
 import { PAYMENT_PROVIDER } from "../services/payment-provider";
 import { columnReadySql } from "../services/table-ready";
+import { allocatedSql } from "../services/balance-rules";
 
 /** What a receipt may claim: only payments that came from Razorpay itself were confirmed by anyone but the desk. */
 const disclaimer = (method: string) =>
@@ -146,7 +147,6 @@ async function createPayment(context: Context) {
   const response = await idempotent(context, input, async () => {
     const m = await member(context, memberId, { lock: true });
     if (m.status === "anonymized") conflict("Cannot record payment for an anonymized member.");
-    const paymentId = id("pay");
     let remaining = BigInt(amountMinor);
     const invoices = explicit.length
       ? await lockInvoices(
@@ -167,20 +167,12 @@ async function createPayment(context: Context) {
         remaining -= amount;
         requests.push({ invoiceId: invoice.id, amountMinor: Number(amount) });
       }
-    const savedAt = method === "cash" ? await cashTime(context, actor.branchId) : new Date();
-    await insert(context.db, "payments", {
-      id: paymentId,
-      branch_id: actor.branchId,
-      member_id: memberId,
-      amount_minor: amountMinor,
-      currency,
-      method,
-      received_at: receivedAt ?? savedAt,
-      external_reference: externalReference,
-      recorded_by: actor.userId,
-      created_at: savedAt,
-    });
-    const allocations = await insertAllocations(context, actor, paymentId, requests);
+    const { paymentId, allocations } = await recordPayment(
+      context,
+      actor,
+      { memberId, amountMinor, currency, method, externalReference, receivedAt },
+      requests,
+    );
     await audit(context, "payment.recorded", "payment", paymentId, { amountMinor, currency });
     const payment = {
       id: paymentId,
@@ -208,7 +200,7 @@ const issuedAs = `json_build_object(
     'branchName',coalesce(to_jsonb(i)->>'issued_by_name',b.name),
     'branchAddress',CASE WHEN to_jsonb(i)->>'issued_by_name' IS NULL THEN to_jsonb(b)->>'address'
       ELSE to_jsonb(i)->>'issued_by_address' END) AS "issuedAs"`;
-const invoiceTotals = `CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a`;
+const invoiceTotals = `CROSS JOIN LATERAL (SELECT ${allocatedSql()} AS net) a`;
 const paymentList = `p.id,p.member_id AS "memberId",m.member_code AS "memberCode",
   m.first_name||' '||m.last_name AS "memberName",p.amount_minor::float8 AS "amountMinor",
   a.net::float8 AS "netAllocatedMinor",r.net::float8 AS "refundedMinor",(p.amount_minor-a.net-r.net)::float8 AS "unallocatedMinor",
@@ -238,6 +230,31 @@ export const invoiceDiscountSql = `
     ON e.event_key IN (s.id||':created:'||s.start_date::text, s.id||':renewed:'||s.start_date::text)
   WHERE i.branch_id=$1 AND i.id=$2 AND coalesce((e.payload->>'discountMinor')::bigint,0) > 0
   ORDER BY e.created_at LIMIT 1`;
+
+async function voidable(context: Context, invoiceId: string, check?: (version: number) => void) {
+  const [invoice] = await lockInvoices(context, identify(context).branchId, [invoiceId]);
+  if (!invoice) missing("Invoice not found.");
+  check?.(invoice.version);
+  if (BigInt(invoice.allocatedMinor))
+    conflict("Cannot void an invoice with net allocations.", "invoice-has-allocations");
+  if (invoice.status === "void") conflict("Invoice is already void.");
+  return invoice;
+}
+
+async function writeVoid(context: Context, invoice: LedgerInvoice, reason: string) {
+  await context.db.rows(
+    "UPDATE forge.invoices SET status='void',void_reason=$2,voided_by=$3,voided_at=now(),version=version+1 WHERE id=$1",
+    [invoice.id, reason, identify(context).userId],
+  );
+  await audit(context, "invoice.voided", "invoice", invoice.id, { number: invoice.number });
+  return { id: invoice.id, number: invoice.number, status: "void", voidReason: reason };
+}
+
+/** An approved request to void an invoice (features/approvals.ts). Everything about it is checked again. */
+export async function voidApproved(context: Context, { invoiceId, reason }: Data) {
+  await writeVoid(context, await voidable(context, String(invoiceId)), String(reason));
+  return () => stopSettledOnlinePayments(context, [String(invoiceId)]);
+}
 
 export const billingRoutes: Route[] = [
   {
@@ -282,14 +299,15 @@ export const billingRoutes: Route[] = [
     access: "session",
     async handler(context) {
       const a = identify(context);
-      if (a.role === "trainer") forbidden("Trainers cannot access invoices.");
+      const ownOnly = !can(a, "payments.read");
+      if (ownOnly && a.role !== "member") forbidden("Trainers cannot access invoices.");
       const invoice = await context.db.one<{ id: string; version: number }>(
         `
       SELECT ${invoiceList},i.void_reason AS "voidReason",${issuedAs}
       FROM forge.invoices i JOIN forge.branches b ON b.id=i.branch_id LEFT JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id ${invoiceTotals}
       WHERE i.branch_id=$1 AND i.id=$2 AND (NOT $3::bool OR i.member_id=$4)
     `,
-        [a.branchId, context.params.id, a.role === "member", a.memberId],
+        [a.branchId, context.params.id, ownOnly, a.memberId],
       );
       if (!invoice) missing("Invoice not found.");
       const lines = await context.db.rows(
@@ -302,7 +320,7 @@ export const billingRoutes: Route[] = [
       const payments = await context.db.rows(invoicePaymentsSql, [a.branchId, invoice.id]);
       const discount = await context.db.one(invoiceDiscountSql, [a.branchId, invoice.id]);
       // The desk picks up a payment link somebody is still paying; members only see payments.
-      const onlinePayment = a.role === "member" ? null : await waitingOnlinePayment(context, invoice.id);
+      const onlinePayment = ownOnly ? null : await waitingOnlinePayment(context, invoice.id);
       etag(context, invoice.version);
       return { ...invoice, lines, discount: discount ?? null, payments, onlinePayment };
     },
@@ -314,20 +332,25 @@ export const billingRoutes: Route[] = [
     async handler(context) {
       const actor = identify(context);
       const reason = string((await json(context)).reason, "reason", 300);
-      const voided = await context.db.transaction(async () => {
-        const [invoice] = await lockInvoices(context, actor.branchId, [context.params.id ?? ""]);
-        if (invoice) matchVersion(context, invoice.version);
-        if (!invoice) missing("Invoice not found.");
-        if (BigInt(invoice.allocatedMinor))
-          conflict("Cannot void an invoice with net allocations.", "invoice-has-allocations");
-        if (invoice.status === "void") conflict("Invoice is already void.");
-        await context.db.rows(
-          "UPDATE forge.invoices SET status='void',void_reason=$2,voided_by=$3,voided_at=now(),version=version+1 WHERE id=$1",
-          [invoice.id, reason, actor.userId],
-        );
-        await audit(context, "invoice.voided", "invoice", invoice.id, { number: invoice.number });
-        return { id: invoice.id, number: invoice.number, status: "void", voidReason: reason };
+      const { approval, voided } = await context.db.transaction(async () => {
+        const invoice = await voidable(context, context.params.id ?? "", (version) => matchVersion(context, version));
+        const amountMinor = Number(invoice.totalMinor);
+        if (await overLimit(context, "void", amountMinor, invoice.currency)) {
+          const approval = await askApproval(context, {
+            kind: "void",
+            branchId: actor.branchId,
+            subjectId: invoice.id,
+            about: `Invoice ${invoice.number}`,
+            reason,
+            amountMinor,
+            currency: invoice.currency,
+            payload: { invoiceId: invoice.id, reason },
+          });
+          return { approval, voided: null };
+        }
+        return { approval: null, voided: await writeVoid(context, invoice, reason) };
       });
+      if (approval) return context.respond({ approval }, 202);
       await stopSettledOnlinePayments(context, [voided.id]);
       return voided;
     },
@@ -409,4 +432,5 @@ export const billingRoutes: Route[] = [
     },
   },
   { method: "POST", path: "/payments/{id}/refunds", access: owners, handler: refundPayment },
+  { method: "POST", path: "/refund-requests/{id}/decision", access: owners, handler: decideRefund },
 ];

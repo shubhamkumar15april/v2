@@ -1,5 +1,4 @@
-using Forge.SharedKernel.Identifiers;
-using NodaTime;
+using Forge.Application.Abstractions;
 
 namespace Forge.Modules.Integrations.Application;
 
@@ -19,7 +18,7 @@ public sealed record Settlement(string Status, string? PaymentId, string? Invoic
 /// <c>settleCapture()</c> (online-payments.ts): records a captured payment once per Razorpay payment id, whether the webhook
 /// or the desk's screen sees it first. Runs in the caller's transaction.
 /// </summary>
-public sealed class CaptureSettlement(IIntegrationStore store, IOnlinePaymentStore online, IClock clock)
+public sealed class CaptureSettlement(IIntegrationStore store, IOnlinePaymentStore online, IPaymentRecorder payments)
 {
     public async Task<Settlement> SettleAsync(string branchId, Capture capture, CancellationToken cancellationToken)
     {
@@ -42,11 +41,12 @@ public sealed class CaptureSettlement(IIntegrationStore store, IOnlinePaymentSto
 
         var remaining = invoice.TotalMinor - invoice.AllocatedMinor;
         var allocated = Math.Min(capture.AmountMinor, remaining);
-        var paymentId = ForgeId.New("pay");
-        await store.InsertWebhookPaymentAsync(
-            paymentId, ForgeId.New("al"), branchId, invoice, capture.AmountMinor, allocated, RazorpayWebhook.Provider, capture.PaymentReference,
-            capture.RecordedBy, clock.GetCurrentInstant(), cancellationToken).ConfigureAwait(false);
-        await store.SetInvoiceStatusAsync(invoice.Id, allocated >= remaining ? "paid" : "partially_paid", cancellationToken).ConfigureAwait(false);
+        var (paymentId, _) = await payments.RecordAsync(
+                new IncomingPayment(
+                    branchId, invoice.MemberId, capture.AmountMinor, invoice.Currency, RazorpayWebhook.Provider, capture.PaymentReference, capture.RecordedBy),
+                [new AllocationRequest(invoice.Id, allocated)],
+                cancellationToken)
+            .ConfigureAwait(false);
 
         // An event about this payment that named no invoice (payment.captured of a link) may have come first. It is settled
         // now, so it must not stay on the owner's list of payments to look at.

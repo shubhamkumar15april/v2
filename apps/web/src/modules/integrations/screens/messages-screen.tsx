@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import Link from "next/link";
 import { ChevronDown, Send } from "lucide-react";
@@ -61,7 +62,7 @@ function MessagesView() {
     <div className="space-y-6">
       <PageHeader title={TITLE} subtitle={SUBTITLE} />
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
-        <ReadSection read={read} label="messages" placeholderClassName="min-h-96">
+        <ReadSection read={read} label="messages" rows={6} placeholderClassName="min-h-96">
           {({ items, connector }) => {
             return (
               <div className="space-y-6">
@@ -228,8 +229,8 @@ function GatewayCard({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { user, apiFetch } = useSession();
-  const isOwner = user?.role === "owner";
+  const { apiFetch } = useSession();
+  const canConfigure = useCan()("providers.configure");
   const status = useConnectorStatus(connector);
   const timeZone = useBranchTimeZone();
   const [url, setUrl] = useState(connector?.endpointUrl ?? "");
@@ -285,7 +286,7 @@ function GatewayCard({
             or Resend directly: the relay has to pass the message on to them.
           </p>
           <Notice tone="error">{error}</Notice>
-          {isOwner ? (
+          {canConfigure ? (
             <form className="space-y-4" onSubmit={(event) => void save(event)}>
               <div>
                 <label htmlFor="gateway-url" className="mb-1 block text-xs font-medium">
@@ -383,7 +384,7 @@ function GatewayCard({
             </form>
           ) : (
             <p className="text-xs text-[var(--color-text-secondary)]">
-              Only an Owner can change the gateway and the sending hours.
+              You can view the gateway and the sending hours but not change them.
             </p>
           )}
         </div>

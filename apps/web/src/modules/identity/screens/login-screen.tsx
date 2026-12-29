@@ -1,19 +1,21 @@
 "use client";
 
+import { canFrom, startsInPortal } from "@/shared/auth/access";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, HelpCircle, KeyRound, Lock, ShieldCheck } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
+import { Notice } from "@/shared/ui/notice";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { answerMfaChallenge, isServerSetUp, login } from "../api/auth";
+import { EmailCodeForm } from "../components/email-code-form";
+import { answerMfaChallenge, getServerState, login, type LoginResult } from "../api/auth";
 
-function resolvePostLoginPath(role: string, mustChange: boolean): string {
+function resolvePostLoginPath(permissions: readonly string[], mustChange: boolean): string {
   if (mustChange) return "/my-account";
-  if (role === "member" || role === "trainer") return "/portal";
-  return "/overview";
+  return startsInPortal(canFrom(permissions)) ? "/portal" : "/overview";
 }
 
 export default function LoginScreen() {
@@ -31,20 +33,26 @@ export default function LoginScreen() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The server can send codes by email. */
+  const [emailCodes, setEmailCodes] = useState(false);
+  const [way, setWay] = useState<"password" | "sign-in" | "recovery">("password");
+  const [notice, setNotice] = useState<string | null>(null);
   const demo = isDemoMode();
 
   useEffect(() => {
     if (demo || loading || !authenticated || !user || mfaChallengeToken || redirectingRef.current) return;
     redirectingRef.current = true;
-    router.replace(resolvePostLoginPath(user.role, mustChangePassword));
+    router.replace(resolvePostLoginPath(user.permissions, mustChangePassword));
   }, [authenticated, loading, demo, mfaChallengeToken, mustChangePassword, router, user]);
 
   useEffect(() => {
     if (demo) return;
     let active = true;
-    void isServerSetUp()
-      .then((ready) => {
-        if (active && !ready) setSetupRequired(true);
+    void getServerState()
+      .then(({ initialized, emailCodes: codes }) => {
+        if (!active) return;
+        if (!initialized) setSetupRequired(true);
+        setEmailCodes(codes);
       })
       .catch(() => {});
     return () => {
@@ -52,11 +60,26 @@ export default function LoginScreen() {
     };
   }, [demo]);
 
-  const finishAuthenticatedRedirect = async (role: string, mustChange: boolean, csrfToken?: string) => {
+  const finishAuthenticatedRedirect = async (
+    permissions: readonly string[],
+    mustChange: boolean,
+    csrfToken?: string,
+  ) => {
     redirectingRef.current = true;
     if (csrfToken) setCsrfToken(csrfToken);
     await refreshSession();
-    router.replace(resolvePostLoginPath(role, mustChange));
+    router.replace(resolvePostLoginPath(permissions, mustChange));
+  };
+
+  /** After the password or the email code: the authenticator step when it is on, else straight in. */
+  const continueSignIn = async (data: LoginResult) => {
+    if (data.csrfToken) setCsrfToken(data.csrfToken);
+    if (data.mfaRequired && data.mfaChallengeToken) {
+      setWay("password");
+      setMfaChallengeToken(data.mfaChallengeToken);
+    } else if (data.user) {
+      await finishAuthenticatedRedirect(data.user.permissions, data.mustChangePassword, data.csrfToken);
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -70,18 +93,7 @@ export default function LoginScreen() {
 
     setSubmitting(true);
     try {
-      const data = await login(apiFetch, email.trim(), password);
-
-      if (data.csrfToken) setCsrfToken(data.csrfToken);
-
-      if (data.mfaRequired && data.mfaChallengeToken) {
-        setMfaChallengeToken(data.mfaChallengeToken);
-        return;
-      }
-
-      if (data.user) {
-        await finishAuthenticatedRedirect(data.user.role, data.mustChangePassword, data.csrfToken);
-      }
+      await continueSignIn(await login(apiFetch, email.trim(), password));
     } catch (err) {
       if (err instanceof ApiProblemError) {
         setError(err.message);
@@ -104,7 +116,7 @@ export default function LoginScreen() {
         code: useRecovery ? null : mfaCode.trim(),
         recoveryCode: useRecovery ? recoveryCode.trim() : null,
       });
-      await finishAuthenticatedRedirect(data.user.role, data.mustChangePassword, data.csrfToken);
+      await finishAuthenticatedRedirect(data.user.permissions, data.mustChangePassword, data.csrfToken);
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Invalid two-factor authentication code.");
     } finally {
@@ -155,7 +167,21 @@ export default function LoginScreen() {
       <Card className="space-y-4 p-6">
         {mfaChallengeToken ? <CardTitle>Two-factor verification</CardTitle> : null}
 
-        {!mfaChallengeToken ? (
+        {!mfaChallengeToken && way !== "password" ? (
+          <EmailCodeForm
+            key={way}
+            purpose={way}
+            email={email}
+            onSignedIn={continueSignIn}
+            onRecovered={(address) => {
+              setEmail(address);
+              setPassword("");
+              setNotice("Your password was changed and your other sessions were signed out. Sign in with the new one.");
+              setWay("password");
+            }}
+            onBack={() => setWay("password")}
+          />
+        ) : !mfaChallengeToken ? (
           <form onSubmit={handleSubmit} className="space-y-4">
             {!demo ? (
               <>
@@ -226,6 +252,8 @@ export default function LoginScreen() {
               </p>
             ) : null}
 
+            <Notice tone="success">{notice}</Notice>
+
             <Button type="submit" allowOffline={demo} disabled={submitting} className="w-full">
               {submitting ? "Signing in..." : demo ? "Open Demo Overview" : "Sign in"}
             </Button>
@@ -272,7 +300,7 @@ export default function LoginScreen() {
                   required
                   value={recoveryCode}
                   onChange={(e) => setRecoveryCode(e.target.value)}
-                  placeholder="ABCD-1234"
+                  placeholder="XXXXX-XXXXX-XXXXX-XXXXX"
                   className="field w-full"
                 />
               </div>
@@ -318,7 +346,30 @@ export default function LoginScreen() {
           </form>
         )}
 
-        {!demo ? (
+        {!demo && emailCodes && way === "password" && !mfaChallengeToken ? (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-[var(--color-border)] pt-3 text-xs font-medium text-[var(--color-accent-text)]">
+            {(
+              [
+                ["recovery", "Forgot password?"],
+                ["sign-in", "Sign in with an email code"],
+              ] as const
+            ).map(([next, label]) => (
+              <button
+                key={next}
+                type="button"
+                className="inline-flex min-h-11 items-center hover:underline"
+                onClick={() => {
+                  setError(null);
+                  setNotice(null);
+                  setWay(next);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {!demo && !emailCodes ? (
           <div className="border-t border-[var(--color-border)] pt-3">
             <button
               type="button"

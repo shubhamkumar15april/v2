@@ -15,6 +15,7 @@ import { AssignMemberDialog } from "./assign-member-dialog";
 import type { ClassDisplayItem } from "./shared";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 export interface ClassAssignmentsProps {
   classes: ClassDisplayItem[];
@@ -85,7 +86,7 @@ export function ClassAssignments({
       </FilterBar>
 
       {trainersError ? <Notice tone="error">{trainersError}</Notice> : null}
-      {saved ? <Notice tone="success">{saved}</Notice> : null}
+      <Toast onClose={() => setSaved(null)}>{saved}</Toast>
 
       {shown.length === 0 ? (
         <Card>

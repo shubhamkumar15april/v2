@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
@@ -40,6 +41,8 @@ import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter } from "@/shared/ui/list-footer";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 /** The roles an account can be moved to. Trainer and member logins belong to a profile, so they are created instead. */
 const ROLE_LABELS: Record<string, string> = { owner: "Owner", manager: "Manager", reception: "Reception" };
@@ -89,6 +92,7 @@ function AccountsView() {
   const [branchCode, setBranchCode] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const editMode = useEditMode();
+  const can = useCan();
 
   const branchNameById = React.useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches]);
 
@@ -103,7 +107,7 @@ function AccountsView() {
       try {
         const data = await listUsers(apiFetch, {
           limit: accView.pageSize,
-          allBranches: allBranches && currentUser?.role === "owner",
+          allBranches: allBranches && can("accounts.branches"),
           q: debouncedSearch,
         });
         setUsers(data.items);
@@ -112,7 +116,7 @@ function AccountsView() {
         setError(err instanceof ApiProblemError ? err.message : "Failed to load accounts.");
       }
     },
-    [accView.pageSize, apiFetch, authenticated, currentUser, debouncedSearch, scopeAll],
+    [accView.pageSize, apiFetch, authenticated, can, debouncedSearch, scopeAll],
   );
 
   const loadMoreUsers = async () => {
@@ -122,7 +126,7 @@ function AccountsView() {
       const data = await listUsers(apiFetch, {
         limit: accView.pageSize,
         cursor: nextCursor,
-        allBranches: scopeAll && currentUser?.role === "owner",
+        allBranches: scopeAll && can("accounts.branches"),
         q: debouncedSearch,
       });
       setUsers((prev) => [...prev, ...data.items]);
@@ -139,7 +143,7 @@ function AccountsView() {
     if (authenticated) {
       void listUsers(apiFetch, {
         limit: accView.pageSize,
-        allBranches: scopeAll && currentUser?.role === "owner",
+        allBranches: scopeAll && can("accounts.branches"),
         q: debouncedSearch,
       })
         .then((data) => {
@@ -155,7 +159,7 @@ function AccountsView() {
     return () => {
       active = false;
     };
-  }, [accView.pageSize, apiFetch, authenticated, currentUser?.role, debouncedSearch, scopeAll]);
+  }, [accView.pageSize, apiFetch, authenticated, can, debouncedSearch, scopeAll]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -298,8 +302,8 @@ function AccountsView() {
   const showRole = !accView.hiddenColumns.includes("role");
   const showBranches = !accView.hiddenColumns.includes("branches");
   const showStatus = !accView.hiddenColumns.includes("status");
-  // With Edit mode off only the Owner's Sessions button is left in the column.
-  const showActions = !accView.hiddenColumns.includes("actions") && (editMode.on || currentUser?.role === "owner");
+  // With Edit mode off only the Sessions button is left in the column.
+  const showActions = !accView.hiddenColumns.includes("actions") && (editMode.on || can("accounts.security"));
   const cellPad = accView.density === "compact" ? "py-1.5" : "";
   const displayedUsers = users;
 
@@ -344,7 +348,7 @@ function AccountsView() {
       ) : null}
 
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{notice}</Notice>
+      <Toast onClose={() => setNotice(null)}>{notice}</Toast>
 
       <Card className="space-y-4">
         <CardTitle className="sr-only">{scopeAll ? "All organization users" : "Branch users"}</CardTitle>
@@ -362,7 +366,7 @@ function AccountsView() {
                 { id: "actions", label: "Actions" },
               ]}
               filterOptions={
-                currentUser?.role === "owner" && branches.length > 1
+                can("accounts.branches") && branches.length > 1
                   ? [
                       { value: "branch", label: "Current branch" },
                       { value: "all", label: "All branches" },
@@ -379,7 +383,7 @@ function AccountsView() {
             onChange={setSearchQuery}
             placeholder="Search name or email…"
           />
-          {currentUser?.role === "owner" && branches.length > 1 ? (
+          {can("accounts.branches") && branches.length > 1 ? (
             <SegmentedControl
               label="Accounts shown"
               value={scopeAll ? "all" : "branch"}
@@ -393,7 +397,7 @@ function AccountsView() {
         </FilterBar>
         {!loaded ? (
           error ? null : (
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading accounts…</p>
+            <SkeletonRows label="accounts" />
           )
         ) : displayedUsers.length === 0 ? (
           <NoMatches what="accounts" active={Boolean(searchQuery)} onClear={() => setSearchQuery("")} />
@@ -437,8 +441,8 @@ function AccountsView() {
                     {showRole ? (
                       <td className={`cell-figure ${cellPad} capitalize`}>
                         {editMode.on &&
-                        currentUser?.role === "owner" &&
-                        u.id !== currentUser.id &&
+                        can("roles.assign_manager") &&
+                        u.id !== currentUser?.id &&
                         u.role !== "member" ? (
                           <select
                             aria-label={`Role of ${u.displayName}`}
@@ -449,11 +453,13 @@ function AccountsView() {
                             {u.role in ROLE_LABELS ? null : (
                               <option value={u.role}>{u.role === "trainer" ? "Trainer" : u.role}</option>
                             )}
-                            {Object.entries(ROLE_LABELS).map(([value, label]) => (
-                              <option key={value} value={value}>
-                                {label}
-                              </option>
-                            ))}
+                            {Object.entries(ROLE_LABELS)
+                              .filter(([value]) => value === u.role || value !== "owner" || can("roles.assign_owner"))
+                              .map(([value, label]) => (
+                                <option key={value} value={value}>
+                                  {label}
+                                </option>
+                              ))}
                           </select>
                         ) : (
                           u.role
@@ -508,9 +514,9 @@ function AccountsView() {
                               </Button>
                             </>
                           ) : null}
-                          {currentUser?.role === "owner" ? (
+                          {can("accounts.security") ? (
                             <>
-                              {editMode.on && branches.length > 1 ? (
+                              {editMode.on && branches.length > 1 && can("accounts.branches") ? (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -605,14 +611,14 @@ function AccountsView() {
               Role
             </label>
             <select id="acc-role" value={role} onChange={(e) => setRole(e.target.value)} className="field w-full">
-              {currentUser?.role === "owner" ? <option value="owner">Owner</option> : null}
-              {currentUser?.role === "owner" ? <option value="manager">Manager</option> : null}
+              {can("roles.assign_owner") ? <option value="owner">Owner</option> : null}
+              {can("roles.assign_manager") ? <option value="manager">Manager</option> : null}
               <option value="reception">Reception</option>
               <option value="trainer">Trainer</option>
               <option value="member">Member</option>
             </select>
           </div>
-          {currentUser?.role === "owner" && branches.length > 0 ? (
+          {can("accounts.branches") && branches.length > 0 ? (
             <div>
               <p className="mb-1.5 text-xs font-medium">Branch access</p>
               <div className="space-y-1.5 rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-2.5">

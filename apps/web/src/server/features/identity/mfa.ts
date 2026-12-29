@@ -1,4 +1,5 @@
 import "server-only";
+import { usesAssignments } from "../../domain/permissions";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { identify, type Context, type Route } from "../../api/context";
 import { management } from "../../domain/access";
@@ -7,7 +8,8 @@ import { json, string } from "../../api/input";
 import { conflict, forbidden, invalid, missing, Problem } from "../../domain/problem";
 import { hash, id, safeEqual, secret } from "../../platform/crypto";
 import { authClient, passwordClient } from "../../platform/supabase-auth";
-import { audit } from "../../services/audit";
+import { accountActor, audit } from "../../services/audit";
+import { needManage } from "../../services/authority";
 import {
   badLogin,
   clearFailedRechecks,
@@ -19,6 +21,8 @@ import {
   throttle,
 } from "./credentials";
 import { issue, type User } from "./session";
+import { recordSignIn } from "./sign-in";
+import { endUserSessions } from "../../services/sessions";
 
 const base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function encodeBase32(bytes: Buffer): string {
@@ -114,6 +118,69 @@ async function setupMfa(context: Context) {
   });
 }
 
+/** Eight single-use codes in place of any the person had. Only their hashes are kept. */
+async function newRecoveryCodes(context: Context, userId: string): Promise<string[]> {
+  const codes = Array.from({ length: 8 }, () =>
+    randomBytes(10)
+      .toString("hex")
+      .toUpperCase()
+      .match(/.{1,5}/g)!
+      .join("-"),
+  );
+  await context.db.rows("DELETE FROM forge.mfa_recovery_codes WHERE user_id=$1", [userId]);
+  await context.db.rows(
+    `
+      INSERT INTO forge.mfa_recovery_codes (id,user_id,code_hash,created_at)
+      SELECT data.id,$1,data.code,now() FROM unnest($2::text[],$3::text[]) AS data(id,code)
+    `,
+    [userId, codes.map(() => id("mfarc")), codes.map(hash)],
+  );
+  return codes;
+}
+
+/** Takes the authenticator, its recovery codes and every sign-in and session that rests on them away. */
+async function removeMfa(context: Context, userId: string, reason: string): Promise<void> {
+  await context.db.rows("UPDATE forge.users SET mfa_enabled=false,version=version+1 WHERE id=$1", [userId]);
+  await context.db.rows("DELETE FROM forge.mfa_credentials WHERE user_id=$1", [userId]);
+  await context.db.rows("DELETE FROM forge.mfa_recovery_codes WHERE user_id=$1", [userId]);
+  await endUserSessions(context, userId, reason);
+}
+
+/** The signed-in person's account, locked, once they have confirmed it is them. Refused while MFA is off. */
+async function ownAccountWithMfa(context: Context, userId: string): Promise<User> {
+  const account = await context.db.one<User>("SELECT * FROM forge.users WHERE id=$1 FOR UPDATE", [userId]);
+  if (!account) missing();
+  if (!account.mfa_enabled) conflict("MFA is not enabled on this account.");
+  return account;
+}
+
+/** Turns off one's own MFA. This session goes on under a new cookie; every other one ends. */
+async function disableMfa(context: Context) {
+  const session = identify(context);
+  if (session.twoStepRequired)
+    conflict("Your organization asks for two-step sign-in, so it cannot be turned off.", "two-step-required");
+  await verifyStepUp(context, await json(context), "mfa.disable");
+  return context.db.transaction(async () => {
+    const account = await ownAccountWithMfa(context, session.userId);
+    await removeMfa(context, account.id, "mfa_disabled_rotation");
+    await audit(context, "auth.mfa_disabled", "user", account.id);
+    const issued = await issue(context, account, session.authSessionId, session.branchId);
+    return { enabled: false, csrfToken: issued.csrfToken, expiresAt: issued.expiresAt };
+  });
+}
+
+/** New recovery codes, for somebody who has used or lost theirs. The old ones stop working. */
+async function replaceRecoveryCodes(context: Context) {
+  const session = identify(context);
+  await verifyStepUp(context, await json(context), "mfa.recovery_codes");
+  return context.db.transaction(async () => {
+    const account = await ownAccountWithMfa(context, session.userId);
+    const recoveryCodes = await newRecoveryCodes(context, account.id);
+    await audit(context, "auth.mfa_recovery_codes_replaced", "user", account.id);
+    return { recoveryCodes };
+  });
+}
+
 async function verifyMfa(context: Context) {
   const session = identify(context);
   await throttle(context, "mfa-verify", session.userId, 10, "global");
@@ -129,24 +196,8 @@ async function verifyMfa(context: Context) {
     if (!credential || !checkTotp(credential.secret_base32, account.id, code).ok) invalid("Invalid MFA code.");
     await context.db.rows("UPDATE forge.mfa_credentials SET verified_at=now() WHERE user_id=$1", [account.id]);
     await context.db.rows("UPDATE forge.users SET mfa_enabled=true,version=version+1 WHERE id=$1", [account.id]);
-    await context.db.rows(
-      "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='mfa_enabled_rotation' WHERE user_id=$1 AND revoked_at IS NULL",
-      [account.id],
-    );
-    const recoveryCodes = Array.from({ length: 8 }, () =>
-      randomBytes(10)
-        .toString("hex")
-        .toUpperCase()
-        .match(/.{1,5}/g)!
-        .join("-"),
-    );
-    await context.db.rows(
-      `
-      INSERT INTO forge.mfa_recovery_codes (id,user_id,code_hash,created_at)
-      SELECT data.id,$1,data.code,now() FROM unnest($2::text[],$3::text[]) AS data(id,code)
-    `,
-      [account.id, recoveryCodes.map(() => id("mfarc")), recoveryCodes.map(hash)],
-    );
+    await endUserSessions(context, account.id, "mfa_enabled_rotation");
+    const recoveryCodes = await newRecoveryCodes(context, account.id);
     await audit(context, "auth.mfa_enabled", "user", account.id);
     const issued = await issue(context, account, session.authSessionId, session.branchId);
     return { enabled: true, recoveryCodes, csrfToken: issued.csrfToken, expiresAt: issued.expiresAt };
@@ -216,20 +267,18 @@ async function completeChallenge(context: Context) {
       [account.id],
     );
     const issued = await issue(context, account, claims.session_id as string);
-    const branch = await context.db.one<{ branch_id: string }>(
-      "SELECT branch_id FROM forge.user_branches WHERE user_id=$1 ORDER BY branch_id LIMIT 1",
-      [account.id],
-    );
-    if (branch) {
+    const actor = await accountActor(context, account.id);
+    if (actor) {
       await audit(
         context,
         recovery ? "auth.mfa_recovery_used" : "auth.mfa_verified",
         "user",
         account.id,
         matchedStep !== null ? { totpStep: String(matchedStep) } : {},
-        { userId: account.id, role: account.role, branchId: branch.branch_id },
+        actor,
       );
     }
+    await recordSignIn(context, account.id, "two-step");
     return issued;
   });
   if (completed) return completed;
@@ -240,7 +289,7 @@ async function completeChallenge(context: Context) {
 /** A wrong code counts toward the same account lock as a wrong password; the fifth attempt also ends the challenge. */
 async function recordMfaFailure(context: Context, account: { id: string; challenge_id: string }, attempts: number) {
   await context.db.transaction(async () => {
-    await recordFailedLogin(context, account.id);
+    await recordFailedLogin(context, account.id, "code");
     if (attempts >= 5) {
       await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE id=$1", [account.challenge_id]);
     }
@@ -255,7 +304,8 @@ export function withoutStepUpSecrets(input: Data): Data {
 
 /** `verifyStepUp` for actions only an Owner may take. */
 export async function verifyOwnerStepUp(context: Context, input: Data, scopeAction: string): Promise<void> {
-  if (identify(context).role !== "owner") {
+  // With permissions in force the operation has already asked for its own; without them only an Owner gets this far.
+  if (!usesAssignments() && identify(context).role !== "owner") {
     forbidden("Owner privileges and step-up verification are required.");
   }
   await verifyStepUp(context, input, scopeAction);
@@ -397,17 +447,8 @@ async function resetMfa(context: Context) {
     );
     if (!target) missing("User not found.");
     if (target.id === actor.userId) forbidden("Ask another Owner to reset your MFA.");
-    await context.db.rows("UPDATE forge.users SET mfa_enabled=false,version=version+1 WHERE id=$1", [target.id]);
-    await context.db.rows("DELETE FROM forge.mfa_credentials WHERE user_id=$1", [target.id]);
-    await context.db.rows("DELETE FROM forge.mfa_recovery_codes WHERE user_id=$1", [target.id]);
-    await context.db.rows(
-      "UPDATE forge.mfa_challenges SET consumed_at=now() WHERE user_id=$1 AND consumed_at IS NULL",
-      [target.id],
-    );
-    await context.db.rows(
-      "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='mfa_reset' WHERE user_id=$1 AND revoked_at IS NULL",
-      [target.id],
-    );
+    await needManage(context, target.id);
+    await removeMfa(context, target.id, "mfa_reset");
     await audit(context, "auth.mfa_reset", "user", target.id);
     return { reset: true };
   });
@@ -416,6 +457,8 @@ async function resetMfa(context: Context) {
 export const mfaRoutes: Route[] = [
   { method: "POST", path: "/auth/mfa/setup", access: management, handler: setupMfa },
   { method: "POST", path: "/auth/mfa/verify", access: management, handler: verifyMfa },
+  { method: "POST", path: "/auth/mfa/disable", access: management, handler: disableMfa },
+  { method: "POST", path: "/auth/mfa/recovery-codes", access: management, handler: replaceRecoveryCodes },
   { method: "POST", path: "/auth/mfa/challenge", access: "public", handler: completeChallenge },
   { method: "POST", path: "/users/{id}/mfa-reset", access: ["owner"], handler: resetMfa },
 ];

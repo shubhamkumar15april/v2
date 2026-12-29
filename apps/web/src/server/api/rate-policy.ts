@@ -33,12 +33,14 @@ const units: Partial<Record<RateClass, number>> = { read: 1, search: 3, write: 2
 
 /** Writes that move money or sell a membership. */
 const payments: ReadonlySet<string> = new Set([
+  "POST /approvals/{id}/decision",
   "POST /enrollments",
   "POST /invoices/{id}/online-payment",
   "POST /memberships/{id}/change-plan",
   "POST /memberships/{id}/renew",
   "POST /payments",
   "POST /payments/{id}/refunds",
+  "POST /refund-requests/{id}/decision",
   "POST /sales",
 ]);
 

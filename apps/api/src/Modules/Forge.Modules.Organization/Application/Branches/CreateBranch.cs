@@ -2,6 +2,7 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Organization.Domain;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -16,6 +17,9 @@ public sealed class CreateBranch(
     ICurrentSession currentSession,
     IBranchDirectory branches,
     IOrganizationStore store,
+    IRoleAssignments assignments,
+    PermissionMode mode,
+    IDataScope scope,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IClock clock)
@@ -26,6 +30,11 @@ public sealed class CreateBranch(
         Input.RequireObject(body);
         Input.RequiredString(Input.Get(body, "name"), "name", 200);
         var values = BranchInput.Read(body, await branches.CurrentAsync(cancellationToken).ConfigureAwait(false));
+        if (!await assignments.MayAtAsync(Permissions.BranchesCreate, branchId: null, cancellationToken).ConfigureAwait(false))
+        {
+            throw Problem.Forbidden("Only somebody with a role in the whole organization can add a branch.");
+        }
+
         return await unitOfWork.InTransactionAsync(
             async ct =>
             {
@@ -36,8 +45,12 @@ public sealed class CreateBranch(
                 }
 
                 var branchId = ForgeId.New("br");
+                await scope.LimitToAsync(DataScope.ForSession(actor, branchId), ct).ConfigureAwait(false);
                 await store.InsertBranchAsync(branchId, values, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
-                var owners = await store.SeedBranchAsync(branchId, actor.BranchId, actor.UserId, BranchPolicies.DefaultJson, ct).ConfigureAwait(false);
+                var organizationId = await assignments.ReadyAsync(ct).ConfigureAwait(false)
+                    ? actor.Access.OrganizationId ?? IRoleAssignments.MainOrganization
+                    : null;
+                var owners = await store.SeedBranchAsync(branchId, actor.BranchId, actor.UserId, BranchPolicies.DefaultJson, organizationId, byRole: !mode.ManagesAssignments, ct).ConfigureAwait(false);
                 await audit.WriteAsync(
                     "branch.created",
                     "branch",

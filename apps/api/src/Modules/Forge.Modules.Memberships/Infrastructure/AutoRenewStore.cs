@@ -1,4 +1,5 @@
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Memberships.Application.Writes;
 using Forge.SharedKernel.Common;
 using NodaTime;
@@ -9,18 +10,13 @@ namespace Forge.Modules.Memberships.Infrastructure;
 /// <summary>SQL from memberships.ts (auto-renew flag) and renewals.ts (auto-renew run).</summary>
 internal sealed class AutoRenewStore(ISqlExecutor sql) : IAutoRenewStore
 {
-    private const string DueSql = """
+    private static readonly string DueSql = $"""
         SELECT s.id,s.member_id,s.end_date::text,
           (SELECT v2.id FROM forge.plan_versions v2 JOIN forge.plans p ON p.id=v2.plan_id
             WHERE v2.plan_id=v.plan_id AND p.active ORDER BY v2.version_no DESC LIMIT 1)
         FROM forge.memberships s
         JOIN forge.plan_versions v ON v.id=s.plan_version_id
-        JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
-        WHERE s.branch_id=$1 AND s.auto_renew AND s.status='active' AND s.cancel_effective_date IS NULL
-          AND m.status<>'anonymized'
-          AND s.end_date BETWEEN $2::date AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings
-            WHERE branch_id=$1 AND key='policies'),14)
-          AND NOT EXISTS (SELECT 1 FROM forge.memberships r WHERE r.branch_id=s.branch_id AND r.previous_membership_id=s.id)
+        WHERE s.branch_id=$1 AND s.auto_renew AND {RenewalRules.EndingSoonSql("s", "$2::date")}
           AND NOT EXISTS (SELECT 1 FROM forge.member_suspensions sp
             WHERE sp.branch_id=s.branch_id AND sp.member_id=s.member_id AND sp.lifted_at IS NULL)
         ORDER BY s.end_date,s.id LIMIT 100
@@ -38,14 +34,11 @@ internal sealed class AutoRenewStore(ISqlExecutor sql) : IAutoRenewStore
 
     public Task<IReadOnlyList<string>> BranchesDueAsync(CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            """
+            $"""
             SELECT b.id FROM forge.branches b
             WHERE NOT EXISTS (SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure')
-              AND EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=b.id AND s.status='active'
-                AND s.auto_renew AND s.cancel_effective_date IS NULL
-                AND s.end_date BETWEEN (now() AT TIME ZONE b.time_zone)::date AND (now() AT TIME ZONE b.time_zone)::date
-                  + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=b.id AND key='policies'),14)
-                AND NOT EXISTS (SELECT 1 FROM forge.memberships r WHERE r.branch_id=s.branch_id AND r.previous_membership_id=s.id))
+              AND EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=b.id AND s.auto_renew
+                AND {RenewalRules.EndingSoonSql("s", "(now() AT TIME ZONE b.time_zone)::date", RenewalRules.WindowSql("b.id"))})
             ORDER BY random()
             """,
             [],

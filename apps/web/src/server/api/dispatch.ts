@@ -9,9 +9,12 @@ import {
   hasValidSessionCookie,
   sessionCookie,
 } from "../features/identity/session";
-import { burstThrottle, clientAddress, sessionGuard } from "../features/identity/credentials";
+import { burstThrottle, sessionGuard } from "../features/identity/credentials";
+import { clientAddress } from "../platform/client-address";
+import { emailCodesOn } from "../features/identity/email-codes";
 import { isKnownSetUp } from "../features/identity/setup-state";
 import { hash } from "../platform/crypto";
+import { limitTo, branchScope, sessionScope, type DataScope } from "../platform/data-scope";
 import { DatabaseUnavailable, withDatabase } from "../platform/postgres";
 import { capacityHeader, capacityHeaderValue, currentCapacity, pausedDetail, writePaused } from "../platform/capacity";
 import { branchChangedProblem, branchHeader } from "./branch-guard";
@@ -23,15 +26,32 @@ import { authenticateKey, hasKeyShape, invalidKeyProblem, notPublicProblem, pres
 import { rateClassOf, ratePolicy, requestClass, tenantUnits, yieldsToTenant, type RateClass } from "./rate-policy";
 import { pendingUpdateDetail } from "./pending-update";
 import { isQueryTimeout, logFailure, logSecurityEvent, sqlState } from "./log";
+import { needsTwoStepSetup } from "../domain/access";
 import { forbidden, Problem } from "../domain/problem";
 import { routes } from "./registry";
+import { mayCall, permissionFor } from "./permission";
 import { createRouteMatcher } from "./router";
 
 const matchRoute = createRouteMatcher(routes);
 const passwordChangeRoutes = new Set(["/session", "/auth/logout", "/auth/change-password", "/health"]);
+/** What somebody can still do who has to set up two-step sign-in first: that, and choosing where they work. */
+const twoStepSetupRoutes = new Set([
+  ...passwordChangeRoutes,
+  "/me/account",
+  "/auth/mfa/setup",
+  "/auth/mfa/verify",
+  "/auth/switch-branch",
+]);
 const problemType = "https://forge.invalid/problems/";
 
 /** Who is calling with an API key. Its cookies, if any, are not looked at. */
+/** What a request may see before it is known who sent it. */
+function startingScope(route: Route, params: Record<string, string>): DataScope {
+  // A payment provider's message names the branch it is for, and proves itself with that branch's own secret.
+  if (route.path.startsWith("/webhooks/") && params.branchId) return branchScope(params.branchId);
+  return { purpose: route.path === "/setup" ? "system" : "sign-in" };
+}
+
 async function authorizeKey(context: Context, route: Route, key: string): Promise<void> {
   const address = clientAddress(context.request);
   try {
@@ -75,9 +95,19 @@ async function authorize(
 ): Promise<void> {
   if (caller.key) await authorizeKey(context, route, caller.key);
   else await authorizeSession(context, caller.skipCsrf);
+  // Signing in, joining and webhooks keep the scope they started with, also in a browser that is signed in already.
+  if (context.session && (route.access !== "public" || route.path === "/session"))
+    await limitTo(context.db, sessionScope(context.session));
   countForTenant(context, caller.rateClass);
   if (context.session?.mustChangePassword && !passwordChangeRoutes.has(route.path)) {
     throw new Problem(403, "password-change-required", "You must change your temporary password before using Forge.");
+  }
+  if (context.session && needsTwoStepSetup(context.session) && !twoStepSetupRoutes.has(route.path)) {
+    throw new Problem(
+      403,
+      "two-step-setup-required",
+      "Your organization asks for two-step sign-in. Set it up in My Account to continue.",
+    );
   }
   const branchChanged = branchChangedProblem(
     context.request.method,
@@ -88,11 +118,26 @@ async function authorize(
   if (branchChanged) throw branchChanged;
   if (route.access !== "public") {
     const actor = identify(context);
-    if (typeof route.access !== "string" && !route.access.includes(actor.role)) forbidden();
+    const allowed = mayCall(actor, route);
+    const permission = permissionFor(route);
+    if (permission && actor.differences?.has(permission)) {
+      logFailure("permission-difference", {
+        traceId: context.traceId,
+        method: route.method,
+        route: route.path,
+        code: `${permission} as ${actor.role}: ${allowed ? "allowed, would be refused" : "refused, would be allowed"}`,
+        status: allowed ? 200 : 403,
+      });
+    }
+    if (!allowed) forbidden();
   }
   const branchClosed = closedBranchProblem(route, context.session);
   if (branchClosed) throw branchClosed;
 }
+
+/** A paused database needs an operator; a busy one is usually free again in seconds. Mirrored by .NET. */
+const retryAfterOf = (problem: Problem): string | null =>
+  problem.status !== 503 ? null : problem.code === "service-paused" ? "60" : "5";
 
 /**
  * PostgreSQL gave up for lack of room, not because of the request: too many connections (53300), a lock held longer
@@ -156,6 +201,7 @@ const securityProblemCodes: ReadonlySet<string> = new Set([
   "step-up-required",
   "mfa-step-up-required",
   "password-change-required",
+  "two-step-setup-required",
   "temporary-password-expired",
   "invalid-api-key",
   "operation-not-public",
@@ -290,6 +336,8 @@ export async function dispatch(request: NextRequest): Promise<Response> {
         expiresAt: null,
         csrfToken: context.csrfToken,
         mustChangePassword: false,
+        twoStepSetupRequired: false,
+        emailCodes: emailCodesOn(),
         mfa: null,
       };
       return context.finalize(context.respond(session));
@@ -301,12 +349,13 @@ export async function dispatch(request: NextRequest): Promise<Response> {
       withDatabase(async (db) => {
         const context = makeContext(request, db, params);
         try {
+          // The health check asks about the database, not about anybody's rows.
           if (!health) {
+            await limitTo(db, startingScope(route, params));
             const capacity = await currentCapacity(db);
             const header = capacityHeaderValue(capacity);
             if (header) context.headers.set(capacityHeader, header);
             if (writePaused(capacity, request.method, route.path)) {
-              context.headers.set("Retry-After", "60");
               throw new Problem(503, "service-paused", pausedDetail(capacity));
             }
             await authorize(context, route, { key: apiKey, skipCsrf: isSignatureWebhook, rateClass });
@@ -322,7 +371,8 @@ export async function dispatch(request: NextRequest): Promise<Response> {
         } catch (error) {
           if (error instanceof DatabaseUnavailable) throw error;
           const problem = problemFor(error, health);
-          if (problem.code === "service-paused") context.headers.set("Retry-After", "60");
+          const retryAfter = retryAfterOf(problem);
+          if (retryAfter) context.headers.set("Retry-After", retryAfter);
           const failure = {
             traceId: context.traceId,
             method: request.method,
@@ -345,7 +395,7 @@ export async function dispatch(request: NextRequest): Promise<Response> {
       "service-unavailable",
       health ? "Database connectivity check failed." : "Forge is temporarily unavailable.",
     );
-    const response = refuse(request, route.path, problem);
+    const response = refuse(request, route.path, problem, { "Retry-After": "5" });
     logFailure(
       "Forge database connection failed",
       {

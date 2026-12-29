@@ -1,20 +1,26 @@
 import "server-only";
+import { accessRole, permissionsBefore } from "@/shared/lib/permissions";
+import { assignmentsReady, storedAccessSql } from "../../services/assignments";
+import { accessFields, managesAssignments, usesAssignments, type StoredAccess } from "../../domain/permissions";
 import type { NextRequest } from "next/server";
 import { identify, type Context } from "../../api/context";
-import { json, string } from "../../api/input";
+import { choice, json, jsonOrEmpty, string } from "../../api/input";
 import { apiPrefix } from "../../api/paths";
 import { forbidden, missing, Problem } from "../../domain/problem";
 import { roles, type Role, type Session } from "../../domain/access";
 import { hash, safeEqual, signature, token } from "../../platform/crypto";
+import { rowSecurityOn } from "../../platform/data-scope";
 import { insert } from "../../platform/postgres";
 import { absoluteSeconds, idleSeconds } from "../../platform/session-lifetime";
 import { authClient, verifiedAuthClaims } from "../../platform/supabase-auth";
 import { audit } from "../../services/audit";
+import { endThisSession, endUserSessions } from "../../services/sessions";
 
 export const sessionCookie = "forge_session";
 const csrfCookie = "forge_csrf";
 
-const permissions: Record<Role, string[]> = {
+/** The names the first version sent, kept in front of the permission keys. */
+const screens: Record<Role, string[]> = {
   owner: [
     "overview",
     "members",
@@ -115,6 +121,15 @@ export function csrf(context: Context): void {
   if (supplied) context.csrfToken = supplied;
 }
 
+/**
+ * What row-level security lets through: every branch the person may open, and the organization they are working in.
+ * Without assignments an owner compares and edits every branch of it.
+ */
+const reachSql = () => `json_build_object('organizationId',b.organization_id,'branchIds',
+          (SELECT json_agg(rb.id ORDER BY rb.id) FROM forge.branches rb
+            WHERE EXISTS (SELECT 1 FROM forge.user_branches ru WHERE ru.user_id=u.id AND ru.branch_id=rb.id)
+              ${managesAssignments() ? "" : "OR (u.role='owner' AND rb.organization_id=b.organization_id)"}))`;
+
 export async function authenticate(context: Context): Promise<void> {
   const raw = context.request.cookies.get(sessionCookie)?.value;
   if (!raw || !/^[\w-]{43}$/.test(raw)) return;
@@ -123,7 +138,8 @@ export async function authenticate(context: Context): Promise<void> {
     context.cookie(sessionCookie, "", 0);
     return;
   }
-  const userSession = await context.db.one<Session>(
+  const withAccess = usesAssignments() && (await assignmentsReady(context));
+  const found = await context.db.one<Session & { access: StoredAccess | null; reach: Session["reach"] | null }>(
     `
     WITH valid AS (
       SELECT s.id, u.id AS "userId", u.role, b.id AS "branchId", b.name AS "branchName",
@@ -131,14 +147,16 @@ export async function authenticate(context: Context): Promise<void> {
         json_build_object('id',b.id,'name',b.name,'timeZone',b.time_zone,'currency',b.currency,
           'defaultCountryCode',b.default_country_code,'financialYearStartMonth',b.financial_year_start_month,
           'isDefault',b.is_default,'version',b.version) AS branch,
-        u.display_name AS "displayName", u.email, u.must_change_password AS "mustChangePassword",
+        u.display_name AS "displayName", u.email, u.must_change_password AS "mustChangePassword",u.mfa_enabled AS "mfaEnabled",
         u.member_id AS "memberId", u.trainer_id AS "trainerId", u.auth_user_id AS "authUserId",
-        s.auth_session_id AS "authSessionId", s.absolute_expires_at AS "expiresAt"
+        s.auth_session_id AS "authSessionId", s.absolute_expires_at AS "expiresAt",
+        ${withAccess ? storedAccessSql("u.id", "b.id") : "NULL::json"} AS access,
+        ${rowSecurityOn() ? reachSql() : "NULL::json"} AS reach
       FROM forge.sessions s
       JOIN forge.users u ON u.id=s.user_id
       JOIN LATERAL (
         SELECT b.id, b.name, b.currency, b.time_zone, b.default_country_code, b.financial_year_start_month,
-          b.is_default, b.version,
+          b.is_default, b.version,${rowSecurityOn() ? "b.organization_id," : ""}
           EXISTS(SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure') AS closed
         FROM forge.branches b JOIN forge.user_branches ub ON ub.branch_id=b.id
         WHERE ub.user_id=u.id
@@ -158,15 +176,29 @@ export async function authenticate(context: Context): Promise<void> {
   `,
     [hash(raw), claims.authUserId, claims.authSessionId, idleSeconds()],
   );
-  if (userSession && roles.includes(userSession.role)) {
-    context.session = userSession;
+  if (found && roles.includes(found.role)) {
+    const { access, reach, ...userSession } = found;
+    context.session = { ...userSession, ...accessFields(found.role, access), ...(reach ? { reach } : {}) };
     return;
   }
   context.cookie(sessionCookie, "", 0);
 }
 
-export function sessionUser(id: string, displayName: string, role: Role) {
-  return { id, displayName, role, permissions: permissions[role] };
+/** The signed-in person as the browser sees them. It shows and hides by `permissions`; the server decides. */
+export function sessionUser(
+  id: string,
+  displayName: string,
+  access: Pick<Session, "role" | "permissions" | "roles" | "organization">,
+) {
+  const { role } = access;
+  return {
+    id,
+    displayName,
+    role,
+    permissions: [...screens[role], ...(access.permissions ?? permissionsBefore(role))],
+    roles: (access.roles ?? [role]).map((key) => ({ key, name: accessRole(key).name })),
+    ...(access.organization ? { organization: access.organization } : {}),
+  };
 }
 
 export type User = {
@@ -195,6 +227,13 @@ export async function issue(context: Context, user: User, authSessionId: string,
     [user.id, preferredBranch ?? null],
   );
   if (!branch) forbidden("This account has no branch assignment.");
+  const access =
+    usesAssignments() && (await assignmentsReady(context))
+      ? await context.db.one<{ access: StoredAccess | null }>(`SELECT ${storedAccessSql("$1", "$2")} AS access`, [
+          user.id,
+          branch.id,
+        ])
+      : undefined;
   const raw = token();
   const createdAt = new Date();
   const expiresAt = new Date(+createdAt + absoluteSeconds() * 1000);
@@ -212,7 +251,7 @@ export async function issue(context: Context, user: User, authSessionId: string,
   context.cookie(sessionCookie, raw, absoluteSeconds());
   refreshCsrf(context, true);
   return {
-    user: sessionUser(user.id, user.display_name, user.role),
+    user: sessionUser(user.id, user.display_name, accessFields(user.role, access?.access ?? null)),
     mustChangePassword: user.must_change_password,
     expiresAt,
     csrfToken: context.csrfToken,
@@ -221,14 +260,15 @@ export async function issue(context: Context, user: User, authSessionId: string,
 
 export async function logout(context: Context) {
   const user = identify(context);
+  const { scope } = await jsonOrEmpty(context);
+  // Without a scope it is this device, as before.
+  const everywhere = choice(scope ?? "device", "scope", ["device", "everywhere"]) === "everywhere";
   await context.db.transaction(async () => {
-    await context.db.rows(
-      "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='logout' WHERE id=$1 AND revoked_at IS NULL",
-      [user.id],
-    );
-    await audit(context, "auth.logout", "user", user.userId);
+    if (everywhere) await endUserSessions(context, user.userId, "logout_everywhere");
+    else await endThisSession(context, user.id, "logout");
+    await audit(context, "auth.logout", "user", user.userId, everywhere ? { everywhere } : {});
   });
-  await authClient(context).signOut({ scope: "local" });
+  await authClient(context).signOut({ scope: everywhere ? "global" : "local" });
   context.cookie(sessionCookie, "", 0);
   refreshCsrf(context, true);
   return { csrfToken: context.csrfToken };
@@ -243,7 +283,8 @@ export async function switchBranch(context: Context) {
   );
   if (!branch) missing("Branch not found.");
   return context.db.transaction(async () => {
-    if (session.role === "owner") {
+    // Before assignments, an Owner's branches were written down the first time they opened one.
+    if (session.role === "owner" && !managesAssignments()) {
       await context.db.rows(
         "INSERT INTO forge.user_branches (user_id,branch_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
         [session.userId, branch.id],

@@ -14,9 +14,9 @@ export async function tableReady(context: Pick<Context, "db">, table: `forge.${s
   return true;
 }
 
-/** The same for a column. The name may stand in any statement of the caller's own, as a boolean expression. */
+/** The same for a column; false too when the whole table is missing. The name may stand in any statement of the caller's own, as a boolean expression. */
 export const columnReadySql = (table: `forge.${string}`, column: string) =>
-  `EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='${table}'::regclass AND attname='${column}' AND NOT attisdropped)`;
+  `EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid=to_regclass('${table}') AND attname='${column}' AND NOT attisdropped)`;
 
 export async function columnReady(
   context: Pick<Context, "db">,

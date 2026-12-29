@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Members.Application;
 using Forge.SharedKernel.Identifiers;
 using NodaTime;
@@ -8,7 +9,7 @@ using NodaTime.Text;
 
 namespace Forge.Modules.Members.Infrastructure;
 
-internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personDetails) : IMembersStore
+internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personDetails, IUserSessions sessions) : IMembersStore
 {
     private const string MemberColumns = """
         m.id,m.branch_id,m.member_code,m.first_name,m.last_name,m.phone,m.email,m.notes,m.status,m.version,m.created_at,
@@ -29,11 +30,7 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             LIMIT 1),
           (SELECT t.name FROM forge.trainer_assignments ta JOIN forge.trainers t ON t.id=ta.trainer_id AND t.branch_id=ta.branch_id
             WHERE ta.branch_id=$1 AND ta.member_id=m.id AND ta.assigned_to IS NULL),
-          CASE WHEN $6::text IS NULL THEN
-            (SELECT coalesce(sum(i.total_minor),0) FROM forge.invoices i
-                WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void')
-              -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.invoices i JOIN forge.payment_allocations a ON a.invoice_id=i.id
-                WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void') END
+          CASE WHEN $6::text IS NULL THEN {BalanceRules.MemberOutstandingSql("$1", "m.id")} END
         FROM (
           SELECT m.id,m.member_code,m.first_name,m.last_name,CASE WHEN $6::text IS NULL THEN m.phone END AS phone,m.status,m.version
           FROM forge.members m
@@ -45,12 +42,8 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
               WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$6))
             AND ($7::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
               WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$7))
-            AND (NOT $8::bool OR EXISTS (SELECT 1 FROM (
-                SELECT s.id,s.end_date FROM forge.memberships s WHERE s.member_id=m.id AND s.branch_id=$1
-                  AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
-                ORDER BY s.end_date DESC,s.id LIMIT 1
-              ) renewal WHERE abs(renewal.end_date-$3::date)<=coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND NOT EXISTS
-                (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=renewal.id)))
+            AND (NOT $8::bool OR EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=$1 AND s.member_id=m.id
+              AND {RenewalRules.DueSql("s", "$3::date")}))
           ORDER BY m.id LIMIT $9
         ) m
         ORDER BY m.id
@@ -75,28 +68,17 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
         ORDER BY seen.at NULLS FIRST,m.id LIMIT $7
         """;
 
-    private const string FinancialsSql = """
-        SELECT
-          (SELECT coalesce(sum(total_minor),0) FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'),
-          (SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.invoices i ON i.id=a.invoice_id
-            WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void'),
-          (SELECT coalesce(sum(amount_minor),0) FROM forge.payments WHERE branch_id=$1 AND member_id=$2),
-          (SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.payments p ON p.id=a.payment_id
-            WHERE p.branch_id=$1 AND p.member_id=$2),
-          (SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id
-            WHERE p.branch_id=$1 AND p.member_id=$2)
-        """;
+    private static readonly string FinancialsSql =
+        $"SELECT {BalanceRules.MemberOutstandingSql("$1", "$2")},{BalanceRules.MemberCreditSql("$1", "$2")}";
 
-    private const string DeleteCountsSql = """
+    private static readonly string DeleteCountsSql = $"""
         SELECT
           EXISTS(SELECT 1 FROM forge.legal_holds WHERE branch_id=$1 AND member_id=$2 AND active),
           (SELECT count(*)::int FROM forge.memberships WHERE branch_id=$1 AND member_id=$2 AND status IN ('active','frozen','scheduled')),
           (SELECT count(*)::int FROM forge.memberships WHERE branch_id=$1 AND member_id=$2),
           (SELECT count(*)::int FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'),
           (SELECT count(*)::int FROM forge.invoices WHERE branch_id=$1 AND member_id=$2),
-          (SELECT coalesce(sum(total_minor),0) FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'),
-          (SELECT coalesce(sum(al.amount_minor),0) FROM forge.payment_allocations al JOIN forge.invoices i ON i.id=al.invoice_id
-            WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void'),
+          {BalanceRules.MemberOutstandingSql("$1", "$2")},
           (SELECT count(*)::int FROM forge.payments WHERE branch_id=$1 AND member_id=$2),
           (SELECT count(*)::int FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id WHERE p.branch_id=$1 AND p.member_id=$2),
           (SELECT count(*)::int FROM forge.attendance WHERE branch_id=$1 AND member_id=$2),
@@ -213,7 +195,7 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             cancellationToken);
     }
 
-    public async Task LeaveBranchAsync(MemberRecord member, string newMemberId, string targetBranchId, LocalDate today, CancellationToken cancellationToken)
+    public async Task<string?> LeaveBranchAsync(MemberRecord member, string newMemberId, string targetBranchId, LocalDate today, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(member);
         await sql.ExecuteAsync(
@@ -227,15 +209,14 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             cancellationToken).ConfigureAwait(false);
         if (login is null)
         {
-            return;
+            return null;
         }
 
         await sql.ExecuteAsync("DELETE FROM forge.user_branches WHERE user_id=$1", [login], cancellationToken).ConfigureAwait(false);
         await sql.ExecuteAsync("INSERT INTO forge.user_branches (user_id,branch_id) VALUES ($1,$2)", [login, targetBranchId], cancellationToken)
             .ConfigureAwait(false);
-        await sql.ExecuteAsync(
-            "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='branch_changed' WHERE user_id=$1 AND revoked_at IS NULL", [login], cancellationToken)
-            .ConfigureAwait(false);
+        await sessions.EndAllAsync(login, "branch_changed", cancellationToken).ConfigureAwait(false);
+        return login;
     }
 
     public Task SetStatusAsync(string memberId, string status, CancellationToken cancellationToken) =>
@@ -275,8 +256,8 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             FinancialsSql,
             [branchId, memberId],
             row => new MemberFinancials(
-                Long(row, 0) - Long(row, 1),
-                Long(row, 2) - Long(row, 3) - Long(row, 4)),
+                Long(row, 0),
+                Long(row, 1)),
             cancellationToken).ConfigureAwait(false))!;
 
     public Task<IReadOnlyList<AttendanceRow>> RecentAttendanceAsync(string branchId, string memberId, CancellationToken cancellationToken) =>
@@ -436,10 +417,6 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
              """, [branchId, memberId]),
             ("UPDATE forge.invoices SET billed_to_name='Anonymized Member' WHERE branch_id=$1 AND member_id=$2", [branchId, memberId]),
             ("""
-             UPDATE forge.sessions SET revoked_at=$2,revoke_reason='member_anonymized'
-             WHERE user_id IN (SELECT id FROM forge.users WHERE member_id=$1) AND revoked_at IS NULL
-             """, [memberId, now]),
-            ("""
              INSERT INTO forge.auth_erasure_tasks (auth_user_id,member_id)
              SELECT auth_user_id,$1 FROM forge.users WHERE member_id=$1 AND auth_user_id IS NOT NULL ON CONFLICT DO NOTHING
              """, [memberId]),
@@ -459,6 +436,14 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             await sql.ExecuteAsync(statement, args, cancellationToken).ConfigureAwait(false);
         }
 
+        // A member has at most one login.
+        var login = await sql.QuerySingleAsync("SELECT id FROM forge.users WHERE member_id=$1", [memberId], row => row.GetString(0), cancellationToken)
+            .ConfigureAwait(false);
+        if (login is not null)
+        {
+            await sessions.EndAllAsync(login, "member_anonymized", cancellationToken).ConfigureAwait(false);
+        }
+
         await personDetails.ClearMemberAsync(branchId, memberId, cancellationToken).ConfigureAwait(false);
         await TombstoneAsync(branchId, memberId, "anonymize_member", "owner_approved", actorUserId, now, cancellationToken).ConfigureAwait(false);
     }
@@ -468,8 +453,8 @@ internal sealed class MembersStore(ISqlExecutor sql, IPersonDetailsStore personD
             DeleteCountsSql,
             [branchId, memberId, actorUserId],
             row => new DeleteCounts(
-                row.GetBoolean(0), row.GetInt32(1), row.GetInt32(2), row.GetInt32(3), row.GetInt32(4), Long(row, 5) - Long(row, 6),
-                row.GetInt32(7), row.GetInt32(8), row.GetInt32(9), row.GetInt32(10), row.GetBoolean(11), row.GetBoolean(12)),
+                row.GetBoolean(0), row.GetInt32(1), row.GetInt32(2), row.GetInt32(3), row.GetInt32(4), Long(row, 5),
+                row.GetInt32(6), row.GetInt32(7), row.GetInt32(8), row.GetInt32(9), row.GetBoolean(10), row.GetBoolean(11)),
             cancellationToken).ConfigureAwait(false))!;
 
     public Task<IReadOnlyList<BiometricDeviceUser>> BiometricUsersAsync(string branchId, string memberId, CancellationToken cancellationToken) =>

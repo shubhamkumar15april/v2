@@ -1,6 +1,20 @@
 import { branch } from "../services/branches";
+import { can } from "../domain/permissions";
 import { desk, maintenanceAccess, management } from "../domain/access";
-import { limit, queryKeys, choice, day, instant, integer, json, object, optional, string } from "../api/input";
+import {
+  limit,
+  queryKeys,
+  choice,
+  day,
+  instant,
+  integer,
+  json,
+  object,
+  optional,
+  string,
+  type Data,
+} from "../api/input";
+import { askApproval, overLimit } from "../services/approvals";
 import { audit } from "../services/audit";
 import { conflict, forbidden, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
@@ -9,6 +23,8 @@ import { gymDay } from "../domain/dates";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { idempotent } from "../services/idempotency";
+import { recordExpense } from "../services/expenses";
+import { moveStock, stockOnHand } from "../services/stock";
 
 const queryDay = (context: Context, key: string) => {
   const value = context.query.get(key);
@@ -77,39 +93,60 @@ async function createExpense(context: Context) {
   const a = identify(context);
   const input = await json(context);
   const b = await branch(context);
-  const expense = {
-    id: id("exp"),
+  const expense: AskedExpense = {
     category: string(input.category, "category", 100),
     amountMinor: integer(input.amountMinor, "amountMinor", 1),
     currency: b.currency,
     expenseDate: input.expenseDate ? day(input.expenseDate, "expenseDate") : gymDay(b.timeZone),
+    supplier: string(input.supplier, "supplier"),
+    reference: optional(input.reference, "reference", 128),
   };
   const write = async () => {
-    await insert(context.db, "expenses", {
-      id: expense.id,
-      branch_id: b.id,
-      category: expense.category,
-      amount_minor: expense.amountMinor,
-      currency: expense.currency,
-      expense_date: expense.expenseDate,
-      supplier: string(input.supplier, "supplier"),
-      reference: optional(input.reference, "reference", 128),
-      created_by: a.userId,
-      created_at: new Date(),
-    });
-    await audit(context, "expense.created", "expense", expense.id);
+    if (await overLimit(context, "expense", expense.amountMinor, expense.currency)) {
+      const approval = await askApproval(context, {
+        kind: "expense",
+        branchId: b.id,
+        about: `${expense.category}, ${expense.supplier}`,
+        reason: expense.reference,
+        amountMinor: expense.amountMinor,
+        currency: expense.currency,
+        payload: { ...expense },
+      });
+      return { status: 202, body: { approval } };
+    }
+    const saved = await writeExpense(context, expense, a.userId);
+    return { status: 201, location: `/expenses/${saved.id}`, body: saved };
   };
   // F-20: an Idempotency-Key makes a retried submit replay the first expense instead of recording it twice.
   if (context.request.headers.get("Idempotency-Key") === null) {
     return context.db.transaction(async () => {
-      await write();
-      return created(context, `/expenses/${expense.id}`, expense);
+      const { status, location, body } = await write();
+      return location ? created(context, location, body) : context.respond(body, status);
     });
   }
-  return idempotent(context, input, async () => {
-    await write();
-    return { status: 201, location: `/expenses/${expense.id}`, body: expense };
-  });
+  return idempotent(context, input, write);
+}
+
+interface AskedExpense {
+  category: string;
+  amountMinor: number;
+  currency: string;
+  expenseDate: string;
+  supplier: string;
+  reference: string | null;
+}
+
+async function writeExpense(context: Context, expense: AskedExpense, createdBy: string) {
+  const { branchId } = identify(context);
+  const expenseId = await recordExpense(context, { ...expense, branchId, createdBy });
+  await audit(context, "expense.created", "expense", expenseId);
+  const { category, amountMinor, currency, expenseDate } = expense;
+  return { id: expenseId, category, amountMinor, currency, expenseDate };
+}
+
+/** An approved expense (features/approvals.ts), recorded for the person who asked. */
+export async function expenseApproved(context: Context, expense: Data, requestedBy: string) {
+  await writeExpense(context, expense as unknown as AskedExpense, requestedBy);
 }
 
 async function reverseExpense(context: Context) {
@@ -135,20 +172,16 @@ async function reverseExpense(context: Context) {
     if (await context.db.one("SELECT 1 FROM forge.expenses WHERE reverses_expense_id=$1", [originalId]))
       conflict("Expense is already reversed.");
     const { category, currency, expense_date: expenseDate, supplier, reference } = original;
-    const expenseId = id("exp");
-    await insert(context.db, "expenses", {
-      id: expenseId,
-      branch_id: a.branchId,
+    const expenseId = await recordExpense(context, {
+      branchId: a.branchId,
       category,
       currency,
-      expense_date: expenseDate,
+      expenseDate,
       supplier,
       reference,
-      amount_minor: String(-BigInt(original.amount_minor)),
-      reverses_expense_id: originalId,
-      reversal_reason: reason,
-      created_by: a.userId,
-      created_at: new Date(),
+      amountMinor: String(-BigInt(original.amount_minor)),
+      reverses: { expenseId: originalId!, reason },
+      createdBy: a.userId,
     });
     await audit(context, "expense.reversed", "expense", expenseId, { reversesExpenseId: originalId });
     return created(context, `/expenses/${expenseId}`, {
@@ -224,40 +257,34 @@ async function moveInventory(context: Context) {
       [context.params.id, a.branchId],
     );
     if (!item) missing("Inventory item not found.");
-    const totals = await context.db.one<{ stock: string }>(
-      "SELECT coalesce(sum(delta),0) AS stock FROM forge.inventory_movements WHERE item_id=$1 AND branch_id=$2",
-      [item.id, a.branchId],
-    );
-    const adjusted = BigInt(totals?.stock ?? "0") + BigInt(delta);
-    if (adjusted < 0) conflict("Inventory movement would make stock negative.", "negative-stock");
-    if (adjusted > BigInt(Number.MAX_SAFE_INTEGER)) invalid("Inventory movement exceeds the supported stock range.");
-    const onHand = Number(adjusted);
-    const movementId = id("imv");
-    await insert(context.db, "inventory_movements", {
-      id: movementId,
-      branch_id: a.branchId,
-      item_id: item.id,
+    const stock = await stockOnHand(context, a.branchId, [item.id]);
+    const { movementId, onHand } = await moveStock(context, {
+      branchId: a.branchId,
+      itemId: item.id,
+      onHand: stock.get(item.id) ?? 0n,
       delta,
       reason: optional(input.reason, "reason", 64) ?? "count_adjustment",
       note: optional(input.note, "note", 300),
-      created_by: a.userId,
-      created_at: new Date(),
+      createdBy: a.userId,
     });
     await audit(context, "inventory.movement", "inventory_item", item.id, { delta, onHand });
     let expenseId: string | null = null;
     if (cost && b) {
-      expenseId = id("exp");
-      await insert(context.db, "expenses", {
-        id: expenseId,
-        branch_id: b.id,
+      const amountMinor = integer(cost.amountMinor, "amountMinor", 1);
+      if (await overLimit(context, "expense", amountMinor, b.currency))
+        conflict(
+          "This cost needs a second person. Save the delivery without its cost, then add the cost under Expenses.",
+          "approval-required",
+        );
+      expenseId = await recordExpense(context, {
+        branchId: b.id,
         category: "Stock purchase",
-        amount_minor: integer(cost.amountMinor, "amountMinor", 1),
+        amountMinor,
         currency: b.currency,
-        expense_date: gymDay(b.timeZone),
+        expenseDate: gymDay(b.timeZone),
         supplier: optional(cost.supplier, "supplier") ?? item.supplier,
         reference: optional(cost.reference, "reference", 128),
-        created_by: a.userId,
-        created_at: new Date(),
+        createdBy: a.userId,
       });
       await audit(context, "expense.created", "expense", expenseId, { movementId });
     }
@@ -394,13 +421,13 @@ async function editMaintenance(context: Context) {
       [context.params.id, a.branchId],
     );
     if (!task) missing("Maintenance task not found.");
-    if (!management.some((role) => a.role === role) && a.userId !== task.assignee_user_id) {
+    if (!can(a, "assets.manage") && a.userId !== task.assignee_user_id) {
       forbidden("Only management or the assigned trainer may update maintenance tasks.");
     }
     matchVersion(context, task.version);
     const status = input.status == null ? task.status : choice(input.status, "status", ["open", "in_progress", "done"]);
     const target =
-      input.assigneeUserId != null && management.some((role) => a.role === role)
+      input.assigneeUserId != null && can(a, "assets.manage")
         ? await assignee(context, input.assigneeUserId)
         : task.assignee_user_id;
     await context.db.rows(

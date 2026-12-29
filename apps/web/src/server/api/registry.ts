@@ -12,6 +12,8 @@ import { biometricPunchRoutes } from "../features/biometric-punches";
 import { biometricRoutes } from "../features/biometrics";
 import { catalogRoutes } from "../features/catalog";
 import { classRoutes } from "../features/classes";
+import { accountRoutes } from "../features/identity/account";
+import { emailCodeRoutes } from "../features/identity/email-codes";
 import { mfaRoutes } from "../features/identity/mfa";
 import { authRoutes } from "../features/identity/routes";
 import { importRoutes } from "../features/imports";
@@ -21,8 +23,11 @@ import { memberTransferRoutes } from "../features/member-transfer";
 import { memberPrivacyRoutes } from "../features/member-privacy";
 import { memberRoutes } from "../features/members";
 import { membershipRoutes } from "../features/memberships";
+import { invitationRoutes } from "../features/invitations";
 import { onlinePaymentRoutes } from "../features/online-payments";
 import { operationRoutes } from "../features/operations";
+import { approvalRoutes } from "../features/approvals";
+import { organizationRoutes } from "../features/organization";
 import { portalRoutes } from "../features/portal";
 import { privacyRoutes } from "../features/privacy";
 import { reportRoutes } from "../features/reports";
@@ -33,6 +38,11 @@ import { workspaceRoutes } from "./workspaces";
 const featureRoutes: readonly Route[] = [
   ...authRoutes,
   ...mfaRoutes,
+  ...emailCodeRoutes,
+  ...accountRoutes,
+  ...organizationRoutes,
+  ...approvalRoutes,
+  ...invitationRoutes,
   ...billingRoutes,
   ...biometricRoutes,
   ...biometricPunchRoutes,

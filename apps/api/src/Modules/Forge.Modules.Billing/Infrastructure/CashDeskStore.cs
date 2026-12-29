@@ -16,7 +16,7 @@ internal sealed class CashDeskStore(ISqlExecutor sql) : ICashDeskStore
     private const string MovementsSql = """
         SELECT
           (SELECT coalesce(sum(p.amount_minor),0) FROM forge.payments p
-            WHERE p.branch_id=$1 AND p.method='cash' AND p.received_at>=$2 AND p.received_at<$3)::bigint,
+            WHERE p.branch_id=$1 AND p.method='cash' AND p.created_at>=$2 AND p.created_at<$3)::bigint,
           (SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id
             WHERE r.branch_id=$1 AND p.method='cash' AND r.created_at>=$2 AND r.created_at<$3)::bigint
         """;

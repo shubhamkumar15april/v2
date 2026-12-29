@@ -72,7 +72,7 @@ describe("GET /alerts", () => {
   });
 
   it("returns every alert group, read in one statement scoped to the session's branch", async () => {
-    const { db, queries } = fakeDb();
+    const { db, queries: all } = fakeDb();
     const body = (await route.handler(context("http://localhost/api/v1/alerts", db))) as Record<string, unknown>;
     expect(body).toMatchObject({
       currency: "INR",
@@ -82,6 +82,8 @@ describe("GET /alerts", () => {
       failedPayments: { count: 1, days: 7, items: [{ id: "evt_1" }] },
       backgroundJobs: { count: 1, items: [{ state: "ok" }, { state: "failing", lastError: "23514 mem_1" }] },
     });
+    // Looking for a table that an update may still have to add happens once per process.
+    const queries = all.filter((q) => !q.sql.includes("to_regclass"));
     expect(queries).toHaveLength(1);
     // An attempt whose payment was recorded after all is left out (OwnerAlertsTests proves it on PostgreSQL).
     expect(queries.find((q) => q.sql.includes("WITH failed AS"))!.sql).toMatch(

@@ -35,8 +35,9 @@ vi.mock("@/shared/config/mode", async (original) => ({
   isDemoMode: () => false,
 }));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
   const branches = [{ id: "br_1", name: "Main", timeZone: "Asia/Kolkata", currency: "INR", isCurrent: true }];
-  return {
+  return withPermissions({
     ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
     useSession: () => ({
       user: { id: "usr_1", role },
@@ -49,7 +50,7 @@ vi.mock("@/shared/auth/session-context", async (importOriginal) => {
       branches,
       apiFetch,
     }),
-  };
+  });
 });
 
 import { DemoStoreProvider } from "@/demo/demo-store";

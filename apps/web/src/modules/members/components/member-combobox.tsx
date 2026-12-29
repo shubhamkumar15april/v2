@@ -1,9 +1,9 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSession } from "@/shared/auth/session-context";
 import { getMember, listMembers } from "../api/members";
-import { seesContactDetails } from "../lib/contact-details";
 import { isDemoMode } from "@/shared/config/mode";
 import { useDemoStore } from "@/demo/demo-store";
 import { RequiredMark } from "@/shared/ui/required-mark";
@@ -51,9 +51,9 @@ export function MemberCombobox({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const demoMode = isDemoMode();
-  const { authenticated, apiFetch, user } = useSession();
+  const { authenticated, apiFetch } = useSession();
   const { state: demoState } = useDemoStore();
-  const showContact = seesContactDetails(demoMode ? demoState.activeRole : user?.role);
+  const showContact = useCan()("members.read_all");
 
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);

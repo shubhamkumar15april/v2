@@ -1,26 +1,21 @@
+import { useCan } from "@/shared/auth/access";
 import Link from "next/link";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { WholeNumberInput } from "@/shared/ui/whole-number-input";
 import { Button } from "@/shared/ui/button";
 import { CurrencySelect, TimeZoneSelect } from "@/shared/ui/region-selects";
 import { isDemoMode } from "@/shared/config/mode";
-import { useSession } from "@/shared/auth/session-context";
 import { EditModeSwitch } from "@/shared/ui/edit-mode";
 import { OwnerStepUpFields } from "@/shared/ui/owner-step-up-fields";
+import { Skeleton } from "@/shared/ui/skeleton";
 import { BranchInvoiceProfileFields, DemoBranchInvoiceProfileForm } from "../branch-invoice-profile-fields";
 import { DEFAULT_POLICIES, MONTHS, POLICY_RULES } from "./model";
 import type { BranchSettingsForm } from "./use-branch-settings-form";
 
 /** The branch's identity, policies and invoice details. */
-export function BranchSettingsCard({
-  form,
-  effectiveRole,
-}: {
-  form: BranchSettingsForm;
-  effectiveRole: string | null;
-}) {
+export function BranchSettingsCard({ form }: { form: BranchSettingsForm }) {
   const demo = isDemoMode();
-  const { user } = useSession();
+  const can = useCan();
   const {
     data,
     name,
@@ -58,7 +53,7 @@ export function BranchSettingsCard({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {effectiveRole === "owner" && (demo || data) ? <EditModeSwitch mode={editMode} /> : null}
+          {can("settings.manage") && (demo || data) ? <EditModeSwitch mode={editMode} /> : null}
         </div>
       </div>
 
@@ -71,16 +66,17 @@ export function BranchSettingsCard({
             </Link>{" "}
             to change how Forge looks.
           </p>
-          <DemoBranchInvoiceProfileForm canEdit={effectiveRole === "owner"} editing={editMode.on} />
+          <DemoBranchInvoiceProfileForm canEdit={can("settings.manage")} editing={editMode.on} />
         </div>
       ) : !data && !error ? (
-        <div role="status" className="space-y-3" aria-busy="true" aria-label="Loading branch settings">
-          <div className="h-11 animate-pulse rounded-md bg-[var(--color-bg-subtle)]" />
+        <div role="status" className="space-y-3" aria-busy="true">
+          <span className="sr-only">Loading branch settings…</span>
+          <Skeleton className="h-11 w-full" />
           <div className="grid gap-3 @xl:grid-cols-2">
-            <div className="h-11 animate-pulse rounded-md bg-[var(--color-bg-subtle)]" />
-            <div className="h-11 animate-pulse rounded-md bg-[var(--color-bg-subtle)]" />
+            <Skeleton className="h-11 w-full" />
+            <Skeleton className="h-11 w-full" />
           </div>
-          <div className="h-36 animate-pulse rounded-xl bg-[var(--color-bg-subtle)]" />
+          <Skeleton className="h-36 w-full" />
         </div>
       ) : (
         <form onSubmit={handleSave} onChange={editMode.markDirty} className="space-y-4">
@@ -95,7 +91,7 @@ export function BranchSettingsCard({
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  disabled={user?.role !== "owner"}
+                  disabled={!can("settings.manage")}
                   className="field w-full"
                 />
               </div>
@@ -107,7 +103,7 @@ export function BranchSettingsCard({
                   id="set-tz"
                   value={timeZone}
                   onValueChange={setTimeZone}
-                  disabled={user?.role !== "owner"}
+                  disabled={!can("settings.manage")}
                   className="field w-full"
                 />
                 {data && timeZone !== data.branch.timeZone ? (
@@ -125,7 +121,7 @@ export function BranchSettingsCard({
                   id="set-cc"
                   value={defaultCountryCode}
                   onChange={(e) => setDefaultCountryCode(e.target.value)}
-                  disabled={user?.role !== "owner"}
+                  disabled={!can("settings.manage")}
                   className="field w-full"
                 />
               </div>
@@ -137,7 +133,7 @@ export function BranchSettingsCard({
                   id="set-curr"
                   value={currency}
                   onValueChange={setCurrency}
-                  disabled={user?.role !== "owner"}
+                  disabled={!can("settings.manage")}
                   aria-describedby="set-curr-hint"
                   className="field w-full"
                 />
@@ -153,7 +149,7 @@ export function BranchSettingsCard({
                   id="set-fy"
                   value={fyStartMonth}
                   onChange={(e) => setFyStartMonth(Number(e.target.value))}
-                  disabled={user?.role !== "owner"}
+                  disabled={!can("settings.manage")}
                   className="field w-full"
                 >
                   {MONTHS.map((m, idx) => (
@@ -177,7 +173,7 @@ export function BranchSettingsCard({
                       id={rule.id}
                       unit={rule.unit}
                       value={policies[rule.key] < rule.min ? "" : String(policies[rule.key])}
-                      disabled={user?.role !== "owner"}
+                      disabled={!can("settings.manage")}
                       aria-describedby={`${rule.id}-hint`}
                       onValueChange={(text) =>
                         setPolicies((p) => ({ ...p, [rule.key]: Math.min(rule.max, Number(text)) }))
@@ -200,10 +196,10 @@ export function BranchSettingsCard({
             <BranchInvoiceProfileFields
               value={invoiceProfile}
               onChange={setInvoiceProfile}
-              disabled={user?.role !== "owner"}
+              disabled={!can("settings.manage")}
             />
 
-            {confirmPayee && user?.role === "owner" ? (
+            {confirmPayee && can("settings.manage") ? (
               <div className="space-y-2 rounded-xl border border-[var(--color-border-strong)] p-4">
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   You are changing who receives UPI payments at this branch. Confirm with your own password.
@@ -220,8 +216,10 @@ export function BranchSettingsCard({
               </div>
             ) : null}
           </fieldset>
-          {user?.role !== "owner" ? (
-            <p className="text-xs text-[var(--color-text-secondary)]">Only an Owner can change these settings.</p>
+          {!can("settings.manage") ? (
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              You can view these settings but not change them.
+            </p>
           ) : editMode.on ? (
             <Button type="submit" loading={savingSettings}>
               Save branch settings

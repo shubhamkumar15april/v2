@@ -2,7 +2,6 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.SharedKernel.Common;
-using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
 
@@ -14,18 +13,11 @@ public sealed record SaleCreated(RecordedInvoice Invoice, string MemberId);
 /// <summary>A stock item locked for a sale; a null price means it is not for sale.</summary>
 public sealed record SaleItemRow(string Id, string Name, long? SalePriceMinor, string Currency);
 
-public sealed record SaleMovement(string Id, string BranchId, string ItemId, long Delta, string InvoiceNumber, string CreatedBy, Instant CreatedAt);
-
-/// <summary>Stock reads and movements a sale needs (backoffice.ts SQL).</summary>
+/// <summary>The items a sale needs (backoffice.ts SQL); their stock is in <see cref="IStockLedger"/>.</summary>
 public interface ICounterSaleStore
 {
     /// <summary>The items, row-locked in id order, so two sales never spend the same stock.</summary>
     Task<IReadOnlyList<SaleItemRow>> LockItemsAsync(string branchId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken);
-
-    /// <summary>Stock on hand by item id; an item that never moved is absent.</summary>
-    Task<IReadOnlyDictionary<string, long>> OnHandAsync(string branchId, IReadOnlyList<string> itemIds, CancellationToken cancellationToken);
-
-    Task InsertMovementAsync(SaleMovement movement, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -38,6 +30,7 @@ public sealed class CounterSales(
     IMemberRecords members,
     IInvoiceRecorder invoices,
     ICounterSaleStore store,
+    IStockLedger stock,
     IIdempotencyService idempotency,
     IAuditWriter audit,
     IClock clock)
@@ -57,7 +50,7 @@ public sealed class CounterSales(
             async ct =>
             {
                 var member = await members.FindAsync(memberId, forUpdate: false, active: true, ct).ConfigureAwait(false);
-                var items = await SellableAsync(branch, quantities, ct).ConfigureAwait(false);
+                var (items, onHand) = await SellableAsync(branch, quantities, ct).ConfigureAwait(false);
                 var invoice = await invoices.RecordAsync(
                     branch,
                     member.Id,
@@ -67,11 +60,12 @@ public sealed class CounterSales(
                     membershipId: null,
                     branch.Currency,
                     ct).ConfigureAwait(false);
-                var now = clock.GetCurrentInstant();
                 foreach (var (itemId, quantity) in quantities)
                 {
-                    await store.InsertMovementAsync(
-                        new SaleMovement(ForgeId.New("imv"), branch.Id, itemId, -quantity, invoice.Number, actor.UserId, now), ct).ConfigureAwait(false);
+                    await stock.MoveAsync(
+                        new StockMovement(branch.Id, itemId, onHand.GetValueOrDefault(itemId), -quantity, "sale", invoice.Number, actor.UserId),
+                        OutOfStock(items[itemId]),
+                        ct).ConfigureAwait(false);
                 }
 
                 var lines = quantities.Select(line => new Dictionary<string, object?> { ["itemId"] = line.Key, ["quantity"] = line.Value }).ToList();
@@ -103,7 +97,10 @@ public sealed class CounterSales(
         return quantities;
     }
 
-    private async Task<Dictionary<string, SaleItemRow>> SellableAsync(BranchInfo branch, SortedDictionary<string, int> quantities, CancellationToken cancellationToken)
+    private static string OutOfStock(SaleItemRow item) => $"Not enough {item.Name} in stock.";
+
+    private async Task<(Dictionary<string, SaleItemRow> Items, IReadOnlyDictionary<string, long> OnHand)> SellableAsync(
+        BranchInfo branch, SortedDictionary<string, int> quantities, CancellationToken cancellationToken)
     {
         var itemIds = quantities.Keys.ToArray();
         var items = await store.LockItemsAsync(branch.Id, itemIds, cancellationToken).ConfigureAwait(false);
@@ -112,7 +109,7 @@ public sealed class CounterSales(
             throw Problem.Missing("Inventory item not found.");
         }
 
-        var onHand = await store.OnHandAsync(branch.Id, itemIds, cancellationToken).ConfigureAwait(false);
+        var onHand = await stock.OnHandAsync(branch.Id, itemIds, cancellationToken).ConfigureAwait(false);
         foreach (var item in items)
         {
             if (item.SalePriceMinor is null)
@@ -127,10 +124,10 @@ public sealed class CounterSales(
 
             if (onHand.GetValueOrDefault(item.Id) < quantities[item.Id])
             {
-                throw Problem.Conflict($"Not enough {item.Name} in stock.", "negative-stock");
+                throw Problem.Conflict(OutOfStock(item), "negative-stock");
             }
         }
 
-        return items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        return (items.ToDictionary(item => item.Id, StringComparer.Ordinal), onHand);
     }
 }

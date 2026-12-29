@@ -18,6 +18,8 @@ import { formatStatus, formatDateTime } from "@/shared/lib/format";
 import { DemoData } from "@/shared/auth/demo-data";
 import { Notice } from "@/shared/ui/notice";
 import { EmptyState } from "@/shared/ui/empty-state";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonCards } from "@/shared/ui/skeleton";
 import { ShieldCheck } from "lucide-react";
 
 function ReconciliationView() {
@@ -83,9 +85,13 @@ function ReconciliationView() {
       />
 
       <Notice tone="error">{error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
-      <ReadSection read={incidents} label="reconciliation incidents">
+      <ReadSection
+        read={incidents}
+        label="reconciliation incidents"
+        placeholder={<SkeletonCards label="reconciliation incidents" cards={2} className="@5xl:grid-cols-2" />}
+      >
         {({ items }) =>
           items.length === 0 ? (
             <EmptyState icon={ShieldCheck} title="No reconciliation incidents recorded." />

@@ -58,16 +58,19 @@ const apiFetch = vi.fn(async (path: string) => {
   return { data: { items: [], nextCursor: null } };
 });
 const stableFetch = (path: string) => apiFetch(path);
-vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => ({
-    branchId: "br_1",
-    branches: [],
-    authenticated: true,
-    apiFetch: stableFetch,
-    user: { id: "u_1", role },
-  }),
-}));
+vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => ({
+      branchId: "br_1",
+      branches: [],
+      authenticated: true,
+      apiFetch: stableFetch,
+      user: { id: "u_1", role },
+    }),
+  });
+});
 
 import { DemoStoreProvider } from "@/demo/demo-store";
 import { ThemeProvider } from "@/shared/theme/theme-context";
@@ -157,7 +160,7 @@ describe("a member's contact details by role", () => {
 
   it("still tells the desk when a member has no phone or email", () => {
     const member = { memberCode: "M-000002", phone: null, email: null };
-    expect(memberSubtitle(member, "reception")).toBe("M-000002 · No phone · No email");
-    expect(memberSubtitle(member, "trainer")).toBe("M-000002");
+    expect(memberSubtitle(member, true)).toBe("M-000002 · No phone · No email");
+    expect(memberSubtitle(member, false)).toBe("M-000002");
   });
 });

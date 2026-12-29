@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDemoStore } from "@/demo/demo-store";
@@ -17,7 +18,7 @@ export function DemoBranchesView() {
   const router = useRouter();
   const { state } = useDemoStore();
   const mode = useEditMode();
-  const owner = state.activeRole === "owner";
+  const owner = useCan()("branches.compare");
   const [period, setPeriod] = useState<ComparisonPeriod>("this-month");
   return (
     <BranchesFrame tab={tab} mode={owner ? mode : undefined}>

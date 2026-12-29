@@ -1,9 +1,19 @@
+using System.Text.Json.Serialization;
+using Forge.Application.Abstractions;
 using NodaTime;
 
 namespace Forge.Modules.Identity.Application;
 
-/// <summary>The user shown to the browser (<c>sessionUser()</c>).</summary>
-public sealed record SessionUser(string Id, string DisplayName, string Role, IReadOnlyList<string> Permissions);
+/// <summary>
+/// The user shown to the browser (<c>sessionUser()</c>). Permissions are the screen names of the first version, then the keys.
+/// </summary>
+public sealed record SessionUser(
+    string Id, string DisplayName, string Role, IReadOnlyList<string> Permissions, IReadOnlyList<SessionRole> Roles,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SessionOrganization? Organization);
+
+public sealed record SessionRole(string Key, string Name);
+
+public sealed record SessionOrganization(string Id, string Name);
 
 /// <summary>A newly issued session (<c>issue()</c>).</summary>
 public sealed record IssuedSession(SessionUser User, bool MustChangePassword, string ExpiresAt, string CsrfToken);
@@ -12,7 +22,33 @@ public sealed record IssuedSession(SessionUser User, bool MustChangePassword, st
 public sealed record SessionState(
     bool Initialized, bool Authenticated, SessionUser? User, string? BranchId, string? BranchName,
     string? BranchCurrency, string? BranchTimeZone, bool BranchClosed, string? ExpiresAt, string CsrfToken,
-    bool MustChangePassword, MfaStatus? Mfa);
+    bool MustChangePassword, MfaStatus? Mfa, bool EmailCodes, bool TwoStepSetupRequired);
+
+/// <summary><c>POST /auth/otp</c>, <c>/auth/recovery</c> and <c>/me/email-verification</c>.</summary>
+public sealed record EmailCodeRequested(bool Requested);
+
+/// <summary><c>POST /auth/recovery/confirm</c>.</summary>
+public sealed record PasswordRecovered(bool Changed);
+
+/// <summary><c>POST /me/email-verification/confirm</c>.</summary>
+public sealed record EmailVerified(string EmailVerifiedAt);
+
+public sealed record AccountRole(string Role, string RoleName, string? BranchName);
+
+public sealed record AccountSession(string Id, bool Current, string CreatedAt, string LastSeenAt, string? ClientSummary);
+
+/// <summary><c>GET /me/account</c>.</summary>
+public sealed record AccountView(
+    string DisplayName, string Email, int Version, string? LastLoginAt, string? EmailVerifiedAt, bool EmailCodes, MfaStatus? Mfa,
+    IReadOnlyList<AccountRole> Roles, IReadOnlyList<AccountSession> Sessions, IReadOnlyList<AccountActivity> Activity, bool TwoStepRequired);
+
+/// <summary>Something that happened to an account: its holder can tell when it was not them.</summary>
+public sealed record AccountActivity(string Id, string Action, string OccurredAt, string? IpAddress, string? Method, bool Locked, bool ByMe);
+
+/// <summary><c>PATCH /me/account</c>.</summary>
+public sealed record AccountUpdated(string DisplayName, int Version);
+
+public sealed record ProfileRow(string DisplayName, string Email, int Version, string? LastLoginAt, string? EmailVerifiedAt);
 
 public sealed record SetupBranch(string Id, string Name);
 
@@ -42,6 +78,12 @@ public sealed record MfaSetup(string SecretBase32, string OtpauthUri);
 
 /// <summary><c>POST /auth/mfa/verify</c>.</summary>
 public sealed record MfaEnabled(bool Enabled, IReadOnlyList<string> RecoveryCodes, string CsrfToken, string ExpiresAt);
+
+/// <summary><c>POST /auth/mfa/disable</c>: this session's new token; every other session has ended.</summary>
+public sealed record MfaDisabled(bool Enabled, string CsrfToken, string ExpiresAt);
+
+/// <summary><c>POST /auth/mfa/recovery-codes</c>: shown once; the earlier codes no longer work.</summary>
+public sealed record MfaRecoveryCodes(IReadOnlyList<string> RecoveryCodes);
 
 /// <summary><c>POST /users/{id}/mfa-reset</c>.</summary>
 public sealed record MfaReset(bool Reset);
@@ -135,7 +177,14 @@ public interface IIdentityStore
 
     Task<bool> EmailExistsAsync(string email, CancellationToken ct);
 
-    Task RecordFailedLoginAsync(string userId, CancellationToken ct);
+    /// <summary>Counts a wrong answer; true when it is the one that locks the account.</summary>
+    Task<bool> RecordFailedLoginAsync(string userId, CancellationToken ct);
+
+    /// <summary>Somebody at sign-in, when no session says where they work: the account itself, recorded in its first branch.</summary>
+    Task<AuditActor?> AccountActorAsync(string userId, CancellationToken ct);
+
+    /// <summary>The newest of these audit actions about an account.</summary>
+    Task<IReadOnlyList<AccountActivity>> ActivityAsync(string userId, IReadOnlyList<string> actions, CancellationToken ct);
 
     Task<UserRecord?> LockLoginUserAsync(string userId, string authUserId, CancellationToken ct);
 
@@ -146,10 +195,6 @@ public interface IIdentityStore
     Task<string?> FirstBranchAsync(string userId, CancellationToken ct);
 
     Task ResetFailuresAsync(string userId, CancellationToken ct);
-
-    Task<string?> RevokeSessionAsync(string sessionId, string reason, CancellationToken ct);
-
-    Task RevokeUserSessionsAsync(string userId, string reason, bool consumeChallenges, CancellationToken ct);
 
     Task InsertChallengeAsync(string id, string userId, string tokenHash, string authSessionId, CancellationToken ct);
 
@@ -177,6 +222,10 @@ public interface IIdentityStore
 
     Task<AccountRecord?> AccountAsync(string userId, string branchId, bool crossBranch, bool forUpdate, CancellationToken ct);
 
+    Task NameOrganizationAsync(string organizationId, string name, CancellationToken ct);
+
+    Task<IReadOnlyList<string>> UserBranchesAsync(string userId, CancellationToken ct);
+
     Task<bool> HasOtherBranchAsync(string userId, string branchId, CancellationToken ct);
 
     Task<bool> WouldOrphanBranchAsync(string userId, IReadOnlyList<string> remaining, CancellationToken ct);
@@ -187,7 +236,8 @@ public interface IIdentityStore
 
     Task<bool> LinkableTrainerAsync(string trainerId, IReadOnlyList<string> branchIds, CancellationToken ct);
 
-    Task<IReadOnlyList<UserListItem>> UsersAsync(bool allBranches, string branchId, string? pattern, UserCursor? after, int take, CancellationToken ct);
+    Task<IReadOnlyList<UserListItem>> UsersAsync(
+        bool allBranches, string branchId, IReadOnlyList<string>? readableBranches, string? pattern, UserCursor? after, int take, CancellationToken ct);
 
     Task ReplaceBranchesAsync(string userId, IReadOnlyList<string> branchIds, CancellationToken ct);
 
@@ -209,8 +259,6 @@ public interface IIdentityStore
 
     Task<IReadOnlyList<UserSessionItem>> SessionsAsync(string userId, CancellationToken ct);
 
-    Task<string?> OwnerRevokeSessionAsync(string sessionId, string userId, CancellationToken ct);
-
     Task<MfaStatus?> MfaStatusAsync(string userId, CancellationToken ct);
 
     Task SaveMfaSecretAsync(string id, string userId, string envelope, CancellationToken ct);
@@ -229,5 +277,28 @@ public interface IIdentityStore
 
     Task<UserRecord?> BranchUserAsync(string userId, string branchId, CancellationToken ct);
 
-    Task ResetMfaAsync(string userId, CancellationToken ct);
+    /// <summary>Takes the authenticator, its recovery codes and every challenge and session that rests on them away.</summary>
+    Task RemoveMfaAsync(string userId, string reason, CancellationToken ct);
+
+    /// <summary>Puts these codes in place of any the person had.</summary>
+    Task ReplaceRecoveryCodesAsync(string userId, IReadOnlyList<(string Id, string Hash)> recoveryCodes, CancellationToken ct);
+
+    /// <summary>
+    /// The account that may use a code before signing in. Its address was typed in by somebody else, so a sign-in code
+    /// needs one the person has proved, and a new password an account that has been used.
+    /// </summary>
+    Task<UserRecord?> CodeUserAsync(string email, bool signIn, CancellationToken ct);
+
+    /// <summary>Records that the person reads this address; <paramref name="again"/> replaces an earlier time.</summary>
+    Task<string> ProveEmailAsync(string userId, bool again, CancellationToken ct);
+
+    Task<ProfileRow?> ProfileAsync(string userId, CancellationToken ct);
+
+    Task<IReadOnlyList<AccountSession>> OwnSessionsAsync(string userId, string currentId, CancellationToken ct);
+
+    Task<IReadOnlyDictionary<string, string>> BranchNamesAsync(IReadOnlyList<string> branchIds, CancellationToken ct);
+
+    Task<int?> LockVersionAsync(string userId, CancellationToken ct);
+
+    Task RenameUserAsync(string userId, string displayName, CancellationToken ct);
 }

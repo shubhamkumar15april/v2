@@ -12,10 +12,13 @@ const session = vi.hoisted(() => ({
   branches: [] as Record<string, unknown>[],
   branchesStatus: "ready",
 }));
-vi.mock("@/shared/auth/session-context", async (original) => ({
-  ...(await original<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => session,
-}));
+vi.mock("@/shared/auth/session-context", async (original) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await original<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => session,
+  });
+});
 
 import { DemoStoreProvider } from "@/demo/demo-store";
 import { CollectPaymentForm, type OnlinePaymentResult } from "@/modules/billing";

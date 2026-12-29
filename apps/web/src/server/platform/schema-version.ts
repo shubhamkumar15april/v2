@@ -4,7 +4,7 @@ import type { Database } from "./postgres";
  * The newest file in infra/supabase/migrations when this code was built. Each new migration ends with
  * `COMMENT ON SCHEMA forge IS 'schema version <its timestamp>'`; tests/database/schema-version.test.ts compares the three.
  */
-export const EXPECTED_SCHEMA_VERSION = "20261228110000";
+export const EXPECTED_SCHEMA_VERSION = "20261229110000";
 
 /**
  * Whether the database has every update this code knows. The app also runs on a database that is behind (it leaves out

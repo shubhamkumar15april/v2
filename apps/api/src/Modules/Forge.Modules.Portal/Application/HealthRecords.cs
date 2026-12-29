@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -22,7 +23,7 @@ public sealed class HealthRecords(
     public async Task<ConsentGranted> GrantConsentAsync(string memberId, JsonElement input, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role == Roles.Trainer)
+        if (session.Can(Permissions.HealthRecord))
         {
             throw Problem.Forbidden("Only the member may grant health consent.");
         }
@@ -48,7 +49,7 @@ public sealed class HealthRecords(
     public async Task<ConsentWithdrawn> WithdrawConsentAsync(string consentId, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role == Roles.Trainer)
+        if (session.Can(Permissions.HealthRecord))
         {
             throw Problem.Forbidden("Only the member may withdraw health consent.");
         }

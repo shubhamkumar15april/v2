@@ -1,5 +1,6 @@
 // The all-branches comparison: periods and the demo store's version of GET /branches/overview.
 import { holdsSeat } from "@/demo/demo-desk";
+import { demoEndingSoon } from "@/demo/demo-renewals";
 import type { DemoState } from "@/demo/types";
 import { addDaysIso } from "@/shared/lib/format";
 import { dayInZone } from "@/shared/lib/zoned-time";
@@ -29,9 +30,6 @@ export function periodDays(period: ComparisonPeriod, today: string): { fromDay: 
   return { fromDay: `${toDay.slice(0, 8)}01`, toDay };
 }
 
-/** The server's default for a branch that has not set its own renewal window; the demo store has no such setting. */
-const DEMO_RENEWAL_WINDOW_DAYS = 14;
-
 /** The demo branch's row, by the same rules as the server's query. */
 export function demoOverviewItem(state: DemoState, period: ComparisonPeriod): BranchOverviewItem {
   const { branch, todayGymDay: today } = state;
@@ -40,8 +38,6 @@ export function demoOverviewItem(state: DemoState, period: ComparisonPeriod): Br
   const at = (iso: string) => within(dayInZone(new Date(iso), branch.timeZone));
   const sum = (rows: readonly { amountMinor: number }[]) => rows.reduce((total, row) => total + row.amountMinor, 0);
   const current = state.memberships.filter((m) => m.status === "active" && m.startDate <= today && m.endDate >= today);
-  const renewed = new Set(state.memberships.map((m) => m.previousMembershipId));
-  const windowEnd = addDaysIso(today, DEMO_RENEWAL_WINDOW_DAYS);
   const classes = state.classes.filter((c) => c.status !== "cancelled" && at(c.startsAt));
   const classIds = new Set(classes.map((c) => c.id));
   return {
@@ -60,14 +56,7 @@ export function demoOverviewItem(state: DemoState, period: ComparisonPeriod): Br
     newMembers: state.members.filter((m) => at(m.createdAt)).length,
     // The demo store does not record when a renewal was sold, so its start day stands in.
     renewals: state.memberships.filter((m) => m.previousMembershipId !== null && within(m.startDate)).length,
-    expiringSoon: state.memberships.filter(
-      (m) =>
-        m.status === "active" &&
-        m.cancelEffectiveDate === null &&
-        m.endDate >= today &&
-        m.endDate <= windowEnd &&
-        !renewed.has(m.id),
-    ).length,
+    expiringSoon: demoEndingSoon(state).length,
     classBooked: state.bookings.filter((b) => holdsSeat(b) && classIds.has(b.classId)).length,
     classCapacity: classes.reduce((total, c) => total + c.capacity, 0),
     openIncidents: 0,

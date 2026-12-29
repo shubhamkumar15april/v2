@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Organization.Application;
 using Forge.Modules.Organization.Application.Audit;
 using Forge.Modules.Organization.Application.Branches;
@@ -64,17 +65,17 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
         """;
 
     /// <summary>branch-admin.ts <c>overviewSql</c>, up to and after the period's figures.</summary>
-    private const string BranchOverviewHead = """
+    private static readonly string BranchOverviewHead = $"""
         WITH b AS (
           SELECT b.*, ($1::timestamptz AT TIME ZONE b.time_zone)::date AS today FROM forge.branches b
+          WHERE $4::text[] IS NULL OR b.id=ANY($4::text[])
         ), p AS (
           SELECT b.*,
             CASE $2::text WHEN 'last-30-days' THEN today-29
               WHEN 'last-month' THEN (date_trunc('month',today::timestamp)-interval '1 month')::date
               ELSE date_trunc('month',today::timestamp)::date END AS from_day,
             CASE $2::text WHEN 'last-month' THEN date_trunc('month',today::timestamp)::date-1 ELSE today END AS to_day,
-            coalesce((SELECT (s.value->>'renewalWindowDays')::int FROM forge.settings s
-              WHERE s.branch_id=b.id AND s.key='policies'),14) AS window_days
+            {RenewalRules.WindowSql("b.id")} AS window_days
           FROM b
         ), r AS (
           SELECT p.*, from_day::timestamp AT TIME ZONE time_zone AS lo, (to_day+1)::timestamp AT TIME ZONE time_zone AS hi FROM p
@@ -85,9 +86,8 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
           (SELECT count(DISTINCT m.member_id)::int FROM forge.memberships m WHERE m.branch_id=r.id AND m.status='active'
             AND m.start_date<=r.today AND m.end_date>=r.today),
           k.check_ins,k.payments,k.refunds,k.expenses,k.new_members,k.renewals,
-          (SELECT count(*)::int FROM forge.memberships m WHERE m.branch_id=r.id AND m.status='active'
-            AND m.cancel_effective_date IS NULL AND m.end_date BETWEEN r.today AND r.today+r.window_days
-            AND NOT EXISTS (SELECT 1 FROM forge.memberships n WHERE n.previous_membership_id=m.id)),
+          (SELECT count(*)::int FROM forge.memberships m WHERE m.branch_id=r.id
+            AND {RenewalRules.EndingSoonSql("m", "r.today", "r.window_days")}),
           k.booked,k.capacity,
           (SELECT count(*)::int FROM forge.reconciliation_incidents i WHERE i.branch_id=r.id AND i.status='open')
         FROM r CROSS JOIN LATERAL (
@@ -98,7 +98,7 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
         ORDER BY r.is_default DESC,r.created_at,r.id
         """;
 
-    private const string OverviewSql = """
+    private static readonly string OverviewSql = $"""
         SELECT
           (SELECT count(*)::int FROM forge.attendance WHERE branch_id=$1 AND gym_day=$2::date),
           (SELECT count(DISTINCT member_id)::int FROM forge.attendance WHERE branch_id=$1 AND gym_day=$2::date),
@@ -111,31 +111,11 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
           (SELECT count(*)::int FROM forge.classes WHERE branch_id=$1 AND status='scheduled' AND trainer_id IS NULL
             AND starts_at >= ($2::date::timestamp AT TIME ZONE $3)
             AND starts_at < (($2::date+1)::timestamp AT TIME ZONE $3)),
-          coalesce((
-            SELECT sum(i.total_minor - coalesce(a.allocated, 0))
-            FROM forge.invoices i
-            LEFT JOIN LATERAL (
-              SELECT sum(pa.amount_minor) AS allocated FROM forge.payment_allocations pa
-              WHERE pa.branch_id = $1 AND pa.invoice_id = i.id
-            ) a ON true
-            WHERE i.branch_id = $1 AND i.status IN ('open', 'partially_paid')
-          ), 0)::float8,
-          (SELECT count(*)::int FROM forge.invoices i
-            WHERE i.branch_id = $1 AND i.status IN ('open', 'partially_paid')
-              AND i.total_minor > coalesce((
-                SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.branch_id = $1 AND pa.invoice_id = i.id
-              ), 0)),
-          (SELECT count(*)::int
-            FROM forge.memberships r
-            JOIN forge.members m ON m.branch_id = $1 AND m.id = r.member_id AND m.status NOT IN ('anonymized', 'inactive')
-            WHERE r.branch_id = $1 AND r.status IN ('active', 'expired') AND r.cancel_effective_date IS NULL
-              AND r.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-                AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-              AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
-              -- Only the member's last plan counts.
-              AND NOT EXISTS (SELECT 1 FROM forge.memberships l WHERE l.branch_id = $1 AND l.member_id = r.member_id
-                AND l.status IN ('active', 'expired') AND l.cancel_effective_date IS NULL
-                AND (l.end_date > r.end_date OR (l.end_date = r.end_date AND l.id < r.id)))),
+          (SELECT coalesce(sum({BalanceRules.OutstandingSql()}),0)::float8 FROM forge.invoices i
+            WHERE i.branch_id=$1 AND {BalanceRules.UnpaidSql()}),
+          (SELECT count(*)::int FROM forge.invoices i WHERE i.branch_id=$1 AND {BalanceRules.UnpaidSql()}),
+          (SELECT count(*)::int FROM forge.memberships r
+            WHERE r.branch_id=$1 AND {RenewalRules.DueSql("r", "$2::date")}),
           (SELECT count(*)::int FROM forge.plans WHERE branch_id=$1 AND active=true),
           (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status <> 'done' AND due_on < $2::date),
           (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on <= $2::date AND stage NOT IN ('won','lost')),
@@ -154,9 +134,10 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
         """;
 
     private const string AuditSql = """
-        SELECT e.id,occurred_at,actor_user_id,u.display_name,actor_role,action,entity_type,entity_id,metadata::text,request_id
-        FROM forge.audit_events e LEFT JOIN forge.users u ON u.id=e.actor_user_id
-        WHERE branch_id=$1 AND ($2::text IS NULL OR actor_user_id=$2)
+        SELECT e.id,occurred_at,actor_user_id,u.display_name,actor_role,action,entity_type,entity_id,metadata::text,request_id,
+          ip_address,e.branch_id,b.name
+        FROM forge.audit_events e LEFT JOIN forge.users u ON u.id=e.actor_user_id JOIN forge.branches b ON b.id=e.branch_id
+        WHERE e.branch_id=ANY($1::text[]) AND ($2::text IS NULL OR actor_user_id=$2)
           AND ($3::text IS NULL OR entity_type=$3)
           AND ($4::date IS NULL OR (occurred_at AT TIME ZONE $6)::date >= $4)
           AND ($5::date IS NULL OR (occurred_at AT TIME ZONE $6)::date <= $5)
@@ -215,10 +196,10 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
     ];
 
     public Task<IReadOnlyList<BranchOverviewItem>> BranchOverviewAsync(
-        Instant now, string period, string currentBranchId, bool rollups, CancellationToken cancellationToken) =>
+        Instant now, string period, string currentBranchId, IReadOnlyList<string>? onlyBranches, bool rollups, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             $"{BranchOverviewHead}\n{(rollups ? RollupFiguresSql : LiveFiguresSql)}\n{BranchOverviewTail}",
-            [now, period, currentBranchId],
+            [now, period, currentBranchId, onlyBranches?.ToArray()],
             row => new BranchOverviewItem(
                 row.GetString(0), row.GetString(1), row.GetString(2), row.GetBoolean(3), NullableString(row, 4), row.GetString(5), row.GetString(6),
                 row.GetInt32(7), row.GetInt32(8), row.GetDouble(9), row.GetDouble(10), row.GetDouble(11), row.GetInt32(12), row.GetInt32(13),
@@ -301,7 +282,7 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
     }
 
     public async Task<int> SeedBranchAsync(
-        string branchId, string fromBranchId, string userId, string defaultPoliciesJson, CancellationToken cancellationToken)
+        string branchId, string fromBranchId, string userId, string defaultPoliciesJson, string? organizationId, bool byRole, CancellationToken cancellationToken)
     {
         await sql.ExecuteAsync(
             """
@@ -317,6 +298,19 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
             """,
             [branchId, defaultPoliciesJson, userId],
             cancellationToken).ConfigureAwait(false);
+        if (organizationId is not null)
+        {
+            await sql.ExecuteAsync("UPDATE forge.branches SET organization_id=$2 WHERE id=$1", [branchId, organizationId], cancellationToken).ConfigureAwait(false);
+            return await sql.ExecuteAsync(
+                """
+                INSERT INTO forge.user_branches (branch_id,user_id) SELECT $1,u.id FROM forge.users u WHERE u.status='active' AND ($3::bool AND u.role='owner' OR EXISTS (
+                  SELECT 1 FROM forge.role_assignments ra
+                  WHERE ra.user_id=u.id AND ra.organization_id=$2 AND ra.branch_id IS NULL AND ra.revoked_at IS NULL))
+                """,
+                [branchId, organizationId, byRole],
+                cancellationToken).ConfigureAwait(false);
+        }
+
         return await sql.ExecuteAsync(
             "INSERT INTO forge.user_branches (branch_id,user_id) SELECT $1,id FROM forge.users WHERE role='owner' AND status='active'",
             [branchId],
@@ -363,12 +357,13 @@ internal sealed class OrganizationStore(ISqlExecutor sql) : IOrganizationStore
             .. await sql.QueryAsync(
                 AuditSql,
                 [
-                    filter.BranchId, filter.ActorUserId, filter.EntityType, filter.FromDay, filter.ToDay, filter.TimeZone, filter.Pattern,
+                    filter.BranchIds.ToArray(), filter.ActorUserId, filter.EntityType, filter.FromDay, filter.ToDay, filter.TimeZone, filter.Pattern,
                     after is null ? null : JsTimestamp.Parse(after.OccurredAt), after?.Id, take,
                 ],
                 row => new AuditEventItem(
                     row.GetString(0), JsTimestamp.Format(row.GetFieldValue<Instant>(1)), NullableString(row, 2), NullableString(row, 3), row.GetString(4),
-                    row.GetString(5), row.GetString(6), row.GetString(7), row.GetString(8), row.GetString(9)),
+                    row.GetString(5), row.GetString(6), row.GetString(7), row.GetString(8), row.GetString(9),
+                    NullableString(row, 10), row.GetString(11), row.GetString(12)),
                 cancellationToken).ConfigureAwait(false),
         ];
     }

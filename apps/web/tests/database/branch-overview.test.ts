@@ -32,6 +32,11 @@ describe.skipIf(!hasTestServer())("the comparison of all branches", { timeout: 6
            'currency',$3::text,'is_default',false))).* FROM forge.branches b WHERE b.id=$4`,
         [id, name, currency, branchId],
       );
+      // As when Forge creates a branch: its Owner may open it.
+      await database.admin(
+        "INSERT INTO forge.user_branches (user_id,branch_id) SELECT user_id,$1 FROM forge.user_branches WHERE branch_id=$2",
+        [id, branchId],
+      );
     }
     for (const [i, id] of [branchId, "br_south", "br_dubai"].entries()) {
       const n = i + 1;

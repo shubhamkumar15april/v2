@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useMemo, useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
@@ -39,6 +40,7 @@ import { Dumbbell, Plus, Wrench } from "lucide-react";
 import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
 import { FilterBar, FilterCheck } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 function AssetsView() {
   const { user, apiFetch } = useSession();
@@ -63,7 +65,8 @@ function AssetsView() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const editMode = useEditMode();
 
-  const canManage = user?.role === "owner" || user?.role === "manager";
+  const can = useCan();
+  const canManage = can("assets.manage");
 
   // Independent reads: the registry, the task list and the assignee names each load, fail and retry on their own.
   const screen = useScreenRead<AssetsWorkspace>(assetsWorkspaceUrl({ limit: astView.pageSize }), "maintenance");
@@ -209,7 +212,7 @@ function AssetsView() {
       />
 
       <Notice tone="error">{form ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <div className="grid items-start gap-6 @7xl:grid-cols-3">
         <Card className="@7xl:col-span-2">
@@ -238,7 +241,7 @@ function AssetsView() {
               />
             </FilterBar>
           </div>
-          <ReadSection read={registry} label="equipment">
+          <ReadSection read={registry} label="equipment" rows={4}>
             {() =>
               displayedAssets.length === 0 ? (
                 <NoMatches
@@ -349,7 +352,7 @@ function AssetsView() {
               onChange={(on) => setFilterOverride(on ? "overdue_tasks" : "all")}
             />
           </div>
-          <ReadSection read={maintenance} label="maintenance tasks">
+          <ReadSection read={maintenance} label="maintenance tasks" rows={3}>
             {() =>
               displayedTasks.length === 0 ? (
                 <NoMatches
@@ -361,7 +364,7 @@ function AssetsView() {
               ) : (
                 <div className="divide-y divide-[var(--color-border)]">
                   {displayedTasks.map((t) => {
-                    const canUpdateTask = canManage || (user?.role === "trainer" && t.assigneeUserId === user.id);
+                    const canUpdateTask = canManage || (can("maintenance.update") && t.assigneeUserId === user?.id);
                     const asset = assets.find((a) => a.id === t.assetId);
                     const assignee = t.assigneeUserId ? users.find((u) => u.id === t.assigneeUserId) : undefined;
                     return (

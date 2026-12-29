@@ -79,6 +79,9 @@ const apiFetch = vi.fn(async (path: string, init?: Init) => {
         overdueDues: { count: 0, outstandingMinor: 0, items: [] },
         inactiveMembers: { count: 2, expired: 0, frozen: 0, noPlan: 2 },
         failedPayments: { count: 0, days: 7, items: [] },
+        approvals: { count: 0, items: [] },
+        cashShortages: { count: 0, days: 7, items: [] },
+        accountSecurity: { count: 0, days: 2, items: [] },
         backgroundJobs: { count: 0, items: [] },
       },
     };
@@ -86,20 +89,23 @@ const apiFetch = vi.fn(async (path: string, init?: Init) => {
   return { data: {} };
 });
 
-vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => ({
-    authenticated: true,
-    user: { id: "u_1", role: "owner", displayName: "Owner" },
-    branchId: "br_1",
-    branchCurrency: "INR",
-    branchTimeZone: "Asia/Kolkata",
-    branchClosed: false,
-    branchesStatus: "ready",
-    branches: [{ id: "br_1", name: "Main", isCurrent: true, timeZone: "Asia/Kolkata" }],
-    apiFetch,
-  }),
-}));
+vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => ({
+      authenticated: true,
+      user: { id: "u_1", role: "owner", displayName: "Owner" },
+      branchId: "br_1",
+      branchCurrency: "INR",
+      branchTimeZone: "Asia/Kolkata",
+      branchClosed: false,
+      branchesStatus: "ready",
+      branches: [{ id: "br_1", name: "Main", isCurrent: true, timeZone: "Asia/Kolkata" }],
+      apiFetch,
+    }),
+  });
+});
 
 vi.mock("@/shared/customization/preferences", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/shared/customization/preferences")>();
@@ -197,8 +203,8 @@ describe("review fixes (server mode)", () => {
     await flush();
 
     expect(screen.getByRole("status")).toHaveTextContent("Enquiry saved.");
-    expect(screen.getByRole("link", { name: "Open lead" })).toHaveAttribute("href", "/leads/view?id=lead_77");
-    expect(screen.getByRole("heading", { level: 1, name: "Leads" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open enquiry" })).toHaveAttribute("href", "/leads/view?id=lead_77");
+    expect(screen.getByRole("heading", { level: 1, name: "Members: Enquiries" })).toBeInTheDocument();
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     expect(within(crumbs).getByRole("link", { name: "Back to Members" })).toHaveAttribute("href", "/members");
   });

@@ -148,6 +148,7 @@ describe("failure log and request id (S-11)", () => {
     state.databaseDown = true;
     const response = await dispatch(read(cookie(1)));
     expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("5");
     const body = (await response.json()) as { traceId: string };
     expect(line(errors[0])).toMatchObject({
       event: "Forge database connection failed",
@@ -172,6 +173,15 @@ describe("failure log and request id (S-11)", () => {
     });
     expect(response.headers.get("Cache-Control")).toContain("no-store");
     expect(response.headers.get("X-Correlation-ID")).toBe(body.traceId);
+  });
+
+  it.each([
+    ["55P03", "5"],
+    ["25006", "60"],
+  ])("says when to come back after SQLSTATE %s", async (code, seconds) => {
+    handler.mockRejectedValue(Object.assign(new Error("x"), { code }));
+    const response = await dispatch(read(cookie(1)));
+    expect([response.status, response.headers.get("Retry-After")]).toEqual([503, seconds]);
   });
 
   it("shows people the start of the request id on server errors only", () => {

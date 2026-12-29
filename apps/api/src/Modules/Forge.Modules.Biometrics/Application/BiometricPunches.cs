@@ -2,6 +2,7 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Biometrics.Domain;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -88,7 +89,6 @@ public sealed class BiometricPunches(
 
         var overrideReason = Input.Optional(Input.Get(input, "reason"), "reason", 300);
         var targetMemberId = Input.Optional(Input.Get(input, "memberId"), "memberId", 64);
-        var privileged = actor.Role is "owner" or "manager";
 
         var result = await unitOfWork.InTransactionAsync<object>(
             async ct =>
@@ -139,7 +139,7 @@ public sealed class BiometricPunches(
                         throw Problem.Invalid("A documented reason is required for override admission.");
                     }
 
-                    if (!active && !privileged)
+                    if (!active && !actor.Can(Permissions.AttendanceOverride))
                     {
                         throw Problem.Forbidden("Only Owners or Managers may admit inactive/frozen biometric punches via override.");
                     }
@@ -147,7 +147,7 @@ public sealed class BiometricPunches(
 
                 if (targetMemberId is not null)
                 {
-                    if (!privileged)
+                    if (!actor.Can(Permissions.DevicesManage))
                     {
                         throw Problem.Forbidden("Only Owners or Managers may create or overwrite biometric member mappings.");
                     }

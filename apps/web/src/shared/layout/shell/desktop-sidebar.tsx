@@ -13,16 +13,15 @@ export function DesktopSidebar({
   homeHref,
   tagline,
   pathname,
-  role,
   online,
 }: {
   homeHref: string;
   tagline: string;
   pathname: string;
-  role: string | null;
   online: boolean;
 }) {
   const demo = isDemoMode();
+  const connection = online ? (demo ? "Online · demo data" : "Online") : "Offline";
   const { prefs, updatePrefs } = useCustomization();
   const toggleSidebar = () =>
     updatePrefs((prev) => ({ ...prev, nav: { ...prev.nav, sidebarCollapsed: !prev.nav.sidebarCollapsed } }));
@@ -65,12 +64,7 @@ export function DesktopSidebar({
       )}
 
       <div className={cn("mt-2 min-h-0 flex-1 overflow-y-auto", prefs.nav.sidebarCollapsed ? "" : "pr-1")}>
-        <NavLinks
-          id="forge-primary-nav"
-          pathname={pathname}
-          role={role}
-          collapsed={Boolean(prefs.nav.sidebarCollapsed)}
-        />
+        <NavLinks id="forge-primary-nav" pathname={pathname} collapsed={Boolean(prefs.nav.sidebarCollapsed)} />
       </div>
 
       <div
@@ -81,7 +75,7 @@ export function DesktopSidebar({
       >
         {prefs.nav.sidebarCollapsed ? (
           <span
-            title={`${online ? "Live sync" : "Offline"} · ${demo ? "DEMO" : "SERVER"}`}
+            title={connection}
             className={cn("h-2 w-2 rounded-full", online ? "bg-[var(--color-success)]" : "bg-[var(--color-danger)]")}
           />
         ) : (
@@ -94,9 +88,7 @@ export function DesktopSidebar({
                 )}
                 aria-hidden="true"
               />
-              <span>
-                {online ? "Live sync" : "Offline"} · {demo ? "DEMO" : "SERVER"}
-              </span>
+              <span>{connection}</span>
             </span>
           </div>
         )}

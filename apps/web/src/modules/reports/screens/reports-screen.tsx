@@ -47,14 +47,14 @@ const ACCOUNT_REPORTS = [
 ] as const;
 
 const OTHER_REPORTS = [
-  { id: "cash_summary", label: "Payments & Refunds (Cash Summary)" },
-  { id: "outstanding_balances", label: "Invoices & Outstanding Balances" },
-  { id: "membership_status", label: "Membership Status" },
-  { id: "renewals", label: "Renewals Due" },
+  { id: "cash_summary", label: "Payments & refunds (cash summary)" },
+  { id: "outstanding_balances", label: "Invoices & outstanding balances" },
+  { id: "membership_status", label: "Membership status" },
+  { id: "renewals", label: "Renewals due" },
   { id: "attendance", label: "Attendance" },
-  { id: "class_bookings", label: "Class Bookings" },
+  { id: "class_bookings", label: "Class bookings" },
   { id: "expenses", label: "Expenses" },
-  { id: "lead_funnel", label: "Lead Funnel" },
+  { id: "lead_funnel", label: "Enquiries by stage" },
 ] as const;
 
 const REPORT_OPTIONS: { id: string; label: string; hint?: string }[] = [...ACCOUNT_REPORTS, ...OTHER_REPORTS];

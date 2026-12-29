@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
@@ -55,14 +56,25 @@ public sealed class IdentityRulesTests
         FluentActions.Invoking(() => PasswordPolicy.Validate("abcdefghijkl\0m")).Should().Throw<ForgeProblemException>();
     }
 
-    [Theory]
-    [InlineData("Password1234")]
-    [InlineData("FORGEFITNESS1")]
-    public void Breached_passwords_are_rejected_case_insensitively(string password)
+    /// <summary>The cases password.test.ts runs in the BFF: both must judge a password alike.</summary>
+    [Fact]
+    public void Easy_passwords_are_rejected_like_in_the_bff()
     {
-        var act = () => PasswordPolicy.Validate(password);
-        act.Should().Throw<ForgeProblemException>()
-            .WithMessage("Password appears in known breached-password lists. Choose a unique password.");
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "contract", "passwords.json")));
+        string[] Read(string name) => [.. file.RootElement.GetProperty(name).EnumerateArray().Select(p => p.GetString()!)];
+        var about = Read("about");
+        foreach (var password in Read("easy"))
+        {
+            FluentActions.Invoking(() => PasswordPolicy.Validate(password, about)).Should().Throw<ForgeProblemException>(password)
+                .WithMessage("This password is easy to guess. Avoid common words, number rows and your own name.");
+        }
+
+        foreach (var password in Read("strong"))
+        {
+            PasswordPolicy.Validate(password, about).Should().Be(password);
+        }
+
+        PasswordPolicy.Validate("Kapoor-Kapoor-1", "Asha Rao").Should().Be("Kapoor-Kapoor-1");
     }
 
     [Fact]

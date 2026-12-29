@@ -30,6 +30,9 @@ export interface DemoContextValue {
   /** Runs a step from demo-desk.ts or demo-counter.ts and keeps its result. */
   apply: <T>(step: (state: DemoState) => DemoStep<T>) => DemoActionResult<T>;
   setActiveRole: (role: Role) => void;
+  /** What the demo role may do, from the same catalogue as the live app (permissions.json). */
+  permissions: readonly string[];
+  roleName: string;
   /** Settings › Branch & policies: the invoice address and UPI payee (same rules as PATCH /settings). */
   updateBranchProfile: (profile: { address: string; upiVpa: string; upiPayeeName: string }) => DemoActionResult<void>;
   resetDemo: () => void;

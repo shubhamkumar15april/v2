@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
@@ -32,6 +33,7 @@ import { NoMatches } from "@/shared/ui/empty-state";
 import { Activity, Plus } from "lucide-react";
 import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
 import { FilterBar, FilterCheck } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 interface ConsentRow {
   id: string;
@@ -91,6 +93,7 @@ function AssessmentsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
   const { user, apiFetch } = useSession();
+  const can = useCan();
   const { prefs } = useCustomization();
   const asmView = prefs.views.assessments;
   const [filterOverride, setFilterOverride] = useState<string | null>(null);
@@ -107,7 +110,7 @@ function AssessmentsContent() {
 
   const screen = useScreenRead<PortalWorkspace>(portalWorkspaceUrl("assessments", requestedMemberId), "portal");
   const portal = useApiRead(
-    user?.role === "member" || user?.role === "trainer" ? "assessments/portal" : null,
+    can("portal.use") ? "assessments/portal" : null,
     screen.feed("portal", getPortal, { main: true }),
     "Could not load your members.",
   );
@@ -204,11 +207,11 @@ function AssessmentsContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Assessments & consent"
+        title="Assessments"
         subtitle="Fitness assessments, recorded only with member consent"
         actions={
           <>
-            {user?.role === "trainer" && selectedMemberId ? (
+            {can("health.record") && selectedMemberId ? (
               <Button
                 type="button"
                 disabled={!hasActiveConsent}
@@ -229,9 +232,9 @@ function AssessmentsContent() {
       <HealthNotice text={disclaimer} />
 
       <Notice tone="error">{adding ? null : shownError}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
-      {user?.role !== "trainer" && user?.role !== "member" ? (
+      {!user || !can("portal.use") ? (
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Assessments are strictly restricted to the assigned Trainer and the Member.
@@ -239,7 +242,7 @@ function AssessmentsContent() {
         </Card>
       ) : (
         <>
-          {user.role === "trainer" ? (
+          {can("health.record") ? (
             <Card>
               <MemberCombobox
                 id="asm-member"
@@ -265,7 +268,7 @@ function AssessmentsContent() {
                   />
                 </div>
 
-                {user.role === "member" ? (
+                {can("health.own") ? (
                   <form onSubmit={handleGrantConsent} className="space-y-3">
                     <div>
                       <label htmlFor="cns-note" className="mb-1 block text-xs font-medium">
@@ -302,7 +305,7 @@ function AssessmentsContent() {
                             {c.withdrawnAt ? ` · Withdrawn ${formatDate(c.withdrawnAt)}` : ""}
                           </p>
                         </div>
-                        {user.role === "member" && !c.withdrawnAt ? (
+                        {can("health.own") && !c.withdrawnAt ? (
                           <Button
                             type="button"
                             variant="dangerOutline"

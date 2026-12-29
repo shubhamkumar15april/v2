@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Button, Card, CardTitle, FormSheet, Notice, StatusBadge, fieldClass, type ForgeStatusTone } from "@/shared/ui";
@@ -13,6 +14,7 @@ import { DemoData } from "@/shared/auth/demo-data";
 import { MessageSquareWarning, Plus } from "lucide-react";
 import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 import { NoMatches } from "@/shared/ui/empty-state";
+import { Toast } from "@/shared/ui/toast";
 
 const CATEGORIES = ["facility", "equipment", "staff", "class", "billing", "other"] as const;
 const PRIORITIES = ["low", "normal", "high"] as const;
@@ -26,8 +28,8 @@ const label = (value: string) => value.replace("_", " ");
 
 /** WF-48: log, work and close member complaints. Closing is management only. */
 function ComplaintsView() {
-  const { apiFetch, user } = useSession();
-  const management = user?.role === "owner" || user?.role === "manager";
+  const { apiFetch } = useSession();
+  const management = useCan()("complaints.close");
   const [status, setStatus] = useState("");
   const complaints = useApiPages(
     `complaints/${status}`,
@@ -98,7 +100,7 @@ function ComplaintsView() {
         }
       />
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
       <Card className="space-y-4">
         <CardTitle className="sr-only">Complaints</CardTitle>
         <FilterBar active={status !== ""} onClear={() => setStatus("")}>
@@ -111,7 +113,7 @@ function ComplaintsView() {
             ))}
           </FilterSelect>
         </FilterBar>
-        <ReadSection read={complaints} label="complaints">
+        <ReadSection read={complaints} label="complaints" rows={4}>
           {({ items }) =>
             items.length === 0 ? (
               <NoMatches

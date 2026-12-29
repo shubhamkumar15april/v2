@@ -3,6 +3,7 @@
 // What a branch still needs before it can take a kind of payment, filled in where the desk meets it: connecting
 // Razorpay for Pay now, and the UPI ID for the branch's own QR. These sit inside payment forms, so they are not
 // forms themselves, and Enter saves them rather than the payment around them.
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { CreditCard } from "lucide-react";
 import { RazorpayConnectForm } from "@/modules/integrations";
@@ -17,15 +18,9 @@ import { isUpiVpa } from "@/shared/lib/upi-vpa";
 
 const box = "no-print rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-4 text-sm";
 
-function useIsOwner(): boolean {
-  const { user } = useSession();
-  const { state } = useDemoStore();
-  return isDemoMode() ? state.activeRole === "owner" : user?.role === "owner";
-}
-
 /** Shown for "Pay online" until the branch is connected. */
 export function OnlinePaymentSetup({ idPrefix }: { idPrefix: string }) {
-  const isOwner = useIsOwner();
+  const canConfigure = useCan()("providers.configure");
   const { refreshBranches } = useSession();
   const { details, reloadDetails } = useBranchProfile();
   // Not knowing whether Razorpay is connected is not the same as it being off: never ask to connect it again.
@@ -55,19 +50,19 @@ export function OnlinePaymentSetup({ idPrefix }: { idPrefix: string }) {
           Connect Razorpay to use Pay now
         </p>
         <p className="mt-1 text-[var(--color-text-secondary)]">
-          {isOwner
+          {canConfigure
             ? "One time only. Members then pay by UPI, card, net banking or wallet, and the payment is recorded by itself."
             : "Ask an owner to connect Razorpay. Until then, choose another payment method."}
         </p>
       </div>
-      {isOwner ? <RazorpayConnectForm idPrefix={idPrefix} onConnected={refreshBranches} /> : null}
+      {canConfigure ? <RazorpayConnectForm idPrefix={idPrefix} onConnected={refreshBranches} /> : null}
     </div>
   );
 }
 
 /** Shown in place of the branch's UPI QR until it has a UPI ID. */
 export function BranchUpiSetup() {
-  const isOwner = useIsOwner();
+  const canConfigure = useCan()("settings.manage");
   const demo = isDemoMode();
   const { apiFetch, refreshBranches } = useSession();
   const { updateBranchProfile } = useDemoStore();
@@ -120,7 +115,7 @@ export function BranchUpiSetup() {
   return (
     <div className={`${box} space-y-2`} data-testid="upi-qr-setup" onKeyDown={saveOnEnter}>
       <p className="font-semibold text-[var(--color-text-primary)]">Show a UPI QR here</p>
-      {isOwner ? (
+      {canConfigure ? (
         <>
           <label htmlFor={inputId} className="block text-[var(--color-text-secondary)]">
             Type the gym&apos;s UPI ID once. The QR then asks for the exact amount due.

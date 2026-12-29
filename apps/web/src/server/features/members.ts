@@ -1,8 +1,9 @@
 import { memberStatusFilters, memberStatusFilterSql, memberStatusSql } from "./member-status";
+import { can, need } from "../domain/permissions";
 import { branch, type Branch, sessionBranch } from "../services/branches";
 import { syncMemberDoorAccess } from "../services/door-access";
 import { member, normalizePhone, optionalEmail, type Member } from "../services/member-records";
-import { desk, management, staff } from "../domain/access";
+import { desk, staff } from "../domain/access";
 import { choice, limit, queryKeys, json, optional, string, type Data } from "../api/input";
 import { ilikePattern } from "../api/pagination";
 import { audit } from "../services/audit";
@@ -16,6 +17,8 @@ import { messagingConsent } from "../services/messaging-consent";
 import { personDetails, readPersonDetails, savePersonDetails } from "../services/person-details";
 import { listSuspensions } from "../services/suspensions";
 import { apiPrefix } from "../api/paths";
+import { memberCreditSql, memberOutstandingSql } from "../services/balance-rules";
+import { renewalDueSql } from "../services/renewal-rules";
 
 function cursorData(context: Context, filter: string): { after: string | null; highWater: string } {
   const value = context.query.get("cursor");
@@ -69,10 +72,7 @@ async function listMembers(context: Context) {
       (SELECT t.name FROM forge.trainer_assignments ta JOIN forge.trainers t ON t.id=ta.trainer_id AND t.branch_id=ta.branch_id
         WHERE ta.branch_id=$1 AND ta.member_id=m.id AND ta.assigned_to IS NULL) AS "trainerName",
       CASE WHEN NOT $6::bool THEN
-        ((SELECT coalesce(sum(i.total_minor),0) FROM forge.invoices i
-            WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void')
-          -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.invoices i JOIN forge.payment_allocations a ON a.invoice_id=i.id
-            WHERE i.branch_id=$1 AND i.member_id=m.id AND i.status<>'void'))::float8 END AS "outstandingMinor"
+        ${memberOutstandingSql("$1", "m.id")}::float8 END AS "outstandingMinor"
     FROM (SELECT m.id,m.member_code,m.first_name,m.last_name,m.phone,m.status,m.version FROM forge.members m
     WHERE m.branch_id=$1 AND m.status<>'anonymized' AND ${listed}
       AND ($2::text IS NULL OR (m.search_text ILIKE $2
@@ -82,16 +82,12 @@ async function listMembers(context: Context) {
         WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$7))
       AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM forge.trainer_assignments t
         WHERE t.branch_id=$1 AND t.member_id=m.id AND t.assigned_to IS NULL AND t.trainer_id=$8))
-      AND (NOT $9::bool OR EXISTS (SELECT 1 FROM (
-          SELECT s.id,s.end_date FROM forge.memberships s WHERE s.member_id=m.id AND s.branch_id=$1
-            AND s.status IN ('active','expired') AND s.cancel_effective_date IS NULL
-          ORDER BY s.end_date DESC,s.id LIMIT 1
-        ) renewal WHERE abs(renewal.end_date-$3)<=coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND NOT EXISTS
-          (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id=renewal.id)))
+      AND (NOT $9::bool OR EXISTS (SELECT 1 FROM forge.memberships s WHERE s.member_id=m.id AND s.branch_id=$1
+        AND ${renewalDueSql({ plan: "s", today: "$3::date" })}))
     ORDER BY m.id LIMIT $10) m
     ORDER BY m.id
   `,
-    [b.id, q, today, after, highWater, a.role === "trainer", a.trainerId, trainerId, renewal, pageSize + 1],
+    [b.id, q, today, after, highWater, !can(a, "members.read_all"), a.trainerId, trainerId, renewal, pageSize + 1],
   );
   const more = items.length > pageSize;
   if (more) items.pop();
@@ -137,7 +133,8 @@ export async function createMemberRecord(context: Context, input: Data) {
   if (!email) invalid("Email is required.");
   const allowDuplicatePhone = input.allowDuplicatePhone === true;
   const duplicatePhoneReason = optional(input.duplicatePhoneReason, "duplicatePhoneReason", 300);
-  if (allowDuplicatePhone && a.role !== "owner") forbidden("Only Owners may override duplicate phone checks.");
+  if (allowDuplicatePhone && !can(a, "members.duplicate_phone"))
+    forbidden("Only Owners may override duplicate phone checks.");
   if (allowDuplicatePhone && !duplicatePhoneReason)
     invalid("duplicatePhoneReason is required when allowing a duplicate.");
   await phoneConflict(context, b.id, phone, allowDuplicatePhone);
@@ -187,8 +184,7 @@ export async function createMemberRecord(context: Context, input: Data) {
  */
 async function setMemberStatus(context: Context, b: Branch, m: Member, raw: unknown) {
   const status = choice(raw, "status", ["active", "inactive"] as const);
-  if (!(management as readonly string[]).includes(identify(context).role))
-    forbidden("Only Owners and Managers can change a member's status.");
+  need(identify(context), "members.suspend", "Only Owners and Managers can change a member's status.");
   if (status === m.status) return status;
   if (status === "inactive") {
     await context.db.rows("SELECT forge.reconcile_member($1,$2,$3,$4)", [b.id, m.id, gymDay(b.timeZone), b.timeZone]);
@@ -227,7 +223,7 @@ async function patchMember(context: Context) {
       : input.duplicatePhoneReason === undefined
         ? m.duplicatePhoneReason
         : optional(input.duplicatePhoneReason, "duplicatePhoneReason", 300);
-    if (input.allowDuplicatePhone === true && a.role !== "owner")
+    if (input.allowDuplicatePhone === true && !can(a, "members.duplicate_phone"))
       forbidden("Only Owners may override duplicate phone checks.");
     if (override && !reason) invalid("duplicatePhoneReason is required when allowing a duplicate.");
     if (phone !== m.phone || override !== m.allowDuplicatePhone)
@@ -308,12 +304,8 @@ async function getMember(context: Context) {
   const results = await context.db.one(
     `
     SELECT
-      ((SELECT coalesce(sum(total_minor),0) FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void')
-        -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.invoices i ON i.id=a.invoice_id
-          WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void'))::float8 AS "outstandingMinor",
-      ((SELECT coalesce(sum(amount_minor),0) FROM forge.payments WHERE branch_id=$1 AND member_id=$2)
-        -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.payments p ON p.id=a.payment_id WHERE p.branch_id=$1 AND p.member_id=$2)
-        -(SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id WHERE p.branch_id=$1 AND p.member_id=$2))::float8 AS "unallocatedMinor",
+      ${memberOutstandingSql("$1", "$2")}::float8 AS "outstandingMinor",
+      ${memberCreditSql("$1", "$2")}::float8 AS "unallocatedMinor",
       CASE WHEN $4='inactive' THEN 'inactive' ELSE forge.member_access_status($1,$2,$3) END AS "accessStatus",
       coalesce((SELECT jsonb_agg(r ORDER BY r."checkedInAt" DESC) FROM
         (SELECT id,checked_in_at AS "checkedInAt",gym_day AS "gymDay",source FROM forge.attendance
@@ -347,17 +339,16 @@ async function getMember(context: Context) {
     duplicatePhoneReason,
     createdAt,
   } = m;
-  const actor = identify(context);
+  const limited = !can(identify(context), "members.read_all");
   const { outstandingMinor, unallocatedMinor, ...nonFinancialResults } = (results ?? {}) as Record<string, unknown>;
-  const safeFinancials = actor.role === "trainer" ? {} : { outstandingMinor, unallocatedMinor };
+  const safeFinancials = limited ? {} : { outstandingMinor, unallocatedMinor };
   // Owner decision Q-2: trainers do not see a member's contact details or profile notes. The reason for a shared phone
   // names whose phone it is, so it counts as one.
-  const contact =
-    actor.role === "trainer"
-      ? { phone: null, email: null, notes: null, details: null, duplicatePhoneReason: null }
-      : { phone, email, notes, details: personDetails(details), duplicatePhoneReason };
+  const contact = limited
+    ? { phone: null, email: null, notes: null, details: null, duplicatePhoneReason: null }
+    : { phone, email, notes, details: personDetails(details), duplicatePhoneReason };
   // Suspensions are for the desk; a trainer gets null.
-  const suspensions = actor.role === "trainer" ? null : await listSuspensions(context, b.id, m.id);
+  const suspensions = limited ? null : await listSuspensions(context, b.id, m.id);
   const consent = await messagingConsent(context, b.id, m.id);
   etag(context, version);
   return {
@@ -375,10 +366,9 @@ async function getMember(context: Context) {
     suspensions,
     messagingConsent: consent,
     currency: b.currency,
-    memberships:
-      actor.role === "trainer"
-        ? (await membershipRows(context, m)).map((row) => ({ ...row, priceMinor: undefined }))
-        : await membershipRows(context, m),
+    memberships: limited
+      ? (await membershipRows(context, m)).map((row) => ({ ...row, priceMinor: undefined }))
+      : await membershipRows(context, m),
   };
 }
 

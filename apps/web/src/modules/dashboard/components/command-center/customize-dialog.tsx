@@ -1,15 +1,16 @@
+import { useCan } from "@/shared/auth/access";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Check, RotateCcw, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { isDemoMode } from "@/shared/config/mode";
-import { useSession } from "@/shared/auth/session-context";
 import { DeskLayoutControls } from "@/modules/organization";
 import {
   ALL_DASHBOARD_SECTIONS,
   DEFAULT_QUICK_ACTION_HREFS,
   useCustomization,
 } from "@/shared/customization/preferences";
+import { useReturnFocus } from "@/shared/ui/return-focus";
 
 /** Shows, hides and reorders the desk's sections; the messages live in the desk so that opening it clears them. */
 export function CustomizeDialog({
@@ -27,15 +28,19 @@ export function CustomizeDialog({
   deskSavedErr: string | null;
   setDeskSavedErr: (message: string | null) => void;
 }) {
+  const returnFocus = useReturnFocus();
   const demo = isDemoMode();
-  const { user } = useSession();
+  const can = useCan();
   const { branchDefaults, updatePrefs, saveAsBranchDefaults, savingBranchDefaults } = useCustomization();
 
   return (
     <Dialog.Root open={customizeOpen} onOpenChange={setCustomizeOpen}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[min(94vw,36rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-5">
+        <Dialog.Content
+          {...returnFocus}
+          className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[min(94vw,36rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-5"
+        >
           <div className="flex items-start justify-between gap-3 border-b border-[var(--color-border)] pb-3">
             <div>
               <Dialog.Title className="font-display text-base font-bold text-[var(--color-text-primary)]">
@@ -105,7 +110,7 @@ export function CustomizeDialog({
               >
                 All settings
               </Link>
-              {!demo && user?.role === "owner" ? (
+              {!demo && can("settings.manage") ? (
                 <Button
                   type="button"
                   variant="secondary"

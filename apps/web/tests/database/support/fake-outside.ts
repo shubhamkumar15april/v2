@@ -28,10 +28,16 @@ export const refunds = {
   next: "processed" as "processed" | "pending" | "refused" | "unreachable" | "lost",
 };
 
+/** What the messaging gateway was handed. */
+export const relayed: { recipient: string; templateKey: string; payload: Record<string, unknown> }[] = [];
+
 export async function fakeFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
   const url = input instanceof Request ? input.url : String(input);
   const method = init.method ?? "GET";
-  if (url.startsWith(relay)) return json({ deliveryId: newId("msg") });
+  if (url.startsWith(relay)) {
+    relayed.push(JSON.parse(String(init.body)));
+    return json({ deliveryId: newId("msg") });
+  }
   if (url.startsWith(razorpay)) return answerAsRazorpay(method, new URL(url), init);
   throw new Error(`A database test tried to reach ${new URL(url).host}.`);
 }

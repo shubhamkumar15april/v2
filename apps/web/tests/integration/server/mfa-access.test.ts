@@ -15,8 +15,8 @@ const allows = (r: Route, role: string) =>
   r.access === "session" || r.access === "public" || (r.access as readonly string[]).includes(role);
 
 describe("MFA access (SecurityAudit S-04, TD-20)", () => {
-  it("lets Owners and Managers enroll an authenticator, and nobody else", () => {
-    for (const path of ["/auth/mfa/setup", "/auth/mfa/verify"]) {
+  it("lets Owners and Managers have an authenticator while roles are not switched on, and nobody else", () => {
+    for (const path of ["/auth/mfa/setup", "/auth/mfa/verify", "/auth/mfa/disable", "/auth/mfa/recovery-codes"]) {
       const r = route("POST", path);
       expect(allows(r, "owner")).toBe(true);
       expect(allows(r, "manager")).toBe(true);

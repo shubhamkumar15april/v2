@@ -411,12 +411,81 @@ async function dispatchDueReminders(context: Context) {
   return result;
 }
 
+interface OutgoingMessage {
+  jobId: string;
+  channel: string;
+  recipient: string;
+  templateKey: string;
+  payload: Record<string, unknown>;
+}
+
+/** The branch's switched-on messaging gateway, ready to use, or null. */
+async function messagingGateway(context: Context, branchId: string) {
+  const connector = await context.db.one<ProviderConnectorRow>(
+    "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='messaging'",
+    [branchId],
+  );
+  if (!connector?.enabled || !connector.endpoint_url || !connector.secret_ciphertext) return null;
+  const secretKey = decryptProviderSecret(connector.secret_ciphertext, `provider:${branchId}:messaging`);
+  const endpoint = (await assertSafeOutboundTarget(connector.endpoint_url, false)).toString();
+  return { provider: connector.provider, secretKey, endpoint };
+}
+type Gateway = NonNullable<Awaited<ReturnType<typeof messagingGateway>>>;
+
+/** Hands one message to the gateway. `onAnswer` runs as soon as it has answered, whatever it said. */
+async function handOver(gateway: Gateway, message: OutgoingMessage, onAnswer = () => {}): Promise<string> {
+  const { provider, secretKey, endpoint } = gateway;
+  const { jobId, channel, recipient, templateKey, payload } = message;
+  const body = JSON.stringify({ jobId, channel, recipient, templateKey, payload });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const hmac = createHmac("sha256", secretKey).update(`${ts}.${body}`, "utf8").digest("hex");
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "X-Forge-Provider": provider,
+      "X-Forge-Timestamp": ts,
+      "X-Forge-Signature": `sha256=${hmac}`,
+      Authorization: `Bearer ${secretKey}`,
+    },
+    body,
+    redirect: "error",
+    signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(8000) : undefined,
+  });
+  onAnswer();
+  type Answer = { deliveryId?: string; id?: string; message?: string };
+  const answer = await readBoundedJsonResponse<Answer>(response, 65_536).catch((): Answer => ({}));
+  if (!response.ok) throw new Error(answer.message || `Gateway returned HTTP ${response.status}`);
+  return String(answer.deliveryId ?? answer.id ?? `msg_${jobId}`).slice(0, 128);
+}
+
+/**
+ * Sends one email at once through the branch's gateway, for a message that must not be stored: an invitation holds a
+ * secret. False when there is no gateway or it did not take the message, so that the page can say so.
+ */
+export async function emailNow(
+  context: Context,
+  branchId: string,
+  message: Pick<OutgoingMessage, "recipient" | "templateKey" | "payload">,
+): Promise<boolean> {
+  try {
+    const gateway = await messagingGateway(context, branchId);
+    if (!gateway) return false;
+    await handOver(gateway, { ...message, jobId: id("msg"), channel: "email" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** No message is started after this, so a gateway that is slow but answers cannot take a whole run for itself. */
 const SENDING_BUDGET_MS = 60_000;
 
 /**
  * Sends one branch's due messages (25 per pass): the desk's button and the scheduled job (scheduled-jobs.ts) share it.
- * `maxAgeHours` leaves messages queued longer ago for a person to send. Null when no gateway is switched on.
+ * `maxAgeHours` leaves messages queued longer ago for a person to send. `accountsOnly` leaves members in peace outside the
+ * branch's sending hours. Null when no gateway is switched on.
  * A gateway that cannot be reached stops the pass: the message it happened to counts as tried, and the others are due
  * again at once, untouched.
  */
@@ -425,14 +494,11 @@ export async function sendDueMessages(
   branchId: string,
   actor: AuditActor,
   maxAgeHours: number | null = null,
+  accountsOnly = false,
 ) {
-  const connector = await context.db.one<ProviderConnectorRow>(
-    "SELECT * FROM forge.provider_connectors WHERE branch_id=$1 AND category='messaging'",
-    [branchId],
-  );
-  if (!connector?.enabled || !connector.endpoint_url || !connector.secret_ciphertext) return null;
-  const secretKey = decryptProviderSecret(connector.secret_ciphertext, `provider:${branchId}:messaging`);
-  const safeEndpoint = await assertSafeOutboundTarget(connector.endpoint_url, false);
+  const gateway = await messagingGateway(context, branchId);
+  if (!gateway) return null;
+  const { secretKey } = gateway;
 
   // Consent is checked again at sending time: a member may have opted out after the message was queued.
   const skipped = (
@@ -440,7 +506,7 @@ export async function sendDueMessages(
       `UPDATE forge.reminder_jobs r
        SET status='skipped_opt_out', last_error='Member has not opted in to '||r.channel||' notifications.'
        WHERE r.branch_id=$1 AND r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
-         AND NOT EXISTS (
+         AND r.member_id IS NOT NULL AND NOT EXISTS (
            SELECT 1 FROM forge.messaging_consents c
            WHERE c.branch_id=r.branch_id AND c.member_id=r.member_id
              AND CASE r.channel WHEN 'sms' THEN c.sms_opt_in WHEN 'whatsapp' THEN c.whatsapp_opt_in ELSE c.email_opt_in END)
@@ -451,7 +517,6 @@ export async function sendDueMessages(
 
   const dueJobs = await context.db.rows<{
     id: string;
-    member_id: string;
     channel: string;
     template_key: string;
     recipient: string;
@@ -461,22 +526,25 @@ export async function sendDueMessages(
   }>(
     // Claims the jobs for ten minutes, so two runs at once never send the same one; a run that dies leaves them due
     // again after that.
+    // A message about an account is news for a day; after that nobody is served by it.
     `WITH due AS (
        SELECT id, next_attempt_at FROM forge.reminder_jobs
        WHERE branch_id=$1 AND status IN ('queued','retry_scheduled') AND next_attempt_at <= now()
          AND ($2::int IS NULL OR created_at > now() - make_interval(hours => $2::int))
+         AND (member_id IS NOT NULL OR created_at > now() - interval '24 hours')
+         AND (NOT $3::bool OR member_id IS NULL)
        ORDER BY next_attempt_at ASC
        LIMIT 25
        FOR UPDATE SKIP LOCKED
      ), claimed AS (
        UPDATE forge.reminder_jobs r SET next_attempt_at=now() + interval '10 minutes'
        FROM due WHERE r.id=due.id
-       RETURNING r.id, r.member_id, r.channel, r.template_key, r.recipient, r.payload_json, r.attempt_count, r.max_attempts,
+       RETURNING r.id, r.channel, r.template_key, r.recipient, r.payload_json, r.attempt_count, r.max_attempts,
          due.next_attempt_at AS due_at
      )
-     SELECT id, member_id, channel, template_key, recipient, payload_json, attempt_count, max_attempts
+     SELECT id, channel, template_key, recipient, payload_json, attempt_count, max_attempts
      FROM claimed ORDER BY due_at, id`,
-    [branchId, maxAgeHours],
+    [branchId, maxAgeHours, accountsOnly],
   );
 
   let sent = 0;
@@ -489,39 +557,17 @@ export async function sendDueMessages(
     const nextAttempt = job.attempt_count + 1;
     let answered = false;
     try {
-      const payloadBody = JSON.stringify({
-        jobId: job.id,
-        channel: job.channel,
-        recipient: job.recipient,
-        templateKey: job.template_key,
-        payload: job.payload_json,
-      });
-      const ts = String(Math.floor(Date.now() / 1000));
-      const hmac = createHmac("sha256", secretKey).update(`${ts}.${payloadBody}`, "utf8").digest("hex");
-      const response = await fetch(safeEndpoint.toString(), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          "X-Forge-Provider": connector.provider,
-          "X-Forge-Timestamp": ts,
-          "X-Forge-Signature": `sha256=${hmac}`,
-          Authorization: `Bearer ${secretKey}`,
+      const deliveryId = await handOver(
+        gateway,
+        {
+          jobId: job.id,
+          channel: job.channel,
+          recipient: job.recipient,
+          templateKey: job.template_key,
+          payload: job.payload_json,
         },
-        body: payloadBody,
-        redirect: "error",
-        signal: typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(8000) : undefined,
-      });
-      answered = true;
-
-      const body = await readBoundedJsonResponse<{ deliveryId?: string; id?: string; message?: string }>(
-        response,
-        65_536,
-      ).catch(() => ({}) as { deliveryId?: string; id?: string; message?: string });
-      if (!response.ok) {
-        throw new Error(body.message || `Gateway returned HTTP ${response.status}`);
-      }
-      const deliveryId = String(body.deliveryId ?? body.id ?? `msg_${job.id}`).slice(0, 128);
+        () => (answered = true),
+      );
       await context.db.rows(
         `UPDATE forge.reminder_jobs
          SET status='sent', attempt_count=$2, provider_delivery_id=$3, last_error=NULL, sent_at=now()

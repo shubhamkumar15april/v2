@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { limitTo } from "@/server/platform/data-scope";
 import { withDatabase } from "@/server/platform/postgres";
 import { troubledJobs } from "@/server/services/job-health";
 import { createTestDatabase, hasTestServer, type TestDatabase } from "./support/test-database";
@@ -18,7 +19,12 @@ describe.skipIf(!hasTestServer())("the daily jobs", { timeout: 60_000 }, () => {
       [branch, job],
     );
   const troubled = async () =>
-    (await withDatabase((db) => troubledJobs(db)))
+    (
+      await withDatabase(async (db) => {
+        await limitTo(db, { purpose: "system" });
+        return troubledJobs(db);
+      })
+    )
       .filter((job) => job.branchId === branch)
       .map(({ job, state, lastError }) => [job, state, lastError]);
 

@@ -177,7 +177,7 @@ function RetentionView() {
           </Button>
         </div>
 
-        <ReadSection read={due} label="members due for erasure">
+        <ReadSection read={due} label="members due for erasure" rows={4}>
           {() =>
             items.length === 0 ? (
               <EmptyState icon={ShieldCheck} title="No members currently due for 3-year health retention erasure." />

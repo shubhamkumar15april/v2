@@ -4,6 +4,7 @@ import React, { useRef } from "react";
 import type { ApiRead } from "../api/use-api-read";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { SkeletonLines, SkeletonRows } from "./skeleton";
 
 /**
  * Shows one `useApiRead` result with its own loading and error state, so a failed request leaves the rest of the page
@@ -16,6 +17,9 @@ export function ReadSection<T>({
   children,
   className,
   placeholderClassName = "min-h-24",
+  rows,
+  avatars = false,
+  placeholder,
 }: {
   read: Pick<ApiRead<T>, "data" | "loading" | "refreshing" | "error" | "reload">;
   /** What is loading, as in "Loading {label}…". */
@@ -23,6 +27,12 @@ export function ReadSection<T>({
   children: (data: T) => React.ReactNode;
   className?: string;
   placeholderClassName?: string;
+  /** For a table or list: how many grey rows hold its place. Without it, a few lines do. */
+  rows?: number;
+  /** The rows start with a photo or initials. */
+  avatars?: boolean;
+  /** For anything else, such as cards: what holds the place, from skeleton.tsx. It says what is loading itself. */
+  placeholder?: React.ReactNode;
 }) {
   const wrapper = useRef<HTMLDivElement>(null);
   const retry = () => {
@@ -51,15 +61,13 @@ export function ReadSection<T>({
       ) : null}
       {read.data === null ? (
         read.loading ? (
-          <p
-            role="status"
-            className={cn(
-              "flex items-center justify-center text-xs text-[var(--color-text-secondary)]",
-              placeholderClassName,
-            )}
-          >
-            Loading {label}…
-          </p>
+          placeholder ? (
+            placeholder
+          ) : rows ? (
+            <SkeletonRows label={label} rows={rows} avatar={avatars} className={placeholderClassName} />
+          ) : (
+            <SkeletonLines label={label} className={placeholderClassName} />
+          )
         ) : null
       ) : (
         <>

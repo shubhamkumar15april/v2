@@ -1,3 +1,5 @@
+using Forge.Application.Rules;
+
 namespace Forge.Modules.Members.Infrastructure;
 
 /// <summary>
@@ -10,10 +12,9 @@ internal static class MemberStatusSql
 {
     private const string OfMember = "EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=$1 AND s.member_id=m.id";
 
-    private const string Running = OfMember + """
+    private const string Running = OfMember + $"""
          AND s.status='active' AND s.start_date<=$3::date
-          AND s.end_date+greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st
-            WHERE st.branch_id=$1 AND st.key='policies'),0),0)>=$3::date)
+          AND s.end_date+{MemberRules.GraceDaysSql}>=$3::date)
         """;
 
     private const string Frozen = OfMember + " AND s.status='frozen')";

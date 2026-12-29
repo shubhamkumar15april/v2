@@ -23,7 +23,7 @@ public sealed class AutoRenewTask(
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
         await runs.RunAsync<AutoRenewTask, string>(
-            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), (task, branchId, ct) => task.RenewAsync(branchId, ct), cancellationToken)
+            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), id => id, (task, branchId, ct) => task.RenewAsync(branchId, ct), cancellationToken)
             .ConfigureAwait(false);
 
     private async Task<int> RenewAsync(string branchId, CancellationToken cancellationToken)

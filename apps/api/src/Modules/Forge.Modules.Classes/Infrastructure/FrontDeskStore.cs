@@ -1,4 +1,5 @@
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Classes.Application.FrontDesk;
 using NodaTime;
 
@@ -7,15 +8,14 @@ namespace Forge.Modules.Classes.Infrastructure;
 /// <summary>SQL from <c>checkIn()</c> and <c>createBooking()</c> in classes.ts, with explicit parameter casts.</summary>
 internal sealed class FrontDeskStore(ISqlExecutor sql) : IFrontDeskStore
 {
-    private const string SaveCheckInSql = """
+    private static readonly string SaveCheckInSql = $"""
         WITH found AS MATERIALIZED (SELECT
           EXISTS (SELECT 1 FROM forge.member_suspensions WHERE branch_id=$1 AND member_id=$2 AND lifted_at IS NULL) AS suspended,
           (SELECT checked_in_at FROM forge.attendance WHERE branch_id=$1 AND member_id=$2
             AND checked_in_at >= $3::timestamptz - make_interval(mins=>coalesce(
               (SELECT (value->>'duplicateCheckInMinutes')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),60))
             ORDER BY checked_in_at DESC LIMIT 1) AS duplicate,
-          coalesce((SELECT sum(i.total_minor - coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))
-            FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status IN ('open','partially_paid')),0)::float8 AS amount),
+          {BalanceRules.MemberOutstandingSql("$1", "$2")}::float8 AS amount),
         saved AS (INSERT INTO forge.attendance (id,branch_id,member_id,gym_day,checked_in_at,source,override_reason,recorded_by,created_at)
           SELECT $5,$1,$2,$4::date,$3::timestamptz,$6,$7::text,$8,$3::timestamptz FROM found WHERE NOT suspended AND duplicate IS NULL AND $9::bool)
         SELECT suspended,duplicate,amount FROM found

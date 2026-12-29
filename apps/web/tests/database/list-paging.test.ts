@@ -34,6 +34,7 @@ const seeds = [
   `INSERT INTO forge.users (id,email,display_name,role,status,must_change_password,failed_login_count,
      security_stamp,mfa_enabled,version,created_at)
    SELECT 'u_'||id,id||'@staff.test','Staff','trainer','active',false,0,'',false,1,at FROM ${rows} WHERE $1<>''`,
+  `INSERT INTO forge.organization_memberships (organization_id,user_id) SELECT 'org_main','u_'||id FROM ${rows} WHERE $1<>''`,
   `INSERT INTO forge.staff_shifts (id,branch_id,user_id,starts_at,ends_at,created_by,created_at)
    SELECT id,$1,'u_'||id,at+interval '10 days',at+interval '10 days 1 hour','test',at FROM ${rows}`,
   `INSERT INTO forge.members (id,branch_id,member_code,first_name,last_name,status,version,created_at,allow_duplicate_phone)

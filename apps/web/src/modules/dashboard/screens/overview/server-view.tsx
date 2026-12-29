@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   CommandCenterView,
@@ -77,9 +78,9 @@ const NO_CLASSES: ClassApiItem[] = [];
 const NO_EVENTS: AuditApiItem[] = [];
 
 export function ServerOverviewView() {
-  const { authenticated, user, branchId, branches, apiFetch, peekFetch } = useSession();
+  const { authenticated, user, branchId, branchName, branches, apiFetch, peekFetch } = useSession();
   const timeZone = useBranchTimeZone();
-  const isOwnerOrManager = user?.role === "owner" || user?.role === "manager";
+  const can = useCan();
   const [overview, setOverview] = useState<OverviewApiResponse | null>(null);
   // Undefined until the part has arrived.
   const [insightsPart, setInsights] = useState<InsightsSummaryApiResponse | null>();
@@ -171,7 +172,7 @@ export function ServerOverviewView() {
     return () => {
       active = false;
     };
-  }, [apiFetch, peekFetch, authenticated, branchId, isOwnerOrManager, reloadTick, user?.role]);
+  }, [apiFetch, peekFetch, authenticated, branchId, can, reloadTick]);
 
   const normalizedQuickQuery = quickQuery.trim();
 
@@ -286,7 +287,7 @@ export function ServerOverviewView() {
   return (
     <CommandCenterView
       ownerName={user?.displayName ?? "Owner"}
-      branchName={overview?.branchName ?? "Forge Flagship"}
+      branchName={overview?.branchName ?? branchName ?? ""}
       totalBranches={overview?.totalBranches ?? branches.length}
       dateLabel={overview?.gymDay ?? "Today"}
       currency={currency}
@@ -302,8 +303,8 @@ export function ServerOverviewView() {
       checkInSeries={checkInSeries}
       showsAttendanceHistory={insights !== null}
       waitingFor={{
-        // Reception may not read the figures: its desk has no place for them.
-        figures: insightsPart === undefined && isOwnerOrManager,
+        // Without the reports there are no figures: the desk has no place for them.
+        figures: insightsPart === undefined && can("reports.read"),
         classes: classesPart === undefined,
         activity: auditPart === undefined,
       }}

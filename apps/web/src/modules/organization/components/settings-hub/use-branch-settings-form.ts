@@ -144,6 +144,7 @@ export function useBranchSettingsForm(wanted: boolean) {
     setPayeeCode,
     error,
     saved,
+    clearSaved: () => setSaved(null),
     savingSettings,
     editMode,
     confirmPayee,

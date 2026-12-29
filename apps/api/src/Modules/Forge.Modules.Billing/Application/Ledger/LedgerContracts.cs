@@ -1,3 +1,5 @@
+using Forge.Application.Abstractions;
+
 namespace Forge.Modules.Billing.Application.Ledger;
 
 /// <summary>Shown on every payment: Forge records payments by hand and never verifies them.</summary>
@@ -75,12 +77,6 @@ public sealed record InvoiceVoided(string Id, string Number, string Status, stri
 
 /// <summary>An invoice locked for a ledger write, with its net allocations.</summary>
 public sealed record LockedInvoice(string Id, string Number, string MemberId, string Currency, string Status, int Version, string DueDate, long TotalMinor, long AllocatedMinor);
-
-/// <summary>A requested allocation (or deallocation) of a payment to an invoice.</summary>
-public sealed record AllocationRequest(string InvoiceId, long AmountMinor);
-
-/// <summary>A stored allocation as the write responses return it (negative for refund deallocations).</summary>
-public sealed record AllocationRow(string InvoiceId, long AmountMinor, string Id);
 
 /// <summary>A payment row of <c>GET /payments</c>.</summary>
 public sealed record PaymentListItem(
@@ -211,5 +207,5 @@ public interface ILedgerStore
         string branchId, string paymentId, IReadOnlyList<AllocationRow> allocations, string? refundId, string? reason, string actorUserId,
         CancellationToken cancellationToken);
 
-    Task InsertRefundAsync(string branchId, RefundRecord refund, string actorUserId, NodaTime.Instant now, CancellationToken cancellationToken);
+    Task InsertRefundAsync(string branchId, RefundRecord refund, string approvedBy, string requestedBy, NodaTime.Instant now, CancellationToken cancellationToken);
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import { useEffect, useState } from "react";
 import type { DeskCounts } from "../../api/attention";
 import { getBranchOverview } from "../../api/branch-overview";
@@ -18,14 +19,14 @@ export function useShellOverview(): {
   desk: DeskCounts | null;
 } {
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
+  const seesDesk = useCan()("desk.view");
   const [branchName, setBranchName] = useState<string | null>(null);
   const [activeMembers, setActiveMembers] = useState<number | null>(null);
   const [desk, setDesk] = useState<DeskCounts | null>(null);
 
   useEffect(() => {
-    const deskRole = user?.role === "owner" || user?.role === "manager" || user?.role === "reception";
-    if (demo || !authenticated || !deskRole) return;
+    if (demo || !authenticated || !seesDesk) return;
     let active = true;
     void getBranchOverview(apiFetch)
       .then((data) => {
@@ -45,7 +46,7 @@ export function useShellOverview(): {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, user?.role]);
+  }, [apiFetch, authenticated, demo, seesDesk]);
 
   return { branchName, activeMembers, desk };
 }

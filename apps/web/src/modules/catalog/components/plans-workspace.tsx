@@ -17,11 +17,11 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { monthlyEquivalent, planFigures } from "../lib/plan-figures";
 import { NewPlanForm, type NewPlanDraft } from "./new-plan-form";
 import { PlanVersionEditor, type PlanVersionBase, type PlanVersionDraft } from "./plan-version-editor";
-import { Notice } from "@/shared/ui/notice";
 import { FormSheet } from "@/shared/ui/form-sheet";
 import { EmptyState } from "@/shared/ui/empty-state";
 import { TableRegion } from "@/shared/ui/table-region";
 import { useShownRows, ListFooter } from "@/shared/ui/list-footer";
+import { Toast } from "@/shared/ui/toast";
 
 export interface PlanItem {
   id: string;
@@ -52,13 +52,13 @@ const freezeText = (v: PlanVersionBase) => (v.freezeAllowed ? `${v.maxFreezeDays
 
 /** Membership plans: the figures, the plans as cards or a table, and the owner's "New plan" form. */
 export function PlansWorkspace({
-  isOwner,
+  canManage,
   currency,
   today,
   actions,
   children,
 }: {
-  isOwner: boolean;
+  canManage: boolean;
   currency: string;
   today: string;
   actions: PlanActions;
@@ -69,14 +69,16 @@ export function PlansWorkspace({
   const [layout, setLayout] = useState<PlansLayout>("cards");
   const [creating, setCreating] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const editing = isOwner && editMode.on;
+  const editing = canManage && editMode.on;
 
   const show = (plans: PlanItem[]) =>
     plans.length === 0 ? (
       <EmptyState
         icon={Layers}
         title="No membership plans created yet."
-        description={isOwner ? "Use New plan to add the first one." : "Ask an Owner account to configure branch plans."}
+        description={
+          canManage ? "Use New plan to add the first one." : "Ask an Owner account to configure branch plans."
+        }
       />
     ) : (
       <PlanList
@@ -98,7 +100,7 @@ export function PlansWorkspace({
         actions={
           <>
             <SegmentedControl label="Plan layout" value={layout} options={LAYOUTS} onChange={setLayout} />
-            {isOwner ? <EditModeSwitch mode={editMode} /> : null}
+            {canManage ? <EditModeSwitch mode={editMode} /> : null}
             <ViewCustomizer
               sectionKey="plans"
               title="Plans"
@@ -107,7 +109,7 @@ export function PlansWorkspace({
                 { id: "freezeRule", label: "Version & freeze limit" },
               ]}
             />
-            {isOwner ? (
+            {canManage ? (
               <Button type="button" onClick={() => setCreating(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>New plan</span>
@@ -118,11 +120,11 @@ export function PlansWorkspace({
       />
 
       <SecondaryLayout menu={MEMBERS_MENU} basePath="/members">
-        <Notice tone="success">{feedback}</Notice>
+        <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
         <div className="@container min-w-0">{children(show)}</div>
       </SecondaryLayout>
 
-      {isOwner ? (
+      {canManage ? (
         <FormSheet
           open={creating}
           onOpenChange={setCreating}

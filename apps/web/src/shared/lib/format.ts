@@ -28,6 +28,10 @@ export function addDaysIso(isoDate: string, days: number): string {
   return Number.isNaN(dt.getTime()) ? "—" : dt.toISOString().slice(0, 10);
 }
 
+/** The calendar day of a moment in a time zone, YYYY-MM-DD; now when it is left out. */
+export const gymDayIn = (timeZone: string | undefined, moment: string | Date = new Date()): string =>
+  new Intl.DateTimeFormat("en-CA", { timeZone, dateStyle: "short" }).format(new Date(moment));
+
 export function diffDaysIso(laterIso: string, earlierIso: string): number {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(laterIso) || !/^\d{4}-\d{2}-\d{2}$/.test(earlierIso)) return 0;
   const [y1 = 2026, m1 = 1, d1 = 1] = laterIso.split("-").map(Number);

@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Forge.Infrastructure.Outbound;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.IntegrationTests.Database;
 using Forge.Modules.Billing.Application.Ledger;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -238,7 +239,7 @@ public sealed class OnlineRefundTests(ApiDatabase database) : IAsyncLifetime
     {
         await database.ExecuteAsync(
             "UPDATE forge.payment_refund_requests SET last_checked_at=now()-interval '5 minutes' WHERE branch_id=@b", ("b", _owner.BranchId));
-        await using var scope = _factory.Services.CreateAsyncScope();
+        await using var scope = await _factory.Services.CreateSystemScopeAsync();
         return await scope.ServiceProvider.GetRequiredService<ProviderRefunds>().CheckPendingAsync(_owner.BranchId, CancellationToken.None);
     }
 

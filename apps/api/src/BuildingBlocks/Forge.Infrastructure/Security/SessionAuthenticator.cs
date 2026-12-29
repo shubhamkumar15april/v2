@@ -2,7 +2,9 @@ using System.Data.Common;
 using Forge.Application.Abstractions;
 using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Options;
+using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Http;
@@ -22,14 +24,18 @@ public sealed class SessionAuthenticator(
     ISqlExecutor sql,
     SupabaseAuthBridge supabase,
     ForgeCookies cookies,
-    IOptions<ForgeOptions> options)
+    IOptions<ForgeOptions> options,
+    IRoleAssignments assignments,
+    PermissionMode mode,
+    RowSecurity rowSecurity)
 {
     private const string SelectColumns = """
         SELECT s.id, u.id AS user_id, u.role, b.id AS branch_id, b.name AS branch_name,
           u.display_name, u.email, u.must_change_password,
           u.member_id, u.trainer_id, u.auth_user_id,
           s.auth_session_id, s.absolute_expires_at,
-          b.currency AS branch_currency, b.time_zone AS branch_time_zone, b.closed AS branch_closed
+          b.currency AS branch_currency, b.time_zone AS branch_time_zone, b.closed AS branch_closed, /*access*/NULL::text AS access,
+          /*reach*/NULL::text AS reach_organization, /*reach*/NULL::text[] AS reach_branches, u.mfa_enabled
         """;
 
     private const string FromAndJoins = """
@@ -65,6 +71,17 @@ public sealed class SessionAuthenticator(
 
     private static readonly string UnboundSql =
         $"WITH valid AS ({SelectColumns} {FromAndJoins} WHERE s.id=$1 AND {ActiveConditions}), {Touch}";
+
+    private static readonly string StoredAccessColumn = RoleAssignments.StoredSql("u.id", "b.id");
+    private static readonly string BoundWithAccessSql = BoundSql.Replace("/*access*/NULL::text", StoredAccessColumn, StringComparison.Ordinal);
+    private static readonly string UnboundWithAccessSql = UnboundSql.Replace("/*access*/NULL::text", StoredAccessColumn, StringComparison.Ordinal);
+
+    /// <summary>What row-level security lets through: every branch the person may open, and the organization of this one. Without assignments an owner
+    /// compares and edits every branch of it.</summary>
+    private static string WithReach(string sql, bool allOfOwners) => sql
+        .Replace("/*reach*/NULL::text AS", "(SELECT o.organization_id FROM forge.branches o WHERE o.id=b.id) AS", StringComparison.Ordinal)
+        .Replace("/*reach*/NULL::text[] AS", "ARRAY(SELECT r.id FROM forge.branches r WHERE EXISTS (SELECT 1 FROM forge.user_branches ur WHERE ur.user_id=u.id AND ur.branch_id=r.id)"
+            + (allOfOwners ? " OR (u.role='owner' AND r.organization_id=(SELECT o.organization_id FROM forge.branches o WHERE o.id=b.id))" : string.Empty) + " ORDER BY r.id) AS", StringComparison.Ordinal);
 
     /// <summary>True when the raw cookie has the shape the BFF issues (<c>hasValidSessionCookie</c>).</summary>
     public static bool HasValidShape(string? raw) => raw is not null && CsrfProtector.TokenPattern().IsMatch(raw);
@@ -103,23 +120,34 @@ public sealed class SessionAuthenticator(
     public Task<AuthenticatedSession?> LoadByIdAsync(string sessionId, CancellationToken cancellationToken) =>
         LoadAsync(sessionId, claims: null, cancellationToken);
 
-    private Task<AuthenticatedSession?> LoadAsync(string sessionId, SupabaseClaims? claims, CancellationToken ct)
+    private async Task<AuthenticatedSession?> LoadAsync(string sessionId, SupabaseClaims? claims, CancellationToken ct)
     {
         var idleSeconds = options.Value.Session.IdleMinutes * 60d;
+        var withAccess = mode.UsesAssignments && await assignments.ReadyAsync(ct).ConfigureAwait(false);
+        var query = claims is null
+            ? withAccess ? UnboundWithAccessSql : UnboundSql
+            : withAccess ? BoundWithAccessSql : BoundSql;
+        query = rowSecurity.Enabled ? WithReach(query, allOfOwners: !mode.ManagesAssignments) : query;
         return claims is null
-            ? sql.QuerySingleAsync(UnboundSql, [sessionId, idleSeconds], Map, ct)
-            : sql.QuerySingleAsync(BoundSql, [sessionId, idleSeconds, claims.AuthUserId, claims.AuthSessionId], Map, ct);
+            ? await sql.QuerySingleAsync(query, [sessionId, idleSeconds], Map, ct).ConfigureAwait(false)
+            : await sql.QuerySingleAsync(
+                    query, [sessionId, idleSeconds, claims.AuthUserId, claims.AuthSessionId], Map, ct)
+                .ConfigureAwait(false);
     }
 
-    private static AuthenticatedSession? Map(DbDataReader reader)
+    private AuthenticatedSession? Map(DbDataReader reader)
     {
         var role = reader.GetString(2);
-        return !Roles.IsKnown(role)
-            ? null
-            : new AuthenticatedSession(
+        if (!Roles.IsKnown(role))
+        {
+            return null;
+        }
+
+        var access = SessionAccess.Of(role, RoleAssignments.Read(reader.IsDBNull(16) ? null : reader.GetString(16)), mode);
+        return new AuthenticatedSession(
                 Id: reader.GetString(0),
                 UserId: reader.GetString(1),
-                Role: role,
+                Role: access.Role,
                 BranchId: reader.GetString(3),
                 BranchName: reader.GetString(4),
                 BranchCurrency: reader.GetString(13),
@@ -132,6 +160,11 @@ public sealed class SessionAuthenticator(
                 MemberId: reader.IsDBNull(8) ? null : reader.GetString(8),
                 TrainerId: reader.IsDBNull(9) ? null : reader.GetString(9),
                 AuthUserId: reader.IsDBNull(10) ? null : reader.GetGuid(10),
-                AuthSessionId: reader.IsDBNull(11) ? null : reader.GetGuid(11));
+                AuthSessionId: reader.IsDBNull(11) ? null : reader.GetGuid(11))
+        {
+            Access = access,
+            MfaEnabled = reader.GetBoolean(19),
+            Reach = reader.IsDBNull(18) ? null : new SessionReach(reader.IsDBNull(17) ? null : reader.GetString(17), reader.GetFieldValue<string[]>(18)),
+        };
     }
 }

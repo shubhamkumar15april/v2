@@ -79,19 +79,7 @@ public sealed class FakeGoTrue : IAsyncDisposable
                         return Results.Json(new { error = "invalid_grant", error_description = "Invalid login credentials" }, statusCode: 400);
                     }
 
-                    var issuedSession = Guid.NewGuid();
-                    return Results.Json(new JsonObject
-                    {
-                        ["access_token"] = IssueEs256(issuedSession, DateTimeOffset.UtcNow.AddHours(1), subject: account.Id),
-                        ["token_type"] = "bearer",
-                        ["expires_in"] = 3600,
-                        ["refresh_token"] = $"good-{issuedSession}",
-                        ["user"] = new JsonObject
-                        {
-                            ["id"] = account.Id.ToString(),
-                            ["app_metadata"] = new JsonObject { ["forge_password_change"] = account.PasswordChange },
-                        },
-                    });
+                    return SignedIn(account);
                 }
 
                 return password == Password
@@ -141,11 +129,36 @@ public sealed class FakeGoTrue : IAsyncDisposable
                 ? Results.Json(new { id = UserId })
                 : Results.Json(new { msg = "invalid JWT" }, statusCode: 401);
         });
+        _app.MapPost("/auth/v1/otp", async (HttpRequest request) =>
+        {
+            var body = await JsonNode.ParseAsync(request.Body);
+            return SendCode("email", body?["email"]?.GetValue<string>() ?? string.Empty) || body?["create_user"]?.GetValue<bool>() != false
+                ? Results.Json(new { })
+                : Results.Json(new { code = 422, error_code = "otp_disabled", msg = "Signups not allowed for otp" }, statusCode: 422);
+        });
+        _app.MapPost("/auth/v1/recover", async (HttpRequest request) =>
+        {
+            SendCode("recovery", (await JsonNode.ParseAsync(request.Body))?["email"]?.GetValue<string>() ?? string.Empty);
+            return Results.Json(new { });
+        });
+        _app.MapPost("/auth/v1/verify", async (HttpRequest request) =>
+        {
+            var body = await JsonNode.ParseAsync(request.Body);
+            var email = body?["email"]?.GetValue<string>() ?? string.Empty;
+            var sent = new KeyValuePair<string, string>($"{body?["type"]?.GetValue<string>()}:{email}", body?["token"]?.GetValue<string>() ?? string.Empty);
+            // A code works once.
+            return SentCodes.TryRemove(sent) && _users.TryGetValue(email, out var account)
+                ? SignedIn(account)
+                : Results.Json(new { code = 403, error_code = "otp_expired", msg = "Token has expired or is invalid" }, statusCode: 403);
+        });
         _app.MapPost("/auth/v1/admin/users", async (HttpRequest request) =>
         {
             var body = await JsonNode.ParseAsync(request.Body);
             var email = body?["email"]?.GetValue<string>() ?? string.Empty;
-            var created = new FakeUser(Guid.NewGuid(), body?["password"]?.GetValue<string>() ?? string.Empty);
+            var created = new FakeUser(Guid.NewGuid(), body?["password"]?.GetValue<string>() ?? string.Empty)
+            {
+                Operation = body?["app_metadata"]?["forge_operation"]?.GetValue<string>(),
+            };
             if (!_users.TryAdd(email, created))
             {
                 return Results.Json(new { code = 422, error_code = "email_exists", msg = "A user with this email address has already been registered" }, statusCode: 422);
@@ -186,6 +199,37 @@ public sealed class FakeGoTrue : IAsyncDisposable
     /// <summary>Runs after the admin API creates an identity (tests insert the matching <c>auth.users</c> row).</summary>
     public Func<Guid, string, Task>? UserCreated { get; set; }
 
+    /// <summary>The last code "sent" to each address, as <c>email:address</c> or <c>recovery:address</c>.</summary>
+    public ConcurrentDictionary<string, string> SentCodes { get; } = new(StringComparer.Ordinal);
+
+    private bool SendCode(string kind, string email)
+    {
+        if (!_users.ContainsKey(email))
+        {
+            return false;
+        }
+
+        SentCodes[$"{kind}:{email}"] = RandomNumberGenerator.GetInt32(100_000, 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private IResult SignedIn(FakeUser account)
+    {
+        var session = Guid.NewGuid();
+        return Results.Json(new JsonObject
+        {
+            ["access_token"] = IssueEs256(session, DateTimeOffset.UtcNow.AddHours(1), subject: account.Id),
+            ["token_type"] = "bearer",
+            ["expires_in"] = 3600,
+            ["refresh_token"] = $"good-{session}",
+            ["user"] = new JsonObject
+            {
+                ["id"] = account.Id.ToString(),
+                ["app_metadata"] = new JsonObject { ["forge_password_change"] = account.PasswordChange },
+            },
+        });
+    }
+
     /// <summary>Registers an identity: its password grant returns a full ES256 session for <paramref name="email"/>.</summary>
     public Guid AddUser(string email, string password)
     {
@@ -193,6 +237,9 @@ public sealed class FakeGoTrue : IAsyncDisposable
         _users[email] = account;
         return account.Id;
     }
+
+    /// <summary>The operation the admin API created an identity for (<c>app_metadata.forge_operation</c>).</summary>
+    public string? OperationOf(string email) => _users.TryGetValue(email, out var account) ? account.Operation : null;
 
     /// <summary>The current password of a registered identity.</summary>
     public string? PasswordOf(string email) => _users.TryGetValue(email, out var account) ? account.Password : null;
@@ -257,5 +304,7 @@ public sealed class FakeGoTrue : IAsyncDisposable
         public string Password { get; set; } = password;
 
         public string? PasswordChange { get; set; }
+
+        public string? Operation { get; init; }
     }
 }

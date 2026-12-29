@@ -24,9 +24,10 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
     /// <summary>
     /// Returns null when the branch has no enabled HTTPS messaging gateway with a secret. <paramref name="auditEntityId"/>
     /// is the audited branch id (the session's for a desk request); <paramref name="actor"/> null means the current session.
-    /// <paramref name="maxAgeHours"/> leaves reminders queued longer ago for a person to send.
+    /// <paramref name="maxAgeHours"/> leaves reminders queued longer ago for a person to send. <paramref name="accountsOnly"/>
+    /// leaves members in peace outside the branch's sending hours.
     /// </summary>
-    public async Task<ReminderDispatch?> DispatchAsync(string branchId, string? auditEntityId, AuditActor? actor, CancellationToken cancellationToken, int? maxAgeHours = null)
+    public async Task<ReminderDispatch?> DispatchAsync(string branchId, string? auditEntityId, AuditActor? actor, CancellationToken cancellationToken, int? maxAgeHours = null, bool accountsOnly = false)
     {
         var connector = await store.ProviderAsync(branchId, "messaging", forUpdate: false, cancellationToken).ConfigureAwait(false);
         if (connector is not { Enabled: true, EndpointUrl: { } endpoint, SecretCiphertext: { } ciphertext })
@@ -39,7 +40,7 @@ public sealed class ReminderDispatcher(IAuditWriter audit, IProviderConnectivity
 
         // Consent is checked again at sending time: a member may have opted out after the message was queued.
         var skipped = await store.SkipOptedOutRemindersAsync(branchId, cancellationToken).ConfigureAwait(false);
-        var due = await store.DueRemindersAsync(branchId, maxAgeHours, cancellationToken).ConfigureAwait(false);
+        var due = await store.DueRemindersAsync(branchId, maxAgeHours, accountsOnly, cancellationToken).ConfigureAwait(false);
         int sent = 0, retried = 0, failed = 0;
         string? lastError = null;
         var started = Stopwatch.GetTimestamp();

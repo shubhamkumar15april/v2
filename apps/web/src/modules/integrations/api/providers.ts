@@ -76,7 +76,12 @@ export async function dispatchReminders(apiFetch: ApiFetch): Promise<Schemas["Re
   return data;
 }
 
-/** The public callback URL a payment provider posts to for this branch. */
-export function paymentCallbackUrl(origin: string, branchId: string): string {
+/**
+ * The public callback URL a payment provider posts to for this branch. Null when Forge is open at an address only this
+ * computer or network knows (http, localhost): the provider could never reach it.
+ */
+export function paymentCallbackUrl(origin: string, branchId: string): string | null {
+  const { protocol, hostname } = new URL(origin);
+  if (protocol !== "https:" || !hostname.includes(".") || /^[\d.]+$/.test(hostname)) return null;
   return `${origin}/api/v1/webhooks/payments/${encodeURIComponent(branchId)}`;
 }

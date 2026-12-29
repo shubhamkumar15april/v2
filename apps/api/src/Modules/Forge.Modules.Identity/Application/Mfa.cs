@@ -7,16 +7,18 @@ using Forge.SharedKernel.Problems;
 
 namespace Forge.Modules.Identity.Application;
 
-/// <summary>identity/mfa.ts: TOTP enrolment, the sign-in challenge and the Owner reset.</summary>
+/// <summary>identity/mfa.ts: TOTP enrolment, turning it off, new recovery codes, the sign-in challenge and the Owner reset.</summary>
 public sealed class Mfa(
     IIdentityStore store,
     IIdentityProvider provider,
     IMfaSecrets secrets,
     ISecretHasher hasher,
     SessionIssuer issuer,
+    SignInSteps steps,
     ICurrentSession currentSession,
     IRequestThrottle throttle,
     IOwnerStepUp stepUp,
+    IRoleAssignments assignments,
     IUnitOfWork unitOfWork,
     IAuditWriter audit)
 {
@@ -63,13 +65,56 @@ public sealed class Mfa(
                         throw Problem.Invalid("Invalid MFA code.");
                     }
 
-                    var recoveryCodes = Enumerable.Range(0, 8).Select(_ => RecoveryCode()).ToList();
-                    await store.EnableMfaAsync(account.Id, recoveryCodes.Select(c => (ForgeId.New("mfarc"), hasher.Hash(c))).ToList(), tx).ConfigureAwait(false);
+                    var recoveryCodes = NewRecoveryCodes();
+                    await store.EnableMfaAsync(account.Id, Hashed(recoveryCodes), tx).ConfigureAwait(false);
                     await audit.WriteAsync("auth.mfa_enabled", "user", account.Id, cancellationToken: tx).ConfigureAwait(false);
                     var issued = await issuer.IssueAsync(
                             account, session.AuthSessionId?.ToString() ?? throw Problem.Unauthenticated(), session.BranchId, tx)
                         .ConfigureAwait(false);
                     return new MfaEnabled(true, recoveryCodes, issued.CsrfToken, issued.ExpiresAt);
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Turns off one's own MFA. This session goes on under a new cookie; every other one ends.</summary>
+    public async Task<MfaDisabled> DisableAsync(JsonElement body, CancellationToken ct)
+    {
+        var session = currentSession.Require();
+        if (session.Access.TwoStepRequired)
+        {
+            throw Problem.Conflict("Your organization asks for two-step sign-in, so it cannot be turned off.", "two-step-required");
+        }
+
+        await stepUp.VerifyActorAsync(body, "mfa.disable", ct).ConfigureAwait(false);
+        return await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    var account = await OwnAccountWithMfaAsync(session.UserId, tx).ConfigureAwait(false);
+                    await store.RemoveMfaAsync(account.Id, "mfa_disabled_rotation", tx).ConfigureAwait(false);
+                    await audit.WriteAsync("auth.mfa_disabled", "user", account.Id, cancellationToken: tx).ConfigureAwait(false);
+                    var issued = await issuer.IssueAsync(
+                            account, session.AuthSessionId?.ToString() ?? throw Problem.Unauthenticated(), session.BranchId, tx)
+                        .ConfigureAwait(false);
+                    return new MfaDisabled(false, issued.CsrfToken, issued.ExpiresAt);
+                },
+                ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>New recovery codes, for somebody who has used or lost theirs. The old ones stop working.</summary>
+    public async Task<MfaRecoveryCodes> ReplaceRecoveryCodesAsync(JsonElement body, CancellationToken ct)
+    {
+        var session = currentSession.Require();
+        await stepUp.VerifyActorAsync(body, "mfa.recovery_codes", ct).ConfigureAwait(false);
+        return await unitOfWork.InTransactionAsync(
+                async tx =>
+                {
+                    var account = await OwnAccountWithMfaAsync(session.UserId, tx).ConfigureAwait(false);
+                    var recoveryCodes = NewRecoveryCodes();
+                    await store.ReplaceRecoveryCodesAsync(account.Id, Hashed(recoveryCodes), tx).ConfigureAwait(false);
+                    await audit.WriteAsync("auth.mfa_recovery_codes_replaced", "user", account.Id, cancellationToken: tx).ConfigureAwait(false);
+                    return new MfaRecoveryCodes(recoveryCodes);
                 },
                 ct)
             .ConfigureAwait(false);
@@ -135,6 +180,7 @@ public sealed class Mfa(
                             .ConfigureAwait(false);
                     }
 
+                    await steps.RecordSignInAsync(account.Id, "two-step", tx).ConfigureAwait(false);
                     return issued;
                 },
                 ct)
@@ -165,13 +211,25 @@ public sealed class Mfa(
                         throw Problem.Forbidden("Ask another Owner to reset your MFA.");
                     }
 
-                    await store.ResetMfaAsync(target.Id, tx).ConfigureAwait(false);
+                    await assignments.NeedManageAsync(target.Id, tx).ConfigureAwait(false);
+                    await store.RemoveMfaAsync(target.Id, "mfa_reset", tx).ConfigureAwait(false);
                     await audit.WriteAsync("auth.mfa_reset", "user", target.Id, cancellationToken: tx).ConfigureAwait(false);
                     return new MfaReset(true);
                 },
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>The signed-in person's account, locked. Refused while MFA is off.</summary>
+    private async Task<UserRecord> OwnAccountWithMfaAsync(string userId, CancellationToken tx)
+    {
+        var account = await store.LockUserAsync(userId, tx).ConfigureAwait(false) ?? throw Problem.Missing();
+        return account.MfaEnabled ? account : throw Problem.Conflict("MFA is not enabled on this account.");
+    }
+
+    private static List<string> NewRecoveryCodes() => [.. Enumerable.Range(0, 8).Select(_ => RecoveryCode())];
+
+    private List<(string Id, string Hash)> Hashed(IEnumerable<string> codes) => [.. codes.Select(c => (ForgeId.New("mfarc"), hasher.Hash(c)))];
 
     /// <summary>10 random bytes as upper-case hex in groups of five (<c>XXXXX-XXXXX-XXXXX-XXXXX</c>).</summary>
     private static string RecoveryCode()
@@ -188,7 +246,7 @@ public sealed class Mfa(
         unitOfWork.InTransactionAsync(
             async tx =>
             {
-                await store.RecordFailedLoginAsync(rejected.User.Id, tx).ConfigureAwait(false);
+                await steps.RecordFailedLoginAsync(rejected.User.Id, "code", tx).ConfigureAwait(false);
                 if (attempts >= 5)
                 {
                     await store.ConsumeChallengeAsync(rejected.ChallengeId, tx).ConfigureAwait(false);

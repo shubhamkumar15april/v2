@@ -17,6 +17,8 @@ import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { clearPersonDetails, personDetails } from "../services/person-details";
 import { columnReady } from "../services/table-ready";
+import { memberOutstandingSql } from "../services/balance-rules";
+import { endUserSessions } from "../services/sessions";
 
 async function exportMember(context: Context) {
   queryKeys(context, ["format"]);
@@ -123,10 +125,7 @@ async function anonymize(context: Context) {
       [m.id],
     );
     for (const account of linked) {
-      await context.db.rows(
-        "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='member_anonymized' WHERE user_id=$1 AND revoked_at IS NULL",
-        [account.id],
-      );
+      await endUserSessions(context, account.id, "member_anonymized");
       if (account.auth_user_id)
         await context.db.rows(
           `
@@ -194,9 +193,7 @@ async function evaluateDeleteChecks(context: Context, branchId: string, memberId
       (SELECT count(*)::int FROM forge.memberships WHERE branch_id=$1 AND member_id=$2) AS "membershipCount",
       (SELECT count(*)::int FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void') AS "nonVoidInvoiceCount",
       (SELECT count(*)::int FROM forge.invoices WHERE branch_id=$1 AND member_id=$2) AS "invoiceCount",
-      ((SELECT coalesce(sum(total_minor),0) FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void')
-        -(SELECT coalesce(sum(al.amount_minor),0) FROM forge.payment_allocations al JOIN forge.invoices i ON i.id=al.invoice_id
-          WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void'))::float8 AS "outstandingMinor",
+      ${memberOutstandingSql("$1", "$2")}::float8 AS "outstandingMinor",
       (SELECT count(*)::int FROM forge.payments WHERE branch_id=$1 AND member_id=$2) AS "paymentCount",
       (SELECT count(*)::int FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id WHERE p.branch_id=$1 AND p.member_id=$2) AS "refundCount",
       (SELECT count(*)::int FROM forge.attendance WHERE branch_id=$1 AND member_id=$2) AS "attendanceCount",

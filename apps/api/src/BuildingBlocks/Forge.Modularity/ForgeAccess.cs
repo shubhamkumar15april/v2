@@ -1,5 +1,9 @@
+using Forge.Application.Abstractions;
 using Forge.SharedKernel.Common;
+using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.Modularity;
 
@@ -43,9 +47,22 @@ public sealed class ForgeAccess
 
     public bool IsDeny => Policy == Policies.Deny;
 
+    /// <summary>
+    /// Whether a signed-in person may use an endpoint. Its permission decides; the role list decides only for an endpoint
+    /// outside the permission catalogue, and a test keeps every operation of the contract inside it.
+    /// </summary>
+    public bool Allows(AuthenticatedSession session, string? permission)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return Roles is null || (!IsDeny && (permission is null ? Roles.Contains(session.Role, StringComparer.Ordinal) : session.Can(permission)));
+    }
+
     /// <summary>A custom role list (feature-specific groups such as <c>maintenanceAccess</c>).</summary>
     public static ForgeAccess Custom(string policy, params string[] roles) => new(policy, roles);
 }
+
+/// <summary>Endpoint metadata: the permission of the operation, from the catalogue.</summary>
+public sealed record OperationAccess(string Key);
 
 /// <summary>Authorization policy names.</summary>
 public static class Policies
@@ -65,13 +82,18 @@ public static class Policies
         ArgumentNullException.ThrowIfNull(options);
         options.AddPolicy(Session, p => p.RequireAuthenticatedUser());
         options.AddPolicy(ApiKey, p => p.RequireAuthenticatedUser());
-        options.AddPolicy(Owners, p => p.RequireAuthenticatedUser().RequireRole(Roles.Owners));
-        options.AddPolicy(Management, p => p.RequireAuthenticatedUser().RequireRole(Roles.Management));
-        options.AddPolicy(Desk, p => p.RequireAuthenticatedUser().RequireRole(Roles.Desk));
-        options.AddPolicy(Payers, p => p.RequireAuthenticatedUser().RequireRole(Roles.Payers));
-        options.AddPolicy(Staff, p => p.RequireAuthenticatedUser().RequireRole(Roles.Staff));
+        options.AddPolicy(Owners, p => p.RequireAuthenticatedUser().RequireAssertion(context => Allowed(context, ForgeAccess.Owners)));
+        options.AddPolicy(Management, p => p.RequireAuthenticatedUser().RequireAssertion(context => Allowed(context, ForgeAccess.Management)));
+        options.AddPolicy(Desk, p => p.RequireAuthenticatedUser().RequireAssertion(context => Allowed(context, ForgeAccess.Desk)));
+        options.AddPolicy(Payers, p => p.RequireAuthenticatedUser().RequireAssertion(context => Allowed(context, ForgeAccess.Payers)));
+        options.AddPolicy(Staff, p => p.RequireAuthenticatedUser().RequireAssertion(context => Allowed(context, ForgeAccess.Staff)));
         options.AddPolicy(Deny, p => p.RequireAuthenticatedUser().RequireAssertion(_ => false));
     }
+
+    internal static bool Allowed(AuthorizationHandlerContext context, ForgeAccess access) =>
+        context.Resource is HttpContext http
+        && http.RequestServices.GetRequiredService<ICurrentSession>().Session is { } session
+        && access.Allows(session, http.GetEndpoint()?.Metadata.GetMetadata<OperationAccess>()?.Key);
 }
 
 public static class ForgeAccessEndpointExtensions
@@ -92,7 +114,7 @@ public static class ForgeAccessEndpointExtensions
         }
         else
         {
-            builder.RequireAuthorization(p => p.RequireAuthenticatedUser().RequireRole(access.Roles));
+            builder.RequireAuthorization(p => p.RequireAuthenticatedUser().RequireAssertion(context => Policies.Allowed(context, access)));
         }
 
         return builder;

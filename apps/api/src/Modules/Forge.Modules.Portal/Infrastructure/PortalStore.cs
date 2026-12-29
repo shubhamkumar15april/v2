@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json;
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Portal.Application;
 using NodaTime;
 
@@ -12,7 +13,7 @@ internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>$1 branch, $2 member. At most 100 invoices, unpaid ones first to stay. The columns are in the order of <see cref="MemberPortalRows"/>.</summary>
-    private const string MemberPortalSql = """
+    private static readonly string MemberPortalSql = $"""
         SELECT
           coalesce((SELECT json_agg(t) FROM (
             SELECT s.id,s.status,s.start_date AS "startDate",s.end_date AS "endDate",p.name AS "planName",v.version_no AS "versionNo",
@@ -26,7 +27,7 @@ internal sealed class PortalStore(ISqlExecutor sql) : IPortalStore
             WHERE s.branch_id=$1 AND s.member_id=$2 ORDER BY s.start_date DESC,s.id) t),'[]')::text,
           coalesce((SELECT json_agg(t) FROM (
             SELECT i.id,i.number,i.status,i.total_minor AS "totalMinor",i.currency,
-              (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::bigint AS "outstandingMinor"
+              {BalanceRules.OutstandingSql()}::bigint AS "outstandingMinor"
             FROM (SELECT * FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'
               ORDER BY status='paid',issue_date DESC,id LIMIT 100) i ORDER BY i.issue_date DESC,i.id) t),'[]')::text,
           coalesce((SELECT json_agg(t) FROM (

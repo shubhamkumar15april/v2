@@ -13,6 +13,7 @@ import { StepUpPanel } from "@/shared/ui/step-up-panel";
 import type { ManagedBranch } from "../api/branches";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { SearchField } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 /** Who may work in the branch. Changing it takes the Owner's own password, as in Staff accounts. */
 export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onChanged: () => Promise<void> }) {
@@ -62,7 +63,7 @@ export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onCh
         onChange={setSearch}
       />
       <Notice tone="error">{error}</Notice>
-      <Notice tone="success">{saved}</Notice>
+      <Toast onClose={() => setSaved(null)}>{saved}</Toast>
       {pending ? (
         <StepUpPanel
           key={pending.id}
@@ -82,7 +83,7 @@ export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onCh
           onCancel={() => setPending(null)}
         />
       ) : null}
-      <ReadSection read={read} label="staff accounts">
+      <ReadSection read={read} label="staff accounts" rows={3}>
         {() => (
           <div className="space-y-3">
             {staff.length === 0 ? (
@@ -99,7 +100,7 @@ export function BranchStaff({ branch, onChanged }: { branch: ManagedBranch; onCh
                       </p>
                     </div>
                     {user.role === "owner" ? (
-                      <p className="text-xs text-[var(--color-text-secondary)]">Owners can open every branch</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">Owner of this branch</p>
                     ) : has(user) && user.branchIds.length === 1 ? (
                       <p className="text-xs text-[var(--color-text-secondary)]">Works only here</p>
                     ) : (

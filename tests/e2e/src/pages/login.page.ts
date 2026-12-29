@@ -10,7 +10,7 @@ export class LoginPage extends BasePage {
     await this.step(`sign in as ${user.email}`, async () => {
       await this.page.getByLabel(/Email/i).fill(user.email);
       await this.page.getByLabel(/Password/i).fill(user.password);
-      await this.page.getByRole("button", { name: "Sign in" }).click();
+      await this.page.getByRole("button", { name: "Sign in", exact: true }).click();
       await this.expectSignedIn();
     });
   }

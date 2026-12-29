@@ -1,6 +1,9 @@
 using System.Net;
 using Forge.IntegrationTests.Api.Contract;
+using Forge.Modularity;
 using Forge.SharedKernel.Common;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.IntegrationTests.Api.Modules;
 
@@ -41,6 +44,19 @@ public sealed class OperationAccessTests(ApiDatabase database) : ApiModuleTest(d
 
         string.Join("\n", wrong).Should().BeEmpty();
         tried.Should().BeGreaterThan(250, "the contract lists the roles of every restricted operation");
+    }
+
+    /// <summary>An endpoint outside the permission catalogue would be decided by its role list alone, unseen by role assignments.</summary>
+    [Fact]
+    public async Task Every_restricted_endpoint_has_its_permission()
+    {
+        await using var factory = new ForgeApiFactory(Database.RuntimeConnection);
+        using var client = factory.CreateApiClient();
+        var restricted = factory.Services.GetServices<EndpointDataSource>().SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<ForgeAccess>() is { Roles: not null, IsDeny: false } && e.RoutePattern.RawText?.Contains("/probe", StringComparison.Ordinal) != true)
+            .ToList();
+        restricted.Count.Should().BeGreaterThan(140);
+        restricted.Where(e => e.Metadata.GetMetadata<OperationAccess>() is null).Select(e => e.DisplayName).Should().BeEmpty();
     }
 
     [Fact]

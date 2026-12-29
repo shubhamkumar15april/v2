@@ -5,6 +5,7 @@ import type { AttentionLine } from "@/shared/api/attention";
 import { Button } from "@/shared/ui/button";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { cn } from "@/shared/lib/utils";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 const DOT = {
   danger: "bg-[var(--color-danger)]",
@@ -78,9 +79,7 @@ export function AttentionCard({
           ))}
         </ul>
       ) : waiting ? (
-        <p role="status" className="py-10 text-center text-sm text-[var(--color-text-secondary)]">
-          Checking…
-        </p>
+        <SkeletonRows label="what needs attention" rows={3} />
       ) : failed || deskFailed ? null : (
         <div className="flex flex-col items-center gap-2 py-8 text-center text-sm">
           <CircleCheck className="h-6 w-6 text-[var(--color-success)]" aria-hidden="true" />

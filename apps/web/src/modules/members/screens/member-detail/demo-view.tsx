@@ -1,6 +1,7 @@
 "use client";
 
 // Demo-mode member profile: the same layout and shared pieces as the server view, backed by the demo store.
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -57,6 +58,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
   const [renewPlanVersionId, setRenewPlanVersionId] = useState(state.plans[0]?.currentVersionId ?? "");
   const [payOpen, setPayOpen] = useState(false);
+  const can = useCan();
   const [payPrefillMinor, setPayPrefillMinor] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
@@ -71,9 +73,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
     );
   }
 
-  const role = state.activeRole;
-  const isManagement = role === "owner" || role === "manager";
-  const isDesk = isManagement || role === "reception";
+  const isDesk = can("members.update");
   const currency = state.branch.currency;
   const derivedStatus = getDerivedMemberStatus(member.id);
   const currentMs = getMemberActiveMembership(member.id);
@@ -107,7 +107,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
     <div className="space-y-6">
       <PageHeader
         title={`${member.firstName} ${member.lastName}`}
-        subtitle={memberSubtitle(member, role)}
+        subtitle={memberSubtitle(member, can("members.read_all"))}
         breadcrumbs={[{ label: "Members", href: "/members" }, { label: `${member.firstName} ${member.lastName}` }]}
         status={<MemberStatusBadge status={derivedStatus} />}
         actions={
@@ -123,7 +123,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
       <MemberAtAGlance
         membership={membership}
         today={state.todayGymDay}
-        outstandingMinor={role === "trainer" ? null : outstanding}
+        outstandingMinor={can("payments.read") ? outstanding : null}
         unallocatedMinor={getMemberUnallocatedMinor(member.id)}
         currency={currency}
         lastVisit={memberCheckIns[0]?.gymDay ?? null}
@@ -174,7 +174,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
           mode={editMode}
           profile={{ ...member, details: detailsFromDraft(draftOfDetails(member.details)) }}
           today={state.todayGymDay}
-          isOwner={false}
+          canShareNumber={false}
           busy={false}
           onSave={(values) => {
             const res = apply((s) => updateMember(s, member.id, values));
@@ -307,7 +307,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
             )
           ) : null}
 
-          {editing && isManagement && !running ? (
+          {editing && can("members.suspend") && !running ? (
             <LeftGymControls
               left={member.status === "inactive"}
               onChange={(status) => {
@@ -318,7 +318,7 @@ export function DemoMemberDetailView({ id }: { id: string }) {
             />
           ) : null}
 
-          {editing && isManagement && currentMs && live ? (
+          {editing && can("memberships.change") && currentMs && live ? (
             <CancelMembershipAction onClick={() => setCancelConfirmOpen(true)} />
           ) : null}
         </Card>

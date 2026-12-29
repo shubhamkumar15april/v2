@@ -1,4 +1,5 @@
 using Forge.Modularity;
+using Forge.SharedKernel.Access;
 
 namespace Forge.Api.Modules;
 
@@ -49,6 +50,21 @@ public static class ModuleRegistry
         return configuration.GetValue<bool>($"{FlagSection}:{module.Name}");
     }
 
+    /// <summary>The permission of an endpoint, found by the operation it serves.</summary>
+    private static string? PermissionOf(EndpointBuilder endpoint)
+    {
+        if (endpoint is not RouteEndpointBuilder route)
+        {
+            return null;
+        }
+
+        var path = ("/" + (route.RoutePattern.RawText ?? string.Empty).Trim('/')).Replace("//", "/", StringComparison.Ordinal);
+        path = path.StartsWith(ApiPaths.Prefix + "/", StringComparison.Ordinal) ? path[ApiPaths.Prefix.Length..] : path;
+        return endpoint.Metadata.OfType<IHttpMethodMetadata>().LastOrDefault()?.HttpMethods is [var method]
+            ? PermissionCatalogue.ForOperation($"{method} {path}")
+            : null;
+    }
+
     /// <summary>
     /// Maps <c>/api/v1</c> endpoints for every enabled module (built-in plus any registered in DI as
     /// <see cref="IForgeModule"/>) and returns their names.
@@ -63,6 +79,11 @@ public static class ModuleRegistry
         // no role passes). ModuleAccessTests fails the build when any endpoint relies on it.
         ((IEndpointConventionBuilder)api).Finally(endpoint =>
         {
+            if (PermissionOf(endpoint) is { } permission)
+            {
+                endpoint.Metadata.Add(new OperationAccess(permission));
+            }
+
             if (!endpoint.Metadata.OfType<ForgeAccess>().Any())
             {
                 endpoint.Metadata.Add(ForgeAccess.Deny);

@@ -2,11 +2,16 @@
 
 import React from "react";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
 import { useCustomization } from "../../customization/preferences";
 import { cn } from "../../lib/utils";
-import { FIXED_NAV_GROUPS, type PrimaryItem } from "../../navigation/nav-config";
-import { ownerOf, visiblePrimaryGroups } from "../../navigation/nav-model";
+import { useNavAudience } from "../../navigation/secondary-layout";
+import {
+  isEntryHidden,
+  isEntryPinned,
+  ownerOf,
+  visiblePrimaryGroups,
+  type SidebarEntry,
+} from "../../navigation/nav-model";
 
 function NavItemLink({
   item,
@@ -14,7 +19,7 @@ function NavItemLink({
   collapsed,
   onNavigate,
 }: {
-  item: PrimaryItem;
+  item: SidebarEntry;
   active: boolean;
   collapsed: boolean;
   onNavigate?: () => void;
@@ -46,121 +51,69 @@ function NavItemLink({
   );
 }
 
-/** The primary sidebar, built from nav-config.ts. The item that owns the current route is the one active entry. */
+/** The primary sidebar, built from nav-config.ts. The entry whose page owns the current route is the one active entry. */
 export function NavLinks({
   pathname,
-  role,
   collapsed = false,
   onNavigate,
   id,
 }: {
   pathname: string;
-  role: string | null;
   collapsed?: boolean;
   onNavigate?: () => void;
   id?: string;
 }) {
-  const { prefs, updatePrefs } = useCustomization();
-  const collapsedGroups = prefs.nav.collapsedGroups;
+  const { hiddenHrefs, pinnedHrefs } = useCustomization().prefs.nav;
   const activeId = ownerOf(pathname)?.id ?? null;
-  const groupIdBase = React.useId();
+  const isActive = (entry: SidebarEntry) => entry.pages.some((page) => page.id === activeId);
 
-  const toggleGroup = (groupName: string) => {
-    updatePrefs((prev) => ({
-      ...prev,
-      nav: {
-        ...prev.nav,
-        collapsedGroups: {
-          ...prev.nav.collapsedGroups,
-          [groupName]: !prev.nav.collapsedGroups[groupName],
-        },
-      },
-    }));
-  };
+  const groups = visiblePrimaryGroups(useNavAudience());
+  const isPinned = (entry: SidebarEntry) => isEntryPinned(entry, pinnedHrefs) && !isEntryHidden(entry, hiddenHrefs);
+  // Pins keep the order they were made in.
+  const pinOrder = (entry: SidebarEntry) =>
+    pinnedHrefs.findIndex((href) => entry.pages.some((page) => page.href === href));
+  const pinned = groups
+    .flatMap((group) => group.entries)
+    .filter(isPinned)
+    .sort((a, b) => pinOrder(a) - pinOrder(b));
 
-  const groups = visiblePrimaryGroups({ role });
-  const allAllowedItems = groups.flatMap((g) => g.items);
-  const pinnedItems = prefs.nav.pinnedHrefs
-    .map((href) => allAllowedItems.find((i) => i.href === href))
-    .filter((i): i is PrimaryItem => Boolean(i))
-    .filter((i) => !prefs.nav.hiddenHrefs.includes(i.href));
-  const pinnedHrefSet = new Set(pinnedItems.map((i) => i.href));
+  const sections = [
+    { label: "Pinned", entries: pinned },
+    ...groups.map((group) => ({
+      label: group.label,
+      entries: group.entries.filter(
+        (entry) => !isPinned(entry) && (!isEntryHidden(entry, hiddenHrefs) || isActive(entry)),
+      ),
+    })),
+  ].filter((section) => section.entries.length > 0);
 
   return (
-    <nav id={id} aria-label="Primary navigation" className="space-y-3">
-      {pinnedItems.length > 0 ? (
-        <div>
-          {!collapsed ? (
-            <p className="mb-0.5 px-2.5 py-1 text-xs font-medium text-[var(--color-accent-text)]">Pinned</p>
+    <nav id={id} aria-label="Primary navigation" className="space-y-4">
+      {sections.map((section, index) => (
+        <div key={section.label ?? "menu"}>
+          {collapsed ? (
+            index > 0 ? (
+              <div className="mx-2 my-1.5 border-t border-[var(--color-border)]/70" aria-hidden="true" />
+            ) : null
+          ) : section.label ? (
+            <p
+              className={cn(
+                "mb-0.5 px-2.5 py-1 text-xs font-medium",
+                section.label === "Pinned" ? "text-[var(--color-accent-text)]" : "text-[var(--color-text-secondary)]",
+              )}
+            >
+              {section.label}
+            </p>
           ) : null}
-          <ul className="space-y-0.5">
-            {pinnedItems.map((item) => (
-              <li key={`pin-${item.href}`}>
-                <NavItemLink item={item} active={item.id === activeId} collapsed={collapsed} onNavigate={onNavigate} />
+          <ul aria-label={section.label ?? undefined} className="space-y-0.5">
+            {section.entries.map((entry) => (
+              <li key={entry.id}>
+                <NavItemLink item={entry} active={isActive(entry)} collapsed={collapsed} onNavigate={onNavigate} />
               </li>
             ))}
           </ul>
         </div>
-      ) : null}
-
-      {groups.map((section, sectionIdx) => {
-        const visibleItems = section.items.filter(
-          (i) => !pinnedHrefSet.has(i.href) && (!prefs.nav.hiddenHrefs.includes(i.href) || i.id === activeId),
-        );
-
-        if (visibleItems.length === 0) return null;
-
-        const collapsible = section.label !== null && !FIXED_NAV_GROUPS.has(section.group);
-        const hasActiveChild = visibleItems.some((item) => item.id === activeId);
-        const isCollapsed = !collapsed && Boolean(collapsible && collapsedGroups[section.group] && !hasActiveChild);
-        const listId = `${groupIdBase}-${sectionIdx}`;
-
-        return (
-          <div key={section.group}>
-            {collapsed ? (
-              sectionIdx > 0 || pinnedItems.length > 0 ? (
-                <div className="mx-2 my-1.5 border-t border-[var(--color-border)]/70" aria-hidden="true" />
-              ) : null
-            ) : collapsible ? (
-              <button
-                type="button"
-                onClick={() => toggleGroup(section.group)}
-                aria-expanded={!isCollapsed}
-                aria-controls={listId}
-                className="mb-0.5 flex min-h-6 w-full items-center justify-between rounded-md px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-accent)]"
-              >
-                <span>{section.label}</span>
-                <ChevronDown
-                  className={cn(
-                    "h-3.5 w-3.5 transition-transform motion-reduce:transition-none",
-                    isCollapsed && "-rotate-90",
-                  )}
-                  aria-hidden="true"
-                />
-              </button>
-            ) : section.label !== null ? (
-              <p className="mb-0.5 px-2.5 py-1 text-xs font-medium text-[var(--color-text-secondary)]">
-                {section.label}
-              </p>
-            ) : null}
-
-            {!isCollapsed ? (
-              <ul id={listId} className="space-y-0.5">
-                {visibleItems.map((item) => (
-                  <li key={item.href}>
-                    <NavItemLink
-                      item={item}
-                      active={item.id === activeId}
-                      collapsed={collapsed}
-                      onNavigate={onNavigate}
-                    />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        );
-      })}
+      ))}
     </nav>
   );
 }

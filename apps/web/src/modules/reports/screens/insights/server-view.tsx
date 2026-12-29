@@ -5,9 +5,20 @@ import { useApiRead } from "@/shared/api/use-api-read";
 import { useCustomization } from "@/shared/customization/preferences";
 import { formatDate } from "@/shared/lib/format";
 import { ReadSection } from "@/shared/ui/read-section";
+import { Skeleton, SkeletonCards } from "@/shared/ui/skeleton";
 import { loadInsights, type InsightsPeriod } from "../../api/reports";
 import { InsightsHeader } from "./insights-header";
 import { InsightsReport, isInsightsPeriod } from "./insights-report";
+
+/** Two cards of figures, then the first chart. */
+function InsightsSkeleton() {
+  return (
+    <div className="space-y-5">
+      <SkeletonCards label="analytics" cards={2} lines={5} className="@3xl:grid-cols-2" />
+      <Skeleton className="h-72 rounded-2xl" />
+    </div>
+  );
+}
 
 export function ServerInsightsView() {
   const { prefs } = useCustomization();
@@ -40,7 +51,12 @@ export function ServerInsightsView() {
         onRefresh={() => void refresh()}
         refreshing={read.refreshing}
       />
-      <ReadSection read={{ ...read, reload: refresh }} label="analytics" placeholderClassName="min-h-56">
+      <ReadSection
+        read={{ ...read, reload: refresh }}
+        label="analytics"
+        placeholder={<InsightsSkeleton />}
+        placeholderClassName="min-h-56"
+      >
         {(summary) => (
           <InsightsReport
             figures={{ ...summary, openRecordChecks: summary.attention.openReconciliationIncidentsCount }}

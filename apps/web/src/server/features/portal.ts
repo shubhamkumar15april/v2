@@ -1,4 +1,5 @@
 import { branch, sessionBranch } from "../services/branches";
+import { can } from "../domain/permissions";
 import { portalRoles } from "../domain/access";
 import { jsonObjectString, day, json, optional, string } from "../api/input";
 import { audit } from "../services/audit";
@@ -11,23 +12,24 @@ import { insert } from "../platform/postgres";
 import { csvDownload } from "../api/csv";
 import { throttle } from "./identity/credentials";
 import { membershipsSql, type MembershipRow } from "./members";
-import { member, memberAccessSql } from "../services/member-records";
+import { member, memberAccessSql, personalData, personalDataColumns } from "../services/member-records";
+import { outstandingSql } from "../services/balance-rules";
 
 const healthDisclaimer =
   "Workouts and body measurements are non-medical, non-nutrition fitness tracking notes and do not constitute professional medical advice.";
 
 async function healthMember(context: Context, memberId: string, trainerOnly = false, lock = false) {
   const a = identify(context);
-  if (a.role !== "trainer" && (trainerOnly || a.role !== "member" || a.memberId !== memberId))
-    missing("Member not found.");
-  return member(context, memberId, { active: true, lock });
+  const own = !trainerOnly && can(a, "health.own") && a.memberId === memberId;
+  if (!own && !can(a, "health.record")) missing("Member not found.");
+  return member(context, memberId, { active: true, lock, assigned: !own });
 }
 
 async function writeWorkout(context: Context, newPlan: boolean) {
   const a = identify(context);
   const input = await json(context);
   const content = jsonObjectString(input.contentJson || "{}", "contentJson");
-  if (a.role !== "trainer" || !a.trainerId) missing("Workout plan not found.");
+  if (!can(a, "health.record") || !a.trainerId) missing("Workout plan not found.");
   const trainerId = a.trainerId;
   return context.db.transaction(async () => {
     const existing = newPlan
@@ -81,7 +83,7 @@ async function writeWorkout(context: Context, newPlan: boolean) {
 
 async function publishWorkout(context: Context) {
   const a = identify(context);
-  if (a.role !== "trainer" || !a.trainerId) missing("Workout plan not found.");
+  if (!can(a, "health.record") || !a.trainerId) missing("Workout plan not found.");
   return context.db.transaction(async () => {
     const plan = await context.db.one<{ id: string; member_id: string }>(
       "SELECT id,member_id FROM forge.workout_plans WHERE id=$1 AND branch_id=$2 FOR UPDATE",
@@ -109,7 +111,7 @@ async function publishWorkout(context: Context) {
 
 async function grantConsent(context: Context) {
   const a = identify(context);
-  if (a.role === "trainer") forbidden("Only the member may grant health consent.");
+  if (can(a, "health.record")) forbidden("Only the member may grant health consent.");
   const input = await json(context);
   const purpose = optional(input.purpose, "purpose", 64) ?? "assessments";
   const evidenceNote = string(input.evidenceNote, "evidenceNote", 500);
@@ -133,7 +135,7 @@ async function grantConsent(context: Context) {
 
 async function withdrawConsent(context: Context) {
   const a = identify(context);
-  if (a.role === "trainer") forbidden("Only the member may withdraw health consent.");
+  if (can(a, "health.record")) forbidden("Only the member may withdraw health consent.");
   return context.db.transaction(async () => {
     const item = await context.db.one<{ member_id: string; id: string }>(
       "SELECT id,member_id FROM forge.consents WHERE id=$1 AND branch_id=$2",
@@ -197,7 +199,7 @@ async function createAssessment(context: Context) {
 
 async function ownMember(context: Context, lock = false) {
   const a = identify(context);
-  if (a.role !== "member" || !a.memberId) forbidden("Member portal requires a linked Member account.");
+  if (!can(a, "health.own") || !a.memberId) forbidden("Member portal requires a linked Member account.");
   return member(context, a.memberId, { active: true, lock });
 }
 
@@ -205,7 +207,7 @@ async function ownMember(context: Context, lock = false) {
 const memberPortalSql = `SELECT coalesce(${memberAccessSql},'none') AS "accessStatus",
   coalesce((SELECT json_agg(t) FROM (${membershipsSql}) t),'[]') AS memberships,
   coalesce((SELECT json_agg(t) FROM (SELECT i.id,i.number,i.status,i.total_minor::float8 AS "totalMinor",i.currency,
-      (i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))::float8 AS "outstandingMinor"
+      ${outstandingSql()}::float8 AS "outstandingMinor"
     FROM (SELECT * FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void'
       ORDER BY status='paid',issue_date DESC,id LIMIT 100) i ORDER BY i.issue_date DESC,i.id) t),'[]') AS "invoices",
   coalesce((SELECT json_agg(t) FROM (SELECT id,gym_day AS "gymDay",source FROM forge.attendance WHERE branch_id=$1 AND member_id=$2 ORDER BY checked_in_at DESC,id LIMIT 10) t),'[]') AS "recentAttendance",
@@ -246,7 +248,7 @@ async function memberPortal(context: Context) {
 
 async function trainerPortal(context: Context) {
   const a = identify(context);
-  if (a.role !== "trainer" || !a.trainerId) forbidden("Trainer portal requires a linked Trainer account.");
+  if (!can(a, "health.record") || !a.trainerId) forbidden("Trainer portal requires a linked Trainer account.");
   const portal = await context.db.one<Record<string, unknown>>(
     `
     SELECT $2::text AS "trainerId",
@@ -368,10 +370,7 @@ export const portalRoutes: Route[] = [
       await throttle(context, "portal-export", identify(context).userId, 10, "global");
       const m = await ownMember(context);
       await audit(context, "portal.member_exported", "member", m.id);
-      return csvDownload(context, `forge-my-data-${m.memberCode}.csv`, [
-        ["member_code", "first_name", "last_name", "phone", "email", "status"],
-        [m.memberCode, m.firstName, m.lastName, m.phone, m.email, m.status],
-      ]);
+      return csvDownload(context, `forge-my-data-${m.memberCode}.csv`, [personalDataColumns, personalData(m)]);
     },
   },
   {

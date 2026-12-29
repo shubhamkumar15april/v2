@@ -1,5 +1,6 @@
 "use client";
 
+import { startsInPortal, useCan } from "@/shared/auth/access";
 import React from "react";
 import Link from "next/link";
 import { PageHeader } from "./page-header";
@@ -10,8 +11,8 @@ import { isDemoMode } from "../config/mode";
 
 export function NotFoundContent() {
   const demo = isDemoMode();
-  const { user, authenticated } = useSession();
-  const isPortalOnly = !demo && (user?.role === "trainer" || user?.role === "member");
+  const { authenticated } = useSession();
+  const isPortalOnly = startsInPortal(useCan()) && !demo;
   const primaryHref = demo ? "/overview" : !authenticated ? "/login" : isPortalOnly ? "/portal" : "/overview";
   const primaryLabel = demo ? "Overview" : !authenticated ? "Sign in" : isPortalOnly ? "Portal" : "Overview";
 

@@ -49,7 +49,7 @@ internal static class PageIncludeFilter
         http.Request.QueryString = QueryString.Create(query.Where(q => q.Key != Parameter && !page.Accepts.Contains(q.Key, StringComparer.Ordinal)));
         var answer = await next(invocation).ConfigureAwait(false);
         if (answer is not IValueHttpResult { Value: { } value } || answer is IStatusCodeHttpResult { StatusCode: not (null or StatusCodes.Status200OK) }
-            || http.RequestServices.GetRequiredService<ICurrentSession>().Session is null or { MustChangePassword: true })
+            || http.RequestServices.GetRequiredService<ICurrentSession>().Session is null or { MustChangePassword: true } or { NeedsTwoStepSetup: true })
         {
             return answer;
         }

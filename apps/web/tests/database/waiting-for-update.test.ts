@@ -28,6 +28,7 @@ describe.skipIf(!hasTestServer())("a database without the operational workflows"
   const logged: string[] = [];
 
   beforeAll(async () => {
+    vi.stubEnv("FORGE_ROW_SECURITY", "off"); // needs the newest update
     vi.stubEnv("FORGE_APP_SECRET", randomBytes(32).toString("base64url"));
     vi.stubGlobal("fetch", fakeFetch);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

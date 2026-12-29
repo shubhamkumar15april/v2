@@ -213,7 +213,15 @@ public sealed class LeadsTests(ApiDatabase database) : IAsyncLifetime
         row.GetProperty("endDate").GetString().Should().Be(GymCalendar.AddDays(Today(), 3));
         row.GetProperty("openFollowUp").ValueKind.Should().Be(JsonValueKind.Null);
         (await SendAsync(HttpMethod.Get, "/api/v1/renewals?window=45", owner.RawToken)).Body.GetProperty("items").GetArrayLength().Should().Be(2);
-        (await SendAsync(HttpMethod.Get, "/api/v1/renewals?window=61", owner.RawToken)).Body.GetProperty("items").GetArrayLength().Should().Be(1, "out-of-range windows fall back to 14 days");
+        (await SendAsync(HttpMethod.Get, "/api/v1/renewals?window=61", owner.RawToken)).Body.GetProperty("items").GetArrayLength().Should().Be(1, "out-of-range windows fall back to the branch's own, 14 days unless changed");
+        await database.ExecuteAsync(
+            """
+            INSERT INTO forge.settings (branch_id,key,value,version,updated_by,updated_at) VALUES (@b,'policies','{"renewalWindowDays":45}'::jsonb,1,@u,now())
+            ON CONFLICT (branch_id,key) DO UPDATE SET value=excluded.value
+            """,
+            ("b", owner.BranchId), ("u", owner.UserId));
+        (await SendAsync(HttpMethod.Get, "/api/v1/renewals", owner.RawToken)).Body.GetProperty("items").GetArrayLength().Should().Be(2, "the branch looks further ahead");
+        await database.ExecuteAsync("DELETE FROM forge.settings WHERE branch_id=@b AND key='policies'", ("b", owner.BranchId));
 
         var noOutcome = await SendAsync(HttpMethod.Post, $"/api/v1/memberships/{membershipId}/follow-ups", owner.RawToken, """{}""");
         Detail(noOutcome.Body).Should().Be("outcome is required and must be at most 64 characters.");

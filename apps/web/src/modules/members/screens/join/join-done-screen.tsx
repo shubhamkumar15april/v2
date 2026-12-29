@@ -78,7 +78,7 @@ function JoinDoneContent() {
       ) : null}
 
       {!account ? (
-        <JoinLoading label="Loading account..." />
+        <JoinLoading label="account" />
       ) : (
         <>
           <div className="grid gap-3 @xl:grid-cols-2 @5xl:grid-cols-4">

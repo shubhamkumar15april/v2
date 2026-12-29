@@ -67,7 +67,7 @@ public sealed class PlatformComponentTests
         scripts[1].Name.Should().Be("20261207000100_forge_schema.sql");
         scripts.Select(s => s.Name).Should().NotContain("20261207000700_schedule_jobs.sql");
         scripts.Skip(1).Select(s => s.Name).Should().BeInAscendingOrder(StringComparer.Ordinal);
-        scripts.Should().HaveCount(34, "thirty-three Supabase migrations (schedule_jobs excluded) plus the preamble");
+        scripts.Should().HaveCount(40, "thirty-nine Supabase migrations (schedule_jobs excluded) plus the preamble");
         scripts[^1].Name.Should().StartWith(BaselineScripts.NewestVersion);
         scripts[^1].Sql.Should().Contain($"COMMENT ON SCHEMA forge IS 'schema version {BaselineScripts.NewestVersion}'", "GET /health reads it");
     }

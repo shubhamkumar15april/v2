@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/shared/layout/page-header";
@@ -9,6 +10,7 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { MemberCombobox } from "@/modules/members";
 import { VideoLibrary } from "@/modules/media";
+import { WhenVisible } from "@/shared/ui/when-visible";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useCustomization } from "@/shared/customization/preferences";
 import { useApiRead } from "@/shared/api/use-api-read";
@@ -33,6 +35,7 @@ import { NoMatches } from "@/shared/ui/empty-state";
 import { Dumbbell, Plus } from "lucide-react";
 import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
 import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 interface WorkoutPlanItem {
   id: string;
@@ -81,6 +84,7 @@ function WorkoutsContent() {
   const searchParams = useSearchParams();
   const requestedMemberId = searchParams.get("memberId");
   const { user, apiFetch } = useSession();
+  const can = useCan();
   const { prefs } = useCustomization();
   const wrkView = prefs.views.workouts;
   const [planFilterOverride, setPlanFilterOverride] = useState<string | null>(null);
@@ -97,7 +101,7 @@ function WorkoutsContent() {
 
   const screen = useScreenRead<PortalWorkspace>(portalWorkspaceUrl("workouts", requestedMemberId), "portal");
   const portal = useApiRead(
-    user?.role === "member" || user?.role === "trainer" ? "workouts/portal" : null,
+    can("portal.use") ? "workouts/portal" : null,
     screen.feed("portal", getPortal, { main: true }),
     "Could not load your members.",
   );
@@ -181,11 +185,11 @@ function WorkoutsContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Workout plans"
+        title="Workouts"
         subtitle="Build workout plans; each published version is kept as-is"
         actions={
           <>
-            {user?.role === "trainer" && selectedMemberId ? (
+            {can("health.record") && selectedMemberId ? (
               <Button
                 type="button"
                 onClick={() => {
@@ -204,9 +208,9 @@ function WorkoutsContent() {
       <HealthNotice text={disclaimer} />
 
       <Notice tone="error">{adding ? null : shownError}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
-      {user?.role !== "trainer" && user?.role !== "member" ? (
+      {!user || !can("portal.use") ? (
         <Card>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Workout plans are restricted to the assigned Trainer and the Member.
@@ -214,7 +218,7 @@ function WorkoutsContent() {
         </Card>
       ) : (
         <>
-          {user.role === "trainer" ? (
+          {can("health.record") ? (
             <Card>
               <MemberCombobox
                 id="wrk-member"
@@ -263,7 +267,7 @@ function WorkoutsContent() {
               <Card key={p.id} className={wrkView.density === "compact" ? "space-y-2 p-4" : "space-y-3"}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>{p.title}</CardTitle>
-                  {user.role === "trainer" ? (
+                  {can("health.record") ? (
                     <Button
                       type="button"
                       variant="secondary"
@@ -322,7 +326,7 @@ function WorkoutsContent() {
                             label={v.published ? "Published" : "Draft"}
                           />
                         </div>
-                        {user.role === "trainer" && !v.published ? (
+                        {can("health.record") && !v.published ? (
                           <Button type="button" onClick={() => void handlePublish(p.id, v.id)}>
                             Publish v{v.versionNo}
                           </Button>
@@ -339,7 +343,9 @@ function WorkoutsContent() {
         </>
       )}
 
-      <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
+      <WhenVisible>
+        <VideoLibrary kind="exercise" title="Exercise videos" emptyText="No exercise videos yet." />
+      </WhenVisible>
 
       <FormSheet
         open={adding}

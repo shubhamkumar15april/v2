@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { Minus, Package, Plus } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Button, Card, CardTitle, Notice, StatusBadge, fieldClass } from "@/shared/ui";
 import { ApiProblemError } from "@/shared/auth/session-context";
@@ -40,6 +41,98 @@ export class CounterRefusal extends Error {}
 
 const refusalText = (err: unknown, fallback: string) =>
   err instanceof ApiProblemError || err instanceof CounterRefusal ? err.message : fallback;
+
+/** One figure of the cash desk; the strong one is what the drawer should hold. */
+function DeskLine({ term, value, strong = false }: { term: string; value: string; strong?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-baseline justify-between gap-x-3",
+        strong && "border-t border-[var(--color-border)] pt-3",
+      )}
+    >
+      <dt className={strong ? "font-medium" : "text-[var(--color-text-secondary)]"}>{term}</dt>
+      <dd className={cn("tabular-nums", strong ? "text-base font-semibold" : "font-medium")}>{value}</dd>
+    </div>
+  );
+}
+
+function RecentClosings({ sessions }: { sessions: CashDesk["recent"] }) {
+  if (sessions.length === 0) return null;
+  return (
+    <section aria-labelledby="recent-closings" className="mt-5 border-t border-[var(--color-border)] pt-4">
+      <h3 id="recent-closings" className="mb-2 text-xs font-medium text-[var(--color-text-secondary)]">
+        Recent closings
+      </h3>
+      <ul className="space-y-3 text-xs">
+        {sessions.map((s) => (
+          <li key={s.id}>
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 font-medium">
+              <span>{formatDateTime(s.closedAt)}</span>
+              <span className={cn("tabular-nums", s.varianceMinor && "text-[var(--color-warning-text)]")}>
+                {s.varianceMinor ? `Variance ${formatMoneyMinor(s.varianceMinor, s.currency)}` : "No variance"}
+              </span>
+            </p>
+            <p className="mt-0.5 text-[var(--color-text-secondary)] tabular-nums">
+              Expected {formatMoneyMinor(s.expectedMinor, s.currency)}, counted{" "}
+              {formatMoneyMinor(s.countedMinor ?? 0, s.currency)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const STEP_CLASS =
+  "flex w-11 shrink-0 items-center justify-center text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:opacity-40 disabled:hover:bg-transparent sm:w-9";
+
+/** How many of a product: one less, the number to type, one more; never more than there is in stock. */
+function QuantityStepper({
+  name,
+  value,
+  max,
+  onChange,
+}: {
+  name: string;
+  value: number;
+  max: number;
+  onChange: (quantity: number) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={name}
+      className="flex min-h-11 w-34 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] sm:min-h-10"
+    >
+      <button
+        type="button"
+        aria-label={`One less ${name}`}
+        disabled={value <= 0}
+        onClick={() => onChange(value - 1)}
+        className={STEP_CLASS}
+      >
+        <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+      <WholeNumberInput
+        aria-label={`Quantity of ${name}`}
+        disabled={max <= 0}
+        className="w-full min-w-0 flex-1 bg-transparent text-center text-sm font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent)] disabled:opacity-40"
+        value={String(value)}
+        onValueChange={(text) => onChange(Number(text))}
+      />
+      <button
+        type="button"
+        aria-label={`One more ${name}`}
+        disabled={value >= max}
+        onClick={() => onChange(value + 1)}
+        className={STEP_CLASS}
+      >
+        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 /** WF-50 product sales and WF-57/58 cash desk opening and closing, over server or demo data. */
 export function CounterView({ source }: { source: CounterSource }) {
@@ -89,15 +182,21 @@ export function CounterView({ source }: { source: CounterSource }) {
     return sum + (item?.salePriceMinor ?? 0) * line.quantity;
   }, 0);
 
-  /** One line per product; the prices and the quantities each keep a column of their own. */
-  const columns = pricing ? "@3xl:grid-cols-[minmax(0,1fr)_12rem_5rem]" : "@3xl:grid-cols-[minmax(0,1fr)_5rem]";
+  const pieces = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const setQuantity = (item: SaleItem, quantity: number) =>
+    setCart((c) => ({ ...c, [item.id]: Math.max(0, Math.min(item.onHand, quantity)) }));
+
+  /** One line per product; prices, quantities and amounts each keep a column of their own. */
+  const columns = pricing
+    ? "@3xl:grid-cols-[minmax(0,1fr)_13rem_8.5rem_6rem]"
+    : "@3xl:grid-cols-[minmax(0,1fr)_6rem_8.5rem_6rem]";
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Counter sales"
-        subtitle="Cash desk and product sales"
-        actions={management ? <EditModeSwitch mode={edit} /> : undefined}
+        subtitle="Sell products to members and keep the cash drawer in step"
+        actions={management ? <EditModeSwitch mode={edit} label="Edit prices" /> : undefined}
       />
       <Notice tone="error">{error}</Notice>
       {feedback ? (
@@ -150,13 +249,26 @@ export function CounterView({ source }: { source: CounterSource }) {
       ) : null}
       <div className="grid items-start gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <Card>
-          <CardTitle className="mb-3">Sell products</CardTitle>
-          <div className="space-y-3">
+          <CardTitle className="mb-4">Sell products</CardTitle>
+          <div className="space-y-4">
             <MemberCombobox id="sale-member" label="Member" required value={memberId} onChange={setMemberId} />
-            <ReadSection read={catalogRead} label="products">
+            <ReadSection read={catalogRead} label="products" rows={3}>
               {() =>
                 catalog.length === 0 ? (
-                  <p className="text-sm text-[var(--color-text-secondary)]">No inventory items yet.</p>
+                  <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[var(--color-border)] px-4 py-8 text-center">
+                    <Package className="h-6 w-6 text-[var(--color-text-secondary)]" aria-hidden="true" />
+                    <p className="text-sm font-medium">No products yet</p>
+                    <p className="max-w-sm text-sm text-[var(--color-text-secondary)]">
+                      Products and their stock are kept in{" "}
+                      <Link
+                        href="/inventory"
+                        className="font-medium text-[var(--color-accent-text)] underline underline-offset-2"
+                      >
+                        Inventory
+                      </Link>
+                      .
+                    </p>
+                  </div>
                 ) : (
                   <>
                     <div
@@ -167,8 +279,9 @@ export function CounterView({ source }: { source: CounterSource }) {
                       )}
                     >
                       <span>Product</span>
-                      {pricing ? <span>New price</span> : null}
-                      <span>Quantity</span>
+                      {pricing ? <span>New price</span> : <span className="text-right">Price</span>}
+                      <span className="text-center">Quantity</span>
+                      <span className="text-right">Amount</span>
                     </div>
                     <ul className="divide-y divide-[var(--color-border)]">
                       {catalog.map((item) => (
@@ -182,10 +295,14 @@ export function CounterView({ source }: { source: CounterSource }) {
                           <span className="min-w-0 max-sm:w-full">
                             <span className="block font-medium">{item.name}</span>
                             <span className="block text-xs text-[var(--color-text-secondary)]">
-                              {item.salePriceMinor === null
-                                ? "not for sale"
-                                : formatMoneyMinor(item.salePriceMinor, item.currency)}{" "}
-                              · {item.onHand} {item.unit} in stock
+                              {/* The price has its own column when there is room for one and it is not being changed. */}
+                              <span className={pricing ? undefined : "@3xl:hidden"}>
+                                {item.salePriceMinor === null
+                                  ? "Not for sale"
+                                  : formatMoneyMinor(item.salePriceMinor, item.currency)}
+                                {" · "}
+                              </span>
+                              {item.onHand > 0 ? `${item.onHand} ${item.unit} in stock` : "Out of stock"}
                             </span>
                           </span>
                           {pricing ? (
@@ -218,16 +335,32 @@ export function CounterView({ source }: { source: CounterSource }) {
                                 Set price
                               </Button>
                             </span>
-                          ) : null}
+                          ) : (
+                            <span className="hidden text-right tabular-nums @3xl:block">
+                              {item.salePriceMinor === null ? (
+                                <span className="text-xs text-[var(--color-text-secondary)]">Not for sale</span>
+                              ) : (
+                                formatMoneyMinor(item.salePriceMinor, item.currency)
+                              )}
+                            </span>
+                          )}
                           {item.salePriceMinor !== null ? (
-                            <WholeNumberInput
-                              aria-label={`Quantity of ${item.name}`}
-                              className="field w-20 bg-transparent"
-                              value={String(cart[item.id] ?? 0)}
-                              onValueChange={(text) =>
-                                setCart((c) => ({ ...c, [item.id]: Math.min(item.onHand, Number(text)) }))
-                              }
-                            />
+                            <>
+                              <QuantityStepper
+                                name={item.name}
+                                value={cart[item.id] ?? 0}
+                                max={item.onHand}
+                                onChange={(quantity) => setQuantity(item, quantity)}
+                              />
+                              <span
+                                className={cn(
+                                  "min-w-20 text-right font-medium tabular-nums",
+                                  !cart[item.id] && "text-[var(--color-text-secondary)]",
+                                )}
+                              >
+                                {formatMoneyMinor(item.salePriceMinor * (cart[item.id] ?? 0), item.currency)}
+                              </span>
+                            </>
                           ) : null}
                         </li>
                       ))}
@@ -236,8 +369,13 @@ export function CounterView({ source }: { source: CounterSource }) {
                 )
               }
             </ReadSection>
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-medium">Total {formatMoneyMinor(total, currency)}</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] pt-4">
+              <div>
+                <p className="text-xs text-[var(--color-text-secondary)]">
+                  {pieces === 0 ? "Total" : `Total for ${pieces} ${pieces === 1 ? "item" : "items"}`}
+                </p>
+                <p className="font-display text-xl font-semibold tabular-nums">{formatMoneyMinor(total, currency)}</p>
+              </div>
               <Button
                 disabled={!memberId || lines.length === 0}
                 onClick={() =>
@@ -256,24 +394,29 @@ export function CounterView({ source }: { source: CounterSource }) {
         </Card>
 
         <Card>
-          <CardTitle className="mb-3">Cash desk</CardTitle>
-          <ReadSection read={deskRead} label="the cash desk" placeholderClassName="min-h-40">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <CardTitle>Cash desk</CardTitle>
+            {deskRead.data ? (
+              <StatusBadge tone={current ? "active" : "neutral"} label={current ? "Open" : "Closed"} />
+            ) : null}
+          </div>
+          <ReadSection read={deskRead} label="the cash desk" rows={5}>
             {(desk) => (
               <>
                 {current ? (
-                  <div className="space-y-3 text-sm">
-                    <p>
-                      <StatusBadge tone="active" label="Open" /> since {formatDateTime(current.openedAt)}
-                    </p>
-                    <p>
-                      Float {formatMoneyMinor(current.openingFloatMinor, currency)} · Cash in{" "}
-                      {formatMoneyMinor(current.cashInMinor, currency)} · Out{" "}
-                      {formatMoneyMinor(current.cashOutMinor, currency)}
-                    </p>
-                    <p className="font-medium">
-                      Expected in drawer: {formatMoneyMinor(current.expectedMinor, currency)}
-                    </p>
-                    <label className="block text-xs font-medium">
+                  <div className="space-y-4 text-sm">
+                    <dl className="space-y-2">
+                      <DeskLine term="Opened" value={formatDateTime(current.openedAt)} />
+                      <DeskLine term="Opening float" value={formatMoneyMinor(current.openingFloatMinor, currency)} />
+                      <DeskLine term="Cash in" value={formatMoneyMinor(current.cashInMinor, currency)} />
+                      <DeskLine term="Cash out" value={formatMoneyMinor(current.cashOutMinor, currency)} />
+                      <DeskLine
+                        term="Expected in drawer"
+                        value={formatMoneyMinor(current.expectedMinor, currency)}
+                        strong
+                      />
+                    </dl>
+                    <label className="grid gap-1.5 text-xs font-medium">
                       Counted cash ({currency})
                       <input
                         className={fieldClass}
@@ -284,7 +427,7 @@ export function CounterView({ source }: { source: CounterSource }) {
                         onChange={(e) => setCountedMajor(e.target.value)}
                       />
                     </label>
-                    <label className="block text-xs font-medium">
+                    <label className="grid gap-1.5 text-xs font-medium">
                       Note (required if the count differs)
                       <input
                         className={fieldClass}
@@ -294,6 +437,7 @@ export function CounterView({ source }: { source: CounterSource }) {
                       />
                     </label>
                     <Button
+                      className="w-full"
                       disabled={countedMajor === ""}
                       onClick={() =>
                         void run(async () => {
@@ -311,8 +455,11 @@ export function CounterView({ source }: { source: CounterSource }) {
                     </Button>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <label className="block text-xs font-medium">
+                  <div className="space-y-4">
+                    <p className="text-sm text-[var(--color-text-secondary)]">
+                      Count the cash in the drawer and open the desk before taking cash.
+                    </p>
+                    <label className="grid gap-1.5 text-xs font-medium">
                       Opening float ({currency})
                       <input
                         className={fieldClass}
@@ -324,6 +471,7 @@ export function CounterView({ source }: { source: CounterSource }) {
                       />
                     </label>
                     <Button
+                      className="w-full"
                       onClick={() =>
                         void run(async () => {
                           await source.openDesk(majorToMinor(floatMajor, currency));
@@ -335,19 +483,7 @@ export function CounterView({ source }: { source: CounterSource }) {
                     </Button>
                   </div>
                 )}
-                {desk.recent.length ? (
-                  <ul className="mt-4 space-y-1 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-text-secondary)]">
-                    {desk.recent
-                      .filter((s) => s.status === "closed")
-                      .map((s) => (
-                        <li key={s.id}>
-                          {formatDateTime(s.closedAt)} · expected {formatMoneyMinor(s.expectedMinor, s.currency)} ·
-                          counted {formatMoneyMinor(s.countedMinor ?? 0, s.currency)} · variance{" "}
-                          {formatMoneyMinor(s.varianceMinor ?? 0, s.currency)}
-                        </li>
-                      ))}
-                  </ul>
-                ) : null}
+                <RecentClosings sessions={desk.recent.filter((s) => s.status === "closed")} />
               </>
             )}
           </ReadSection>

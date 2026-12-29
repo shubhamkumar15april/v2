@@ -4,9 +4,9 @@ import React, { useState } from "react";
 import { BellRing } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { Notice } from "@/shared/ui/notice";
 import { ALERT_KINDS, type AlertKind } from "@/shared/api/alerts";
 import { useCustomization } from "@/shared/customization/preferences";
+import { Toast } from "@/shared/ui/toast";
 
 /**
  * Owner and Manager alert switches (bell and dashboard). Personal: saved with the user's workspace preferences, so
@@ -67,7 +67,7 @@ export function AlertPreferencesCard() {
           ))}
         </fieldset>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Notice tone="success">{saved}</Notice>
+          <Toast onClose={() => setSaved(null)}>{saved}</Toast>
           <Button type="submit" disabled={!dirty}>
             Save alert settings
           </Button>

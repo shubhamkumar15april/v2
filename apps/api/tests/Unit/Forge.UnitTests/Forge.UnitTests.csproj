@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Fast tests: no Docker, no database, no running host. Domain rules, parity vectors, crypto, architecture. -->
   <ItemGroup>
+    <None Include="..\..\..\..\..\packages\api-contract\passwords.json" Link="contract\passwords.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\..\packages\api-contract\permissions.json" Link="contract\permissions.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\..\packages\api-contract\access-baseline.json" Link="contract\access-baseline.json" CopyToOutputDirectory="PreserveNewest" />
     <ProjectReference Include="..\..\..\src\Host\Forge.Api\Forge.Api.csproj" />
     <ProjectReference Include="..\..\..\src\Host\Forge.Worker\Forge.Worker.csproj" />
   </ItemGroup>

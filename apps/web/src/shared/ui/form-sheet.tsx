@@ -4,6 +4,7 @@ import React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import { Notice } from "./notice";
+import { useReturnFocus } from "./return-focus";
 
 /**
  * The one place a list page asks for something new. The page shows its list at full width and one main button; the
@@ -25,11 +26,13 @@ export function FormSheet({
   error?: string | null;
   children: React.ReactNode;
 }) {
+  const returnFocus = useReturnFocus({ startInField: true });
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
         <Dialog.Content
+          {...returnFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
           className="form-sheet glass-popover fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-2xl border border-[var(--color-border)] sm:inset-y-3 sm:right-3 sm:left-auto sm:max-h-none sm:w-[30rem] sm:rounded-2xl"
         >

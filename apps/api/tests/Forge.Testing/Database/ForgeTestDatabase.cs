@@ -127,7 +127,7 @@ public class ForgeTestDatabase : IAsyncLifetime
     }
 
     private string WithUser(string user, string password) =>
-        new NpgsqlConnectionStringBuilder(AdminConnection) { Username = user, Password = password }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(AdminConnection) { Username = user, Password = password, Timeout = 60 }.ConnectionString;
 
     private static NpgsqlCommand Command(string sql, NpgsqlConnection connection, (string Name, object? Value)[] parameters)
     {

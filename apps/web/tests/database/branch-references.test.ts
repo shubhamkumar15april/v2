@@ -40,6 +40,7 @@ const seeds = [
   `INSERT INTO forge.users (id,email,display_name,role,status,must_change_password,failed_login_count,security_stamp,mfa_enabled,version,created_at)
    VALUES ('user_'||$1,$1||'@staff.test','Staff','reception','active',false,0,'',false,1,now())`,
   `INSERT INTO forge.user_branches (user_id,branch_id) VALUES ('user_'||$1,$1)`,
+  `INSERT INTO forge.organization_memberships (organization_id,user_id) VALUES ('org_main','user_'||$1)`,
   `INSERT INTO forge.trainers (id,branch_id,name,specialty,status,version,created_at)
    VALUES ('trainer_'||$1,$1,'Tara','Yoga','active',1,now())`,
   `INSERT INTO forge.trainer_assignments (id,branch_id,member_id,trainer_id,assigned_from,assigned_by,created_at)

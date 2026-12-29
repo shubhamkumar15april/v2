@@ -17,8 +17,9 @@ public sealed class ResponseContractTests
     private static IReadOnlyList<string> Check(string schema, string body, int status = 200, string mediaType = "application/json") =>
         new ResponseContract(JsonDocument.Parse(
             """
-            {"paths":{"/api/v1/things":{"get":{"responses":{"200":{"content":{"application/json":{"schema":SCHEMA}}}}}}},
-             "components":{"schemas":{"Item":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"note":{"type":"string"}}}}}}
+            {"paths":{"/api/v1/things":{"get":{"responses":{"200":{"content":{"application/json":{"schema":SCHEMA}}},"404":{"$ref":"#/components/responses/NotFound"}}}}},
+             "components":{"responses":{"NotFound":{"content":{"application/problem+json":{"schema":{"$ref":"#/components/schemas/Item"}}}}},
+             "schemas":{"Item":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"note":{"type":"string"}}}}}}
             """.Replace("SCHEMA", schema, StringComparison.Ordinal)).RootElement).Faults("GET", "/api/v1/things", status, mediaType, body);
 
     [Theory]
@@ -38,10 +39,18 @@ public sealed class ResponseContractTests
     public void Reports_a_fault(string body, string fault) => Check(Page, body).Should().Equal(fault);
 
     [Fact]
-    public void Reports_an_unlisted_success_status_and_leaves_errors_alone()
+    public void Reports_a_status_the_contract_does_not_list()
     {
         Check(Page, "{}", 201).Should().Equal("status 201 is not in the contract");
-        Check(Page, "{}", 409).Should().BeEmpty();
+        Check(Page, "{}", 409).Should().Equal("status 409 is not in the contract");
+    }
+
+    [Fact]
+    public void Compares_a_shared_error_answer()
+    {
+        Check(Page, """{"id":"a"}""", 404, "application/problem+json").Should().BeEmpty();
+        Check(Page, "{}", 404, "application/problem+json").Should().Equal("$.id: missing");
+        Check(Page, """{"id":"a"}""", 404).Should().Equal("content type application/json is not in the contract");
     }
 
     [Fact]

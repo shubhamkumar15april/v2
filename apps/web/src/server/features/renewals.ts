@@ -13,9 +13,8 @@ import { addDays, gymDay } from "../domain/dates";
 import { createMembership } from "./memberships";
 import { reconcileMember } from "../services/membership-lifecycle";
 import { syncMemberDoorAccess } from "../services/door-access";
-
-const renewalWindow = `coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings
-  WHERE branch_id=$1 AND key='policies'),14)`;
+import { allocatedSql, overdueSql } from "../services/balance-rules";
+import { endingSoonSql } from "../services/renewal-rules";
 
 /**
  * Renews every auto-renew membership whose end date falls inside the renewal window, onto the latest version of
@@ -35,11 +34,7 @@ export async function renewDueMemberships(context: Context, b: Branch) {
          WHERE v2.plan_id=v.plan_id AND p.active ORDER BY v2.version_no DESC LIMIT 1) AS version_id
      FROM forge.memberships s
      JOIN forge.plan_versions v ON v.id=s.plan_version_id
-     JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
-     WHERE s.branch_id=$1 AND s.auto_renew AND s.status='active' AND s.cancel_effective_date IS NULL
-       AND m.status<>'anonymized'
-       AND s.end_date BETWEEN $2::date AND $2::date + ${renewalWindow}
-       AND NOT EXISTS (SELECT 1 FROM forge.memberships r WHERE r.branch_id=s.branch_id AND r.previous_membership_id=s.id)
+     WHERE s.branch_id=$1 AND s.auto_renew AND ${endingSoonSql({ plan: "s", today: "$2::date" })}
        AND NOT EXISTS (SELECT 1 FROM forge.member_suspensions sp
          WHERE sp.branch_id=s.branch_id AND sp.member_id=s.member_id AND sp.lifted_at IS NULL)
      ORDER BY s.end_date,s.id LIMIT 100`,
@@ -123,9 +118,8 @@ async function overdueReminders(context: Context) {
        FROM forge.invoices i
        JOIN forge.members m ON m.id=i.member_id AND m.branch_id=i.branch_id
        JOIN forge.messaging_consents mc ON mc.branch_id=i.branch_id AND mc.member_id=i.member_id AND mc.${optIn}
-       CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations
-         WHERE invoice_id=i.id) alloc
-       WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.due_date<$2::text::date AND i.total_minor>alloc.net
+       CROSS JOIN LATERAL (SELECT ${allocatedSql()} AS net) alloc
+       WHERE i.branch_id=$1 AND ${overdueSql("$2::text::date", "alloc.net")}
          AND m.status<>'anonymized' AND coalesce(${recipient},'')<>''
        ON CONFLICT (branch_id,idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
        RETURNING id`,

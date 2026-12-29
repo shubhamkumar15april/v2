@@ -7,18 +7,17 @@ import { Layers } from "lucide-react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
-import { Notice } from "@/shared/ui/notice";
-import { AccountSecurityPanels } from "@/modules/identity";
+import { AccountSecurityPanels, MyAccountPanels } from "@/modules/identity";
 import { AlertPreferencesCard } from "./alert-preferences-card";
 import type { SettingsSectionId } from "../lib/settings-sections";
 import { useSession } from "@/shared/auth/session-context";
-import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
-import { SETTINGS_MENU, SecondaryNav } from "@/shared/navigation";
+import { SETTINGS_MENU, SecondaryNav, useNavAudience } from "@/shared/navigation";
+import { Toast } from "@/shared/ui/toast";
+import { PageSkeleton } from "@/shared/ui/skeleton";
 import { AppearanceCard } from "./settings-hub/appearance-card";
 import { BranchSettingsCard } from "./settings-hub/branch-settings-card";
 import { DeskLayoutCard } from "./settings-hub/desk-layout-card";
-import { LocationsCard } from "./settings-hub/locations-card";
 import { SECTION_META, SECTION_SEARCH_INDEX, type ActiveSettingsMode, type LeafSectionId } from "./settings-hub/model";
 import { ResetUiButton } from "./settings-hub/reset-ui-button";
 import { SettingsDirectory } from "./settings-hub/settings-directory";
@@ -26,13 +25,12 @@ import { useBranchSettingsForm } from "./settings-hub/use-branch-settings-form";
 
 function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   const demo = isDemoMode();
-  const { state: demoState } = useDemoStore();
   const searchParams = useSearchParams();
-  const { user, branches, branchName, branchCurrency } = useSession();
+  const { branchName, branchCurrency } = useSession();
 
-  const effectiveRole = demo ? demoState.activeRole : (user?.role ?? null);
-  const isOwnerOrManager = effectiveRole === "owner" || effectiveRole === "manager";
-  const isStaff = effectiveRole === "owner" || effectiveRole === "manager" || effectiveRole === "reception";
+  const navAudience = useNavAudience();
+  const isOwnerOrManager = navAudience.can("settings.read");
+  const isStaff = navAudience.can("desk.view");
   const requestedSection = initialSection ?? searchParams.get("section");
 
   const validSections = new Set<SettingsSectionId>(
@@ -57,20 +55,22 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   // Team & compliance left the Settings menu: its old address opens Staff accounts, where those tools now start.
   const router = useRouter();
   const forwardToStaffAccounts = activeMode === "team";
+  // Branches left it too: the header switches branch, and /branches manages them for whoever may.
+  const forwardFromBranches = activeMode === "locations";
+  const branchesHref = navAudience.can("branches.compare") ? "/branches" : "/settings";
   // Integrations is gone too: payments, messages and devices are each set up where they are used.
   const forwardToHub = requestedSection === "integrations";
   useEffect(() => {
     if (forwardToStaffAccounts) router.replace("/accounts");
+    else if (forwardFromBranches) router.replace(branchesHref);
     else if (forwardToHub) router.replace("/settings");
-  }, [forwardToHub, forwardToStaffAccounts, router]);
+  }, [branchesHref, forwardFromBranches, forwardToHub, forwardToStaffAccounts, router]);
 
   const [prefSavedMsg, setPrefSavedMsg] = useState<string | null>(null);
   const [prefSavedErr, setPrefSavedErr] = useState<string | null>(null);
   const [deskMsg, setDeskMsg] = useState<string | null>(null);
   const [deskErr, setDeskErr] = useState<string | null>(null);
   const [settingsQuery, setSettingsQuery] = useState("");
-
-  const [branchBusy, setBranchBusy] = useState(false);
 
   const normalizedSearch = settingsQuery.trim().toLowerCase();
   const showSection = (id: LeafSectionId) => {
@@ -84,21 +84,14 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
   const form = useBranchSettingsForm(isOwnerOrManager && showSection("branch"));
   const { error, saved } = form;
 
-  const visibleMatchedCount = (["branch", "locations", "desk", "appearance", "account"] as const).filter((id) => {
-    if (id === "branch" || id === "locations") {
-      return isOwnerOrManager && showSection(id);
-    }
+  const visibleMatchedCount = (["branch", "desk", "appearance", "account"] as const).filter((id) => {
+    if (id === "branch") return isOwnerOrManager && showSection(id);
     if (id === "desk") return isStaff && showSection(id);
     return showSection(id);
   }).length;
 
-  const navAudience = { role: effectiveRole };
   const settingsDecorations: Record<string, { description?: string; badge?: string }> = {
     branch: !demo && branchName ? { description: `${branchName} · ${branchCurrency}` } : {},
-    locations:
-      !demo && branches.length > 1
-        ? { description: `${branches.length} branches you can open`, badge: String(branches.length) }
-        : {},
   };
 
   const headerMeta =
@@ -139,6 +132,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
       {forwardToStaffAccounts ? (
         <p className="text-sm text-[var(--color-text-secondary)]">Opening Staff accounts…</p>
       ) : null}
+      {forwardFromBranches ? <p className="text-sm text-[var(--color-text-secondary)]">Opening Branches…</p> : null}
 
       {isRestrictedSection ? (
         <p
@@ -156,16 +150,11 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
           {error}
         </p>
       ) : null}
-      {saved ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {saved}
-        </p>
-      ) : null}
+      <Toast onClose={form.clearSaved}>{saved}</Toast>
 
-      {activeMode === "hub" && !normalizedSearch ? <Notice tone="success">{prefSavedMsg}</Notice> : null}
+      {activeMode === "hub" && !normalizedSearch ? (
+        <Toast onClose={() => setPrefSavedMsg(null)}>{prefSavedMsg}</Toast>
+      ) : null}
 
       <div className="space-y-5">
         <SecondaryNav
@@ -201,12 +190,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
 
           {/* 1. Branch Identity & Operational Policies */}
           {(activeMode !== "hub" || normalizedSearch) && isOwnerOrManager && showSection("branch") ? (
-            <BranchSettingsCard form={form} effectiveRole={effectiveRole} />
-          ) : null}
-
-          {/* 2. Gym Locations & Multi-Branch Management */}
-          {(activeMode !== "hub" || normalizedSearch) && isOwnerOrManager && showSection("locations") ? (
-            <LocationsCard branchBusy={branchBusy} setBranchBusy={setBranchBusy} />
+            <BranchSettingsCard form={form} />
           ) : null}
 
           {(activeMode !== "hub" || normalizedSearch) && isOwnerOrManager && showSection("desk") ? (
@@ -231,7 +215,13 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
           ) : null}
 
           {/* 7. Personal Account, Password & Two-Factor Authentication */}
-          {(activeMode !== "hub" || normalizedSearch) && showSection("account") ? <AccountSecurityPanels /> : null}
+          {(activeMode !== "hub" || normalizedSearch) && showSection("account") ? (
+            activeMode === "account" ? (
+              <MyAccountPanels />
+            ) : (
+              <AccountSecurityPanels />
+            )
+          ) : null}
         </div>
       </div>
     </div>
@@ -240,7 +230,7 @@ function SettingsHubInner({ initialSection }: { initialSection?: string }) {
 
 export function SettingsHub({ initialSection }: { initialSection?: string }) {
   return (
-    <Suspense fallback={<p className="text-sm text-[var(--color-text-secondary)]">Loading settings...</p>}>
+    <Suspense fallback={<PageSkeleton label="settings" />}>
       <SettingsHubInner initialSection={initialSection} />
     </Suspense>
   );

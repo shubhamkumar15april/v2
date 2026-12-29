@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
 import { WithQueryId } from "@/shared/routing/query-id";
 import Link from "next/link";
@@ -18,6 +19,7 @@ import { listMembers } from "@/modules/members";
 import { useScreenRead } from "@/shared/api/use-screen-read";
 import { getTrainer, trainerWorkspaceUrl, updateTrainer, type TrainerWorkspace } from "../api/trainers";
 import { formatDateTime } from "@/shared/lib/format";
+import { SkeletonCards } from "@/shared/ui/skeleton";
 
 /** " (12)", or " (50+)" while more can be loaded; nothing until the first page is in. */
 const countLabel = (read: { data: unknown; items: unknown[]; hasMore: boolean }) =>
@@ -34,10 +36,9 @@ function trainerFields(trainer: Record<TrainerField, string | null>): RecordFiel
   ];
 }
 
-const isManagement = (role: string | undefined) => role === "owner" || role === "manager";
-
 function ServerTrainerDetailView({ id }: { id: string }) {
-  const { apiFetch, user } = useSession();
+  const { apiFetch } = useSession();
+  const can = useCan();
   const editMode = useEditMode();
   // The profile decides whether the page exists; the two lists load and fail on their own.
   const screen = useScreenRead<TrainerWorkspace>(trainerWorkspaceUrl(id), "trainer");
@@ -62,11 +63,13 @@ function ServerTrainerDetailView({ id }: { id: string }) {
     return (
       <div className="space-y-6">
         <PageHeader title="Trainer" backHref="/trainers" />
-        <Card>
-          <ReadSection read={profile} label="trainer details">
-            {() => null}
-          </ReadSection>
-        </Card>
+        <ReadSection
+          read={profile}
+          label="trainer details"
+          placeholder={<SkeletonCards label="trainer details" className="@3xl:grid-cols-3" />}
+        >
+          {() => null}
+        </ReadSection>
       </div>
     );
   }
@@ -77,7 +80,7 @@ function ServerTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email ?? "No email"} · ${trainer.phone ?? "No phone"}`}
         backHref="/trainers"
-        actions={isManagement(user?.role) ? <EditModeSwitch mode={editMode} /> : null}
+        actions={can("trainers.manage") ? <EditModeSwitch mode={editMode} /> : null}
       />
 
       <EditableArea mode={editMode}>
@@ -121,7 +124,7 @@ function ServerTrainerDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Assigned members{countLabel(members)}</CardTitle>
-          <ReadSection read={members} label="assigned members">
+          <ReadSection read={members} label="assigned members" rows={4}>
             {({ items }) =>
               items.length === 0 ? (
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No members currently assigned.</p>
@@ -146,7 +149,7 @@ function ServerTrainerDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Scheduled classes{countLabel(classes)}</CardTitle>
-          <ReadSection read={classes} label="scheduled classes">
+          <ReadSection read={classes} label="scheduled classes" rows={3}>
             {({ items }) =>
               items.length === 0 ? (
                 <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No classes scheduled.</p>
@@ -178,6 +181,7 @@ function ServerTrainerDetailView({ id }: { id: string }) {
 
 function DemoTrainerDetailView({ id }: { id: string }) {
   const { state, apply } = useDemoStore();
+  const can = useCan();
   const editMode = useEditMode();
   const trainer = state.trainers.find((t) => t.id === id);
 
@@ -198,7 +202,7 @@ function DemoTrainerDetailView({ id }: { id: string }) {
         title={trainer.name}
         subtitle={`${trainer.specialty} · ${trainer.email} · ${trainer.phone}`}
         backHref="/trainers"
-        actions={isManagement(state.activeRole) ? <EditModeSwitch mode={editMode} /> : null}
+        actions={can("trainers.manage") ? <EditModeSwitch mode={editMode} /> : null}
       />
 
       <EditableArea mode={editMode}>

@@ -13,10 +13,13 @@ vi.mock("@/shared/config/mode", async (original) => ({
   ...(await original<object>()),
   isDemoMode: () => false,
 }));
-vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => ({ user: { role: "owner" }, authenticated: true, apiFetch }),
-}));
+vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => ({ user: { role: "owner" }, authenticated: true, apiFetch }),
+  });
+});
 
 import { MediaLibraryPanel } from "@/modules/media/components/media-library-panel";
 

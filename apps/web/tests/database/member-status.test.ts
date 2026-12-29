@@ -108,7 +108,8 @@ describe.skipIf(!hasTestServer())("the status of the members in the list", { tim
     // The membership status report writes the same rule out for the whole branch.
     const report = await owner.ok("GET", "/reports/membership_status");
     const byCode = await database.admin<{ code: string; status: string }>(
-      `SELECT m.member_code AS code,forge.member_access_status(m.branch_id,m.id,(now() AT TIME ZONE b.time_zone)::date) AS status
+      `SELECT m.member_code AS code,CASE WHEN m.status='inactive' THEN 'inactive' ELSE
+         forge.member_access_status(m.branch_id,m.id,(now() AT TIME ZONE b.time_zone)::date) END AS status
        FROM forge.members m JOIN forge.branches b ON b.id=m.branch_id WHERE m.branch_id=$1`,
       [branchId],
     );

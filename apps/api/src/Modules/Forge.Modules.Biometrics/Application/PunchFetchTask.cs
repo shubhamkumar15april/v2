@@ -26,7 +26,7 @@ public sealed class PunchFetchTask(IBiometricStore store, BiometricPunchFetcher 
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
         await runs.RunAsync<PunchFetchTask, BranchInfo>(
-            await store.BranchesWithGatewayAsync(cancellationToken).ConfigureAwait(false), (task, branch, ct) => task.FetchAsync(branch, ct), cancellationToken)
+            await store.BranchesWithGatewayAsync(cancellationToken).ConfigureAwait(false), branch => branch.Id, (task, branch, ct) => task.FetchAsync(branch, ct), cancellationToken)
             .ConfigureAwait(false);
 
     /// <summary>

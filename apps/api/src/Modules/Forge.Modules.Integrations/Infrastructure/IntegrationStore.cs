@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Integrations.Application;
 using NodaTime;
 
@@ -82,7 +83,7 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             UPDATE forge.reminder_jobs r
             SET status='skipped_opt_out', last_error='Member has not opted in to '||r.channel||' notifications.'
             WHERE r.branch_id=$1 AND r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
-              AND NOT EXISTS (
+              AND r.member_id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM forge.messaging_consents c
                 WHERE c.branch_id=r.branch_id AND c.member_id=r.member_id
                   AND CASE r.channel WHEN 'sms' THEN c.sms_opt_in WHEN 'whatsapp' THEN c.whatsapp_opt_in ELSE c.email_opt_in END)
@@ -160,13 +161,15 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
     /// Claims the due reminders for ten minutes, so two runs at once never send the same one; a run that dies leaves them
     /// due again after that.
     /// </summary>
-    public Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, int? maxAgeHours, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<DueReminder>> DueRemindersAsync(string branchId, int? maxAgeHours, bool accountsOnly, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
             WITH due AS (
               SELECT id, next_attempt_at FROM forge.reminder_jobs
               WHERE branch_id=$1 AND status IN ('queued','retry_scheduled') AND next_attempt_at <= now()
                 AND ($2::int IS NULL OR created_at > now() - make_interval(hours => $2::int))
+                AND (member_id IS NOT NULL OR created_at > now() - interval '24 hours')
+                AND (NOT $3::bool OR member_id IS NULL)
               ORDER BY next_attempt_at ASC
               LIMIT 25
               FOR UPDATE SKIP LOCKED
@@ -178,29 +181,31 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             )
             SELECT id, channel, template_key, recipient, payload, attempt_count, max_attempts FROM claimed ORDER BY due_at, id
             """,
-            [branchId, maxAgeHours],
+            [branchId, maxAgeHours, accountsOnly],
             row => new DueReminder(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetString(4), row.GetInt32(5), row.GetInt32(6)),
             cancellationToken);
 
-    public Task<IReadOnlyList<string>> BranchesWithDueRemindersAsync(int maxAgeHours, CancellationToken cancellationToken) =>
+    public Task<IReadOnlyList<DueBranch>> BranchesWithDueRemindersAsync(int maxAgeHours, CancellationToken cancellationToken) =>
         sql.QueryAsync(
             """
-            SELECT DISTINCT r.branch_id
+            SELECT r.branch_id, bool_and(NOT w.sending_hours)
             FROM forge.reminder_jobs r
             JOIN forge.provider_connectors p ON p.branch_id = r.branch_id AND p.category = 'messaging' AND p.enabled
             JOIN forge.branches b ON b.id = r.branch_id
-            WHERE r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
-              AND r.created_at > now() - make_interval(hours => $1::int)
-              AND (p.config_json->>'sendFrom' IS NULL OR p.config_json->>'sendTo' IS NULL
+            CROSS JOIN LATERAL (SELECT (p.config_json->>'sendFrom' IS NULL OR p.config_json->>'sendTo' IS NULL
                 OR CASE WHEN p.config_json->>'sendFrom' < p.config_json->>'sendTo'
                   THEN to_char(now() AT TIME ZONE b.time_zone,'HH24:MI') >= p.config_json->>'sendFrom'
                    AND to_char(now() AT TIME ZONE b.time_zone,'HH24:MI') < p.config_json->>'sendTo'
                   ELSE to_char(now() AT TIME ZONE b.time_zone,'HH24:MI') >= p.config_json->>'sendFrom'
-                    OR to_char(now() AT TIME ZONE b.time_zone,'HH24:MI') < p.config_json->>'sendTo' END)
+                    OR to_char(now() AT TIME ZONE b.time_zone,'HH24:MI') < p.config_json->>'sendTo' END) AS sending_hours) w
+            WHERE r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
+              AND r.created_at > now() - make_interval(hours => $1::int)
+              AND (w.sending_hours OR r.member_id IS NULL)
+            GROUP BY r.branch_id
             ORDER BY r.branch_id
             """,
             [maxAgeHours],
-            row => row.GetString(0),
+            row => new DueBranch(row.GetString(0), row.GetBoolean(1)),
             cancellationToken);
 
     public Task MarkReminderSentAsync(string id, int attempt, string deliveryId, CancellationToken cancellationToken) =>
@@ -267,9 +272,8 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             row => row.GetString(0),
             cancellationToken).ConfigureAwait(false);
         return id is null ? null : await sql.QuerySingleAsync(
-            """
-            SELECT i.id, i.member_id, i.total_minor, i.currency, i.status,
-              coalesce((SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.invoice_id=i.id), 0)::bigint AS allocated_minor
+            $"""
+            SELECT i.id, i.member_id, i.total_minor, i.currency, i.status, {BalanceRules.AllocatedSql()}::bigint AS allocated_minor
             FROM forge.invoices i
             WHERE i.branch_id=$1 AND i.id=$2
             """,
@@ -284,30 +288,6 @@ internal sealed class IntegrationStore(ISqlExecutor sql) : IIntegrationStore
             [branchId, method, externalReference],
             row => row.GetString(0),
             cancellationToken);
-
-    public async Task InsertWebhookPaymentAsync(
-        string paymentId, string allocationId, string branchId, WebhookInvoice invoice, long amountMinor, long allocatedMinor, string method,
-        string? externalReference, string recordedBy, Instant now, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(invoice);
-        await sql.ExecuteAsync(
-            """
-            INSERT INTO forge.payments (id, branch_id, member_id, amount_minor, currency, method, received_at, external_reference, recorded_by, created_at)
-            VALUES ($1, $2, $3, $4::bigint, $5, $6, $7::timestamptz, $8, $9, $7::timestamptz)
-            """,
-            [paymentId, branchId, invoice.MemberId, amountMinor, invoice.Currency, method, now, externalReference, recordedBy],
-            cancellationToken).ConfigureAwait(false);
-        await sql.ExecuteAsync(
-            """
-            INSERT INTO forge.payment_allocations (id, branch_id, payment_id, invoice_id, amount_minor, refund_id, reason, created_by, created_at)
-            VALUES ($1, $2, $3, $4, $5::bigint, NULL, NULL, $6, $7::timestamptz)
-            """,
-            [allocationId, branchId, paymentId, invoice.Id, allocatedMinor, recordedBy, now],
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    public Task SetInvoiceStatusAsync(string invoiceId, string status, CancellationToken cancellationToken) =>
-        sql.ExecuteAsync("UPDATE forge.invoices SET status=$2 WHERE id=$1", [invoiceId, status], cancellationToken);
 
     public Task FinishWebhookEventAsync(string id, string? invoiceId, string? paymentId, string status, CancellationToken cancellationToken) =>
         sql.ExecuteAsync(

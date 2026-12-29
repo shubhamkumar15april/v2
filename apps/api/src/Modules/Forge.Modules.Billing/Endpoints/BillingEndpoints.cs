@@ -29,7 +29,15 @@ internal static class BillingEndpoints
             .Describe("GetInvoice", "An invoice with its lines. Members see only their own; trainers none.", ForgeAccess.Session);
 
         api.MapPost("/invoices/{id}/void", async (string id, HttpRequest request, Invoices invoices, CancellationToken ct) =>
-                TypedResults.Ok(await invoices.VoidAsync(id, request.IfMatch(), await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            {
+                var input = await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false);
+                var (voided, waiting) = await invoices.VoidAsync(id, request.IfMatch(), input, ct).ConfigureAwait(false);
+                return waiting is null
+                    ? Results.Json(voided)
+                    : Results.Json(new ApprovalRequested(waiting), statusCode: StatusCodes.Status202Accepted);
+            })
+            .Produces<InvoiceVoided>()
+            .Produces<ApprovalRequested>(StatusCodes.Status202Accepted)
             .Describe("VoidInvoice", "Void an invoice that has no net allocations.", ForgeAccess.Management);
 
         api.MapGet("/payments", async (HttpRequest request, Payments payments, CancellationToken ct) =>
@@ -57,6 +65,13 @@ internal static class BillingEndpoints
             .Produces<PaymentRefunded>(StatusCodes.Status201Created)
             .Produces<PaymentRefundRequestItem>(StatusCodes.Status202Accepted)
             .Describe("CreateRefund", "Refund part of a payment, deallocating invoices as needed (Idempotency-Key required).", ForgeAccess.Owners);
+
+        api.MapPost("/refund-requests/{id}/decision", async (string id, HttpContext http, RefundDecisions decisions, CancellationToken ct) =>
+            {
+                var input = await JsonBody.ReadAsync(http.Request, cancellationToken: ct).ConfigureAwait(false);
+                return TypedResults.Ok(await decisions.DecideAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
+            })
+            .Describe("DecideRefund", "Approve or decline a refund that waits for a second person (Idempotency-Key required).", ForgeAccess.Owners);
 
         api.MapGet("/admin/reconciliation-incidents", async (HttpRequest request, ReconciliationIncidents useCase, CancellationToken ct) =>
                 TypedResults.Ok(await useCase.ListAsync(request.QueryValues(), ct).ConfigureAwait(false)))

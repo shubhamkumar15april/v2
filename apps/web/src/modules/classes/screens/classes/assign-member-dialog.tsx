@@ -9,6 +9,7 @@ import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { Button } from "@/shared/ui/button";
 import { Notice } from "@/shared/ui/notice";
 import type { ClassDisplayItem } from "./shared";
+import { useReturnFocus } from "@/shared/ui/return-focus";
 
 /** Gives a member a seat in one class, or a place on its waitlist when it is full. */
 export function AssignMemberDialog({
@@ -21,6 +22,7 @@ export function AssignMemberDialog({
   onBook: (memberId: string) => Promise<string | null>;
   onClose: () => void;
 }) {
+  const returnFocus = useReturnFocus();
   const timeZone = useBranchTimeZone();
   const [memberId, setMemberId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,10 @@ export function AssignMemberDialog({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
         {/* Not a scrolling box: the member list opens over its edge. */}
-        <Dialog.Content className="glass-popover fixed top-[15vh] left-1/2 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-2xl border border-[var(--color-border)] p-6">
+        <Dialog.Content
+          {...returnFocus}
+          className="glass-popover fixed top-[15vh] left-1/2 z-50 w-[92vw] max-w-md -translate-x-1/2 rounded-2xl border border-[var(--color-border)] p-6"
+        >
           <div className="flex items-start justify-between gap-3">
             <div>
               <Dialog.Title className="font-display text-base font-semibold text-[var(--color-text-primary)]">

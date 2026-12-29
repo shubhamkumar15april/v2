@@ -56,9 +56,10 @@ export function DemoBanner() {
           onChange={(e) => demoStore.setActiveRole(e.target.value as Role)}
           className="field field-sm lg:min-h-8 lg:text-xs"
         >
+          <option value="org_head">Organization Head</option>
           <option value="owner">Owner</option>
           <option value="manager">Manager</option>
-          <option value="reception">Reception</option>
+          <option value="reception">Receptionist</option>
         </select>
       </label>
       <button
@@ -75,7 +76,7 @@ export function DemoBanner() {
 }
 
 /** Screen-level role check failed (route-access.ts). The server still authorises every call. */
-export function RouteForbidden({ role, homeHref }: { role: string | null; homeHref: string }) {
+export function RouteForbidden({ homeHref }: { homeHref: string }) {
   return (
     <section
       aria-labelledby="route-forbidden-title"
@@ -85,7 +86,7 @@ export function RouteForbidden({ role, homeHref }: { role: string | null; homeHr
         You don&apos;t have access to this page
       </h1>
       <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-        Your role ({role ?? "signed out"}) can&apos;t open this page. Ask an owner if you need it.
+        Your role in this branch can&apos;t open this page. Ask an owner if you need it.
       </p>
       <Link
         href={homeHref}

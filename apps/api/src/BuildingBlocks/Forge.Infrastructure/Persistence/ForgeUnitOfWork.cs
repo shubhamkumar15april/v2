@@ -27,6 +27,7 @@ internal sealed class ForgeUnitOfWork(ForgeSession session) : IUnitOfWork
                 try
                 {
                     await SetLimitsAsync(transaction, cancellationToken).ConfigureAwait(false);
+                    await session.SendScopeAsync(cancellationToken).ConfigureAwait(false);
                     var result = await action(cancellationToken).ConfigureAwait(false);
                     await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
                     return result;
@@ -50,6 +51,7 @@ internal sealed class ForgeUnitOfWork(ForgeSession session) : IUnitOfWork
     private async Task<T> RunNestedAsync<T>(NpgsqlTransaction current, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
     {
         var savepoint = string.Create(CultureInfo.InvariantCulture, $"forge_sp_{++_depth}");
+        var scope = session.Scope;
         try
         {
             await current.SaveAsync(savepoint, cancellationToken).ConfigureAwait(false);
@@ -59,7 +61,15 @@ internal sealed class ForgeUnitOfWork(ForgeSession session) : IUnitOfWork
         }
         catch
         {
-            await UndoAsync(() => current.RollbackAsync(savepoint, CancellationToken.None)).ConfigureAwait(false);
+            await UndoAsync(async () =>
+            {
+                await current.RollbackAsync(savepoint, CancellationToken.None).ConfigureAwait(false);
+                if (session.Scope != scope)
+                {
+                    // The database went back to the scope from before the savepoint.
+                    await session.SendScopeAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+            }).ConfigureAwait(false);
             throw;
         }
         finally

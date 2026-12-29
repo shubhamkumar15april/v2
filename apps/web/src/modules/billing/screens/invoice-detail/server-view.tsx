@@ -1,7 +1,9 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { waitingText } from "@/shared/api/approvals";
 import { CreditCard, Printer } from "lucide-react";
 import { printDocument } from "@/shared/lib/print-document";
 import { PageHeader } from "@/shared/layout/page-header";
@@ -16,9 +18,11 @@ import { RequiredMark } from "@/shared/ui/required-mark";
 import { InvoiceDocument, InvoicePaymentForm, isCollectable } from "./shared";
 import { LoadingCard } from "@/shared/ui/loading-card";
 import { Notice } from "@/shared/ui/notice";
+import { Toast } from "@/shared/ui/toast";
 
 export function ServerInvoiceDetailView({ id }: { id: string }) {
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
   const timeZone = useBranchTimeZone();
   const today = useBranchToday();
   const [inv, setInv] = useState<ServerInvoiceDetail | null>(null);
@@ -28,6 +32,7 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
   // Null until the desk opens or closes it: an online payment that still waits opens the panel by itself.
   const [payChoice, setPayChoice] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -66,12 +71,12 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
     );
   }
 
-  const canVoid = (user?.role === "owner" || user?.role === "manager") && inv.status !== "void";
-  const canPay =
-    (user?.role === "owner" || user?.role === "manager" || user?.role === "reception") && isCollectable(inv);
+  const canVoid = can("invoices.void") && inv.status !== "void";
+  const canPay = can("payments.collect") && isCollectable(inv);
   const payOpen = canPay && (payChoice ?? inv.onlinePayment !== null);
   const paid = async () => {
     setPayChoice(false);
+    setProblem(null);
     setFeedback("Payment recorded. The invoice below is updated.");
     await refresh();
   };
@@ -107,14 +112,8 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
         }
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{problem}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       {payOpen ? (
         <InvoicePaymentForm
@@ -157,14 +156,15 @@ export function ServerInvoiceDetailView({ id }: { id: string }) {
         confirmLabel={`Void ${inv.number}`}
         onConfirm={async () => {
           try {
-            await voidInvoice(apiFetch, inv.id, inv.version, voidReason.trim());
+            const waits = await voidInvoice(apiFetch, inv.id, inv.version, voidReason.trim());
             setVoidOpen(false);
             setVoidReason("");
-            setFeedback("Invoice voided.");
+            setProblem(null);
+            setFeedback(waits ? waitingText(waits) : "Invoice voided.");
             await refresh();
           } catch (err) {
             setVoidOpen(false);
-            setFeedback(err instanceof ApiProblemError ? err.message : "Void rejected.");
+            setProblem(err instanceof ApiProblemError ? err.message : "Void rejected.");
           }
         }}
       >

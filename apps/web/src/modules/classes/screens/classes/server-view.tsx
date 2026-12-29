@@ -1,16 +1,18 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
-import { ROLE_GROUPS } from "@/shared/auth/route-access";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { useApiPages, useApiRead } from "@/shared/api/use-api-read";
 import { useScreenRead } from "@/shared/api/use-screen-read";
 import { useBranchToday } from "@/shared/lib/use-branch-time-zone";
+import { Card } from "@/shared/ui/card";
 import { LoadMore, ReadSection } from "@/shared/ui/read-section";
+import { Skeleton, SkeletonCards, SkeletonRows } from "@/shared/ui/skeleton";
 import { listTrainerPage, listTrainers } from "@/modules/catalog";
 import { bookClass, classesWorkspaceUrl, listClasses, updateClass, type ClassesWorkspace } from "../../api/classes";
 import { bookingAnswer } from "../../lib/booking-answer";
-import { useClassDates } from "../../lib/use-class-dates";
+import { useClassDates, type ClassDates } from "../../lib/use-class-dates";
 import { ClassesFrame, type ClassesView } from "./classes-frame";
 import { DatedClasses, type ClassDisplayItem } from "./shared";
 
@@ -18,9 +20,37 @@ import { DatedClasses, type ClassDisplayItem } from "./shared";
 const PAGE_LIMIT = 100;
 
 /** Dated classes, as the schedule, assignments, or bookings and waitlists: the views share the dates and the read. */
+/** The shape of what comes: a calendar, a list or cards. */
+function ScheduleSkeleton({ view, mode }: { view: ClassesView; mode: ClassDates["mode"] }) {
+  if (view === "schedule" && (mode === "week" || mode === "month")) {
+    return (
+      <div role="status" className="glass-panel overflow-hidden rounded-2xl border border-[var(--color-border)]">
+        <span className="sr-only">Loading classes…</span>
+        <div aria-hidden="true" className="grid grid-cols-7 divide-x divide-[var(--color-border)]">
+          {[1, 2, 0, 1, 2, 1, 0].map((blocks, n) => (
+            <div key={n} className="min-h-64 space-y-3 p-3">
+              <Skeleton className="mx-auto mb-5 h-4 w-12 max-w-full" />
+              {Array.from({ length: blocks }, (_, block) => (
+                <Skeleton key={block} className="h-16" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return view === "schedule" ? (
+    <SkeletonCards label="classes" lines={2} />
+  ) : (
+    <Card>
+      <SkeletonRows label="classes" />
+    </Card>
+  );
+}
+
 export function ServerClassesView({ view = "schedule" }: { view?: ClassesView }) {
-  const { user, apiFetch } = useSession();
-  const isDesk = (ROLE_GROUPS.desk as readonly string[]).includes(user?.role ?? "");
+  const { apiFetch } = useSession();
+  const isDesk = useCan()("trainers.read");
   const todayIso = useBranchToday();
   const dates = useClassDates(todayIso, view);
   const range = { from: dates.days[0], to: dates.days.at(-1)!, limit: PAGE_LIMIT };
@@ -92,7 +122,7 @@ export function ServerClassesView({ view = "schedule" }: { view?: ClassesView })
         partial={classes.hasMore}
       >
         {(show) => (
-          <ReadSection read={classes} label="classes" placeholderClassName="min-h-64">
+          <ReadSection read={classes} label="classes" placeholder={<ScheduleSkeleton view={view} mode={dates.mode} />}>
             {() => (
               <>
                 {show(displayItems)}

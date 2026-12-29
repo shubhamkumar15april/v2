@@ -97,7 +97,7 @@ public sealed partial class PageComposer(EndpointDataSource endpoints, ICurrentS
             return endpoint.Metadata.GetMetadata<PublicApi>() is { } open && (open.Scope is null || key.Scopes.Contains(open.Scope));
         }
 
-        return access.IsPublic || (!access.IsApiKey && (access.Roles is null || access.Roles.Contains(session.Role, StringComparer.Ordinal)));
+        return access.IsPublic || (!access.IsApiKey && access.Allows(session, endpoint.Metadata.GetMetadata<OperationAccess>()?.Key));
     }
 
     private RouteEndpoint? Find(string path)

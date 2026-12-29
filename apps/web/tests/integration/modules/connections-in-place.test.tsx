@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // There is no Integrations page: devices are under Attendance, Razorpay under Payments & invoices, and messages have their own page (integration-pages.test.tsx).
+import { audienceOf } from "../../support/permissions";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,6 +21,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace, push: vi.fn() }),
 }));
 vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../support/permissions");
   const session = () => ({
     user: { role: state.role },
     authenticated: true,
@@ -28,11 +30,11 @@ vi.mock("@/shared/auth/session-context", async (importOriginal) => {
     apiFetch,
     refreshBranches,
   });
-  return {
+  return withPermissions({
     ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
     useSession: session,
     useOptionalSession: session,
-  };
+  });
 });
 
 import { PayNowConnection } from "@/modules/integrations";
@@ -63,7 +65,7 @@ describe("connections where they are used", () => {
 
   it("the Attendance menu leads back from the devices page, and hides devices from the desk", async () => {
     const menu = (role: "owner" | "reception") => (
-      <SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={{ role }} />
+      <SecondaryNav menu={ATTENDANCE_MENU} basePath="/attendance" audience={audienceOf(role)} />
     );
     render(menu("owner"));
     await waitFor(() =>

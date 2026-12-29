@@ -5,6 +5,7 @@ import { createInitialDemoState } from "../demo-fixtures";
 import type { DemoState, Role } from "../types";
 import { UPI_VPA_PATTERN } from "@/shared/lib/upi-vpa";
 import type { DemoStep } from "../demo-desk";
+import { accessRole, permissionsOf } from "@/shared/lib/permissions";
 import { DemoStoreContext, type DemoActionResult, type DemoContextValue } from "./context";
 import { DEMO_STORAGE_KEY, loadInitialDemoState } from "./persistence";
 import { useDemoBilling } from "./use-demo-billing";
@@ -65,6 +66,7 @@ export default function LiveDemoStore({ children }: { children: ReactNode }) {
     [state],
   );
 
+  const permissions = useMemo(() => permissionsOf({ role: state.activeRole, changes: {} }), [state.activeRole]);
   const setActiveRole = useCallback((role: Role) => {
     setState((prev) => ({ ...prev, activeRole: role }));
   }, []);
@@ -119,6 +121,8 @@ export default function LiveDemoStore({ children }: { children: ReactNode }) {
       state,
       apply,
       setActiveRole,
+      permissions,
+      roleName: accessRole(state.activeRole).name,
       updateBranchProfile,
       resetDemo,
       getDerivedMemberStatus,
@@ -158,6 +162,7 @@ export default function LiveDemoStore({ children }: { children: ReactNode }) {
       state,
       apply,
       setActiveRole,
+      permissions,
       updateBranchProfile,
       resetDemo,
       getDerivedMemberStatus,

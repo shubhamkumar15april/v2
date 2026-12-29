@@ -11,16 +11,19 @@ vi.mock("@/shared/navigation", () => ({
   SecondaryLayout: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("@/shared/layout/page-header", () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
-vi.mock("@/shared/auth/session-context", () => ({
-  ApiProblemError: class extends Error {},
-  useSession: () => ({
-    user: { role: "owner" },
-    online: true,
-    branchId: "br_1",
-    getCsrfToken: () => "t",
-    apiFetch: vi.fn(),
-  }),
-}));
+vi.mock("@/shared/auth/session-context", async () => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ApiProblemError: class extends Error {},
+    useSession: () => ({
+      user: { role: "owner" },
+      online: true,
+      branchId: "br_1",
+      getCsrfToken: () => "t",
+      apiFetch: vi.fn(),
+    }),
+  });
+});
 
 import { MemberImportScreen } from "@/modules/imports";
 

@@ -219,7 +219,7 @@ function JoinNotifyContent() {
       {error ? <JoinAlert>{error}</JoinAlert> : null}
 
       {!member || !account || !consent ? (
-        <JoinLoading label="Loading member and plan..." />
+        <JoinLoading label="member and plan" />
       ) : !membership ? (
         <JoinAlert>The plan saved in this flow was not found on the member&apos;s account.</JoinAlert>
       ) : (

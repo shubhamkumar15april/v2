@@ -1,12 +1,13 @@
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Organization.Application.Audit;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Problems;
 
 namespace Forge.Modules.Organization.Application.Branches;
 
 /// <summary>GET /branches/{id}/history (owners): who changed a branch and when, newest first.</summary>
-public sealed class ListBranchHistory(IKeysetCursorCodec cursors, IOrganizationStore store)
+public sealed class ListBranchHistory(IRoleAssignments assignments, IKeysetCursorCodec cursors, IOrganizationStore store)
 {
     /// <summary>The audit actions that changed a branch or its set-up. Routine work recorded against a branch is not among them.</summary>
     private static readonly string[] ChangeActions =
@@ -25,6 +26,11 @@ public sealed class ListBranchHistory(IKeysetCursorCodec cursors, IOrganizationS
         ArgumentNullException.ThrowIfNull(query);
         query.Allow("cursor", "limit");
         _ = await store.BranchAsync(branchId, forUpdate: false, cancellationToken).ConfigureAwait(false) ?? throw Problem.Missing("Branch not found.");
+        if (!await assignments.MayAtAsync(Permissions.BranchesManage, branchId, cancellationToken).ConfigureAwait(false))
+        {
+            throw Problem.Missing("Branch not found.");
+        }
+
         var pageSize = Input.Limit(query.Get("limit"));
         var filterKey = cursors.FilterKey("branch-history", branchId);
         var after = cursors.Decode<AuditCursor>(query.Get("cursor"), filterKey);

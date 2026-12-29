@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Forge.Modularity;
 using Forge.Modules.Operations.Application.Assets;
 using Forge.Modules.Operations.Application.Complaints;
@@ -41,6 +42,7 @@ internal static class OperationsEndpoints
                 return Results.Json(response.Body, statusCode: response.Status);
             })
             .Produces<ExpenseCreated>(StatusCodes.Status201Created)
+            .Produces<ApprovalRequested>(StatusCodes.Status202Accepted)
             .Describe("CreateExpense", "Record an expense.", ForgeAccess.Management);
 
         api.MapPost("/expenses/{id}/void", async (string id, HttpRequest request, ReverseExpense useCase, CancellationToken ct) =>

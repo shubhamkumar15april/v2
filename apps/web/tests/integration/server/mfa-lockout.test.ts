@@ -2,7 +2,10 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/server/services/audit", () => ({ audit: vi.fn(async () => undefined) }));
+vi.mock("@/server/services/audit", () => ({
+  audit: vi.fn(async () => undefined),
+  accountActor: vi.fn(async () => null),
+}));
 vi.mock("@/server/platform/supabase-auth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/platform/supabase-auth")>()),
   authClient: () => ({
@@ -85,7 +88,7 @@ describe("MFA guessing (api-review S-01)", () => {
 
   it("does not let the right password reset the count while MFA is on", async () => {
     const source = await import("node:fs").then((fs) =>
-      fs.readFileSync(new URL("../../../src/server/features/identity/routes.ts", import.meta.url), "utf8"),
+      fs.readFileSync(new URL("../../../src/server/features/identity/sign-in.ts", import.meta.url), "utf8"),
     );
     expect(source).toMatch(
       /if \(!current\.mfa_enabled\) \{\s*await context\.db\.rows\("UPDATE forge\.users SET failed_login_count=0/,

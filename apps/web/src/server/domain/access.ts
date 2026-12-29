@@ -1,3 +1,5 @@
+import type { AccessRole, Permission } from "@/generated/permissions";
+
 export const roles = ["owner", "manager", "reception", "trainer", "member"] as const;
 export type Role = (typeof roles)[number];
 
@@ -29,13 +31,30 @@ export interface Session {
   email: string;
   expiresAt: Date;
   mustChangePassword: boolean;
+  mfaEnabled?: boolean;
+  /** The organization asks for two-step sign-in from somebody with this person's role. */
+  twoStepRequired?: boolean;
   memberId: string | null;
   trainerId: string | null;
   authUserId: string;
   authSessionId: string;
+  /** What this session may do here (domain/permissions.ts). Left out, the role alone decides, as it did before. */
+  permissions?: ReadonlySet<Permission>;
+  /** The roles held in this branch, strongest rights included; `role` is the one that shapes the pages. */
+  roles?: readonly AccessRole[];
+  organization?: { id: string; name: string };
+  /** Every branch this person may open: what row-level security lets through. Only while that is on. */
+  reach?: { organizationId: string; branchIds: string[] };
+  /** What this person may do in every branch: the permissions of their roles in the whole organization. */
+  everywhere?: ReadonlySet<Permission>;
+  /** Only while FORGE_PERMISSIONS=compare: what the assignments would decide differently. */
+  differences?: ReadonlySet<Permission>;
   /** Set when an API key made the request instead of a signed-in person (`api/public-api.ts`). */
   apiKey?: ApiKeyGrant;
 }
+
+/** Nothing else is open to them until they have set it up. */
+export const needsTwoStepSetup = (session: Session) => Boolean(session.twoStepRequired) && session.mfaEnabled !== true;
 
 export interface ApiKeyGrant {
   id: string;

@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.IntegrationTests.Database;
 using Forge.Modules.Integrations.Application;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -184,11 +185,11 @@ public sealed class IntegrationsTests(ApiDatabase database) : IAsyncLifetime
         (await SendAsync(HttpMethod.Get, "/api/v1/integrations/providers?limit=1", token)).Body.GetProperty("reminders").GetArrayLength().Should().Be(1);
 
         // Two runs at once never send the same reminder: a claimed job is not due again for ten minutes.
-        await using (var scope = _factory.Services.CreateAsyncScope())
+        await using (var scope = await _factory.Services.CreateSystemScopeAsync())
         {
             var store = scope.ServiceProvider.GetRequiredService<IIntegrationStore>();
-            (await store.DueRemindersAsync(owner.BranchId, null, CancellationToken.None)).Should().ContainSingle();
-            (await store.DueRemindersAsync(owner.BranchId, null, CancellationToken.None)).Should().BeEmpty();
+            (await store.DueRemindersAsync(owner.BranchId, null, accountsOnly: false, CancellationToken.None)).Should().ContainSingle();
+            (await store.DueRemindersAsync(owner.BranchId, null, accountsOnly: false, CancellationToken.None)).Should().BeEmpty();
         }
 
         var dispatch = await SendAsync(HttpMethod.Post, "/api/v1/integrations/reminders/dispatch", token);

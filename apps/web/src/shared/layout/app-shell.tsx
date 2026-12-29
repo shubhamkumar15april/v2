@@ -3,24 +3,42 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BackToTop } from "./back-to-top";
+import { PageSkeleton } from "../ui/skeleton";
+import { ToastHost } from "../ui/toast";
 import { BranchClosedBanner } from "./branch-closed-banner";
 import { CapacityBanner } from "./capacity-banner";
 import { SessionMovedBanner } from "./session-moved-banner";
 import { usePathname, useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Download, Ellipsis, LogOut, Menu, Monitor, Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
+import {
+  Download,
+  Ellipsis,
+  LogOut,
+  Menu,
+  Monitor,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  UserRound,
+  X,
+} from "lucide-react";
 import { isDemoMode } from "../config/mode";
 import { useSession } from "../auth/session-context";
 import { useDemoStore } from "@/demo/demo-store";
 import { useServiceWorkerUpdate } from "../pwa/register-sw";
 import { useTheme } from "../theme/theme-context";
 import { useCustomization } from "../customization/preferences";
-import { formatMoneyMinor } from "../lib/format";
+import { formatMoneyMinor, formatStatus } from "../lib/format";
 import { cn } from "../lib/utils";
+import { startsInPortal } from "../auth/access";
 import { canAccessRoute } from "../auth/route-access";
 import { headerAction } from "../navigation/nav-config";
 import { mobileShortcuts, ownerOf } from "../navigation/nav-model";
+import { useNavAudience } from "../navigation/secondary-layout";
 import { attentionLines, demoDeskCounts } from "../api/attention";
+import { useSearchShortcut } from "./shell/use-search-shortcut";
 import { useOwnerAlerts } from "./use-owner-alerts";
 import { AccountMenu } from "./shell/account-menu";
 import { AuthLayout } from "./shell/auth-layout";
@@ -33,7 +51,7 @@ import { useInstallPrompt } from "./shell/use-install-prompt";
 import { useShellOverview } from "./shell/use-shell-overview";
 import { WorkspaceMenu } from "./shell/workspace-menu";
 
-const PUBLIC_PATHS = new Set(["/", "/login", "/setup", "/offline", "/403", "/404"]);
+const PUBLIC_PATHS = new Set(["/", "/login", "/setup", "/invitation", "/offline", "/403", "/404"]);
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -52,9 +70,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [avatarOpen, setAvatarOpen] = useState(false);
   const [branchSubmitting, setBranchSubmitting] = useState(false);
 
   const headerMenusRef = useRef<HTMLDivElement>(null);
@@ -65,6 +81,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     user,
     authenticated,
     mustChangePassword,
+    twoStepSetupRequired,
     online,
     capacity,
     sessionMoved,
@@ -82,9 +99,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const demo = isDemoMode();
   const ownerAlerts = useOwnerAlerts();
   const install = useInstallPrompt();
+  const shortcut = useSearchShortcut();
   const { branchName: serverBranchName, activeMembers: serverActiveMembers, desk: serverDesk } = useShellOverview();
 
   const isPublicPath = PUBLIC_PATHS.has(pathname);
+  const accountFirst = mustChangePassword || twoStepSetupRequired;
 
   useEffect(() => {
     if (demo || loading) return;
@@ -92,10 +111,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace("/login");
       return;
     }
-    if (authenticated && mustChangePassword && pathname !== "/my-account") {
+    if (authenticated && accountFirst && pathname !== "/my-account") {
       router.replace("/my-account");
     }
-  }, [demo, loading, authenticated, mustChangePassword, isPublicPath, pathname, router]);
+  }, [demo, loading, authenticated, accountFirst, isPublicPath, pathname, router]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -104,17 +123,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setSearchOpen((open) => !open);
       }
       if (e.key === "Escape") {
-        setWorkspaceOpen(false);
         setNotifOpen(false);
-        setAvatarOpen(false);
       }
     };
     const onPointerDown = (e: MouseEvent) => {
       const inside = (menu: HTMLElement | null) => menu?.contains(e.target as Node) ?? false;
       if (!inside(headerMenusRef.current) && !inside(phoneBellRef.current)) {
-        setWorkspaceOpen(false);
         setNotifOpen(false);
-        setAvatarOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -126,26 +141,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const handleSignOut = async () => {
-    setAvatarOpen(false);
     await logout();
   };
 
-  const role = demo ? demoStore.state.activeRole : (user?.role ?? null);
-  const isStaff = role === "owner" || role === "manager" || role === "reception";
-  const canViewMaintenance = role === "owner" || role === "manager" || role === "trainer";
-  const homeHref = !demo && (role === "trainer" || role === "member") ? "/portal" : "/overview";
+  const audience = useNavAudience();
+  const isStaff = audience.can("desk.view");
+  const canViewMaintenance = audience.can("assets.read");
+  const homeHref = !demo && startsInPortal(audience.can) ? "/portal" : "/overview";
   const mainAction = headerAction();
   // The tagline of Settings > Appearance; emptied there, the line goes away.
   const tagline = prefs.brandTagline.trim();
-  // Screen-level role check (route-access.ts). The home screen always opens; the server still authorises every call.
+  // Screen-level check (route-access.ts). The home screen always opens; the server still authorises every call.
   const routeForbidden =
-    (demo || authenticated) && !isPublicPath && pathname !== homeHref && !canAccessRoute(pathname, role);
+    (demo || authenticated) && !isPublicPath && pathname !== homeHref && !canAccessRoute(pathname, audience.can);
 
   const activeOwnerId = ownerOf(pathname)?.id ?? null;
-  const mobileItems = mobileShortcuts({ role });
+  const mobileItems = mobileShortcuts(audience);
 
   const blockProtectedRender =
-    !demo && !isPublicPath && (loading || !authenticated || (mustChangePassword && pathname !== "/my-account"));
+    !demo && !isPublicPath && (loading || !authenticated || (accountFirst && pathname !== "/my-account"));
 
   const workspaceName = demo ? demoStore.state.branch.name : (sessionBranchName ?? serverBranchName ?? "Forge");
   const activeMembersCount = demo
@@ -161,16 +175,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     desk: isStaff ? desk : null,
     formatMoney: formatMoneyMinor,
   });
-  const accountName = demo
-    ? demoStore.state.activeRole.charAt(0).toUpperCase() + demoStore.state.activeRole.slice(1)
-    : (user?.displayName ?? "Guest");
-  const accountSub = demo ? `Demo · ${demoStore.state.activeRole}` : (user?.role ?? "Signed out");
+  const accountName = demo ? demoStore.roleName : (user?.displayName ?? "Guest");
+  const accountSub = demo
+    ? `Demo · ${demoStore.roleName}`
+    : user?.roles?.map((held) => held.name).join(", ") || (user ? formatStatus(user.role) : "Signed out");
   const accountInitials = getInitials(accountName);
 
   const ThemeIcon = themeMode === "light" ? Sun : themeMode === "dark" ? Moon : Monitor;
   const isAuthLayout =
     pathname === "/login" ||
     pathname === "/setup" ||
+    pathname === "/invitation" ||
     (!demo && !authenticated && (pathname === "/offline" || pathname === "/403" || pathname === "/404"));
 
   if (isAuthLayout) {
@@ -187,12 +202,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {sessionMoved ? <SessionMovedBanner onReload={reloadAfterSessionMove} /> : null}
       {capacity ? <CapacityBanner notice={capacity} /> : null}
-      {!demo && authenticated && branchClosed ? <BranchClosedBanner canManage={role === "owner"} /> : null}
+      {!demo && authenticated && branchClosed ? (
+        <BranchClosedBanner canManage={audience.can("branches.manage")} />
+      ) : null}
 
       {hasUpdate ? <UpdateBanner onApply={applyUpdate} /> : null}
 
       <div className="mx-auto flex min-h-0 w-full max-w-[120rem] min-w-0 flex-1 lg:gap-5 lg:px-5">
-        <DesktopSidebar homeHref={homeHref} tagline={tagline} pathname={pathname} role={role} online={online} />
+        <DesktopSidebar homeHref={homeHref} tagline={tagline} pathname={pathname} online={online} />
 
         {/* Main Content Column */}
         <div className="flex min-w-0 flex-1 flex-col pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -203,17 +220,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <div className="glass-navigation flex min-h-15 items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] px-3 py-2 @max-lg:flex-wrap">
               <WorkspaceMenu
-                open={workspaceOpen}
-                onToggle={() => {
-                  setWorkspaceOpen((o) => !o);
-                  setNotifOpen(false);
-                  setAvatarOpen(false);
-                }}
-                onClose={() => setWorkspaceOpen(false)}
+                onOpenChange={() => setNotifOpen(false)}
                 workspaceName={workspaceName}
                 activeMembersCount={activeMembersCount}
                 online={online}
-                role={role}
                 branchSubmitting={branchSubmitting}
                 setBranchSubmitting={setBranchSubmitting}
               />
@@ -228,10 +238,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="flex min-w-0 items-center gap-2.5">
                   <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="truncate xl:hidden">Search</span>
-                  <span className="hidden truncate xl:inline">Search members, classes, invoices...</span>
+                  <span className="hidden truncate xl:inline">Search members, pages and actions</span>
                 </span>
                 <kbd className="shrink-0 rounded-md bg-[var(--color-bg-subtle)] px-1.5 py-0.5 font-sans text-xs text-[var(--color-text-secondary)]">
-                  ⌘K
+                  {shortcut}
                 </kbd>
               </button>
 
@@ -263,8 +273,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onToggle={() => {
                     if (!notifOpen) ownerAlerts.refresh();
                     setNotifOpen((o) => !o);
-                    setWorkspaceOpen(false);
-                    setAvatarOpen(false);
                   }}
                   onClose={() => setNotifOpen(false)}
                   lines={attention}
@@ -288,12 +296,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Link>
 
                 <AccountMenu
-                  open={avatarOpen}
-                  onToggle={() => {
-                    setAvatarOpen((o) => !o);
-                    setWorkspaceOpen(false);
-                    setNotifOpen(false);
-                  }}
+                  onOpenChange={() => setNotifOpen(false)}
                   initials={accountInitials}
                   name={accountName}
                   sub={accountSub}
@@ -414,7 +417,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       </div>
                     ) : null}
                     <div className="flex-1 overflow-y-auto">
-                      <NavLinks pathname={pathname} role={role} onNavigate={() => setDrawerOpen(false)} />
+                      <NavLinks pathname={pathname} onNavigate={() => setDrawerOpen(false)} />
                     </div>
                     <div className="border-t border-[var(--color-border)] pt-3">
                       {isStaff ? (
@@ -445,6 +448,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <Settings className="h-4 w-4" aria-hidden="true" />
                         <span>Settings</span>
+                      </Link>
+                      <Link
+                        href="/my-account"
+                        onClick={() => setDrawerOpen(false)}
+                        className="mb-1 flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-medium text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)]"
+                      >
+                        <UserRound className="h-4 w-4" aria-hidden="true" />
+                        <span>My account</span>
                       </Link>
                       <button
                         type="button"
@@ -480,14 +491,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </header>
 
           <BackToTop />
+          {demo || authenticated ? <ToastHost /> : null}
 
           <main className="@container w-full min-w-0 flex-1 p-4 sm:p-6 lg:px-0 lg:pt-5">
             {blockProtectedRender ? (
-              <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-6 text-sm text-[var(--color-text-secondary)]">
-                {loading ? "Checking session..." : "Redirecting to sign in..."}
-              </div>
+              <PageSkeleton label={loading ? "your account" : "the sign-in page"} />
             ) : routeForbidden ? (
-              <RouteForbidden role={role} homeHref={homeHref} />
+              <RouteForbidden homeHref={homeHref} />
             ) : (
               children
             )}
@@ -495,7 +505,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </div>
 
-      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} role={role} isStaff={isStaff} />
+      <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
 
       {/* Mobile bottom bar: floats above the home indicator */}
       <nav

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Notice } from "@/shared/ui";
@@ -8,13 +9,16 @@ import { LoadMore, ReadSection } from "@/shared/ui/read-section";
 import { useApiPages } from "@/shared/api/use-api-read";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonCards } from "@/shared/ui/skeleton";
 import { listPaymentEvents, saveProvider, type ProviderConnector, type ProviderInput } from "../api/providers";
 import { PaymentProviderCard } from "./payment-provider-card";
 
 /** The Razorpay account behind Pay now, with the newest payment messages it sent. */
 export function PayNowConnection() {
   const demo = isDemoMode();
-  const { user, branchId, apiFetch, refreshBranches } = useSession();
+  const { branchId, apiFetch, refreshBranches } = useSession();
+  const can = useCan();
   // The first page of payment messages comes with the connector; a save answers with the new one.
   const read = useApiPages(
     "integrations/pay-now",
@@ -63,15 +67,19 @@ export function PayNowConnection() {
   return (
     <div className="space-y-4">
       <Notice tone="error">{error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
       {/* After a failed read the saved keys are unknown, so there is nothing safe to edit. */}
-      <ReadSection read={read} label="the payment connection">
+      <ReadSection
+        read={read}
+        label="the payment connection"
+        placeholder={<SkeletonCards label="the payment connection" cards={1} lines={9} className="" />}
+      >
         {({ connector, items }) => (
           <PaymentProviderCard
             connector={saved ?? connector}
             events={items}
             moreEvents={<LoadMore read={read} label="Load older payment messages" />}
-            isOwner={user?.role === "owner"}
+            canConfigure={can("providers.configure")}
             branchId={branchId}
             busy={busy}
             onSave={save}

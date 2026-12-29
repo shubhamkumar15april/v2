@@ -34,7 +34,10 @@ export function changesSessionIdentity(method: string, path: string): boolean {
   if (method.toUpperCase() !== "POST") return false;
   const bare = path.split("?")[0] ?? path;
   return (
-    bare === "/api/v1/auth/login" || bare === "/api/v1/auth/switch-branch" || bare === "/api/v1/auth/mfa/challenge"
+    bare === "/api/v1/auth/login" ||
+    bare === "/api/v1/auth/switch-branch" ||
+    bare === "/api/v1/auth/mfa/challenge" ||
+    bare === "/api/v1/auth/otp/verify"
   );
 }
 

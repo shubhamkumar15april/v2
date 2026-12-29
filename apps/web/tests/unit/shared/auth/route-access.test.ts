@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { canAccessRoute, ROUTE_ROLES } from "@/shared/auth/route-access";
+import { canAccessRoute as canOpen } from "@/shared/auth/route-access";
+import { rolePermissions } from "../../../support/permissions";
+
+const canAccessRoute = (pathname: string, role: string | null) =>
+  canOpen(pathname, (permission) => role !== null && rolePermissions(role).includes(permission));
 
 describe("canAccessRoute", () => {
   it("keeps money and admin screens to the roles the server allows", () => {
@@ -33,8 +37,9 @@ describe("canAccessRoute", () => {
     expect(canAccessRoute("/overviewx", "member")).toBe(true);
   });
 
-  it("names only real roles", () => {
-    const roles = new Set(Object.values(ROUTE_ROLES).flat());
-    expect([...roles].sort()).toEqual(["manager", "member", "owner", "reception", "trainer"]);
+  it("opens the pages of the new roles only with their own permission", () => {
+    expect(canAccessRoute("/settings/roles", "owner")).toBe(false);
+    expect(canOpen("/settings/roles", (permission) => permission === "roles.read")).toBe(true);
+    expect(canOpen("/audit", (permission) => permission === "roles.read")).toBe(false);
   });
 });

@@ -202,7 +202,7 @@ export function BiometricPunchCard({
         </p>
       )}
 
-      <ReadSection read={punches} label="attendance punches">
+      <ReadSection read={punches} label="attendance punches" rows={5}>
         {({ items }) =>
           items.length === 0 ? (
             <EmptyState

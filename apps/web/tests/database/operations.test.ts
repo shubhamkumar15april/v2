@@ -27,6 +27,8 @@ import { totp } from "./support/totp";
  * least once, so a new operation without a database test fails until it is tested or its reason is written down.
  */
 const notRun: Record<string, string> = {
+  "POST /refund-requests/{id}/decision": "needs a refund limit: access-safety.test.ts runs it",
+  "POST /approvals/{id}/decision": "needs a limit: approvals.test.ts runs it",
   "POST /imports/members/preview": "the Supabase edge function reads the file",
   "POST /integrations/biometrics/devices/sync": "asks the device server",
   "POST /integrations/biometrics/devices/{serial}/commands": "asks the device server",
@@ -37,6 +39,29 @@ const notRun: Record<string, string> = {
   "POST /integrations/biometrics/mappings/{id}/resync": "asks the device server",
   "POST /integrations/biometrics/punches/ingest": "asks the device server",
   "POST /integrations/biometrics/reconcile-all": "asks the device server",
+  ...Object.fromEntries(
+    [
+      "POST /auth/otp",
+      "POST /auth/otp/verify",
+      "POST /auth/recovery",
+      "POST /auth/recovery/confirm",
+      "POST /auth/invitations/lookup",
+      "POST /auth/invitations/accept",
+      "POST /me/email-verification",
+      "POST /me/email-verification/confirm",
+      "PATCH /me/account",
+      "POST /me/sessions/{id}/revoke",
+      "GET /organization",
+      "PATCH /organization",
+      "GET /role-assignments",
+      "POST /role-assignments",
+      "PATCH /role-assignments/{id}",
+      "POST /role-assignments/{id}/revoke",
+      "GET /invitations",
+      "POST /invitations",
+      "POST /invitations/{id}/revoke",
+    ].map((operation) => [operation, "needs roles in force: organization-roles.test.ts runs it"]),
+  ),
 };
 
 const password = `Test-${randomBytes(12).toString("base64url")}`;
@@ -661,6 +686,11 @@ describe.skipIf(!hasTestServer())("every operation on a real database", { timeou
     const { owner, manager } = people;
     const { secretBase32 } = await manager.ok("POST", "/auth/mfa/setup", { currentPassword: `${password}-manager` });
     const enabled = await manager.ok("POST", "/auth/mfa/verify", { code: totp(secretBase32) });
+    const confirm = (recoveryCode: string) => ({ currentPassword: `${password}-manager`, recoveryCode });
+    const renewed = await manager.ok("POST", "/auth/mfa/recovery-codes", confirm(enabled.recoveryCodes[0]));
+    await manager.ok("POST", "/auth/mfa/disable", confirm(renewed.recoveryCodes[0]));
+    const again = await manager.ok("POST", "/auth/mfa/setup", { currentPassword: `${password}-manager` });
+    const { recoveryCodes } = await manager.ok("POST", "/auth/mfa/verify", { code: totp(again.secretBase32) });
     const login = await manager.ok("POST", "/auth/login", {
       email: "manager@example.test",
       password: `${password}-manager`,
@@ -669,7 +699,7 @@ describe.skipIf(!hasTestServer())("every operation on a real database", { timeou
     await manager.ok("POST", "/auth/mfa/challenge", {
       challengeToken: login.mfaChallengeToken,
       code: null,
-      recoveryCode: enabled.recoveryCodes[0],
+      recoveryCode: recoveryCodes[0],
     });
     await owner.ok("POST", `/users/${made.managerUser}/mfa-reset`, { currentPassword: password });
     await manager.signIn("manager@example.test", `${password}-manager`);

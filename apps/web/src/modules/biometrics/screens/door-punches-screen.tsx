@@ -1,21 +1,22 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ATTENDANCE_MENU, SecondaryLayout } from "@/shared/navigation";
 import { Card, Notice } from "@/shared/ui";
 import { useApiRead } from "@/shared/api/use-api-read";
-import { useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
 import { useScreenRead } from "@/shared/api/use-screen-read";
+import { Toast } from "@/shared/ui/toast";
 import { getBiometricState, punchesWorkspaceUrl, type PunchesWorkspace } from "../api/biometrics";
 import { BiometricPunchCard, PUNCH_STEP } from "../components/biometric-punch-card";
 
 /** /attendance/punches: fetch door punches (Owner and Manager) and review the ones that need a decision (whole desk). */
 export default function DoorPunchesScreen() {
   const demo = isDemoMode();
-  const { user } = useSession();
-  const management = user?.role === "owner" || user?.role === "manager";
+  const can = useCan();
+  const management = can("devices.read");
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   // Reception may review punches but not read the gateway settings.
@@ -46,11 +47,11 @@ export default function DoorPunchesScreen() {
         ) : (
           <>
             <Notice tone="error">{error ?? gateway.error}</Notice>
-            <Notice tone="success">{feedback}</Notice>
+            <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
             <BiometricPunchCard
               devices={gateway.data?.devices ?? []}
               canFetch={management && Boolean(gateway.data?.connector?.enabled)}
-              canAssign={management}
+              canAssign={can("devices.manage")}
               firstPage={screen}
               setError={setError}
               setFeedback={setFeedback}

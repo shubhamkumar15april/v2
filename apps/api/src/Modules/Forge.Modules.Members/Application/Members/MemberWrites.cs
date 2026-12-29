@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -97,7 +98,7 @@ public sealed class MemberEditing(
                 var reason = !overridden
                     ? null
                     : Input.Get(input, "duplicatePhoneReason") is { } r ? Input.Optional(r, "duplicatePhoneReason", 300) : m.DuplicatePhoneReason;
-                if (rawOverride?.ValueKind == JsonValueKind.True && actor.Role != Roles.Owner)
+                if (rawOverride?.ValueKind == JsonValueKind.True && !actor.Can(Permissions.MembersDuplicatePhone))
                 {
                     throw Problem.Forbidden("Only Owners may override duplicate phone checks.");
                 }
@@ -144,7 +145,7 @@ public sealed class MemberEditing(
     private async Task<string> SetStatusAsync(BranchInfo branch, MemberRecord member, JsonElement? raw, CancellationToken ct)
     {
         var status = Input.Choice(raw, "status", MemberStatuses);
-        if (currentSession.Require().Role is not (Roles.Owner or Roles.Manager))
+        if (!currentSession.Require().Can(Permissions.MembersSuspend))
         {
             throw Problem.Forbidden("Only Owners and Managers can change a member's status.");
         }

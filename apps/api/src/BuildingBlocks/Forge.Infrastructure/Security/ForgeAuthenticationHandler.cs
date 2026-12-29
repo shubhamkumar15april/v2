@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Forge.Application.Abstractions;
 using Forge.Infrastructure.Security.Tokens;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Caching.Memory;
@@ -25,19 +27,26 @@ public sealed class ForgeAuthenticationHandler(
     AccessTokenService accessTokens,
     ForgeCookies cookies,
     IMemoryCache cache,
-    IOptions<Options.ForgeOptions> forgeOptions) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    IOptions<Options.ForgeOptions> forgeOptions,
+    PermissionMode mode,
+    IDataScope scope) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "Forge";
     public const string SessionItemKey = "forge.session";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
+        // This may run before the endpoint pipeline, which gives the request its own scope afterwards.
+        await scope.LimitToAsync(DataScope.SignIn, Context.RequestAborted).ConfigureAwait(false);
         if (accessTokens.Enabled && Request.Cookies[ForgeCookies.AccessToken] is { Length: > 0 } jwt)
         {
             var sessionId = await accessTokens.ValidateAsync(jwt).ConfigureAwait(false);
             if (sessionId is not null)
             {
-                var cached = await cache.GetOrCreateAsync(
+                // A changed assignment counts from the next request on, so nothing that depends on one is remembered.
+                var cached = mode.UsesAssignments
+                    ? await authenticator.LoadByIdAsync(sessionId, Context.RequestAborted).ConfigureAwait(false)
+                    : await cache.GetOrCreateAsync(
                     CacheKey(sessionId),
                     entry =>
                     {

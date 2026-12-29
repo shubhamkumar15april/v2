@@ -1,6 +1,8 @@
 // Memberships API: enrollment, renewal, freeze/resume and cancellation. Enrollment and renewal create invoices, so
-// they carry an Idempotency-Key kept across retries of the same action (shared/api/write-attempt.ts).
+// they carry an Idempotency-Key kept across retries of the same action (shared/api/write-attempt.ts). Each may answer
+// that it waits for a second person, because of its discount (shared/api/approvals.ts).
 import type { components } from "@/generated/api-schema";
+import type { ApprovalRequested } from "@/shared/api/approvals";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import { withWriteAttempt } from "@/shared/api/write-attempt";
 
@@ -11,9 +13,12 @@ export type MembershipRenewed = Schemas["MembershipRenewedDto"];
 
 const membershipPath = (id: string) => `/api/v1/memberships/${encodeURIComponent(id)}`;
 
-export async function enrollMember(apiFetch: ApiFetch, input: EnrollmentInput): Promise<Enrollment> {
+export async function enrollMember(
+  apiFetch: ApiFetch,
+  input: EnrollmentInput,
+): Promise<Enrollment | ApprovalRequested> {
   const { data } = await withWriteAttempt("POST /enrollments", input, (idempotencyKey) =>
-    apiFetch<Enrollment>("/api/v1/enrollments", { method: "POST", idempotencyKey, body: input }),
+    apiFetch<Enrollment | ApprovalRequested>("/api/v1/enrollments", { method: "POST", idempotencyKey, body: input }),
   );
   return data;
 }
@@ -30,11 +35,11 @@ export async function renewMembership(
   planVersionId: string,
   startDate: string | null = null,
   discount: DiscountInput | null = null,
-): Promise<MembershipRenewed> {
+): Promise<MembershipRenewed | ApprovalRequested> {
   const path = `${membershipPath(membershipId)}/renew`;
   const body = { planVersionId, startDate, ...discount };
   const { data } = await withWriteAttempt(`POST ${path}`, body, (idempotencyKey) =>
-    apiFetch<MembershipRenewed>(path, { method: "POST", idempotencyKey, body }),
+    apiFetch<MembershipRenewed | ApprovalRequested>(path, { method: "POST", idempotencyKey, body }),
   );
   return data;
 }
@@ -44,11 +49,11 @@ export async function changeMembershipPlan(
   membershipId: string,
   planVersionId: string,
   discount: DiscountInput | null = null,
-): Promise<Schemas["PlanChangedDto"]> {
+): Promise<Schemas["PlanChangedDto"] | ApprovalRequested> {
   const path = `${membershipPath(membershipId)}/change-plan`;
   const body = { planVersionId, ...discount };
   const { data } = await withWriteAttempt(`POST ${path}`, body, (idempotencyKey) =>
-    apiFetch<Schemas["PlanChangedDto"]>(path, { method: "POST", idempotencyKey, body }),
+    apiFetch<Schemas["PlanChangedDto"] | ApprovalRequested>(path, { method: "POST", idempotencyKey, body }),
   );
   return data;
 }

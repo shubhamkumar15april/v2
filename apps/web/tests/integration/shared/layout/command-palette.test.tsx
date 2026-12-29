@@ -8,19 +8,24 @@ const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 
 const apiFetch = vi.fn();
-vi.mock("@/shared/auth/session-context", async (original) => ({
-  ...(await original<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => ({ authenticated: true, user: { id: "u1" }, branchId: "b1", apiFetch }),
-}));
+const state = vi.hoisted(() => ({ role: "owner" }));
+vi.mock("@/shared/auth/session-context", async (original) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await original<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => ({ authenticated: true, user: { id: "u1", role: state.role }, branchId: "b1", apiFetch }),
+  });
+});
 
 import { DemoStoreProvider } from "@/demo/demo-store";
 import { CommandPalette } from "@/shared/layout/shell/command-palette";
 
 function open(role: string) {
+  state.role = role;
   const onOpenChange = vi.fn();
   render(
     <DemoStoreProvider>
-      <CommandPalette open onOpenChange={onOpenChange} role={role} isStaff={role !== "member"} />
+      <CommandPalette open onOpenChange={onOpenChange} />
     </DemoStoreProvider>,
   );
   return { onOpenChange, box: screen.getByRole("textbox") };

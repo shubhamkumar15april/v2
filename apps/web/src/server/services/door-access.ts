@@ -10,6 +10,7 @@ import { decryptApiKey, idmsAddUser, idmsDeleteUser, type IdmsConnectionConfig }
 import { redactUpstreamMessage } from "../platform/outbound-security";
 import { afterResponse } from "./after-response";
 import { branch } from "./branches";
+import { graceDaysSql } from "./member-records";
 import { suspensionsReady } from "./suspensions";
 import { tableReady } from "./table-ready";
 
@@ -123,7 +124,7 @@ export async function computeMemberBiometricState(
      LEFT JOIN LATERAL (
        SELECT start_date, end_date + g.days AS end_date
        FROM forge.memberships
-       CROSS JOIN (SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st WHERE st.branch_id = $1 AND st.key = 'policies'), 0), 0) AS days) g
+       CROSS JOIN (SELECT ${graceDaysSql} AS days) g
        WHERE branch_id = $1 AND member_id = m.id AND status = 'active' AND start_date <= $3 AND end_date + g.days >= $3
        ORDER BY end_date DESC
        LIMIT 1
@@ -376,8 +377,7 @@ export async function catchUpDoors(
   const mappings = await context.db.rows<DoorMapping>(
     compare
       ? `WITH grace AS MATERIALIZED (
-           SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st
-             WHERE st.branch_id=$1 AND st.key='policies'), 0), 0) AS days)
+           SELECT ${graceDaysSql} AS days)
          SELECT ${mappingFields}
          FROM forge.biometric_member_mappings mp
          JOIN forge.biometric_devices d ON d.branch_id=mp.branch_id AND d.serial_number=mp.device_serial

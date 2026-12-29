@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
 using Forge.Modules.Biometrics.Application;
 using NodaTime;
 
@@ -213,18 +214,7 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
 
     public Task<MemberDeviceRow?> MemberDeviceStateAsync(string branchId, string memberId, string today, CancellationToken cancellationToken) =>
         sql.QuerySingleAsync(
-            """
-            SELECT m.member_code, m.first_name, m.last_name, m.status, ms.start_date::text, ms.end_date::text
-            FROM forge.members m
-            LEFT JOIN LATERAL (
-              SELECT start_date, end_date + g.days AS end_date FROM forge.memberships
-              CROSS JOIN (SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st WHERE st.branch_id = $1 AND st.key = 'policies'), 0), 0) AS days) g
-              WHERE branch_id = $1 AND member_id = m.id AND status = 'active' AND start_date <= $3::date AND end_date + g.days >= $3::date
-              AND NOT EXISTS (SELECT 1 FROM forge.member_suspensions sp WHERE sp.branch_id = $1 AND sp.member_id = m.id AND sp.lifted_at IS NULL)
-              ORDER BY end_date DESC LIMIT 1
-            ) ms ON true
-            WHERE m.branch_id = $1 AND m.id = $2
-            """,
+            MemberRules.DoorAccessSql,
             [branchId, memberId, today],
             row => new MemberDeviceRow(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), Text(row, 4), Text(row, 5)),
             cancellationToken);
@@ -365,10 +355,8 @@ internal sealed class BiometricStore(ISqlExecutor sql) : IBiometricStore
     public Task<IReadOnlyList<MappingTarget>> OutdatedMappingsAsync(
         string branchId, string today, string timeZone, int limit, CancellationToken cancellationToken) =>
         sql.QueryAsync(
-            """
-            WITH grace AS MATERIALIZED (
-              SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st
-                WHERE st.branch_id=$1 AND st.key='policies'), 0), 0) AS days)
+            $"""
+            WITH grace AS MATERIALIZED (SELECT {MemberRules.GraceDaysSql} AS days)
             SELECT mp.id, mp.member_id, mp.device_serial, mp.external_user_id, mp.card_number
             FROM forge.biometric_member_mappings mp
             JOIN forge.biometric_devices d ON d.branch_id=mp.branch_id AND d.serial_number=mp.device_serial

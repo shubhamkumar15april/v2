@@ -11,7 +11,7 @@ namespace Forge.Modules.Organization.Application.Branches;
 /// (docs/architecture/all-branches-view.md): the branch list comes from the database and never from the request, and only
 /// counts and sums leave it.
 /// </summary>
-public sealed class GetBranchOverview(ICurrentSession currentSession, IOrganizationStore store, IClock clock)
+public sealed class GetBranchOverview(ICurrentSession currentSession, IOrganizationStore store, IRoleAssignments assignments, IClock clock)
 {
     private static readonly string[] Periods = ["this-month", "last-month", "last-30-days"];
 
@@ -24,7 +24,11 @@ public sealed class GetBranchOverview(ICurrentSession currentSession, IOrganizat
         var period = string.IsNullOrEmpty(asked) ? Periods[0] : Input.Choice(JsonSerializer.SerializeToElement(asked), "period", Periods);
         var now = clock.GetCurrentInstant();
         var rolledUp = await store.RollupsAsOfAsync(now, cancellationToken).ConfigureAwait(false);
-        var items = await store.BranchOverviewAsync(now, period, actor.BranchId, rolledUp is not null, cancellationToken).ConfigureAwait(false);
+        // Only the branches where the person may compare: being the desk somewhere does not show that branch's money.
+        var allowed = actor.Access.Mode.UsesAssignments && actor.Access.OrganizationId is not null
+            ? await assignments.BranchesWhereAsync("branches.compare", cancellationToken).ConfigureAwait(false)
+            : null;
+        var items = await store.BranchOverviewAsync(now, period, actor.BranchId, allowed, rolledUp is not null, cancellationToken).ConfigureAwait(false);
         return new BranchOverview(
             period,
             JsTimestamp.Format(now),

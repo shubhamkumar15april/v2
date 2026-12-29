@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Memberships.Application.Lifecycle;
 using Forge.Modules.Memberships.Domain;
 using Forge.SharedKernel.Common;
@@ -91,7 +92,7 @@ internal sealed class MembershipLifecycleStore(ISqlExecutor sql) : IMembershipLi
             row => new FreezeState(row.GetString(0), row.GetString(1), row.GetString(2), Date(row, 3), NullableDate(row, 4), row.IsDBNull(5) ? null : row.GetInt32(5)),
             cancellationToken).ConfigureAwait(false);
         var grace = await sql.QueryAsync(
-            "SELECT greatest(coalesce((SELECT (value->>'graceDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),0),0)",
+            $"SELECT {MemberRules.GraceDaysSql}",
             [branchId],
             row => row.GetInt32(0),
             cancellationToken).ConfigureAwait(false);

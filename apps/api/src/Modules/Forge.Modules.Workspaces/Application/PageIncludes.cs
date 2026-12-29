@@ -53,6 +53,10 @@ public static class PageIncludes
         ["/renewals"] = Page("RenewalsIncludedDto", new PageFeed("inactive", "/members/inactive", Query(("days", "14"), ("limit", "50")))),
         ["/maintenance"] = Page("AssetsIncludedDto", new("assets", "/assets", Query(("limit", "200"))), StaffNames),
         ["/shifts"] = Page("ShiftsIncludedDto", StaffNames),
+        ["/organization"] = Page(
+            "OrganizationIncludedDto",
+            new("assignments", "/role-assignments", Query(("limit", "50"))),
+            new("invitations", "/invitations", Query(("status", "open"), ("limit", "50")))),
         ["/trainers/{id}"] = Page(
             "TrainerIncludedDto",
             new("members", "/members", Query(("trainerId", "{id}"), ("limit", "50"))),

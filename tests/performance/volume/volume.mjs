@@ -1,6 +1,7 @@
 // Builds the disposable volume database: 5 branches with 10,000 members and two years of history each.
 //
 //   node volume/volume.mjs seed       drop and recreate the database, apply the migrations, load the data
+//   node volume/volume.mjs wall on|off row-level security on or off in that database (serve with FORGE_ROW_SECURITY=on)
 //   node volume/volume.mjs sessions   open sessions for the load tests and write reports/volume-sessions.json
 //   node volume/volume.mjs auth       serve the public key those sessions are signed with (Supabase Auth's part)
 //   node volume/volume.mjs build      build the web app into its own folder (.next-volume)
@@ -98,6 +99,13 @@ async function seed() {
     String(sizes[name]),
   );
   await db.query(sql);
+  // The accounts just loaded join the organization the way existing accounts do; the one Owner heads it.
+  // That migration also stamps the schema version, so the newer one the database already has is put back.
+  const { rows: stamped } = await db.query("SELECT obj_description('forge'::regnamespace,'pg_namespace') AS version");
+  await db.query(readFileSync(path.join(migrations, "20261229091000_organization_backfill.sql"), "utf8"));
+  if (stamped[0].version) await db.query(`COMMENT ON SCHEMA forge IS '${stamped[0].version.replaceAll("'", "''")}'`);
+  await db.query("UPDATE forge.role_assignments SET role_key='org_head' WHERE role_key='owner'");
+  await db.query("RESET ALL");
   console.log(`rows loaded in ${Math.round((Date.now() - started) / 1000)} s; building ${indexes.length} indexes`);
   await db.query("SET maintenance_work_mem='256MB'");
   for (const { indexdef } of indexes) await db.query(indexdef);
@@ -108,6 +116,14 @@ async function seed() {
   console.log(rows.map((r) => `${r.relname} ${r.n.toLocaleString("en")}`).join(", "));
   const total = await db.query("SELECT pg_size_pretty(pg_database_size(current_database())) AS s");
   console.log(`${total.rows[0].s} in ${Math.round((Date.now() - started) / 1000)} s`);
+  await db.end();
+}
+
+async function wall() {
+  const file = { on: "enable", off: "disable" }[process.argv[3]];
+  if (!file) throw new Error("usage: node volume/volume.mjs wall on|off");
+  const db = await connect(database);
+  await db.query(readFileSync(path.join(root, `infra/supabase/pending/${file}_row_level_security.sql`), "utf8"));
   await db.end();
 }
 
@@ -218,6 +234,8 @@ function serverEnvironment() {
     ...process.env,
     ...Object.fromEntries(unused.map((name) => [name, ""])),
     NODE_ENV: "production",
+    // Next.js then applies no .env file at all.
+    __NEXT_PROCESSED_ENV: "true",
     NEXT_TELEMETRY_DISABLED: "1",
     FORGE_NEXT_DIST_DIR: ".next-volume",
     FORGE_DATABASE_URL: runtime.href,
@@ -227,6 +245,9 @@ function serverEnvironment() {
     FORGE_MFA_KEYS: JSON.stringify({ volume: key }),
     FORGE_MFA_KEY_ID: "volume",
     FORGE_RATE_LIMITS: process.env.FORGE_RATE_LIMITS ?? "",
+    FORGE_EMAIL_CODES: "",
+    FORGE_PERMISSIONS: process.env.FORGE_PERMISSIONS ?? "",
+    FORGE_ROW_SECURITY: process.env.FORGE_ROW_SECURITY ?? "",
     FORGE_TRUST_PROXY: "true",
     SUPABASE_URL: `http://127.0.0.1:${authPort}`,
     SUPABASE_PUBLISHABLE_KEY: "sb_publishable_volume",
@@ -256,9 +277,9 @@ function serve() {
   next("start", "--hostname", "127.0.0.1", "--port", process.env.FORGE_VOLUME_PORT ?? "3100");
 }
 
-const command = { seed, sessions, auth, build, serve }[process.argv[2]];
+const command = { seed, wall, sessions, auth, build, serve }[process.argv[2]];
 if (!command) {
-  console.error("usage: node volume/volume.mjs seed|sessions|auth|build|serve");
+  console.error("usage: node volume/volume.mjs seed|wall|sessions|auth|build|serve");
   process.exit(2);
 }
 await command();

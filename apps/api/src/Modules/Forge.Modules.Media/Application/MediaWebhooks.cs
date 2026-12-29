@@ -13,7 +13,8 @@ public sealed class MediaWebhooks(
     IRequestThrottle throttle,
     IProviderConnectivity connectivity,
     IBunnyStreamApi bunny,
-    IMediaStore store)
+    IMediaStore store,
+    IDataScope scope)
 {
     public async Task<MediaWebhookReceived> ReceiveAsync(string token, Func<CancellationToken, Task<string>> readBody, CancellationToken cancellationToken)
     {
@@ -26,6 +27,8 @@ public sealed class MediaWebhooks(
             await throttle.HitAsync("media-webhook-miss", string.Empty, 10, ThrottleScope.Ip, cancellationToken).ConfigureAwait(false);
             throw Problem.Missing("Webhook not found.");
         }
+
+        await scope.LimitToAsync(DataScope.ForBranch(library.BranchId), cancellationToken).ConfigureAwait(false);
 
         // Each accepted callback costs one Bunny API read; bound it per library.
         await throttle.HitAsync("media-webhook", library.BranchId, 10, ThrottleScope.Global, cancellationToken).ConfigureAwait(false);

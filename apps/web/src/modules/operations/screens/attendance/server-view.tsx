@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
@@ -32,6 +33,7 @@ import { overrideReasonProblem } from "../../lib/override-reason";
 import { OccupancyCard } from "./occupancy-card";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 interface ServerLookupMember {
   id: string;
@@ -52,11 +54,14 @@ interface ServerMemberBalance {
 }
 
 export function ServerAttendanceView() {
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
   const { getSectionView } = useCustomization();
   const attView = getSectionView("attendance");
   const [query, setQuery] = useState("");
   const [candidates, setCandidates] = useState<ServerLookupMember[]>([]);
+  /** What the matches shown were asked for; null until the first answer. */
+  const [matchedFor, setMatchedFor] = useState<string | null>(null);
+  const [lookupFailed, setLookupFailed] = useState(false);
   const [selected, setSelected] = useState<ServerMemberBalance | null>(null);
   const [overrideReason, setOverrideReason] = useState("");
   const [manualSourceFilter, setManualSourceFilter] = useState<"all" | "desk" | "manual_override" | "biometric" | null>(
@@ -69,7 +74,8 @@ export function ServerAttendanceView() {
     attView.defaultFilter === "biometric"
       ? attView.defaultFilter
       : "all");
-  const canManageDevices = user?.role === "owner" || user?.role === "manager";
+  const can = useCan();
+  const canManageDevices = can("devices.read");
   const [logSearch, setLogSearch] = useState("");
   const [debouncedLogSearch, setDebouncedLogSearch] = useState("");
   const gymDay = useBranchToday();
@@ -136,11 +142,15 @@ export function ServerAttendanceView() {
           if (!active) return;
           const found = data.items as ServerLookupMember[];
           setCandidates(found);
+          setMatchedFor(q);
+          setLookupFailed(false);
           // A scanned or keyed code or phone number names one member: no need to pick them from the list.
           const exact = exactLookup(query, found);
           if (exact) void selectMember(exact.id);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active) setLookupFailed(true);
+        });
     }, 200);
     return () => {
       active = false;
@@ -229,7 +239,13 @@ export function ServerAttendanceView() {
                 />
               </div>
 
-              {query.trim().length > 0 && candidates.length === 0 ? (
+              {lookupFailed ? (
+                <p role="alert" className="text-xs text-[var(--color-danger-text)]">
+                  Members could not be looked up. Type again to retry.
+                </p>
+              ) : matchedFor === null || (candidates.length === 0 && matchedFor !== query.trim()) ? (
+                <SkeletonRows label="members" rows={matchedFor === null ? 6 : 1} avatar className="-mx-2 divide-y-0" />
+              ) : query.trim().length > 0 && candidates.length === 0 ? (
                 <p className="rounded-lg border border-dashed border-[var(--color-border)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
                   No members matched &ldquo;{query.trim()}&rdquo;.
                 </p>
@@ -290,10 +306,10 @@ export function ServerAttendanceView() {
                     <Button type="button" className="w-full" onClick={() => void handleCheckIn()}>
                       Confirm check-in
                     </Button>
-                  ) : user?.role === "owner" || user?.role === "manager" ? (
+                  ) : can("attendance.override") ? (
                     <div className="space-y-2">
                       <p className="text-xs text-[var(--color-danger-text)]">
-                        No active membership covering today. Owner/Manager may override with reason:
+                        No active membership covering today. You may let them in with a reason:
                       </p>
                       <input
                         aria-label="Override reason"
@@ -401,7 +417,7 @@ export function ServerAttendanceView() {
               </FilterSelect>
             </FilterBar>
 
-            <ReadSection read={log} label="attendance" placeholderClassName="min-h-40">
+            <ReadSection read={log} label="attendance" rows={6} avatars placeholderClassName="min-h-40">
               {() =>
                 attendanceLog.length === 0 ? (
                   <NoMatches

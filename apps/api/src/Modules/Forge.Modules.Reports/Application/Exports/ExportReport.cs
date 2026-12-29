@@ -12,8 +12,7 @@ namespace Forge.Modules.Reports.Application.Exports;
 
 /// <summary>
 /// GET /reports/{name} (reports.ts <c>report()</c>): same validation order and messages, a 10-per-minute throttle per
-/// user and an audit row per export. The database only returns rows; this class adds membership access statuses (the
-/// Memberships module's C# port of <c>forge.member_access_status</c>), caps JSON at 2000 rows while counting and
+/// user and an audit row per export. The database only returns rows; this class caps JSON at 2000 rows while counting and
 /// totalling all of them (long reports without totals are counted by the database), and shapes the CSV columns.
 /// </summary>
 public sealed class ExportReport(
@@ -22,7 +21,6 @@ public sealed class ExportReport(
     IRequestThrottle throttle,
     IReportStore store,
     IAnalyticsReports analytics,
-    IMemberAccessStatusReader accessStatuses,
     IAuditWriter audit,
     IClock clock)
 {
@@ -70,7 +68,7 @@ public sealed class ExportReport(
             report = report with { Rollup = months };
         }
 
-        var rows = await RowsAsync(report, cancellationToken).ConfigureAwait(false);
+        var rows = store.RowsAsync(report, cancellationToken);
         if (report.Csv)
         {
             await audit.WriteAsync("report.exported", "report", name, Metadata(("format", format)), cancellationToken: cancellationToken)
@@ -161,36 +159,6 @@ public sealed class ExportReport(
         await audit.WriteAsync("report.exported", "report", name, Metadata(("format", "xlsx")), cancellationToken: cancellationToken)
             .ConfigureAwait(false);
         return new ReportWorkbook($"forge-monthly-accounts-{from}-to-{to}.xlsx", file);
-    }
-
-    /// <summary>The store's rows; membership status rows get their access status appended here.</summary>
-    private async Task<IAsyncEnumerable<object?[]>> RowsAsync(ReportQuery report, CancellationToken cancellationToken)
-    {
-        var rows = store.RowsAsync(report, cancellationToken);
-        if (report.Name != "membership_status")
-        {
-            return rows;
-        }
-
-        var members = new List<object?[]>();
-        await foreach (var row in rows.ConfigureAwait(false))
-        {
-            members.Add(row);
-        }
-
-        var statuses = await accessStatuses.GetAsync(
-            report.Branch.Id, members.Select(m => (string)m[0]!).ToList(), GymCalendar.ParseDate(report.Today), cancellationToken).ConfigureAwait(false);
-        return ReplayAsync(members.Select(m => (object?[])[m[0], m[1], m[2], statuses.GetValueOrDefault((string)m[0]!)]));
-    }
-
-    private static async IAsyncEnumerable<object?[]> ReplayAsync(IEnumerable<object?[]> rows)
-    {
-        foreach (var row in rows)
-        {
-            yield return row;
-        }
-
-        await Task.CompletedTask.ConfigureAwait(false);
     }
 
     private static async IAsyncEnumerable<IReadOnlyList<object?>> CsvRowsAsync(

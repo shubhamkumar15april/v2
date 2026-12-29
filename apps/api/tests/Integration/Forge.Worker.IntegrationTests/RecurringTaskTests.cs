@@ -36,6 +36,7 @@ public sealed class RecurringTaskTests : IAsyncLifetime
             builder.UseSetting("Forge:Supabase:RequireAuthBinding", "false");
             builder.UseSetting("Forge:Jobs:Recurring:forge-reminder-dispatch:Enabled", "true");
             builder.UseSetting("Forge:Jobs:Recurring:forge-auth-erasure:Enabled", "false");
+            builder.UseSetting("FORGE_PERMISSIONS", "all");
             builder.UseSetting("Serilog:MinimumLevel:Default", "Warning");
             builder.ConfigureTestServices(services =>
             {
@@ -217,6 +218,56 @@ public sealed class RecurringTaskTests : IAsyncLifetime
         await RunAsync("forge-reminder-dispatch");
 
         (await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{id}'")).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Account_messages_go_out_at_any_hour_for_a_day_and_member_messages_wait_for_the_sending_hours()
+    {
+        var owner = await _db.SeedSessionAsync(new SessionSeed { Role = "owner", TimeZone = "UTC" });
+        await SeedMessagingAsync(owner.BranchId, enabled: true, owner.UserId);
+        var member = await SeedMemberAsync(owner.BranchId);
+        var (waits, goes, late) = ("rem_" + Guid.NewGuid().ToString("N"), "rem_" + Guid.NewGuid().ToString("N"), "rem_" + Guid.NewGuid().ToString("N"));
+        await SeedReminderAsync(waits, owner.BranchId, member, "+911111111111", owner.UserId);
+        await _db.ExecuteAsync(
+            """
+            INSERT INTO forge.messaging_consents (branch_id,member_id,sms_opt_in,updated_by,updated_at) VALUES (@b,@m,true,@u,now());
+            UPDATE forge.provider_connectors SET config_json=jsonb_build_object(
+              'sendFrom',to_char((now() AT TIME ZONE 'UTC') + interval '1 hour','HH24:MI'),
+              'sendTo',to_char((now() AT TIME ZONE 'UTC') + interval '2 hours','HH24:MI')) WHERE branch_id=@b;
+            INSERT INTO forge.reminder_jobs (id,branch_id,user_id,channel,template_key,recipient,payload_json,status,idempotency_key,created_by,created_at)
+            SELECT x.id,@b,@u,'email','account_notice','someone@example.test','{"event":"auth.locked"}','queued',x.id,'test',x.at
+            FROM (VALUES (@goes,now()),(@late,now()-interval '25 hours')) x(id,at);
+            """,
+            ("b", owner.BranchId), ("m", member), ("u", owner.UserId), ("goes", goes), ("late", late));
+
+        await RunAsync("forge-reminder-dispatch");
+
+        async Task<string?> StatusAsync(string id) => await _db.ScalarAsync<string>($"SELECT status FROM forge.reminder_jobs WHERE id='{id}'");
+        (await StatusAsync(goes)).Should().Be("sent");
+        (await StatusAsync(waits)).Should().Be("queued");
+        (await StatusAsync(late)).Should().Be("queued", "old news about an account helps nobody");
+    }
+
+    [Fact]
+    public async Task Expired_roles_end_with_their_sessions()
+    {
+        var desk = await _db.SeedSessionAsync(new SessionSeed { Role = "reception", TimeZone = "UTC" });
+        await _db.ExecuteAsync(
+            """
+            UPDATE forge.branches SET organization_id='org_main' WHERE id=@b;
+            INSERT INTO forge.organization_memberships (organization_id,user_id) VALUES ('org_main',@u) ON CONFLICT DO NOTHING;
+            DELETE FROM forge.role_assignments WHERE user_id=@u;
+            INSERT INTO forge.role_assignments (id,organization_id,user_id,role_key,branch_id,expires_at)
+              VALUES ('ras_'||@u,'org_main',@u,'reception',@b,now()-interval '1 minute');
+            """,
+            ("b", desk.BranchId), ("u", desk.UserId));
+
+        await RunAsync("forge-expired-roles");
+
+        (await _db.ScalarAsync<long>($"SELECT count(*) FROM forge.role_assignments WHERE user_id='{desk.UserId}' AND revoked_at IS NULL")).Should().Be(0);
+        (await _db.ScalarAsync<long>($"SELECT count(*) FROM forge.sessions WHERE user_id='{desk.UserId}' AND revoked_at IS NULL")).Should().Be(0);
+        (await _db.ScalarAsync<string>($"SELECT actor_role||':'||branch_id FROM forge.audit_events WHERE action='role.expired' AND entity_id='{desk.UserId}'"))
+            .Should().Be($"anonymous:{desk.BranchId}");
     }
 
     [Fact]

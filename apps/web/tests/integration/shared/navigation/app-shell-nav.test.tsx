@@ -101,31 +101,36 @@ describe("primary navigation in the app shell (demo, owner)", () => {
     expect(within(primary()).queryByText(/Import/)).not.toBeInTheDocument();
   });
 
-  it("exposes group toggles and the sidebar collapse button to assistive tech", async () => {
+  it("exposes the sidebar collapse button to assistive tech", async () => {
     await renderShell("/overview");
-    const finance = within(primary()).getByRole("button", { name: "Finance" });
-    expect(finance).toHaveAttribute("aria-expanded", "true");
-    expect(document.getElementById(finance.getAttribute("aria-controls")!)).not.toBeNull();
     const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
     expect(collapse).toHaveAttribute("aria-controls", "forge-primary-nav");
     fireEvent.click(collapse);
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows the plain group names, with Front desk fixed open and the others foldable by their saved key", async () => {
+  it("shows every entry under a plain heading, with nothing folded away", async () => {
     await renderShell("/overview");
     const nav = primary();
-    expect(within(nav).getByText("Front desk").tagName).toBe("P");
-    for (const label of ["Finance", "Team & floor", "Insights"]) {
-      expect(within(nav).getByRole("button", { name: label })).toBeInTheDocument();
+    for (const label of ["Front desk", "Operations", "Management"]) {
+      expect(within(nav).getByRole("list", { name: label })).toBeInTheDocument();
     }
-    for (const key of ["Operations", "Revenue", "Training & Floor"]) {
-      expect(within(nav).queryByText(key)).not.toBeInTheDocument();
-    }
-    // Team & floor starts folded: its saved key is still "Training & Floor".
-    expect(within(nav).getByRole("button", { name: "Team & floor" })).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(within(nav).getByRole("button", { name: "Team & floor" }));
-    expect(within(nav).getByRole("button", { name: "Team & floor" })).toHaveAttribute("aria-expanded", "true");
+    expect(within(nav).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("applies pins and hidden entries saved before pages were grouped", async () => {
+    window.localStorage.setItem(
+      "forge.workspace.prefs.v1.demo.demo.demo",
+      JSON.stringify({
+        version: 1,
+        nav: { hiddenHrefs: ["/trainers"], pinnedHrefs: ["/insights"], collapsedGroups: {} },
+      }),
+    );
+    await renderShell("/overview");
+    const nav = primary();
+    expect(within(within(nav).getByRole("list", { name: "Pinned" })).getAllByRole("link")).toHaveLength(1);
+    expect(within(nav).getAllByRole("link", { name: "Analytics" })).toHaveLength(1);
+    expect(within(nav).queryByRole("link", { name: "Trainers" })).not.toBeInTheDocument();
   });
 
   it("opens Enroll & pay from the header", async () => {

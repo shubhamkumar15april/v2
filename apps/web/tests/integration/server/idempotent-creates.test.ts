@@ -28,7 +28,7 @@ function fakeDb() {
     sql.push(text);
     if (text.includes("member_sequences")) return { last_number: 7 };
     if (text.includes("FROM forge.inventory_items")) return { id: "inv_1", reorder_threshold: 2 };
-    if (text.includes("sum(delta)")) return { stock: "5" };
+    if (text.includes("sum(delta)")) return { item_id: "inv_1", qty: "5" };
     return undefined;
   };
   return {

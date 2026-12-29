@@ -1,5 +1,6 @@
 // Door punches: fetching them from the gateway, turning them into check-ins, and the desk's review of the unclear ones.
 import { desk, management } from "../domain/access";
+import { can } from "../domain/permissions";
 import { gymDay, parseDeviceLocalPunchAt } from "../domain/dates";
 import { conflict, forbidden, invalid, missing } from "../domain/problem";
 import { branchClosedProblem } from "../api/closed-branch";
@@ -425,13 +426,13 @@ async function resolvePunch(context: Context) {
       if (!overrideReason || overrideReason.length < 3) {
         invalid("A documented reason is required for override admission.");
       }
-      if (!active && actor.role !== "owner" && actor.role !== "manager") {
+      if (!active && !can(actor, "attendance.override")) {
         forbidden("Only Owners or Managers may admit inactive/frozen biometric punches via override.");
       }
     }
 
     if (targetMemberId) {
-      if (actor.role !== "owner" && actor.role !== "manager") {
+      if (!can(actor, "devices.manage")) {
         forbidden("Only Owners or Managers may create or overwrite biometric member mappings.");
       }
       // Re-pointing a device user to another member drops the previous member's door window: the mapping goes back

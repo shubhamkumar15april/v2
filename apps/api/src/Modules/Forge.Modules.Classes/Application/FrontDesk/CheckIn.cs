@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -30,7 +31,7 @@ public sealed class CheckIn(
         Input.RequireObject(input);
         var overrideReason = Input.Get(input, "overrideReason");
         var overrideAccess = !Input.IsNullish(overrideReason);
-        if (overrideAccess && !Roles.Management.Contains(session.Role))
+        if (overrideAccess && !session.Can(Permissions.AttendanceOverride))
         {
             throw Problem.Forbidden();
         }

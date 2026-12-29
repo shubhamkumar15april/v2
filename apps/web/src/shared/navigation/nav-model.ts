@@ -2,28 +2,27 @@
  * Pure functions over `nav-config.ts`: who sees what, and which entry is active. Kept free of React so the
  * regression tests (tests/unit/shared/navigation) can check every route and role directly.
  */
+import { startsInPortal, type Can } from "../auth/access";
 import { canAccessRoute } from "../auth/route-access";
 import { isDemoMode } from "../config/mode";
 import {
   FLAT_NAV_ORDER,
-  FLAT_NAV_ROLES,
   LOCKED_NAV_HREFS,
   MOBILE_SHORTCUTS,
-  NAV_GROUPS,
-  NAV_GROUP_LABELS,
   RELATED_SETS,
   RELATED_VIEWS,
   PRIMARY_NAV,
   SETTINGS_NAV,
-  type NavGroupName,
+  SIDEBAR,
   type PrimaryItem,
   type SecondaryItem,
   type SecondaryMenu,
   type SecondarySection,
+  type SidebarArea,
 } from "./nav-config";
 
 export interface NavAudience {
-  role: string | null | undefined;
+  can: Can;
 }
 
 interface ParsedHref {
@@ -64,7 +63,7 @@ export function ownerOf(pathname: string): PrimaryItem | null {
 }
 
 function canSeePath(path: string, audience: NavAudience) {
-  return canAccessRoute(path, audience.role);
+  return canAccessRoute(path, audience.can);
 }
 
 export function isPrimaryVisible(item: PrimaryItem, audience: NavAudience): boolean {
@@ -74,38 +73,93 @@ export function isPrimaryVisible(item: PrimaryItem, audience: NavAudience): bool
 
 export function isSecondaryVisible(item: SecondaryItem, basePath: string, audience: NavAudience): boolean {
   if (isDemoMode() && item.serverOnly) return false;
-  if (item.roles && !(audience.role != null && (item.roles as readonly string[]).includes(audience.role))) {
-    return false;
-  }
+  if (item.needs && !audience.can(item.needs)) return false;
   return canSeePath(parseHref(item.href, basePath).path, audience);
 }
 
+/** One line of the sidebar: a page, or an area with several (`SidebarArea`). */
+export interface SidebarEntry {
+  id: string;
+  label: string;
+  /** The first page the viewer may open. */
+  href: string;
+  icon: PrimaryItem["icon"];
+  /** The pages behind it that the viewer may open; never empty. */
+  pages: readonly PrimaryItem[];
+}
+
 export interface VisibleGroup {
-  /** The preference key (`nav.collapsedGroups`). */
-  group: NavGroupName;
-  /** The heading people read; null for a flat list, which has no heading and can't be folded. */
+  /** The heading; null for a flat list, which has none. */
   label: string | null;
-  items: PrimaryItem[];
+  entries: SidebarEntry[];
+}
+
+const pageEntry = (page: PrimaryItem): SidebarEntry => ({
+  id: page.id,
+  label: page.label,
+  href: page.href,
+  icon: page.icon,
+  pages: [page],
+});
+
+function visiblePages(ids: readonly string[], audience: NavAudience): PrimaryItem[] {
+  return ids.flatMap((id) => PRIMARY_NAV.find((item) => item.id === id && isPrimaryVisible(item, audience)) ?? []);
+}
+
+function visibleEntry(entry: string | SidebarArea, audience: NavAudience): SidebarEntry | null {
+  const pages = visiblePages(typeof entry === "string" ? [entry] : entry.pages, audience);
+  const first = pages[0];
+  if (!first) return null;
+  if (typeof entry === "string" || pages.length === 1) return pageEntry(first);
+  return { id: entry.id, label: entry.label, icon: entry.icon, href: first.href, pages };
 }
 
 /** True when the audience gets one short list without group headings (members). */
 export function isFlatNav(audience: NavAudience): boolean {
-  return audience.role != null && (FLAT_NAV_ROLES as ReadonlySet<string>).has(audience.role);
+  return startsInPortal(audience.can) && !audience.can("members.read");
 }
 
 /** The primary sidebar for an audience, in config order. Empty groups are dropped. */
 export function visiblePrimaryGroups(audience: NavAudience): VisibleGroup[] {
   if (isFlatNav(audience)) {
-    const order: readonly string[] = FLAT_NAV_ORDER;
-    const rank = (item: PrimaryItem) => (order.includes(item.id) ? order.indexOf(item.id) : order.length);
-    const items = PRIMARY_NAV.filter((item) => isPrimaryVisible(item, audience)).sort((a, b) => rank(a) - rank(b));
-    return items.length > 0 ? [{ group: "Training", label: null, items }] : [];
+    const entries = visiblePages(FLAT_NAV_ORDER, audience).map(pageEntry);
+    return entries.length > 0 ? [{ label: null, entries }] : [];
   }
-  return NAV_GROUPS.map((group) => ({
-    group,
-    label: NAV_GROUP_LABELS[group],
-    items: PRIMARY_NAV.filter((item) => item.group === group && isPrimaryVisible(item, audience)),
-  })).filter((g) => g.items.length > 0);
+  return SIDEBAR.map((group) => ({
+    label: group.label,
+    entries: group.entries.flatMap((entry) => visibleEntry(entry, audience) ?? []),
+  })).filter((group) => group.entries.length > 0);
+}
+
+/** The area a page belongs to, or null for a page that is a sidebar entry of its own. */
+function areaOf(id: string): SidebarArea | null {
+  for (const group of SIDEBAR) {
+    for (const entry of group.entries) {
+      if (typeof entry !== "string" && entry.pages.includes(id)) return entry;
+    }
+  }
+  return null;
+}
+
+/** The heading the command palette files a page under: its area, or else its sidebar group. */
+function categoryOf(id: string): string {
+  return areaOf(id)?.label ?? SIDEBAR.find((group) => group.entries.includes(id))?.label ?? "";
+}
+
+/**
+ * Pins and hidden entries are saved as page addresses. An entry is hidden when all its pages are, and pinned when any
+ * is, so choices saved before pages were grouped never take a page away.
+ */
+export const isEntryHidden = (entry: SidebarEntry, hiddenHrefs: readonly string[]) =>
+  entry.pages.every((page) => hiddenHrefs.includes(page.href));
+export const isEntryPinned = (entry: SidebarEntry, pinnedHrefs: readonly string[]) =>
+  entry.pages.some((page) => pinnedHrefs.includes(page.href));
+
+/** `hrefs` with every page of `entry` added or removed. */
+export function withEntry(hrefs: readonly string[], entry: SidebarEntry, included: boolean): string[] {
+  const own = entry.pages.map((page) => page.href);
+  const others = hrefs.filter((href) => !own.includes(href));
+  return included ? [...others, ...own] : others;
 }
 
 /** The secondary menu's sections an audience may see; empty sections are dropped. */
@@ -162,7 +216,7 @@ export function commandEntries(audience: NavAudience): CommandEntry[] {
   for (const item of [...PRIMARY_NAV, SETTINGS_NAV]) {
     const isSettings = item === SETTINGS_NAV;
     if (!isSettings && !isPrimaryVisible(item, audience)) continue;
-    const category = isSettings ? "Settings" : NAV_GROUP_LABELS[item.group];
+    const category = isSettings ? "Settings" : categoryOf(item.id);
     if (!isSettings) push(item.icon, item.label, category, item.href, item.keywords);
     const moduleName = isSettings ? "Settings" : item.label;
     for (const section of item.secondary ? visibleSections(item.secondary, item.href, audience) : []) {
@@ -179,17 +233,20 @@ export function commandEntries(audience: NavAudience): CommandEntry[] {
   return entries;
 }
 
-/** The sidebar entries Settings › Appearance & menu can pin or hide, with which ones are locked. */
-export function customizableItems(audience: NavAudience): { item: PrimaryItem; locked: boolean }[] {
-  return PRIMARY_NAV.filter((item) => isPrimaryVisible(item, audience)).map((item) => ({
-    item,
-    locked: LOCKED_NAV_HREFS.has(item.href),
+/** The sidebar as Settings › Appearance & menu lists it, with which entries always show. */
+export function customizableGroups(audience: NavAudience) {
+  return visiblePrimaryGroups(audience).map((group) => ({
+    label: group.label ?? "Menu",
+    entries: group.entries.map((entry) => ({
+      entry,
+      locked: entry.pages.some((page) => LOCKED_NAV_HREFS.has(page.href)),
+    })),
   }));
 }
 
 /** The mobile bottom bar: members and trainers get their self-service set (server only), everyone else the desk set. */
 export function mobileShortcuts(audience: NavAudience): PrimaryItem[] {
-  const selfService = !isDemoMode() && (audience.role === "member" || audience.role === "trainer");
+  const selfService = !isDemoMode() && startsInPortal(audience.can);
   const ids: readonly string[] = selfService ? MOBILE_SHORTCUTS.selfService : MOBILE_SHORTCUTS.staff;
   return ids
     .map((id) => PRIMARY_NAV.find((item) => item.id === id))
@@ -252,14 +309,32 @@ export function relatedPages(page: string, audience: NavAudience): RelatedPage[]
 }
 
 /**
- * The tabs under the title of a page whose module has no menu of its own: every page of its `tabs` set that this
- * audience can open, itself included. Null when there is nothing to switch to.
+ * The tabs under the title of a page in a sidebar area: every page of the area this audience can open, itself
+ * included. Null when there is nothing to switch to.
  */
 export function siblingTabs(page: string, audience: NavAudience): { label: string; pages: RelatedPage[] } | null {
-  if (ownerOf(parseHref(page).path)?.secondary) return null;
-  const set = RELATED_SETS.find((entry) => entry.tabs && entry.pages.includes(page));
-  const pages = (set?.pages ?? []).flatMap((href) => relatedEntry(href, audience) ?? []);
-  return set && pages.length > 1 && pages.some((entry) => entry.href === page) ? { label: set.label, pages } : null;
+  const own = PRIMARY_NAV.find((item) => item.href === page);
+  const area = own && areaOf(own.id);
+  if (!area) return null;
+  const pages = visiblePages(area.pages, audience).map(({ href, label }) => ({ href, label }));
+  return pages.length > 1 && pages.some((entry) => entry.href === page) ? { label: area.label, pages } : null;
+}
+
+/**
+ * The title of a page that is a tab: the name of the sidebar entry it sits under, so the highlighted entry and the
+ * title always say the same and the tab says which page it is. Null for every other page (a record, a form), which
+ * keeps its own title. `page` is a route.
+ */
+export function menuTitle(page: string, audience: NavAudience): string | null {
+  const siblings = siblingTabs(page, audience);
+  if (siblings) return siblings.label;
+  const owner = ownerOf(page);
+  if (!owner?.secondary || (owner !== SETTINGS_NAV && !isPrimaryVisible(owner, audience))) return null;
+  const isTab = visibleSections(owner.secondary, owner.href, audience).some(
+    (section) =>
+      section.kind === "destinations" && section.items.some((item) => parseHref(item.href, owner.href).path === page),
+  );
+  return isTab ? owner.label : null;
 }
 
 /** The page each audience starts from: the gym desk, or the portal for trainers and members. */

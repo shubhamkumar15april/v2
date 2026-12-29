@@ -1,6 +1,7 @@
 // Billing ledger API: invoices and payments (list, detail, record, allocate on record, refund, void).
 // Money writes carry a fresh Idempotency-Key per user action.
 import type { components } from "@/generated/api-schema";
+import { isWaiting, type Approval, type ApprovalRequested } from "@/shared/api/approvals";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import type { OwnerStepUpInput } from "@/shared/ui/owner-step-up-fields";
 import { withWriteAttempt } from "@/shared/api/write-attempt";
@@ -60,12 +61,19 @@ export async function getInvoice(apiFetch: ApiFetch, id: string): Promise<Invoic
   return data;
 }
 
-export async function voidInvoice(apiFetch: ApiFetch, id: string, version: number, reason: string): Promise<void> {
-  await apiFetch(`/api/v1/invoices/${encodeURIComponent(id)}/void`, {
+/** Null when the invoice is void; otherwise what now waits for a second person. */
+export async function voidInvoice(
+  apiFetch: ApiFetch,
+  id: string,
+  version: number,
+  reason: string,
+): Promise<Approval | null> {
+  const { data } = await apiFetch<object | ApprovalRequested>(`/api/v1/invoices/${encodeURIComponent(id)}/void`, {
     method: "POST",
     ifMatch: version,
     body: { reason },
   });
+  return isWaiting(data) ? data.approval : null;
 }
 
 export async function listPayments(apiFetch: ApiFetch, query: PaymentQuery): Promise<PaymentPage> {
@@ -92,9 +100,10 @@ export async function recordPayment(apiFetch: ApiFetch, input: NewPayment): Prom
   return data;
 }
 
-/** Records a refund that was already given back by hand. */
-export async function refundPayment(apiFetch: ApiFetch, id: string, input: NewRefund): Promise<void> {
-  await sendRefund(apiFetch, id, input);
+/** Records a refund that was already given back by hand. True when it waits for a second person first. */
+export async function refundPayment(apiFetch: ApiFetch, id: string, input: NewRefund): Promise<boolean> {
+  const { data } = await sendRefund(apiFetch, id, input);
+  return (data as Partial<ProviderRefundRequest>).status === "awaiting_approval";
 }
 
 /** Asks Razorpay to send the money back. The answer says how far it is; Forge records it once it has gone back. */

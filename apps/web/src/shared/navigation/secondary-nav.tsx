@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronDown, Search } from "lucide-react";
 import { cn } from "../lib/utils";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/menu";
 import { useScrollEdges } from "../ui/use-scroll-edges";
 import { headerAction, type SecondaryItem, type SecondaryMenu } from "./nav-config";
 import { activeSecondaryId, parseHref, visibleSections, type NavAudience } from "./nav-model";
@@ -29,81 +30,42 @@ export interface SecondaryDecoration {
   badgeTone?: "neutral" | "danger";
 }
 
-/** The "Actions" button at the end of the bar: the module's quick actions, as links in a small panel. */
+/** The "Actions" button at the end of the bar: the module's quick actions. */
 function ActionsMenu({ items, name }: { items: readonly SecondaryItem[]; name: string }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelId = useId();
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      setOpen(false);
-      buttonRef.current?.focus();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
-
   return (
-    <div
-      ref={rootRef}
-      className="relative mb-2 shrink-0"
-      onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
-    >
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-label={`Actions: ${name}`}
-        onClick={() => setOpen((value) => !value)}
-        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-4 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] lg:min-h-9"
-      >
-        Actions
-        <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-      </button>
-      {open ? (
-        <ul
-          id={panelId}
-          aria-label="Quick actions"
-          className="glass-popover absolute top-full right-0 z-30 mt-2 w-64 rounded-xl border p-1.5"
-        >
+    <div className="mb-2 shrink-0">
+      <Menu>
+        <MenuTrigger>
+          <button
+            type="button"
+            aria-label={`Actions: ${name}`}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] px-4 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-subtle)] data-[state=open]:border-[var(--color-border-strong)] data-[state=open]:bg-[var(--color-bg-subtle)] lg:min-h-9"
+          >
+            Actions
+            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </MenuTrigger>
+        <MenuContent align="end" className="w-64">
           {items.map((item) => {
             const Icon = item.icon;
             return (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  onClick={() => setOpen(false)}
-                  className="flex min-h-11 items-center gap-2.5 rounded-lg px-2.5 py-1.5 hover:bg-[var(--color-bg-subtle)]"
-                >
+              <MenuItem key={item.id} asChild textValue={item.label} className="min-h-11 gap-2.5 text-sm">
+                <Link href={item.href}>
                   <Icon className="h-4 w-4 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
                   <span className="min-w-0">
-                    <span className="block text-sm font-medium text-[var(--color-text-primary)]">{item.label}</span>
+                    <span className="block">{item.label}</span>
                     {item.description ? (
-                      <span aria-hidden="true" className="block text-xs text-[var(--color-text-secondary)]">
+                      <span aria-hidden="true" className="block text-xs font-normal text-[var(--color-text-secondary)]">
                         {item.description}
                       </span>
                     ) : null}
                   </span>
                 </Link>
-              </li>
+              </MenuItem>
             );
           })}
-        </ul>
-      ) : null}
+        </MenuContent>
+      </Menu>
     </div>
   );
 }

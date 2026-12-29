@@ -57,7 +57,7 @@ function ServerRows({ days, query }: { days: number; query: string }) {
   );
   return (
     <>
-      <ReadSection read={read} label="members">
+      <ReadSection read={read} label="members" rows={5}>
         {(data) => (
           <Rows
             query={query}

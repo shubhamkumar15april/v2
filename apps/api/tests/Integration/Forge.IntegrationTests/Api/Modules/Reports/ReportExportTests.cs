@@ -95,24 +95,27 @@ public sealed class ReportExportTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Membership_status_uses_the_csharp_access_rules()
+    public async Task Membership_status_uses_the_shared_status_rule()
     {
         var (token, _, branchId) = await database.CreateSessionAsync();
         await database.ExecuteAsync(
             """
             INSERT INTO forge.members (id,branch_id,member_code,first_name,last_name,phone,email,allow_duplicate_phone,status,version,created_at)
-            VALUES ('mem_' || md5(random()::text),@b,'M-900001','Asha','Rao',NULL,NULL,false,'active',1,now())
+            VALUES ('mem_' || md5(random()::text),@b,'M-900001','Asha','Rao',NULL,NULL,false,'active',1,now()),
+              ('mem_' || md5(random()::text),@b,'M-900002','Ravi','Das',NULL,NULL,false,'inactive',1,now())
             """,
             ("b", branchId));
 
         var (_, text, _) = await GetAsync("/api/v1/reports/membership_status", token);
-        var row = JsonDocument.Parse(text).RootElement.GetProperty("rows")[0];
+        var rows = JsonDocument.Parse(text).RootElement.GetProperty("rows");
+        rows[1].GetProperty("accessStatus").GetString().Should().Be("inactive", "they left the gym, as the Members page shows");
+        var row = rows[0];
         row.GetProperty("memberCode").GetString().Should().Be("M-900001");
         row.GetProperty("name").GetString().Should().Be("Asha Rao");
         row.GetProperty("accessStatus").GetString().Should().Be("none");
 
         var (_, csv, _) = await GetAsync("/api/v1/reports/membership_status?format=csv", token);
-        csv.Should().Be("\"member_code\",\"member_name\",\"access_status\"\r\n\"M-900001\",\"Asha Rao\",\"none\"\r\n");
+        csv.Should().Be("\"member_code\",\"member_name\",\"access_status\"\r\n\"M-900001\",\"Asha Rao\",\"none\"\r\n\"M-900002\",\"Ravi Das\",\"inactive\"\r\n");
     }
 
     [Fact]

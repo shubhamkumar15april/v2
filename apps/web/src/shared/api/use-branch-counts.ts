@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import { useSession } from "@/shared/auth/session-context";
 import { getBranchCounts, type BranchCounts } from "./branch-counts";
 import { useApiRead, type ApiRead } from "./use-api-read";
@@ -9,8 +10,8 @@ import { useApiRead, type ApiRead } from "./use-api-read";
  * Off for roles that do not get them.
  */
 export function useBranchCounts(): ApiRead<Map<string, BranchCounts>> {
-  const { user, branches } = useSession();
-  const desk = user?.role === "owner" || user?.role === "manager" || user?.role === "reception";
+  const { branches } = useSession();
+  const desk = useCan()("desk.view");
   return useApiRead(
     desk && branches.length > 0 ? `branch-counts:${branches.length}` : null,
     getBranchCounts,

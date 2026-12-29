@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Problems;
 using NodaTime;
 
@@ -14,6 +15,7 @@ namespace Forge.Modules.Organization.Application.Branches;
 public sealed class UpdateBranch(
     ICurrentSession currentSession,
     IOrganizationStore store,
+    IRoleAssignments assignments,
     BranchEditor editor,
     IUnitOfWork unitOfWork,
     IOwnerStepUp stepUp,
@@ -36,6 +38,11 @@ public sealed class UpdateBranch(
                 _ => throw Problem.Invalid("closed must be true or false."),
             };
         var before = await FindAsync(branchId, forUpdate: false, cancellationToken).ConfigureAwait(false);
+        if (!await assignments.MayAtAsync(Permissions.BranchesManage, branchId, cancellationToken).ConfigureAwait(false))
+        {
+            throw Problem.Missing("Branch not found.");
+        }
+
         EntityVersion.Match(ifMatch, before.Version);
         var wasClosed = (await store.SettingsAsync(branchId, [ClosureKey], cancellationToken).ConfigureAwait(false)).Count > 0;
         var closureChanges = closing is { } target && target != wasClosed;

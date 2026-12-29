@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Identity;
@@ -43,9 +44,21 @@ public static partial class Credentials
 }
 
 /// <summary><c>issue()</c> of identity/session.ts: a new <c>forge_session</c> row, cookie and rotated CSRF token.</summary>
-public sealed class SessionIssuer(IIdentityStore store, IWebSession web, ISecretHasher secrets, IClock clock)
+public sealed class SessionIssuer(
+    IIdentityStore store, IWebSession web, ISecretHasher secrets, IRoleAssignments assignments, PermissionMode mode, IClock clock)
 {
-    public static SessionUser UserOf(string id, string displayName, string role) => new(id, displayName, role, Roles.PermissionsFor(role));
+    /// <summary>The signed-in person as the browser sees them. It shows and hides by the permissions; the server decides.</summary>
+    public static SessionUser UserOf(string id, string displayName, SessionAccess access)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        return new SessionUser(
+            id,
+            displayName,
+            access.Role,
+            [.. Roles.PermissionsFor(access.Role), .. PermissionCatalogue.All.Select(p => p.Key).Where(access.Permissions.Contains)],
+            [.. access.Roles.Select(key => new SessionRole(key, PermissionCatalogue.Role(key)?.Name ?? key))],
+            access.OrganizationId is { } organization ? new SessionOrganization(organization, access.OrganizationName ?? string.Empty) : null);
+    }
 
     public async Task<IssuedSession> IssueAsync(UserRecord user, string authSessionId, string? preferredBranch, CancellationToken ct)
     {
@@ -64,22 +77,27 @@ public sealed class SessionIssuer(IIdentityStore store, IWebSession web, ISecret
             .ConfigureAwait(false);
         web.SetSessionCookie(raw);
         var csrf = web.RefreshCsrf(rotate: true);
-        return new IssuedSession(UserOf(user.Id, user.DisplayName, user.Role), user.MustChangePassword, JsTimestamp.Format(expiresAt), csrf);
+        var stored = mode.UsesAssignments ? await assignments.StoredAsync(user.Id, branchId, ct).ConfigureAwait(false) : null;
+        return new IssuedSession(UserOf(user.Id, user.DisplayName, SessionAccess.Of(user.Role, stored, mode)), user.MustChangePassword, JsTimestamp.Format(expiresAt), csrf);
     }
 }
 
 /// <summary>identity/routes.ts and the session half of session.ts: setup, session, sign-in, sign-out, password change, branch switch.</summary>
 public sealed class Sessions(
     IIdentityStore store,
+    IUserSessions userSessions,
     IIdentityProvider provider,
     IWebSession web,
     ISecretHasher secrets,
     SessionIssuer issuer,
+    SignInSteps steps,
+    EmailCodeSetting emailCodes,
     ICurrentSession currentSession,
     IRequestThrottle throttle,
     IRecheckGuard recheck,
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
+    IRoleAssignments assignments,
     IClock clock)
 {
     /// <summary>Same value as <c>defaultPolicies</c> in features/branches.ts (and Organization's BranchPolicies).</summary>
@@ -95,9 +113,9 @@ public sealed class Sessions(
         var initialized = s is not null || await store.AnyBranchAsync(ct).ConfigureAwait(false);
         var mfa = s is null ? null : await store.MfaStatusAsync(s.UserId, ct).ConfigureAwait(false);
         return new SessionState(
-            initialized, s is not null, s is null ? null : SessionIssuer.UserOf(s.UserId, s.DisplayName, s.Role), s?.BranchId, s?.BranchName,
+            initialized, s is not null, s is null ? null : SessionIssuer.UserOf(s.UserId, s.DisplayName, s.Access), s?.BranchId, s?.BranchName,
             s?.BranchCurrency, s?.BranchTimeZone, s?.BranchClosed ?? false,
-            s is null ? null : JsTimestamp.Format(s.ExpiresAt), csrf, s?.MustChangePassword ?? false, mfa);
+            s is null ? null : JsTimestamp.Format(s.ExpiresAt), csrf, s?.MustChangePassword ?? false, mfa, emailCodes.On, s?.NeedsTwoStepSetup ?? false);
     }
 
     /// <summary><c>POST /setup</c>: the first branch and Owner, with a one-time setup token.</summary>
@@ -109,8 +127,8 @@ public sealed class Sessions(
         var owner = Input.RequireObject(Input.Get(body, "owner") ?? default);
         var email = Credentials.NormalizedEmail(Input.Get(owner, "email"));
         var displayName = Input.RequiredString(Input.Get(owner, "displayName"), "displayName");
-        var password = PasswordPolicy.Validate(Credentials.Text(owner, "password"));
         var branchName = Input.RequiredString(Input.Get(branch, "name"), "name", 120);
+        var password = PasswordPolicy.Validate(Credentials.Text(owner, "password"), email, displayName, branchName);
         var zone = Input.RequiredString(Input.Get(branch, "timeZone"), "timeZone", 100);
         if (!DateTimeZoneProviders.Tzdb.Ids.Any(id => string.Equals(id, zone, StringComparison.OrdinalIgnoreCase)))
         {
@@ -148,7 +166,7 @@ public sealed class Sessions(
 
                     var tokenId = await store.SetupTokenAsync(setupHash, tx).ConfigureAwait(false)
                         ?? throw new ForgeProblemException(403, "invalid-setup-token", "Invalid or expired setup token.");
-                    var authUserId = await provider.ProvisionAsync(email, password, secrets.Sign($"initial-owner:{email}"), tx).ConfigureAwait(false);
+                    var authUserId = await provider.ProvisionAsync(email, password, secrets.Sign($"initial-owner:{email}"), orOf: null, keepPassword: false, tx).ConfigureAwait(false);
                     var branchId = ForgeId.New("br");
                     var userId = ForgeId.New("usr");
                     var now = clock.GetCurrentInstant();
@@ -156,6 +174,13 @@ public sealed class Sessions(
                     await store.InsertUserAsync(
                             new NewUser(userId, email, displayName, authUserId, Roles.Owner, false, ForgeId.New("sec"), null, null, now), [branchId], tx)
                         .ConfigureAwait(false);
+                    if (await assignments.ReadyAsync(tx).ConfigureAwait(false))
+                    {
+                        await store.NameOrganizationAsync(IRoleAssignments.MainOrganization, branchName, tx).ConfigureAwait(false);
+                        await assignments.JoinAsync(IRoleAssignments.MainOrganization, userId, tx).ConfigureAwait(false);
+                        await assignments.AddAsync(IRoleAssignments.MainOrganization, userId, "org_head", branchId: null, by: null, tx).ConfigureAwait(false);
+                    }
+
                     await store.InsertPoliciesAsync(branchId, DefaultPoliciesJson, userId, now, tx).ConfigureAwait(false);
                     await store.UseSetupTokenAsync(tokenId, tx).ConfigureAwait(false);
                     await audit.WriteAsync("setup.completed", "branch", branchId, null, new AuditActor(userId, Roles.Owner, branchId), tx).ConfigureAwait(false);
@@ -198,94 +223,35 @@ public sealed class Sessions(
                     throw Credentials.Unavailable();
             }
 
-            await store.RecordFailedLoginAsync(account.Id, ct).ConfigureAwait(false);
+            await steps.RecordFailedLoginAsync(account.Id, "password", ct).ConfigureAwait(false);
             throw Credentials.BadLogin();
         }
 
-        var authSessionId = signIn.AuthSessionId ?? throw Credentials.Unavailable("Supabase did not provide a verified session.");
-        return await unitOfWork.InTransactionAsync(
-                async tx =>
-                {
-                    var current = await store.LockLoginUserAsync(account.Id, account.AuthUserId!, tx).ConfigureAwait(false) ?? throw Credentials.BadLogin();
-                    var version = signIn.PasswordChange;
-                    if (current.AuthChangePending && current.AuthSelfChange is { } selfChange)
-                    {
-                        var completed = version == selfChange;
-                        if (!completed && version != current.AuthPasswordVersion)
-                        {
-                            throw Credentials.BadLogin();
-                        }
-
-                        await store.FinishSelfChangeAsync(current.Id, completed, selfChange, tx).ConfigureAwait(false);
-                        if (completed)
-                        {
-                            current = current with { MustChangePassword = false };
-                            if (await store.FirstBranchAsync(current.Id, tx).ConfigureAwait(false) is { } assignment)
-                            {
-                                await audit.WriteAsync("user.password_changed", "user", current.Id, null, new AuditActor(current.Id, current.Role, assignment), tx)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-                    }
-                    else if (version != current.AuthPasswordVersion)
-                    {
-                        throw Credentials.BadLogin();
-                    }
-
-                    RefuseExpiredTemporaryPassword(current);
-
-                    // With MFA on, the password is only half of the sign-in: the counter resets when the challenge succeeds,
-                    // so wrong codes keep counting toward the account lock across new challenges.
-                    if (!current.MfaEnabled)
-                    {
-                        await store.ResetFailuresAsync(current.Id, tx).ConfigureAwait(false);
-                    }
-
-                    if (web.PresentedToken is { Length: > 0 } previous)
-                    {
-                        await store.RevokeSessionAsync(secrets.Hash(previous), "login_rotation", tx).ConfigureAwait(false);
-                    }
-
-                    if (current.MfaEnabled)
-                    {
-                        var challenge = secrets.NewToken();
-                        await store.InsertChallengeAsync(ForgeId.New("mfac"), current.Id, secrets.Hash(challenge), authSessionId, tx).ConfigureAwait(false);
-                        web.ClearSessionCookie();
-                        return new LoginResult(true, challenge, null, false, null, web.RefreshCsrf(rotate: true));
-                    }
-
-                    await store.TouchLastLoginAsync(current.Id, tx).ConfigureAwait(false);
-                    var issued = await issuer.IssueAsync(current, authSessionId, null, tx).ConfigureAwait(false);
-                    return new LoginResult(false, null, issued.User, issued.MustChangePassword, issued.ExpiresAt, issued.CsrfToken);
-                },
-                ct)
-            .ConfigureAwait(false);
-    }
-
-    /// <summary>Call only once the password proved right: before that, the answer would tell a stranger the account exists.</summary>
-    private void RefuseExpiredTemporaryPassword(UserRecord? user)
-    {
-        if (user is { MustChangePassword: true, TemporaryPasswordExpiresAt: { } deadline } && deadline <= clock.GetCurrentInstant())
-        {
-            throw new ForgeProblemException(
-                403, ProblemCodes.TemporaryPasswordExpired, "This temporary password has expired. Ask your gym to reset your password.");
-        }
+        return await steps.CompleteAsync(account, signIn, "password", ct).ConfigureAwait(false);
     }
 
     /// <summary><c>POST /auth/logout</c>.</summary>
-    public async Task<LoggedOut> LogoutAsync(CancellationToken ct)
+    public async Task<LoggedOut> LogoutAsync(JsonElement body, CancellationToken ct)
     {
         var session = currentSession.Require();
+        // Without a scope it is this device, as before.
+        var everywhere = Input.Get(body, "scope") is { ValueKind: not JsonValueKind.Null } scope
+            && Input.Choice(scope, "scope", ["device", "everywhere"]) == "everywhere";
         await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
-                    await store.RevokeSessionAsync(session.Id, "logout", tx).ConfigureAwait(false);
-                    await audit.WriteAsync("auth.logout", "user", session.UserId, cancellationToken: tx).ConfigureAwait(false);
+                    await (everywhere
+                            ? userSessions.EndAllAsync(session.UserId, "logout_everywhere", tx)
+                            : userSessions.EndThisAsync(session.Id, "logout", tx))
+                        .ConfigureAwait(false);
+                    await audit.WriteAsync(
+                            "auth.logout", "user", session.UserId, everywhere ? new Dictionary<string, object?> { ["everywhere"] = true } : null, cancellationToken: tx)
+                        .ConfigureAwait(false);
                     return true;
                 },
                 ct)
             .ConfigureAwait(false);
-        await provider.SignOutAsync(everywhere: false, ct).ConfigureAwait(false);
+        await provider.SignOutAsync(everywhere, ct).ConfigureAwait(false);
         web.ClearSessionCookie();
         return new LoggedOut(web.RefreshCsrf(rotate: true));
     }
@@ -300,7 +266,7 @@ public sealed class Sessions(
         var user = currentSession.Require();
         await throttle.HitAsync("change-password", user.UserId, 10, ThrottleScope.Global, ct).ConfigureAwait(false);
         Input.RequireObject(body);
-        var newPassword = PasswordPolicy.Validate(Credentials.Text(body, "newPassword"));
+        var newPassword = PasswordPolicy.Validate(Credentials.Text(body, "newPassword"), user.Email, user.DisplayName);
         var currentPassword = Credentials.Text(body, "currentPassword");
         if (currentPassword is null || currentPassword.Length > 256)
         {
@@ -320,8 +286,11 @@ public sealed class Sessions(
             throw new ForgeProblemException(403, ProblemCodes.InvalidCredentials, "Current password is incorrect.");
         }
 
-        var operation = ForgeId.New("pw");
-        await unitOfWork.InTransactionAsync(
+        var csrf = string.Empty;
+        await steps.ReplacePasswordAsync(
+                user.UserId,
+                user.AuthUserId?.ToString(),
+                newPassword,
                 async tx =>
                 {
                     var locked = await store.LockUserAsync(user.UserId, tx).ConfigureAwait(false);
@@ -330,41 +299,21 @@ public sealed class Sessions(
                         throw Problem.Unauthenticated();
                     }
 
-                    RefuseExpiredTemporaryPassword(locked);
-
-                    await store.BeginSelfChangeAsync(user.UserId, operation, tx).ConfigureAwait(false);
-                    return true;
+                    steps.RefuseExpiredTemporaryPassword(locked);
                 },
-                ct)
-            .ConfigureAwait(false);
-        var updated = await provider.SetPasswordAsync(user.AuthUserId?.ToString() ?? string.Empty, newPassword, operation, ct).ConfigureAwait(false);
-        if (updated != ProviderOutcome.Ok)
-        {
-            // The change stays pending, so this session can no longer be used: sign in again to finish or retry.
-            web.ClearSessionCookie();
-            throw updated == ProviderOutcome.Rejected ? Problem.Invalid("Supabase rejected the new password.") : Credentials.Unavailable();
-        }
-
-        var csrf = await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
-                    if (!await store.SelfChangePendingAsync(user.UserId, operation, tx).ConfigureAwait(false))
-                    {
-                        web.ClearSessionCookie();
-                        throw Problem.Conflict("The password change state changed. Sign in again to continue.");
-                    }
-
-                    await store.CompleteSelfChangeAsync(user.UserId, operation, tx).ConfigureAwait(false);
                     await audit.WriteAsync("user.password_changed", "user", user.UserId, cancellationToken: tx).ConfigureAwait(false);
                     web.ForgetCachedSession(user.Id);
                     if (user.AuthSessionId is not { } authSession || await store.LockUserAsync(user.UserId, tx).ConfigureAwait(false) is not { } refreshed)
                     {
                         web.ClearSessionCookie();
-                        return web.RefreshCsrf(rotate: true);
+                        csrf = web.RefreshCsrf(rotate: true);
+                        return;
                     }
 
                     // The old session is revoked (AC-028); this browser continues on a fresh one.
-                    return (await issuer.IssueAsync(refreshed, authSession.ToString(), user.BranchId, tx).ConfigureAwait(false)).CsrfToken;
+                    csrf = (await issuer.IssueAsync(refreshed, authSession.ToString(), user.BranchId, tx).ConfigureAwait(false)).CsrfToken;
                 },
                 ct)
             .ConfigureAwait(false);
@@ -382,7 +331,8 @@ public sealed class Sessions(
         return await unitOfWork.InTransactionAsync(
                 async tx =>
                 {
-                    if (session.Role == Roles.Owner)
+                    // Before assignments, an Owner's branches were written down the first time they opened one.
+                    if (session.Role == Roles.Owner && !session.Access.Mode.ManagesAssignments)
                     {
                         await store.AddUserBranchAsync(session.UserId, branch.Id, tx).ConfigureAwait(false);
                     }

@@ -36,6 +36,26 @@ public class ForgeTestDatabase : IAsyncLifetime
         await DatabaseMigrations.MigrateAsync(admin);
         await RolePasswords.SetAsync(admin, "forge_runtime", RuntimePassword);
         await RolePasswords.SetAsync(admin, "forge_jobs", JobsPassword);
+        if (RowSecurity.Parse(Environment.GetEnvironmentVariable(RowSecurity.Setting)).Enabled)
+        {
+            await EnableRowSecurityAsync();
+        }
+    }
+
+    /// <summary>What the operator runs last (infra/supabase/pending).</summary>
+    public async Task EnableRowSecurityAsync()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            var script = Path.Combine(folder.FullName, "infra", "supabase", "pending", "enable_row_level_security.sql");
+            if (File.Exists(script))
+            {
+                await ExecuteAsync(await File.ReadAllTextAsync(script));
+                return;
+            }
+        }
+
+        throw new FileNotFoundException("enable_row_level_security.sql was not found above the test folder.");
     }
 
     public async ValueTask DisposeAsync()
@@ -79,6 +99,8 @@ public class ForgeTestDatabase : IAsyncLifetime
         {
             await ExecuteAsync("INSERT INTO forge.user_branches (user_id,branch_id) VALUES (@u,@b)", ("u", user), ("b", b));
         }
+
+        await ExecuteAsync("INSERT INTO forge.organization_memberships (organization_id,user_id) SELECT 'org_main',@u ON CONFLICT DO NOTHING", ("u", user));
 
         var token = AppSecret.NewToken();
         var sessionId = AppSecret.Hash(token);

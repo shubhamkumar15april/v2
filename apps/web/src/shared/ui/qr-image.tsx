@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { qrSvg } from "../lib/qr-svg";
+import { qrSvg } from "@/shared/lib/qr-svg";
 
 /** A QR code drawn as one SVG path, always black on white so every phone reads it in dark mode too. */
 export function QrImage({

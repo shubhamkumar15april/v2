@@ -191,6 +191,41 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_replaces_ones_recovery_codes_and_turns_mfa_off_with_the_password_and_a_code()
+    {
+        var (email, password, userId) = await AccountAsync("manager");
+        var login = $$"""{"email":"{{email}}","password":"{{password}}"}""";
+        var first = Cookies((await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login)).Response);
+        (await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/disable", cookies: first, json: StepUp)).Status.Should().Be(HttpStatusCode.Conflict, "it is not on yet");
+        var secret = (await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/setup", cookies: first, json: StepUp)).Body.GetProperty("secretBase32").GetString()!;
+        var enabled = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/verify", cookies: first, json: $$"""{"code":"{{Totp(secret, 0)}}"}""");
+        var codes = enabled.Body.GetProperty("recoveryCodes").EnumerateArray().Select(c => c.GetString()!).ToList();
+        var cookies = Cookies(enabled.Response);
+
+        Code((await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/recovery-codes", cookies: cookies, json: StepUp)).Body).Should().Be("mfa-step-up-required");
+        var renewed = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/recovery-codes", cookies: cookies, json: WithCode(codes[0]));
+        var fresh = renewed.Body.GetProperty("recoveryCodes").EnumerateArray().Select(c => c.GetString()!).ToList();
+        fresh.Should().HaveCount(8).And.NotIntersectWith(codes);
+        (await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: cookies)).Body.GetProperty("mfa").GetProperty("remainingRecoveryCodes").GetInt32().Should().Be(8);
+
+        (await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/disable", cookies: cookies, json: WithCode(codes[1]))).Status.Should().Be(HttpStatusCode.Forbidden, "an earlier code");
+        var off = await SendAsync(HttpMethod.Post, "/api/v1/auth/mfa/disable", cookies: cookies, json: WithCode(fresh[0]));
+        off.Status.Should().Be(HttpStatusCode.OK);
+        off.Body.GetProperty("enabled").GetBoolean().Should().BeFalse();
+        (await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: cookies)).Body.GetProperty("authenticated").GetBoolean().Should().BeFalse("the session went on under a new cookie");
+        var mfa = (await SendAsync(HttpMethod.Get, "/api/v1/session", cookies: Cookies(off.Response))).Body.GetProperty("mfa");
+        mfa.GetProperty("mfaEnabled").GetBoolean().Should().BeFalse();
+        mfa.GetProperty("remainingRecoveryCodes").GetInt32().Should().Be(0);
+        await ResetSignInLimitAsync();
+        (await SendAsync(HttpMethod.Post, "/api/v1/auth/login", json: login)).Body.GetProperty("mfaRequired").GetBoolean().Should().BeFalse();
+        (await database.ScalarAsync<long>(
+            "SELECT count(*) FROM forge.audit_events WHERE entity_id=@u AND action IN ('auth.mfa_disabled','auth.mfa_recovery_codes_replaced')", null, ("u", userId)))
+            .Should().Be(2);
+
+        static string WithCode(string recoveryCode) => $$"""{"currentPassword":"Seeded-Password-42","recoveryCode":"{{recoveryCode}}"}""";
+    }
+
+    [Fact]
     public async Task Wrong_mfa_codes_count_toward_the_account_lock_and_survive_a_new_challenge()
     {
         var (email, password, userId) = await AccountAsync("owner");
@@ -459,7 +494,7 @@ public sealed class IdentityTests(ApiDatabase database) : IAsyncLifetime
     }
 
     /// <summary>RFC 6238 code for the current 30-second step plus <paramref name="offset"/>.</summary>
-    private static string Totp(string base32, int offset)
+    internal static string Totp(string base32, int offset)
     {
         const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
         var bits = string.Concat(base32.Select(c => Convert.ToString(alphabet.IndexOf(c, StringComparison.Ordinal), 2).PadLeft(5, '0')));

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -21,9 +22,11 @@ import { FormSheet } from "@/shared/ui/form-sheet";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { Megaphone, Plus } from "lucide-react";
 import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonCards } from "@/shared/ui/skeleton";
 
 function AnnouncementsView() {
-  const { user, apiFetch } = useSession();
+  const { apiFetch } = useSession();
   const { prefs } = useCustomization();
   const timeZone = useBranchTimeZone();
   const annView = prefs.views.announcements;
@@ -47,7 +50,7 @@ function AnnouncementsView() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const canManage = user?.role === "owner" || user?.role === "manager";
+  const canManage = useCan()("announcements.manage");
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,7 +105,7 @@ function AnnouncementsView() {
       />
 
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <FilterBar
         view={
@@ -127,7 +130,11 @@ function AnnouncementsView() {
         </FilterSelect>
       </FilterBar>
 
-      <ReadSection read={announcements} label="announcements">
+      <ReadSection
+        read={announcements}
+        label="announcements"
+        placeholder={<SkeletonCards label="announcements" lines={2} />}
+      >
         {() =>
           filteredItems.length === 0 ? (
             <NoMatches

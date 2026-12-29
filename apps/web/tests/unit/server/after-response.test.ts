@@ -1,6 +1,6 @@
 // Work after the answer: the desk never waits for it, it has its own connection, and jobs do it on the spot.
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { after, withDatabase } = vi.hoisted(() => ({
@@ -23,6 +23,7 @@ const request = (userId: string): Context => ({
 
 describe("afterResponse", () => {
   beforeEach(() => vi.resetAllMocks());
+  afterEach(() => vi.unstubAllEnvs());
 
   it("does one request's work after the answer, in order, on one connection of its own", async () => {
     withDatabase.mockImplementation(async (run) => run("later-db"));
@@ -38,6 +39,19 @@ describe("afterResponse", () => {
       ["second", "later-db"],
     ]);
     expect(withDatabase).toHaveBeenCalledTimes(1);
+  });
+
+  it("names whose rows the later work may see, also when nobody is signed in", async () => {
+    vi.stubEnv("FORGE_ROW_SECURITY", "on");
+    const limitTo = vi.fn(async () => undefined);
+    withDatabase.mockImplementation(async (run) => run({ limitTo }));
+    await afterResponse(request("usr_1"), async () => undefined);
+    await afterResponse({ ...request("usr_1"), session: null }, async () => undefined);
+    for (const [work] of after.mock.calls) await work();
+    expect(limitTo.mock.calls).toEqual([
+      [{ purpose: "session", organizationId: null, branchIds: ["br_1"] }],
+      [{ purpose: "sign-in" }],
+    ]);
   });
 
   it("never fails after the answer when the database is gone", async () => {

@@ -19,6 +19,7 @@ import { RequiredMark } from "@/shared/ui/required-mark";
 import { DemoData } from "@/shared/auth/demo-data";
 import { LoadingCard } from "@/shared/ui/loading-card";
 import { Notice } from "@/shared/ui/notice";
+import { Toast } from "@/shared/ui/toast";
 
 export default function LeadDetailScreen() {
   return (
@@ -47,7 +48,7 @@ function LeadDetailView({ id }: { id: string }) {
       setLead(await getLead(apiFetch, id));
       setError(null);
     } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load lead.");
+      setError(err instanceof ApiProblemError ? err.message : "The enquiry could not be loaded.");
     }
   }, [apiFetch, authenticated, id]);
 
@@ -59,7 +60,7 @@ function LeadDetailView({ id }: { id: string }) {
         if (active) setLead(data);
       })
       .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Lead not found.");
+        if (active) setError(err instanceof ApiProblemError ? err.message : "Enquiry not found.");
       });
     return () => {
       active = false;
@@ -93,7 +94,7 @@ function LeadDetailView({ id }: { id: string }) {
       setFeedback(`Stage moved to ${resolvedNextStage.replaceAll("_", " ")}.`);
       await load();
     } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to transition lead stage.");
+      setError(err instanceof ApiProblemError ? err.message : "The stage was not changed.");
     }
   };
 
@@ -112,8 +113,8 @@ function LeadDetailView({ id }: { id: string }) {
   if (!lead) {
     return (
       <div className="space-y-6">
-        <PageHeader title="Lead detail" backHref="/leads" />
-        {error ? <Notice tone="error">{error}</Notice> : <LoadingCard label="lead" />}
+        <PageHeader title="Enquiry" backHref="/leads" />
+        {error ? <Notice tone="error">{error}</Notice> : <LoadingCard label="enquiry" />}
       </div>
     );
   }
@@ -148,7 +149,7 @@ function LeadDetailView({ id }: { id: string }) {
         subtitle={`${lead.phone}${lead.email ? ` · ${lead.email}` : ""} · Source: ${formatStatus(lead.source)}`}
         breadcrumbs={[
           { label: "Members", href: "/members" },
-          { label: "Leads", href: "/leads" },
+          { label: "Enquiries", href: "/leads" },
           { label: `${lead.firstName} ${lead.lastName}` },
         ]}
         status={
@@ -169,14 +170,7 @@ function LeadDetailView({ id }: { id: string }) {
           {error}
         </p>
       ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       {lead.convertedMemberId ? (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-[var(--color-success)]/35 bg-[var(--color-success-bg)]">
@@ -196,8 +190,8 @@ function LeadDetailView({ id }: { id: string }) {
             <CardTitle>Ready to join?</CardTitle>
             <p className="text-xs text-[var(--color-text-secondary)]">
               {matchedMember
-                ? `This mobile number belongs to ${matchedMember.displayName} (${matchedMember.memberCode}). You can link the lead to that member.`
-                : "The lead becomes a member when you save the plan and payment."}
+                ? `This mobile number belongs to ${matchedMember.displayName} (${matchedMember.memberCode}). You can link the enquiry to that member.`
+                : "The person becomes a member when you save the plan and payment."}
             </p>
           </div>
           <Button asChild>

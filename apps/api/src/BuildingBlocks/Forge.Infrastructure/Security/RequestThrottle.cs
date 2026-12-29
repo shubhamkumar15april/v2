@@ -39,4 +39,14 @@ internal sealed class RequestThrottle(ISqlExecutor sql, AppSecret secret, Client
 
         return attempts;
     }
+
+    public Task<int> AttemptsTodayAsync(string key, string subject, CancellationToken cancellationToken) =>
+        sql.QuerySingleAsync(
+            """
+            SELECT coalesce(sum(attempts),0)::int FROM forge.auth_throttles
+            WHERE bucket=$1 AND minute>now()-interval '1 day'
+            """,
+            [secret.Sign($"rate:global:{key}:{subject}")],
+            row => row.GetInt32(0),
+            cancellationToken);
 }

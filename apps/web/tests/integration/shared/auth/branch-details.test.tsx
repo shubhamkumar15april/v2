@@ -14,11 +14,13 @@ import { DemoStoreProvider } from "@/demo/demo-store";
 import { UpiPaymentQr } from "@/modules/billing";
 import { SettingsHub } from "@/modules/organization";
 import { previewMemberImport } from "@/modules/imports/api/imports";
+import { rolePermissions } from "../../../support/permissions";
+import { stubMenuLayout } from "../../../support/menu-layout";
 import { sessionAnswer } from "../../../support/session-start";
 import { SessionProvider, useSession } from "@/shared/auth/session-context";
 import { CustomizationProvider } from "@/shared/customization/preferences";
 import { BranchListError } from "@/shared/layout/branch-list-error";
-import { BranchMenuList } from "@/shared/layout/branch-menu-list";
+import { WorkspaceMenu } from "@/shared/layout/shell/workspace-menu";
 import { useBranchProfile } from "@/shared/lib/use-branch-profile";
 import { ThemeProvider } from "@/shared/theme/theme-context";
 
@@ -59,6 +61,7 @@ describe("branch details in server mode", () => {
     role = "owner";
     branchesFail = false;
     requests = [];
+    stubMenuLayout();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -71,7 +74,7 @@ describe("branch details in server mode", () => {
           () => ({
             initialized: true,
             authenticated: true,
-            user: { id: "usr_1", displayName: "Owner", role },
+            user: { id: "usr_1", displayName: "Owner", role, permissions: rolePermissions(role) },
             branchId: "br_1",
             branchName: branch.name,
             branchCurrency: "AED",
@@ -118,6 +121,16 @@ describe("branch details in server mode", () => {
         </SessionProvider>
       </ThemeProvider>,
     );
+  const branchMenu = (
+    <WorkspaceMenu
+      onOpenChange={() => {}}
+      workspaceName="Gym"
+      activeMembersCount={null}
+      online
+      branchSubmitting={false}
+      setBranchSubmitting={() => {}}
+    />
+  );
   const sent = (method: string, path: string) => requests.filter((r) => r.method === method && r.path === path);
 
   it("knows the branch's name, currency and zone from the session when the branch list fails", async () => {
@@ -147,29 +160,20 @@ describe("branch details in server mode", () => {
   });
 
   it("reads member and staff counts only once the branch menu is open", async () => {
-    const menu = (open: boolean) => (open ? <BranchMenuList disabled={false} onSelect={() => {}} /> : <p>closed</p>);
-    function Menu() {
-      const [open, setOpen] = React.useState(false);
-      return (
-        <>
-          <button onClick={() => setOpen(true)}>open</button>
-          {menu(open)}
-        </>
-      );
-    }
-    show(<Menu />);
-    await screen.findByText("closed");
+    show(branchMenu);
+    const button = await screen.findByRole("button", { name: /Gym/ });
     // The branch list itself comes with the app start.
     expect(sent("GET", "/branches")).toHaveLength(0);
     expect(sent("GET", "/branches?counts=true")).toHaveLength(0);
-    fireEvent.click(screen.getByText("open"));
+    fireEvent.keyDown(button, { key: "Enter" });
     expect(await screen.findByText("42 active · 5 staff · INR")).toBeTruthy();
     expect(sent("GET", "/branches?counts=true")).toHaveLength(1);
   });
 
   it("shows trainers the branch without counts, and does not ask for them", async () => {
     role = "trainer";
-    show(<BranchMenuList disabled={false} onSelect={() => {}} />);
+    show(branchMenu);
+    fireEvent.keyDown(await screen.findByRole("button", { name: /Gym/ }), { key: "Enter" });
     expect(await screen.findByText("INR")).toBeTruthy();
     expect(sent("GET", "/branches?counts=true")).toHaveLength(0);
   });

@@ -164,6 +164,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["AcceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/invitations/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["LookUpInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -212,6 +244,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/mfa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["DisableMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/mfa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ReplaceMfaRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/mfa/setup": {
         parameters: {
             query?: never;
@@ -238,6 +302,70 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["VerifyAndEnableMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RequestSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/otp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SignInWithCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RequestPasswordRecovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RecoverPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -840,6 +968,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListInvitations"];
+        put?: never;
+        post: operations["CreateInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RevokeInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/invoices": {
         parameters: {
             query?: never;
@@ -1001,6 +1161,55 @@ export interface paths {
         patch: operations["UpdateMaintenanceTask"];
         trace?: never;
     };
+    "/api/v1/me/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOwnAccount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change one's own name (requires If-Match). */
+        patch: operations["UpdateOwnAccount"];
+        trace?: never;
+    };
+    "/api/v1/me/email-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RequestEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["ConfirmEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/preferences": {
         parameters: {
             query?: never;
@@ -1011,6 +1220,22 @@ export interface paths {
         get: operations["GetMyPreferences"];
         put: operations["UpdateMyPreferences"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RevokeOwnSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1353,6 +1578,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["GetOrganization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change the organization's name or its safety rules (requires If-Match). */
+        patch: operations["RenameOrganization"];
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -1428,6 +1670,57 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["CreateRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/refund-requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or decline a refund that waits for a second person. */
+        post: operations["DecideRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What waits for a second person in this branch and the whole organization: what the caller may approve, and what they asked for. */
+        get: operations["ListApprovals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/approvals/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or decline what waits for a second person. Refunds are decided at /refund-requests/{id}/decision. */
+        post: operations["DecideApproval"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1605,6 +1898,55 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["CreateLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/role-assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ListRoleAssignments"];
+        put?: never;
+        post: operations["CreateRoleAssignment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/role-assignments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change one person's role: its permissions, its last day, or that it was reviewed (requires If-Match). */
+        patch: operations["ChangeRolePermissions"];
+        trace?: never;
+    };
+    "/api/v1/role-assignments/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["RevokeRoleAssignment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2198,6 +2540,287 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description `GET /organization`. `assignable` lists the roles the caller may give, and where. */
+        OrganizationDto: {
+            id: string;
+            name: string;
+            /** Format: int32 */
+            version: number;
+            canRename: boolean;
+            /** @description False until the first Organization Head is named; until then nobody can change roles or send invitations. */
+            rolesReady: boolean;
+            /** @description Whether codes can be sent by email. Without them only people who have an account can accept an invitation. */
+            emailCodes: boolean;
+            branches: components["schemas"]["OrganizationBranchDto"][];
+            assignable: components["schemas"]["AssignableRoleDto"][];
+            included?: components["schemas"]["OrganizationIncludedDto"];
+            /** @description The Organization Head, Owners and Managers need two-step sign-in. */
+            requireTwoStep: boolean;
+            /**
+             * Format: int32
+             * @description How many people the two-step rule concerns have not set it up.
+             */
+            withoutTwoStep: number;
+            /** @description A new Owner or Organization Head waits for a second person. */
+            approveNewOwners: boolean;
+            /** @description A kind that is not listed has no limit. A listed kind without an amount for a currency waits in that currency every time. */
+            limits: components["schemas"]["ActionLimitDto"][];
+            /** @description The currencies of the organization's branches. */
+            currencies: string[];
+        };
+        OrganizationBranchDto: {
+            id: string;
+            name: string;
+        };
+        /** @description More than this, in one go or by one person within 24 hours in all branches together, waits for a second person. */
+        ActionLimitDto: {
+            /** @enum {string} */
+            kind: "refund" | "discount" | "void" | "expense";
+            currency: string;
+            /** Format: int64 */
+            aboveMinor: number;
+        };
+        AssignableRoleDto: {
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception";
+            roleName: string;
+            everywhere: boolean;
+            branchIds: string[];
+        };
+        OrganizationIncludedDto: {
+            /** @description Answer of GET /role-assignments (first 50). Null when the caller's role may not read it, there is none or it failed. */
+            assignments?: null | components["schemas"]["RoleAssignmentPageDto"];
+            /** @description Answer of GET /invitations (the first 50 open ones). Null when the caller's role may not read it, there is none or it failed. */
+            invitations?: null | components["schemas"]["InvitationPageDto"];
+            /** @description Parts that failed and are null. */
+            unavailable: string[];
+        };
+        /** @description Send what changes. A rule needs the Organization Head's own password. */
+        RenameOrganizationRequest: {
+            name?: string;
+            requireTwoStep?: boolean;
+            approveNewOwners?: boolean;
+            /** @description Replaces every limit. */
+            limits?: components["schemas"]["ActionLimitDto"][];
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        OrganizationRenamedDto: {
+            id: string;
+            name: string;
+            /** Format: int32 */
+            version: number;
+            /** @description The Organization Head, Owners and Managers need two-step sign-in. */
+            requireTwoStep: boolean;
+            /** @description A new Owner or Organization Head waits for a second person. */
+            approveNewOwners: boolean;
+            /** @description A kind that is not listed has no limit. A listed kind without an amount for a currency waits in that currency every time. */
+            limits: components["schemas"]["ActionLimitDto"][];
+        };
+        /** @description One role of one person. The branch the role is for; null is the whole organization. */
+        RoleAssignmentDto: {
+            id: string;
+            userId: string;
+            displayName: string;
+            email: string;
+            status: string;
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception" | "trainer" | "member";
+            roleName: string;
+            branchId: null | string;
+            branchName: null | string;
+            /** @description Only what was switched on or off for this person. */
+            permissions: {
+                [key: string]: boolean;
+            };
+            /** Format: int32 */
+            version: number;
+            createdAt: string;
+            createdByName: null | string;
+            own: boolean;
+            canEnd: boolean;
+            canChangePermissions: boolean;
+            /** @description Whether the person has two-step sign-in. */
+            twoStep: boolean;
+            lastLoginAt: null | string;
+            /** @description The role ends by itself at this moment. */
+            expiresAt: null | string;
+            /** @description When somebody last confirmed that the person should keep the role. */
+            reviewedAt: null | string;
+        };
+        RoleAssignmentPageDto: {
+            items: components["schemas"]["RoleAssignmentDto"][];
+            nextCursor: null | string;
+        };
+        CreateRoleAssignmentRequest: {
+            userId: string;
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception";
+            /** @description With role org_head: gives the role to this person and makes the caller an Owner, in one step. */
+            handOver?: boolean;
+            /** @description The branch the role is for; null is the whole organization. */
+            branchId: null | string;
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+            /** @description The role's last day, YYYY-MM-DD in the branch's time zone; null: no end. */
+            lastDay?: null | string;
+        };
+        /** @description One of `permissions`, `lastDay` and `reviewed`. The first two need the caller's own password. */
+        ChangeRolePermissionsRequest: {
+            /** @description Permission keys of permissions.json: true switches one on, false off, null back to the role's own setting. */
+            permissions?: {
+                [key: string]: boolean | null;
+            };
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
+            /** @description The role's last day, YYYY-MM-DD in the branch's time zone; null: no end. */
+            lastDay?: null | string;
+            /**
+             * @description Confirms that the person should keep the role.
+             * @enum {boolean}
+             */
+            reviewed?: true;
+        };
+        RevokedDto: {
+            revoked: boolean;
+        };
+        InvitationDto: {
+            id: string;
+            email: string;
+            displayName: string;
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception";
+            roleName: string;
+            branchId: null | string;
+            branchName: null | string;
+            /** @enum {string} */
+            status: "open" | "accepted" | "revoked" | "expired";
+            createdAt: string;
+            expiresAt: string;
+            createdByName: null | string;
+            canRevoke: boolean;
+        };
+        InvitationPageDto: {
+            items: components["schemas"]["InvitationDto"][];
+            nextCursor: null | string;
+        };
+        CreateInvitationRequest: {
+            email: string;
+            displayName: string;
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception";
+            /** @description The branch the role is for; null is the whole organization. */
+            branchId: null | string;
+            currentPassword: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        /** @description `token` is given this once; the link to send is `/invitation#<token>`. */
+        InvitationCreatedDto: {
+            invitation: components["schemas"]["InvitationDto"];
+            token: string;
+            /** @description Whether the branch's messaging gateway took the email. When not, send the link yourself. */
+            emailed: boolean;
+        };
+        /** @description `sendCode` emails a code to the invited address, which a new account needs. It does nothing when the address has an account. */
+        InvitationTokenRequest: {
+            token: string;
+            sendCode?: null | boolean;
+        };
+        InvitationLookupDto: {
+            organizationName: string;
+            branchName: null | string;
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception";
+            roleName: string;
+            email: string;
+            displayName: string;
+            expiresAt: string;
+            hasAccount: boolean;
+            /** @description Whether codes can be sent by email. Without them somebody new cannot accept. */
+            emailCodes: boolean;
+        };
+        /** @description `password` is the account's own when the address has one already, otherwise the new account's. A new account also needs the `code` sent to the invited address. */
+        AcceptInvitationRequest: {
+            token: string;
+            displayName?: null | string;
+            password: string;
+            code?: null | string;
+        };
+        InvitationAcceptedDto: {
+            accepted: boolean;
+            email: string;
+        };
+        EmailCodeRequest: {
+            email: string;
+        };
+        /** @description The same whether or not the address has an account. */
+        EmailCodeRequestedDto: {
+            requested: boolean;
+        };
+        VerifyEmailCodeRequest: {
+            email: string;
+            code: string;
+        };
+        RecoverPasswordRequest: {
+            email: string;
+            code: string;
+            newPassword: string;
+        };
+        PasswordRecoveredDto: {
+            changed: boolean;
+        };
+        /** @description `GET /me/account`: the signed-in person's own account. */
+        AccountDto: {
+            displayName: string;
+            email: string;
+            /** Format: int32 */
+            version: number;
+            lastLoginAt: null | string;
+            emailVerifiedAt: null | string;
+            emailCodes: boolean;
+            mfa: null | components["schemas"]["MfaStatusDto"];
+            roles: components["schemas"]["AccountRoleDto"][];
+            sessions: components["schemas"]["AccountSessionDto"][];
+            /** @description The 15 latest, newest first. */
+            activity: components["schemas"]["AccountActivityDto"][];
+            /** @description The organization asks this person for two-step sign-in. */
+            twoStepRequired: boolean;
+        };
+        AccountRoleDto: {
+            /** @enum {string} */
+            role: "org_head" | "owner" | "manager" | "reception" | "trainer" | "member";
+            roleName: string;
+            branchName: null | string;
+        };
+        AccountSessionDto: {
+            id: string;
+            current: boolean;
+            createdAt: string;
+            lastSeenAt: string;
+            clientSummary: null | string;
+        };
+        UpdateAccountRequest: {
+            displayName: string;
+        };
+        AccountUpdatedDto: {
+            displayName: string;
+            /** Format: int32 */
+            version: number;
+        };
+        ConfirmEmailRequest: {
+            code: string;
+        };
+        EmailVerifiedDto: {
+            emailVerifiedAt: string;
+        };
+        LogoutRequest: {
+            /** @enum {string} */
+            scope?: "device" | "everywhere";
+        };
         AnonymizeMemberRequest: {
             reason: string;
             currentPassword: string;
@@ -2586,6 +3209,8 @@ export interface components {
             branchCurrency: null | string;
             /** @description The active branch's IANA time zone. */
             branchTimeZone: null | string;
+            /** @description Whether this installation can send sign-in and recovery codes by email. */
+            emailCodes: boolean;
             /** @description The Owner closed the active branch: it takes no new business. False when signed out. */
             branchClosed: boolean;
             expiresAt: null | string;
@@ -2594,12 +3219,24 @@ export interface components {
             /** @description The signed-in user's two-step sign-in; null when signed out. */
             mfa: null | components["schemas"]["MfaStatusDto"];
             included?: components["schemas"]["SessionIncludedDto"];
+            /** @description The organization asks this person for two-step sign-in, and it is not set up: until then only My Account answers. */
+            twoStepSetupRequired: boolean;
         };
         SessionUserDto: {
             id: string;
             displayName: string;
             role: string;
             permissions: string[];
+            /** @description The roles the person has in this branch, strongest first. */
+            roles?: {
+                key: string;
+                name: string;
+            }[];
+            /** @description The organization of the branch. Left out until the server uses organization roles. */
+            organization?: {
+                id: string;
+                name: string;
+            };
         };
         SetupBranchRequest: {
             name: string;
@@ -3392,6 +4029,10 @@ export interface components {
             entityId: string;
             metadataJson: string;
             requestId: string;
+            /** @description Where the request came from. */
+            ipAddress: null | string;
+            branchId: string;
+            branchName: string;
         };
         EnrollmentDto: {
             member: components["schemas"]["EnrolledMemberDto"];
@@ -3727,7 +4368,7 @@ export interface components {
             allocations: components["schemas"]["PaymentAllocationDto"][];
             refunds: components["schemas"]["PaymentRefundDto"][];
             disclaimer: string;
-            /** @description Refunds asked of Razorpay, oldest first. A processed one is also in `refunds`. */
+            /** @description Refunds that were not recorded at once, oldest first. A processed one is also in `refunds`. */
             refundRequests: components["schemas"]["PaymentRefundRequestDto"][];
             /** @description Paid through Razorpay, and Razorpay is connected now. */
             canRefundOnline: boolean;
@@ -3831,17 +4472,21 @@ export interface components {
             reason: string;
             createdAt: string;
         };
-        /** @description A refund asked of Razorpay. `review`: the money went back but no longer fits the payment. */
+        /** @description A refund that was not recorded at once: asked of Razorpay, or waiting for a second person. `review`: the money went back but no longer fits the payment. */
         PaymentRefundRequestDto: {
             id: string;
             /** Format: int64 */
             amountMinor: number;
             reason: string;
             /** @enum {string} */
-            status: "pending" | "processed" | "failed" | "review";
+            status: "pending" | "processed" | "failed" | "review" | "awaiting_approval" | "declined";
             failureReason: null | string;
             refundId: null | string;
             createdAt: string;
+            requestedByName: null | string;
+            decidedByName: null | string;
+            /** @description Only in `GET /payments/{id}`. */
+            requestedByMe?: boolean;
         };
         /** @description The refund part of `POST /payments/{id}/refunds`. */
         RefundDto: {
@@ -3850,6 +4495,57 @@ export interface components {
             /** Format: int64 */
             amountMinor: number;
             reason: string;
+        };
+        /** @description Something that waits for a second person, or did. */
+        ApprovalDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "refund" | "discount" | "void" | "expense" | "owner";
+            /** @enum {string} */
+            status: "waiting" | "approved" | "declined";
+            about: string;
+            personName: null | string;
+            reason: null | string;
+            /** Format: int64 */
+            amountMinor: null | number;
+            currency: null | string;
+            /** @description Null when it concerns the whole organization. */
+            branchName: null | string;
+            memberId: null | string;
+            invoiceId: null | string;
+            paymentId: null | string;
+            createdAt: string;
+            requestedByName: null | string;
+            requestedByMe: boolean;
+            decidedAt: null | string;
+            decidedByName: null | string;
+            /** @description Whether the caller may approve it. The person who asked cannot, but can take it back. */
+            canApprove: boolean;
+        };
+        ApprovalPageDto: {
+            items: components["schemas"]["ApprovalDto"][];
+            nextCursor: null | string;
+        };
+        /** @description Nothing is done yet: it waits for a second person. */
+        ApprovalRequestedDto: {
+            approval: components["schemas"]["ApprovalDto"];
+            /** @description An enrollment's member, who is saved all the same. */
+            member?: components["schemas"]["EnrolledMemberDto"];
+        };
+        /** @description The person who asked can only decline, which takes the request back. */
+        DecideApprovalRequest: {
+            /** @enum {string} */
+            decision: "approve" | "decline";
+            /** @description Needed to approve. */
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        /** @description Approving does what was asked for. */
+        ApprovalDecidedDto: {
+            approval: components["schemas"]["ApprovalDto"];
+            /** @description The invitation that was approved, with its link's token given this once. */
+            invitation: null | components["schemas"]["InvitationCreatedDto"];
         };
         /** @description `POST /setup`. */
         SetupCompletedDto: {
@@ -3899,6 +4595,16 @@ export interface components {
             recoveryCodes: string[];
             csrfToken: string;
             expiresAt: string;
+        };
+        /** @description `POST /auth/mfa/disable`: this session's new token; every other session has ended. */
+        MfaDisabledDto: {
+            enabled: boolean;
+            csrfToken: string;
+            expiresAt: string;
+        };
+        /** @description `POST /auth/mfa/recovery-codes`: shown once; the earlier codes no longer work. */
+        MfaRecoveryCodesDto: {
+            recoveryCodes: string[];
         };
         /** @description A newly issued session (`issue()`). */
         IssuedSessionDto: {
@@ -4833,6 +5539,40 @@ export interface components {
             inactiveMembers: components["schemas"]["InactiveMembersAlertDto"];
             failedPayments: components["schemas"]["FailedPaymentsAlertDto"];
             backgroundJobs: components["schemas"]["BackgroundJobsAlertDto"];
+            accountSecurity: components["schemas"]["AccountSecurityAlertsDto"];
+            approvals: components["schemas"]["ApprovalsAlertDto"];
+            cashShortages: components["schemas"]["CashShortagesAlertDto"];
+        };
+        ApprovalAlertDto: {
+            id: string;
+            /** @enum {string} */
+            kind: "refund" | "discount" | "void" | "expense" | "owner";
+            /** Format: int64 */
+            amountMinor: null | number;
+            currency: null | string;
+            createdAt: string;
+            requestedByName: null | string;
+        };
+        /** @description What the caller may approve, oldest first. What they asked for themself is left out. */
+        ApprovalsAlertDto: {
+            /** Format: int32 */
+            count: number;
+            items: components["schemas"]["ApprovalAlertDto"][];
+        };
+        CashShortageAlertDto: {
+            id: string;
+            closedAt: string;
+            /** Format: int64 */
+            shortMinor: number;
+            closedByName: null | string;
+        };
+        /** @description Cash desks closed with less money than expected in the last days, latest first. */
+        CashShortagesAlertDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            days: number;
+            items: components["schemas"]["CashShortageAlertDto"][];
         };
         /** @description The discount given when the membership on this invoice was sold (WF-22); the line already carries the discounted price. */
         InvoiceDiscountDto: {
@@ -5375,9 +6115,182 @@ export interface components {
             /** @description Parts that failed and are null. */
             unavailable: string[];
         };
+        /** @description Something that happened to an account: a sign-in, a failed one or a change to its security. */
+        AccountActivityDto: {
+            id: string;
+            action: string;
+            occurredAt: string;
+            ipAddress: null | string;
+            /** @description `password`, `email-code` or `two-step`, for a sign-in. */
+            method: null | string;
+            /** @description The account was locked by it. */
+            locked: boolean;
+            byMe: boolean;
+        };
+        /** @description The person who asked can only decline, which takes the refund back. */
+        DecideRefundRequest: {
+            /** @enum {string} */
+            decision: "approve" | "decline";
+            /** @description Needed to approve. */
+            currentPassword?: string;
+            totpCode?: string;
+            recoveryCode?: string;
+        };
+        AccountSecurityAlertDto: {
+            id: string;
+            action: string;
+            occurredAt: string;
+            personName: null | string;
+            ipAddress: null | string;
+            role: null | string;
+        };
+        /** @description Accounts locked after wrong passwords or codes, new Owners and Organization Heads, and changed safety rules (`organization.rule_changed`, with the person who changed it). For those who may read the log of the whole organization, from every branch. */
+        AccountSecurityAlertsDto: {
+            /** Format: int32 */
+            count: number;
+            /** Format: int32 */
+            days: number;
+            items: components["schemas"]["AccountSecurityAlertDto"][];
+        };
     };
-    responses: never;
-    parameters: never;
+    responses: {
+        /** @description The request is malformed, or a required header is missing. */
+        BadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description Not signed in, or the session, key or signature is not valid. */
+        Unauthenticated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description Not allowed for this person, or the CSRF token or password check failed. */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description No such record in this branch. */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The current state does not allow it. The problem type says why, such as branch-changed. */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The record has changed since it was read. */
+        PreconditionFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The request body is too large. */
+        PayloadTooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The body has the wrong content type. */
+        UnsupportedMediaType: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description A value is missing or not valid. */
+        ValidationFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description The If-Match header is missing. */
+        PreconditionRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description A request limit is used up. */
+        TooManyRequests: {
+            headers: {
+                /** @description Seconds to wait before trying again. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description Unexpected error. The traceId finds it in the server log. */
+        InternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description Razorpay, the door system, sign-in or the video service did not answer. */
+        OutsideServiceFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+        /** @description Busy, or changes are paused. Nothing was saved, so trying again is safe. */
+        Unavailable: {
+            headers: {
+                /** @description Seconds to wait before trying again. */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["ProblemDetails"];
+            };
+        };
+    };
+    parameters: {
+        /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+        IdempotencyKey: string;
+        /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+        IfMatch: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -5405,6 +6318,14 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationIncidentPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ResolveReconciliationIncident: {
@@ -5431,6 +6352,18 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationIncidentResolvedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RunReconciliationCheck: {
@@ -5451,6 +6384,16 @@ export interface operations {
                     "application/json": components["schemas"]["ReconciliationRunDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetOwnerAlerts: {
@@ -5471,6 +6414,13 @@ export interface operations {
                     "application/json": components["schemas"]["OwnerAlertsDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListAnnouncements: {
@@ -5494,6 +6444,14 @@ export interface operations {
                     "application/json": components["schemas"]["AnnouncementPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateAnnouncement: {
@@ -5518,6 +6476,18 @@ export interface operations {
                     "application/json": components["schemas"]["AnnouncementCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListAssets: {
@@ -5541,6 +6511,14 @@ export interface operations {
                     "application/json": components["schemas"]["AssetPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateAsset: {
@@ -5565,12 +6543,27 @@ export interface operations {
                     "application/json": components["schemas"]["AssetDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateAsset: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -5591,6 +6584,20 @@ export interface operations {
                     "application/json": components["schemas"]["AssetDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListAttendance: {
@@ -5621,6 +6628,14 @@ export interface operations {
                     "application/json": components["schemas"]["AttendancePageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListAuditEvents: {
@@ -5633,6 +6648,8 @@ export interface operations {
                 q?: string;
                 cursor?: string;
                 limit?: string;
+                /** @description `organization`: every branch whose log the caller may read. Left out: the active branch. */
+                scope?: string;
             };
             header?: never;
             path?: never;
@@ -5649,6 +6666,14 @@ export interface operations {
                     "application/json": components["schemas"]["AuditEventPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ChangePassword: {
@@ -5673,6 +6698,90 @@ export interface operations {
                     "application/json": components["schemas"]["PasswordChangedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    AcceptInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationAcceptedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    LookUpInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationLookupDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     Login: {
@@ -5697,6 +6806,18 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResultDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     Logout: {
@@ -5706,7 +6827,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LogoutRequest"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5717,6 +6842,18 @@ export interface operations {
                     "application/json": components["schemas"]["LoggedOutDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CompleteMfaChallenge: {
@@ -5741,6 +6878,90 @@ export interface operations {
                     "application/json": components["schemas"]["IssuedSessionDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    DisableMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaDisabledDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ReplaceMfaRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaRecoveryCodesDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SetupMfa: {
@@ -5765,6 +6986,18 @@ export interface operations {
                     "application/json": components["schemas"]["MfaSetupDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     VerifyAndEnableMfa: {
@@ -5789,6 +7022,162 @@ export interface operations {
                     "application/json": components["schemas"]["MfaEnabledDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RequestSignInCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    SignInWithCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyEmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResultDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RequestPasswordRecovery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RecoverPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoverPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordRecoveredDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SwitchBranch: {
@@ -5813,12 +7202,27 @@ export interface operations {
                     "application/json": components["schemas"]["BranchSwitchedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateBooking: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -5846,6 +7250,18 @@ export interface operations {
                     "application/json": components["schemas"]["BookingCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CancelBooking: {
@@ -5868,6 +7284,16 @@ export interface operations {
                     "application/json": components["schemas"]["BookingCancelledDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListBranches: {
@@ -5891,6 +7317,14 @@ export interface operations {
                     "application/json": components["schemas"]["BranchListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateBranch: {
@@ -5915,6 +7349,18 @@ export interface operations {
                     "application/json": components["schemas"]["BranchCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetBranchOverview: {
@@ -5938,12 +7384,23 @@ export interface operations {
                     "application/json": components["schemas"]["BranchOverviewDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateBranch: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -5964,6 +7421,20 @@ export interface operations {
                     "application/json": components["schemas"]["BranchSummaryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListBranchHistory: {
@@ -5989,6 +7460,15 @@ export interface operations {
                     "application/json": components["schemas"]["BranchHistoryPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CheckIn: {
@@ -6013,6 +7493,18 @@ export interface operations {
                     "application/json": components["schemas"]["CheckInDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListClasses: {
@@ -6041,6 +7533,14 @@ export interface operations {
                     "application/json": components["schemas"]["ClassPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateClass: {
@@ -6065,6 +7565,18 @@ export interface operations {
                     "application/json": components["schemas"]["ClassDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetClass: {
@@ -6087,12 +7599,24 @@ export interface operations {
                     "application/json": components["schemas"]["ClassDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateClass: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -6113,6 +7637,20 @@ export interface operations {
                     "application/json": components["schemas"]["ClassDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     WithdrawConsent: {
@@ -6135,12 +7673,25 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentWithdrawnDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateEnrollment: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -6159,6 +7710,27 @@ export interface operations {
                     "application/json": components["schemas"]["EnrollmentDto"];
                 };
             };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListExpenses: {
@@ -6186,12 +7758,23 @@ export interface operations {
                     "application/json": components["schemas"]["ExpensePageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateExpense: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -6210,6 +7793,27 @@ export interface operations {
                     "application/json": components["schemas"]["ExpenseCreatedDto"];
                 };
             };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     VoidExpense: {
@@ -6236,6 +7840,18 @@ export interface operations {
                     "application/json": components["schemas"]["ExpenseReversedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetHealth: {
@@ -6256,21 +7872,19 @@ export interface operations {
                     "application/json": components["schemas"]["HealthStatusDto"];
                 };
             };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ApplyMemberCsvImport: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -6291,6 +7905,18 @@ export interface operations {
                     "application/json": components["schemas"]["ImportAppliedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     PreviewMemberCsvImport: {
@@ -6311,6 +7937,16 @@ export interface operations {
                     "application/json": components["schemas"]["ImportPreviewDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetInsightsSummary: {
@@ -6333,6 +7969,14 @@ export interface operations {
                     "application/json": components["schemas"]["InsightsSummaryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetBiometricState: {
@@ -6353,6 +7997,14 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricStateDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpsertBiometricConnector: {
@@ -6377,6 +8029,18 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricStateDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListBiometricCommands: {
@@ -6400,6 +8064,15 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricCommandListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     LookupBiometricDeviceUsers: {
@@ -6420,6 +8093,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricDeviceUserListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RunBiometricDeviceCommand: {
@@ -6446,6 +8129,18 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricDeviceMessageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SetBiometricDeviceStatus: {
@@ -6472,6 +8167,18 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricDeviceRevocationDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SyncBiometricDevices: {
@@ -6492,6 +8199,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricDevicesSyncedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListBiometricMappings: {
@@ -6519,6 +8236,15 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricMappingListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateBiometricMapping: {
@@ -6539,6 +8265,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricMappingEnrolledDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DeleteBiometricMapping: {
@@ -6561,6 +8297,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricMappingDeletedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ResyncBiometricMapping: {
@@ -6581,6 +8327,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricMappingSavedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListBiometricPunches: {
@@ -6608,6 +8364,15 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricPunchListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ResolveBiometricPunch: {
@@ -6628,6 +8393,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricPunchResolvedDto"] | components["schemas"]["BiometricPunchDismissedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     IngestBiometricPunches: {
@@ -6648,6 +8423,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricIngestSummaryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ReconcileAllBiometricMappings: {
@@ -6668,6 +8453,16 @@ export interface operations {
                     "application/json": components["schemas"]["BiometricReconcileSummaryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListProviders: {
@@ -6692,6 +8487,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderConnectorListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpsertProvider: {
@@ -6712,6 +8516,16 @@ export interface operations {
                     "application/json": components["schemas"]["ProviderConnectorSavedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     EnqueueReminder: {
@@ -6741,6 +8555,16 @@ export interface operations {
                     "application/json": components["schemas"]["ReminderQueuedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DispatchDueReminders: {
@@ -6761,6 +8585,16 @@ export interface operations {
                     "application/json": components["schemas"]["ReminderDispatchDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListInventory: {
@@ -6785,6 +8619,14 @@ export interface operations {
                     "application/json": components["schemas"]["InventoryPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateInventoryItem: {
@@ -6809,12 +8651,27 @@ export interface operations {
                     "application/json": components["schemas"]["InventoryItemCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RecordInventoryMovement: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -6835,6 +8692,127 @@ export interface operations {
                     "application/json": components["schemas"]["InventoryMovementDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ListInvitations: {
+        parameters: {
+            query?: {
+                status?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPageDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    CreateInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationCreatedDto"];
+                };
+            };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RevokeInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListInvoices: {
@@ -6863,6 +8841,14 @@ export interface operations {
                     "application/json": components["schemas"]["InvoicePageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetInvoice: {
@@ -6885,6 +8871,15 @@ export interface operations {
                     "application/json": components["schemas"]["InvoiceDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     OnlinePayment: {
@@ -6911,12 +8906,27 @@ export interface operations {
                     "application/json": components["schemas"]["OnlinePaymentDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     VoidInvoice: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -6937,6 +8947,29 @@ export interface operations {
                     "application/json": components["schemas"]["InvoiceVoidedDto"];
                 };
             };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListLeads: {
@@ -6965,6 +8998,14 @@ export interface operations {
                     "application/json": components["schemas"]["LeadPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateLead: {
@@ -6989,6 +9030,18 @@ export interface operations {
                     "application/json": components["schemas"]["LeadDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetLead: {
@@ -7011,12 +9064,24 @@ export interface operations {
                     "application/json": components["schemas"]["LeadDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateLead: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -7037,6 +9102,20 @@ export interface operations {
                     "application/json": components["schemas"]["LeadDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     AddLeadActivity: {
@@ -7063,12 +9142,27 @@ export interface operations {
                     "application/json": components["schemas"]["LeadActivityCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ConvertLead: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -7089,6 +9183,18 @@ export interface operations {
                     "application/json": components["schemas"]["LeadConvertedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListMaintenanceTasks: {
@@ -7114,6 +9220,14 @@ export interface operations {
                     "application/json": components["schemas"]["MaintenanceTaskPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateMaintenanceTask: {
@@ -7138,12 +9252,27 @@ export interface operations {
                     "application/json": components["schemas"]["MaintenanceTaskCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateMaintenanceTask: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -7164,6 +9293,154 @@ export interface operations {
                     "application/json": components["schemas"]["MaintenanceTaskUpdatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    GetOwnAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    UpdateOwnAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountUpdatedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RequestEmailVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailCodeRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ConfirmEmailVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmEmailRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailVerifiedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetMyPreferences: {
@@ -7184,6 +9461,13 @@ export interface operations {
                     "application/json": components["schemas"]["MyPreferencesDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateMyPreferences: {
@@ -7208,6 +9492,50 @@ export interface operations {
                     "application/json": components["schemas"]["MyPreferencesDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RevokeOwnSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionRevokedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetMediaLibrary: {
@@ -7228,6 +9556,14 @@ export interface operations {
                     "application/json": components["schemas"]["MediaLibraryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SaveMediaLibrary: {
@@ -7248,6 +9584,16 @@ export interface operations {
                     "application/json": components["schemas"]["MediaLibrarySavedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListMediaVideos: {
@@ -7268,6 +9614,14 @@ export interface operations {
                     "application/json": components["schemas"]["MediaVideoListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateMediaVideo: {
@@ -7288,6 +9642,16 @@ export interface operations {
                     "application/json": components["schemas"]["MediaUploadCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DeleteMediaVideo: {
@@ -7306,6 +9670,16 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetMediaPlayback: {
@@ -7326,6 +9700,15 @@ export interface operations {
                     "application/json": components["schemas"]["MediaPlaybackDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RefreshMediaVideo: {
@@ -7346,6 +9729,16 @@ export interface operations {
                     "application/json": components["schemas"]["MediaVideoDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListMembers: {
@@ -7375,12 +9768,23 @@ export interface operations {
                     "application/json": components["schemas"]["MemberListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7399,6 +9803,18 @@ export interface operations {
                     "application/json": components["schemas"]["CreatedMemberDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetMember: {
@@ -7424,12 +9840,24 @@ export interface operations {
                     "application/json": components["schemas"]["MemberDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DeleteMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -7450,12 +9878,29 @@ export interface operations {
                     "application/json": components["schemas"]["MemberDeletedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -7476,6 +9921,20 @@ export interface operations {
                     "application/json": components["schemas"]["MemberUpdatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     AnonymizeMember: {
@@ -7502,6 +9961,18 @@ export interface operations {
                     "application/json": components["schemas"]["MemberAnonymizedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListMemberAssessments: {
@@ -7524,6 +9995,15 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateMemberAssessment: {
@@ -7550,6 +10030,18 @@ export interface operations {
                     "application/json": components["schemas"]["AssessmentCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GrantConsent: {
@@ -7576,6 +10068,18 @@ export interface operations {
                     "application/json": components["schemas"]["ConsentGrantedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CheckMemberDeleteEligibility: {
@@ -7598,6 +10102,15 @@ export interface operations {
                     "application/json": components["schemas"]["MemberDeleteCheckDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ExportMember: {
@@ -7623,6 +10136,15 @@ export interface operations {
                     "text/csv": string;
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetMemberHistory: {
@@ -7645,6 +10167,15 @@ export interface operations {
                     "application/json": components["schemas"]["MemberHistoryDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateMemberMessagingConsent: {
@@ -7665,6 +10196,16 @@ export interface operations {
                     "application/json": components["schemas"]["MessagingConsentUpdatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreatePrivacyExportArtifact: {
@@ -7687,6 +10228,16 @@ export interface operations {
                     "application/json": components["schemas"]["PrivacyExportDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListMemberWorkoutPlans: {
@@ -7709,6 +10260,15 @@ export interface operations {
                     "application/json": components["schemas"]["WorkoutPlanListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateWorkoutPlan: {
@@ -7735,6 +10295,18 @@ export interface operations {
                     "application/json": components["schemas"]["WorkoutPlanCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListDeletionRequests: {
@@ -7758,6 +10330,14 @@ export interface operations {
                     "application/json": components["schemas"]["DeletionRequestListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CancelMembership: {
@@ -7784,6 +10364,18 @@ export interface operations {
                     "application/json": components["schemas"]["MembershipCancelledDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateRenewalFollowUp: {
@@ -7810,6 +10402,18 @@ export interface operations {
                     "application/json": components["schemas"]["RenewalFollowUpDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CloseRenewalFollowUp: {
@@ -7833,12 +10437,25 @@ export interface operations {
                     "application/json": components["schemas"]["RenewalFollowUpClosedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RenewMembership: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -7859,6 +10476,99 @@ export interface operations {
                     "application/json": components["schemas"]["MembershipRenewedDto"];
                 };
             };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    GetOrganization: {
+        parameters: {
+            query?: {
+                /** @description What else the page needs, separated by commas; each part is subject to its own role rule and comes back in `included`. An unknown name is refused. */
+                include?: ("assignments" | "invitations")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RenameOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameOrganizationRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRenamedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetOverview: {
@@ -7882,6 +10592,14 @@ export interface operations {
                     "application/json": components["schemas"]["OverviewDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetEnrollWorkspace: {
@@ -7907,6 +10625,14 @@ export interface operations {
                     "application/json": components["schemas"]["EnrollWorkspaceDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListPayments: {
@@ -7934,12 +10660,23 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RecordPayment: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -7958,6 +10695,18 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentRecordedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetPayment: {
@@ -7980,12 +10729,24 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateRefund: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -8006,7 +10767,7 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentRefundedDto"];
                 };
             };
-            /** @description Asked of Razorpay (`throughProvider`); `status` says how far it is. */
+            /** @description Not recorded yet: it waits for a second person (`awaiting_approval`), or was asked of Razorpay. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -8015,6 +10776,130 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentRefundRequestDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    DecideRefund: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentRefundRequestDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ListApprovals: {
+        parameters: {
+            query?: {
+                /** @description `waiting` (default) or `decided`. */
+                status?: string;
+                limit?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalPageDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    DecideApproval: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideApprovalRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalDecidedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListPlans: {
@@ -8038,6 +10923,14 @@ export interface operations {
                     "application/json": components["schemas"]["PlanPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreatePlan: {
@@ -8062,12 +10955,27 @@ export interface operations {
                     "application/json": components["schemas"]["PlanCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdatePlan: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -8088,6 +10996,20 @@ export interface operations {
                     "application/json": components["schemas"]["PlanDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreatePlanVersion: {
@@ -8114,6 +11036,18 @@ export interface operations {
                     "application/json": components["schemas"]["PlanVersionCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RequestOwnDeletion: {
@@ -8147,6 +11081,18 @@ export interface operations {
                     "application/json": components["schemas"]["DeletionRequestedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ExportOwnMemberPortalData: {
@@ -8165,6 +11111,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DownloadPrivacyExportArtifact: {
@@ -8185,11 +11138,21 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListRenewals: {
         parameters: {
             query?: {
+                /** @description Days before and after today, 1 to 60. Without it, or with another value, the branch's own renewal window. */
                 window?: string;
                 q?: string;
                 cursor?: string;
@@ -8212,6 +11175,14 @@ export interface operations {
                     "application/json": components["schemas"]["RenewalPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GenerateReport: {
@@ -8236,6 +11207,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ConfirmRetentionDelete: {
@@ -8260,6 +11240,18 @@ export interface operations {
                     "application/json": components["schemas"]["RetentionWipeDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListRetentionDue: {
@@ -8283,6 +11275,14 @@ export interface operations {
                     "application/json": components["schemas"]["RetentionDuePageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateLegalHold: {
@@ -8307,6 +11307,180 @@ export interface operations {
                     "application/json": components["schemas"]["LegalHoldDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ListRoleAssignments: {
+        parameters: {
+            query?: {
+                q?: string;
+                role?: string;
+                branchId?: string;
+                limit?: string;
+                cursor?: string;
+                /** @description `due`: only those nobody has confirmed for 90 days. */
+                review?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentPageDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    CreateRoleAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoleAssignmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentDto"];
+                };
+            };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    ChangeRolePermissions: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeRolePermissionsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleAssignmentDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    RevokeRoleAssignment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetSession: {
@@ -8330,6 +11504,12 @@ export interface operations {
                     "application/json": components["schemas"]["SessionResponseDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetSettings: {
@@ -8350,12 +11530,22 @@ export interface operations {
                     "application/json": components["schemas"]["BranchSettingsDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateSettings: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -8374,6 +11564,20 @@ export interface operations {
                     "application/json": components["schemas"]["BranchSettingsDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CompleteSetup: {
@@ -8398,6 +11602,18 @@ export interface operations {
                     "application/json": components["schemas"]["SetupCompletedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListTrainers: {
@@ -8421,6 +11637,14 @@ export interface operations {
                     "application/json": components["schemas"]["TrainerPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateTrainer: {
@@ -8445,6 +11669,18 @@ export interface operations {
                     "application/json": components["schemas"]["TrainerDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetTrainer: {
@@ -8470,12 +11706,24 @@ export interface operations {
                     "application/json": components["schemas"]["TrainerDetailDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateTrainer: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -8496,6 +11744,20 @@ export interface operations {
                     "application/json": components["schemas"]["TrainerDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListUsers: {
@@ -8521,6 +11783,14 @@ export interface operations {
                     "application/json": components["schemas"]["UserPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateUser: {
@@ -8545,12 +11815,27 @@ export interface operations {
                     "application/json": components["schemas"]["UserCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateUser: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -8571,12 +11856,29 @@ export interface operations {
                     "application/json": components["schemas"]["UserUpdatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateUserBranches: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -8597,6 +11899,20 @@ export interface operations {
                     "application/json": components["schemas"]["UserBranchesChangedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ResetUserMfa: {
@@ -8623,6 +11939,18 @@ export interface operations {
                     "application/json": components["schemas"]["MfaResetDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ResetUserPassword: {
@@ -8649,6 +11977,18 @@ export interface operations {
                     "application/json": components["schemas"]["UserPasswordResetDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListUserSessions: {
@@ -8671,6 +12011,15 @@ export interface operations {
                     "application/json": components["schemas"]["UserSessionsDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RevokeUserSession: {
@@ -8694,6 +12043,16 @@ export interface operations {
                     "application/json": components["schemas"]["SessionRevokedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ReceiveMediaWebhook: {
@@ -8714,6 +12073,18 @@ export interface operations {
                     "application/json": components["schemas"]["MediaWebhookReceivedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ReceivePaymentWebhook: {
@@ -8734,6 +12105,18 @@ export interface operations {
                     "application/json": components["schemas"]["PaymentWebhookProcessedDto"] | components["schemas"]["PaymentWebhookDuplicateDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateWorkoutPlanVersion: {
@@ -8760,6 +12143,18 @@ export interface operations {
                     "application/json": components["schemas"]["WorkoutVersionCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     PublishWorkoutPlanVersion: {
@@ -8783,6 +12178,16 @@ export interface operations {
                     "application/json": components["schemas"]["WorkoutVersionPublishedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CheckOut: {
@@ -8805,6 +12210,16 @@ export interface operations {
                     "application/json": components["schemas"]["CheckOutDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListInactiveMembers: {
@@ -8829,6 +12244,14 @@ export interface operations {
                     "application/json": components["schemas"]["InactiveMembersDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListComplaints: {
@@ -8853,6 +12276,14 @@ export interface operations {
                     "application/json": components["schemas"]["ComplaintPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateComplaint: {
@@ -8877,12 +12308,27 @@ export interface operations {
                     "application/json": components["schemas"]["ComplaintDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateComplaint: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -8903,6 +12349,20 @@ export interface operations {
                     "application/json": components["schemas"]["ComplaintDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListShifts: {
@@ -8930,6 +12390,14 @@ export interface operations {
                     "application/json": components["schemas"]["ShiftPageDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateShift: {
@@ -8954,6 +12422,18 @@ export interface operations {
                     "application/json": components["schemas"]["ShiftDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     DeleteShift: {
@@ -8974,6 +12454,16 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetCashDesk: {
@@ -8994,6 +12484,13 @@ export interface operations {
                     "application/json": components["schemas"]["CashDeskDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SetCashDesk: {
@@ -9018,12 +12515,27 @@ export interface operations {
                     "application/json": components["schemas"]["CashSessionDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SetInventorySalePrice: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The ETag the record was read with. 412 when it has changed since, 428 when the header is missing. */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
             path: {
                 id: string;
             };
@@ -9044,12 +12556,29 @@ export interface operations {
                     "application/json": components["schemas"]["SalePriceDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateSale: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -9068,12 +12597,27 @@ export interface operations {
                     "application/json": components["schemas"]["SaleCreatedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ChangeMembershipPlan: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -9094,6 +12638,27 @@ export interface operations {
                     "application/json": components["schemas"]["PlanChangedDto"];
                 };
             };
+            /** @description Not done yet: it waits for a second person. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalRequestedDto"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RunAutoRenewals: {
@@ -9114,6 +12679,16 @@ export interface operations {
                     "application/json": components["schemas"]["AutoRenewRunDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     QueueOverdueReminders: {
@@ -9138,6 +12713,18 @@ export interface operations {
                     "application/json": components["schemas"]["OverdueRemindersDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     SetMemberSuspension: {
@@ -9164,12 +12751,27 @@ export interface operations {
                     "application/json": components["schemas"]["MemberSuspensionChangedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     TransferMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description One value per action, at most 128 characters. Sending the same request with the same key within 24 hours returns the first answer; the same key with other contents is refused (409). */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 id: string;
             };
@@ -9190,6 +12792,18 @@ export interface operations {
                     "application/json": components["schemas"]["MemberTransferredDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     UpdateMembership: {
@@ -9216,6 +12830,18 @@ export interface operations {
                     "application/json": components["schemas"]["MembershipChangedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetPortal: {
@@ -9241,6 +12867,14 @@ export interface operations {
                     "application/json": components["schemas"]["PortalDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     ListApiKeys: {
@@ -9261,6 +12895,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyListDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     CreateApiKey: {
@@ -9285,6 +12926,18 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyIssuedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     GetCurrentApiKey: {
@@ -9305,24 +12958,13 @@ export interface operations {
                     "application/json": components["schemas"]["CurrentApiKeyDto"];
                 };
             };
-            /** @description No API key, or one that is not valid (unauthenticated, invalid-api-key). */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-            /** @description The key's limit a minute or its daily quota is used up (rate-limit-exceeded); see Retry-After. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RotateApiKey: {
@@ -9349,6 +12991,18 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyIssuedDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
     RevokeApiKey: {
@@ -9371,6 +13025,16 @@ export interface operations {
                     "application/json": components["schemas"]["ApiKeyDto"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["OutsideServiceFailed"];
+            503: components["responses"]["Unavailable"];
         };
     };
 }

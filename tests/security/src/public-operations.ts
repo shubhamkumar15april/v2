@@ -9,6 +9,24 @@ export const publicOperations: ReadonlyArray<{ method: string; path: string; why
   { method: "POST", path: "/api/v1/setup", why: "first-run owner creation; needs the one-time setup token" },
   { method: "POST", path: "/api/v1/auth/login", why: "sign-in; throttled per IP and per account" },
   { method: "POST", path: "/api/v1/auth/mfa/challenge", why: "second sign-in step; needs the challenge token" },
+  {
+    method: "POST",
+    path: "/api/v1/auth/otp",
+    why: "asks for a sign-in code; throttled, same answer for every address",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/otp/verify",
+    why: "sign-in by emailed code; throttled, counts toward the lock",
+  },
+  {
+    method: "POST",
+    path: "/api/v1/auth/recovery",
+    why: "asks for a recovery code; throttled, same answer for every address",
+  },
+  { method: "POST", path: "/api/v1/auth/recovery/confirm", why: "new password; needs the single-use emailed code" },
+  { method: "POST", path: "/api/v1/auth/invitations/lookup", why: "needs the single-use, expiring invitation token" },
+  { method: "POST", path: "/api/v1/auth/invitations/accept", why: "needs the single-use, expiring invitation token" },
   { method: "POST", path: "/api/v1/webhooks/payments/{branchId}", why: "payment provider callback; HMAC-signed" },
   {
     method: "POST",

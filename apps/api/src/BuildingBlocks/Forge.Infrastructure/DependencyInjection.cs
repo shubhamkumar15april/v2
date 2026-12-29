@@ -10,6 +10,7 @@ using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Security;
 using Forge.Infrastructure.Security.Supabase;
 using Forge.Infrastructure.Security.Tokens;
+using Forge.SharedKernel.Access;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
@@ -34,7 +35,9 @@ public static class DependencyInjection
         services.AddSingleton<IClock>(Time.MillisecondClock.System);
         services.AddSingleton<ForgeDataSources>();
         services.AddSingleton<Capacity.CapacityMonitor>();
-        services.AddScoped(sp => new ForgeSession(sp.GetRequiredService<ForgeDataSources>().Runtime));
+        services.AddSingleton(sp => RowSecurity.Parse(sp.GetRequiredService<IConfiguration>()[RowSecurity.Setting]));
+        services.AddScoped(sp => new ForgeSession(sp.GetRequiredService<ForgeDataSources>().Runtime, sp.GetRequiredService<RowSecurity>()));
+        services.AddScoped<IDataScope>(sp => sp.GetRequiredService<ForgeSession>());
         services.AddScoped<IUnitOfWork, ForgeUnitOfWork>();
         services.AddScoped<ISqlExecutor, SqlExecutor>();
         services.AddScoped<IBranchDirectory, BranchDirectory>();
@@ -58,6 +61,10 @@ public static class DependencyInjection
         services.AddSingleton<CsrfProtector>();
         services.AddSingleton<AccessTokenService>();
         services.AddSingleton<SupabaseAuthBridge>();
+        services.AddSingleton(sp => PermissionMode.Parse(sp.GetRequiredService<IConfiguration>()[PermissionMode.Setting]));
+        services.AddSingleton<OrganizationTables>();
+        services.AddScoped<IRoleAssignments, RoleAssignments>();
+        services.AddScoped<IApprovals, Approvals>();
         services.AddScoped<SessionAuthenticator>();
         services.AddScoped<ApiKeyAuthenticator>();
         services.AddScoped<HttpCurrentSession>();
@@ -65,6 +72,8 @@ public static class DependencyInjection
         services.AddScoped<ISystemSession>(sp => sp.GetRequiredService<HttpCurrentSession>());
         services.AddScoped<IRequestThrottle, RequestThrottle>();
         services.AddScoped<IPasswordVerifier, SupabasePasswordVerifier>();
+        services.AddScoped<IUserSessions, UserSessions>();
+        services.AddScoped<IStockLedger, StockLedger>();
         services.AddScoped<IRecheckGuard, RecheckGuard>();
         services.AddScoped<IOwnerStepUp, OwnerStepUp>();
         services.AddHttpClient(SupabaseAuthBridge.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(8));
@@ -84,7 +93,11 @@ public static class DependencyInjection
         services.AddAuthentication(ForgeAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, ForgeAuthenticationHandler>(ForgeAuthenticationHandler.SchemeName, null);
 
+        services.AddScoped<IBranchEmail, BranchEmail>();
+        services.AddScoped<AccountNotices>();
         services.AddScoped<IAuditWriter, AuditWriter>();
+        services.AddSingleton<KnownColumns>();
+        services.AddScoped<IDatabaseSchema, DatabaseSchema>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
         services.AddScoped<IPersonDetailsStore, PersonDetailsStore>();
         services.AddScoped<MaintenanceJob>();
@@ -93,6 +106,11 @@ public static class DependencyInjection
         services.AddScoped<Forge.Application.Jobs.IMaintenanceTask, ExpiryCleanupTask>();
         return services;
     }
+
+    /// <summary>For the worker: its work belongs to no one person, until a job narrows it to a branch.</summary>
+    public static IServiceCollection AddForgeSystemScope(this IServiceCollection services) =>
+        services.AddScoped(sp => new ForgeSession(
+            sp.GetRequiredService<ForgeDataSources>().Runtime, sp.GetRequiredService<RowSecurity>(), DataScope.System));
 
     /// <summary>For the API: door updates run after the answer instead of holding a save up. Jobs do them directly.</summary>
     public static IServiceCollection AddForgeDoorWorkQueue(this IServiceCollection services)

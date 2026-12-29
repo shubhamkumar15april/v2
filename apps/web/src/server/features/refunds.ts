@@ -2,9 +2,11 @@
 //   - the owner already gave the money back by hand: the refund is recorded at once;
 //   - `throughProvider`: Razorpay is asked to send it back. The ledger is written only when Razorpay says it went back,
 //     which may be in its answer, in a webhook (online-payments.ts) or seen by the five-minute job (scheduled-jobs.ts).
+// Above the organization's limit neither happens yet: the refund waits until somebody else who may refund approves it.
 import { identify, type Context } from "../api/context";
-import { integer, json, string, type Data } from "../api/input";
-import { conflict, invalid, Problem } from "../domain/problem";
+import { choice, integer, json, string, type Data } from "../api/input";
+import { managesAssignments } from "../domain/permissions";
+import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import {
@@ -15,6 +17,7 @@ import {
   type ProviderRefund,
   type RazorpayKeys,
 } from "../platform/razorpay";
+import { overLimit } from "../services/approvals";
 import { audit } from "../services/audit";
 import { idempotent } from "../services/idempotency";
 import {
@@ -29,6 +32,7 @@ import {
   type LedgerPayment,
 } from "../services/payment-ledger";
 import { PAYMENT_PROVIDER, paymentKeys } from "../services/payment-provider";
+import { columnReady } from "../services/table-ready";
 import { verifyOwnerStepUp, withoutStepUpSecrets } from "./identity/mfa";
 
 /** Waiting refunds looked at per branch and run of the five-minute job. */
@@ -45,15 +49,69 @@ interface RefundRequestRow {
   currency: string;
   reason: string;
   deallocations: Allocation[];
-  status: "pending" | "processed" | "failed" | "review";
+  status: "pending" | "processed" | "failed" | "review" | "awaiting_approval" | "declined";
   provider_refund_id: string | null;
   created_by: string;
+  decided_by: string | null;
 }
 const REQUEST = `SELECT r.id, r.payment_id, p.external_reference AS payment_reference, r.amount_minor, r.currency, r.reason,
-    r.deallocations, r.status, r.provider_refund_id, r.created_by
+    r.deallocations, r.status, r.provider_refund_id, r.created_by,
+    to_jsonb(r)->>'decided_by' AS decided_by
   FROM forge.payment_refund_requests r JOIN forge.payments p ON p.id=r.payment_id`;
-const PROJECTION = `id, amount_minor::float8 AS "amountMinor", reason, status, last_error AS "failureReason",
-  refund_id AS "refundId", created_at AS "createdAt"`;
+const PROJECTION = `r.id, r.amount_minor::float8 AS "amountMinor", r.reason, r.status, r.last_error AS "failureReason",
+  r.refund_id AS "refundId", r.created_at AS "createdAt",
+  (SELECT u.display_name FROM forge.users u WHERE u.id=r.created_by) AS "requestedByName",
+  (SELECT u.display_name FROM forge.users u WHERE u.id=to_jsonb(r)->>'decided_by') AS "decidedByName"`;
+
+const readyForApprovals = (context: Pick<Context, "db">) =>
+  columnReady(context, "forge.payment_refund_requests", "decided_by");
+
+interface RefundAsked {
+  amountMinor: number;
+  reason: string;
+  deallocations: Allocation[];
+}
+
+async function storeRequest(
+  context: Context,
+  payment: LedgerPayment,
+  refund: RefundAsked,
+  how: { status: "pending" | "awaiting_approval"; provider: string },
+): Promise<string> {
+  const { branchId, userId } = identify(context);
+  const requestId = id(REFUND_REQUEST_PREFIX);
+  await insert(context.db, "payment_refund_requests", {
+    id: requestId,
+    branch_id: branchId,
+    payment_id: payment.id,
+    provider: how.provider,
+    amount_minor: refund.amountMinor,
+    currency: payment.currency,
+    reason: refund.reason,
+    deallocations: JSON.stringify(refund.deallocations),
+    status: how.status,
+    last_checked_at: how.status === "pending" ? new Date() : null,
+    created_by: userId,
+    created_at: new Date(),
+    updated_at: new Date(),
+    // Its default, true, is right for the ones sent at once, also in a database that does not have the column yet.
+    ...(how.status === "awaiting_approval" ? { through_provider: how.provider === PAYMENT_PROVIDER } : {}),
+  });
+  const about = { paymentId: payment.id, amountMinor: refund.amountMinor, provider: how.provider };
+  const action = how.status === "pending" ? "payment.refund_requested" : "payment.refund_approval_requested";
+  await audit(context, action, "payment_refund_request", requestId, about);
+  return requestId;
+}
+
+/** Marks a refund that was recorded by hand. */
+const BY_HAND = "manual";
+
+function presentRequest(context: Context, branchId: string, requestId: string) {
+  return context.db.one(`SELECT ${PROJECTION} FROM forge.payment_refund_requests r WHERE r.branch_id=$1 AND r.id=$2`, [
+    branchId,
+    requestId,
+  ]);
+}
 
 /**
  * Whether 20261224180000_payment_refund_requests.sql is applied. Until it is, refunds made by hand are recorded as
@@ -70,10 +128,12 @@ export async function refundRequestsReady(db: Context["db"]): Promise<boolean> {
 
 /** While one is on its way, another refund could spend the same money or make its invoice split wrong. */
 async function refuseWhilePending(context: Context, paymentId: string) {
-  const pending = await context.db.one(
-    "SELECT id FROM forge.payment_refund_requests WHERE payment_id=$1 AND status='pending'",
+  const pending = await context.db.one<{ status: string }>(
+    "SELECT status FROM forge.payment_refund_requests WHERE payment_id=$1 AND status IN ('pending','awaiting_approval')",
     [paymentId],
   );
+  if (pending?.status === "awaiting_approval")
+    conflict("A refund of this payment is already waiting for approval.", "refund-in-progress");
   if (pending) conflict("A refund of this payment is already on its way through Razorpay.", "refund-in-progress");
 }
 
@@ -81,7 +141,8 @@ async function writeRefund(
   context: Context,
   actor: LedgerActor,
   payment: LedgerPayment,
-  refund: { amountMinor: number; reason: string; deallocations: Allocation[] },
+  refund: RefundAsked,
+  requestedBy = actor.userId,
 ) {
   const recorded = { id: id("ref"), paymentId: payment.id, amountMinor: refund.amountMinor, reason: refund.reason };
   const createdAt = payment.method === "cash" ? await cashTime(context, actor.branchId) : new Date();
@@ -92,7 +153,7 @@ async function writeRefund(
     amount_minor: refund.amountMinor,
     reason: refund.reason,
     approved_by: actor.userId,
-    created_by: actor.userId,
+    created_by: requestedBy,
     created_at: createdAt,
   });
   const negativeAllocations = await insertAllocations(context, actor, payment.id, refund.deallocations, recorded);
@@ -120,6 +181,14 @@ export async function refundPayment(context: Context) {
       deallocations.map((row) => row.invoiceId),
     );
     const left = await checkRefund(context, payment, amountMinor, deallocations);
+    if (await overLimit(context, "refund", amountMinor, payment.currency)) {
+      const requestId = await storeRequest(context, payment, refund, {
+        status: "awaiting_approval",
+        provider: BY_HAND,
+      });
+      const body = await presentRequest(context, actor.branchId, requestId);
+      return { status: 202, location: `/payments/${payment.id}`, body: body! };
+    }
     const { recorded, negativeAllocations } = await writeRefund(context, actor, payment, refund);
     await audit(context, "payment.refunded", "refund", recorded.id, { paymentId: payment.id, amountMinor });
     return {
@@ -134,13 +203,8 @@ export async function refundPayment(context: Context) {
  * Stores what is asked for, then asks Razorpay, then records the outcome: the call is never made inside a transaction,
  * and a retry with the same Idempotency-Key carries on with the same request. Always 202 with the request's state now.
  */
-async function refundThroughProvider(
-  context: Context,
-  payload: Data,
-  refund: { amountMinor: number; reason: string; deallocations: Allocation[] },
-) {
-  const actor = identify(context);
-  const { branchId } = actor;
+async function refundThroughProvider(context: Context, payload: Data, refund: RefundAsked) {
+  const { branchId } = identify(context);
   if (!(await refundRequestsReady(context.db))) {
     conflict(
       "Refunds through Razorpay need the latest database update first. Refund it in your Razorpay account and record it here until then.",
@@ -162,48 +226,90 @@ async function refundThroughProvider(
       refund.deallocations.map((row) => row.invoiceId),
     );
     await checkRefund(context, payment, refund.amountMinor, refund.deallocations);
-    const requestId = id(REFUND_REQUEST_PREFIX);
-    await context.db.rows(
-      `INSERT INTO forge.payment_refund_requests
-         (id, branch_id, payment_id, provider, amount_minor, currency, reason, deallocations, status, last_checked_at,
-          created_by, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'pending', now(), $9, now(), now())`,
-      [
-        requestId,
-        branchId,
-        payment.id,
-        PAYMENT_PROVIDER,
-        refund.amountMinor,
-        payment.currency,
-        refund.reason,
-        JSON.stringify(refund.deallocations),
-        actor.userId,
-      ],
-    );
-    await audit(context, "payment.refund_requested", "payment_refund_request", requestId, {
-      paymentId: payment.id,
-      amountMinor: refund.amountMinor,
-      provider: PAYMENT_PROVIDER,
-    });
+    const waits = await overLimit(context, "refund", refund.amountMinor, payment.currency);
+    const status = waits ? "awaiting_approval" : "pending";
+    const requestId = await storeRequest(context, payment, refund, { status, provider: PAYMENT_PROVIDER });
     isNew = true;
     return { status: 202, location: `/payments/${payment.id}`, body: { id: requestId } };
   });
 
   const { id: requestId } = (await stored.json()) as { id: string };
+  await sendRequest(context, branchId, keys, requestId, isNew);
+  return context.respond(await presentRequest(context, branchId, requestId), 202);
+}
+
+/** Sends a waiting refund to Razorpay and records the answer, if there is one. */
+async function sendRequest(context: Context, branchId: string, keys: RazorpayKeys, requestId: string, isNew: boolean) {
   const row = await readRequest(context, branchId, requestId);
-  if (row?.status === "pending") {
-    try {
-      await advanceRefund(context, branchId, keys, row, isNew);
-    } catch (error) {
-      // No usable answer. It may have been sent, so it stays pending: the webhook or the next run finds out.
-      if (!(error instanceof Problem) || !error.code.startsWith("payment-provider-")) throw error;
-    }
+  if (row?.status !== "pending") return;
+  try {
+    await advanceRefund(context, branchId, keys, row, isNew);
+  } catch (error) {
+    // No usable answer. It may have been sent, so it stays pending: the webhook or the next run finds out.
+    if (!(error instanceof Problem) || !error.code.startsWith("payment-provider-")) throw error;
   }
-  const [now] = await context.db.rows(
-    `SELECT ${PROJECTION} FROM forge.payment_refund_requests WHERE branch_id=$1 AND id=$2`,
-    [branchId, requestId],
-  );
-  return context.respond(now, 202);
+}
+
+/**
+ * POST /refund-requests/{id}/decision: somebody else who may refund approves a waiting refund, or turns it down. The
+ * person who asked can only take it back. Approving is when the money leaves, so everything about the payment is
+ * checked again and the approver gives their own password.
+ */
+export async function decideRefund(context: Context) {
+  const actor = identify(context);
+  const { branchId, userId } = actor;
+  const input = await json(context);
+  const approve = choice(input.decision, "decision", ["approve", "decline"]) === "approve";
+  const requestId = context.params.id!;
+  const waiting = (await readyForApprovals(context)) ? await readRequest(context, branchId, requestId) : undefined;
+  if (!waiting) missing("Refund request not found.");
+  if (approve && waiting.created_by === userId) forbidden("Somebody else has to approve a refund that you asked for.");
+  if (approve) await verifyOwnerStepUp(context, input, "payment.refund_approve");
+  let send = false;
+  let keys: RazorpayKeys | null = null;
+  const stored = await idempotent(context, withoutStepUpSecrets(input), async () => {
+    const payment = await lockPayment(context, branchId, waiting.payment_id);
+    const row = await context.db.one<{ status: string; through_provider: boolean }>(
+      "SELECT status,through_provider FROM forge.payment_refund_requests WHERE branch_id=$1 AND id=$2 FOR UPDATE",
+      [branchId, requestId],
+    );
+    if (row?.status !== "awaiting_approval") conflict("This refund has been decided already.", "refund-decided");
+    const amountMinor = Number(waiting.amount_minor);
+    const refund = { amountMinor, reason: waiting.reason, deallocations: waiting.deallocations };
+    const decide = (status: string, refundId: string | null = null) =>
+      context.db.rows(
+        `UPDATE forge.payment_refund_requests SET status=$3,refund_id=$4,decided_by=$5,decided_at=now(),updated_at=now()
+         WHERE branch_id=$1 AND id=$2`,
+        [branchId, requestId, status, refundId, userId],
+      );
+    const about = { paymentId: payment.id, amountMinor, requestedBy: waiting.created_by };
+    if (!approve) {
+      await decide("declined");
+      await audit(context, "payment.refund_declined", "payment_refund_request", requestId, about);
+    } else {
+      await lockInvoices(
+        context,
+        branchId,
+        refund.deallocations.map((item) => item.invoiceId),
+      );
+      await checkRefund(context, payment, amountMinor, refund.deallocations);
+      if (row.through_provider) {
+        keys = await paymentKeys(context, branchId);
+        if (!keys) conflict("Connect Razorpay to send a refund through it.", "online-payments-not-connected");
+        await decide("pending");
+        send = true;
+      } else {
+        const { recorded } = await writeRefund(context, actor, payment, refund, waiting.created_by);
+        await decide("processed", recorded.id);
+        await audit(context, "payment.refunded", "refund", recorded.id, { ...about, requestId });
+      }
+      await audit(context, "payment.refund_approved", "payment_refund_request", requestId, about);
+    }
+    return { status: 200, body: { id: requestId } };
+  });
+  if (!stored.ok) return stored;
+  if (send && keys) await sendRequest(context, branchId, keys, requestId, true);
+  return presentRequest(context, branchId, requestId);
 }
 
 function readRequest(context: Context, branchId: string, requestId: string) {
@@ -337,12 +443,14 @@ export async function settleRefund(
       if (source === "online") await tellOwner(context, branchId, row, refund, "refund.processed", "unmatched");
       return { status: "unmatched", paymentId: payment.id };
     }
-    // The owner who asked for it approved it, whoever brings the news.
-    const { recorded } = await writeRefund(context, { branchId, userId: row.created_by }, payment, {
-      amountMinor,
-      reason: row.reason,
-      deallocations,
-    });
+    // Whoever asked for it approved it, or a second person did, whoever brings the news.
+    const { recorded } = await writeRefund(
+      context,
+      { branchId, userId: row.decided_by ?? row.created_by },
+      payment,
+      { amountMinor, reason: row.reason, deallocations },
+      row.created_by,
+    );
     await update("processed", recorded.id, null);
     await audit(
       context,
@@ -391,13 +499,18 @@ export async function providerRefunds(
   context: Context,
   payment: { id: string; method: string; externalReference: string | null },
 ) {
-  if (payment.method !== PAYMENT_PROVIDER || !(await refundRequestsReady(context.db))) {
+  const online = payment.method === PAYMENT_PROVIDER;
+  // Without an organization's limit only a payment through Razorpay has requests.
+  if (!(online || managesAssignments()) || !(await refundRequestsReady(context.db))) {
     return { refundRequests: [], canRefundOnline: false };
   }
+  const { userId } = identify(context);
   const refundRequests = await context.db.rows(
-    `SELECT ${PROJECTION} FROM forge.payment_refund_requests WHERE payment_id=$1 ORDER BY created_at,id`,
-    [payment.id],
+    `SELECT ${PROJECTION}, r.created_by=$2 AS "requestedByMe"
+     FROM forge.payment_refund_requests r WHERE r.payment_id=$1 ORDER BY r.created_at,r.id`,
+    [payment.id, userId],
   );
+  if (!online) return { refundRequests, canRefundOnline: false };
   const connected = await context.db.one(
     `SELECT provider FROM forge.provider_connectors
      WHERE branch_id=$1 AND category='payment' AND enabled AND api_key_id IS NOT NULL AND api_key_ciphertext IS NOT NULL`,

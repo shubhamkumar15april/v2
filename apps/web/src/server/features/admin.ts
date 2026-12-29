@@ -1,19 +1,32 @@
-import { management, desk, owners, roles, type Role } from "../domain/access";
+import { management, desk, owners, roles, type Role, type Session } from "../domain/access";
+import { managesAssignments } from "../domain/permissions";
+import { branchesWhere, needManage, needAssign, needAt, lastHeadGuard } from "../services/authority";
+import {
+  assignLikeAccount,
+  assignmentsReady,
+  mainOrganization,
+  liveAssignments,
+  type RoleChange,
+} from "../services/assignments";
 import { jsonObjectString, queryKeys, limit, choice, day, integer, json, object, optional, string } from "../api/input";
 import { branch, branchProfile, sessionBranch } from "../services/branches";
 import { branchAdminRoutes, confirmPayeeChange, saveBranchFields, writeSetting } from "./branch-admin";
-import { audit } from "../services/audit";
+import { ownerNeedsApproval } from "../services/approvals";
+import { actorAt, audit } from "../services/audit";
+import { outstandingSql, unpaidSql } from "../services/balance-rules";
+import { renewalDueSql } from "../services/renewal-rules";
+import { endSession, endUserSessions } from "../services/sessions";
 import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { gymDay } from "../domain/dates";
 import { connectorStatus } from "@/shared/lib/connector-status";
 import { id, signature, token } from "../platform/crypto";
-import { insert } from "../platform/postgres";
 import { authAdmin } from "../platform/supabase-auth";
-import { normalizedEmail, provisionAccount, throttle } from "./identity/credentials";
+import { invitationIdentity, normalizedEmail, provisionAccount, throttle } from "./identity/credentials";
 import { verifyOwnerStepUp, verifyStepUp } from "./identity/mfa";
 import { startTemporaryPassword, temporaryPasswordDeadline } from "./identity/temporary-password";
+import { insertAccount } from "../services/accounts";
 
 async function settings(context: Context) {
   queryKeys(context, []);
@@ -111,45 +124,18 @@ async function overview(context: Context) {
       (SELECT count(*)::int FROM forge.classes WHERE branch_id=$1 AND status='scheduled' AND trainer_id IS NULL
         AND starts_at >= ($2::date::timestamp AT TIME ZONE $3)
         AND starts_at < (($2::date+1)::timestamp AT TIME ZONE $3)) AS "unassignedClassesTodayCount",
-      coalesce((
-        SELECT sum(i.total_minor - coalesce(a.allocated, 0))
-        FROM forge.invoices i
-        LEFT JOIN LATERAL (
-          SELECT sum(pa.amount_minor) AS allocated
-          FROM forge.payment_allocations pa
-          WHERE pa.branch_id = $1 AND pa.invoice_id = i.id
-        ) a ON true
-        WHERE i.branch_id = $1 AND i.status IN ('open', 'partially_paid')
-      ), 0)::float8 AS "outstandingMinor",
-      (
-        SELECT count(*)::int
-        FROM forge.invoices i
-        WHERE i.branch_id = $1 AND i.status IN ('open', 'partially_paid')
-          AND i.total_minor > coalesce((
-            SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa
-            WHERE pa.branch_id = $1 AND pa.invoice_id = i.id
-          ), 0)
-      ) AS "openInvoicesCount",
-      (
-        SELECT count(*)::int
-        FROM forge.memberships r
-        JOIN forge.members m ON m.branch_id = $1 AND m.id = r.member_id AND m.status NOT IN ('anonymized', 'inactive')
-        WHERE r.branch_id = $1 AND r.status IN ('active', 'expired') AND r.cancel_effective_date IS NULL
-          AND r.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-            AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
-          AND NOT EXISTS (SELECT 1 FROM forge.memberships next WHERE next.previous_membership_id = r.id)
-          -- Only the member's last plan counts.
-          AND NOT EXISTS (SELECT 1 FROM forge.memberships l WHERE l.branch_id = $1 AND l.member_id = r.member_id
-            AND l.status IN ('active', 'expired') AND l.cancel_effective_date IS NULL
-            AND (l.end_date > r.end_date OR (l.end_date = r.end_date AND l.id < r.id)))
-      ) AS "renewalsDueCount",
+      (SELECT coalesce(sum(${outstandingSql()}),0)::float8 FROM forge.invoices i
+        WHERE i.branch_id=$1 AND ${unpaidSql()}) AS "outstandingMinor",
+      (SELECT count(*)::int FROM forge.invoices i WHERE i.branch_id=$1 AND ${unpaidSql()}) AS "openInvoicesCount",
+      (SELECT count(*)::int FROM forge.memberships r
+        WHERE r.branch_id=$1 AND ${renewalDueSql({ plan: "r", today: "$2::date" })}) AS "renewalsDueCount",
       (SELECT count(*)::int FROM forge.plans WHERE branch_id=$1 AND active=true) AS "plansCount",
       (SELECT count(*)::int FROM forge.maintenance_tasks WHERE branch_id=$1 AND status <> 'done' AND due_on < $2) AS "overdueMaintenanceCount",
       (SELECT count(*)::int FROM forge.leads WHERE branch_id=$1 AND follow_up_on <= $2 AND stage NOT IN ('won','lost')) AS "followUpsDueTodayCount",
       (SELECT count(*)::int FROM forge.branches b WHERE $4::bool OR EXISTS
         (SELECT 1 FROM forge.user_branches ub WHERE ub.branch_id=b.id AND ub.user_id=$5)) AS "totalBranches"
   `,
-    [b.id, today, b.timeZone, a.role === "owner", a.userId],
+    [b.id, today, b.timeZone, a.role === "owner" && !managesAssignments(), a.userId],
   );
   return {
     branchId: b.id,
@@ -254,6 +240,9 @@ type Account = {
   trainerId: string | null;
 };
 
+/** Until assignments decide, there is one organization. */
+const organizationOf = (session: Session) => session.organization?.id ?? mainOrganization;
+
 async function account(context: Context, lock = false, crossBranch = false): Promise<Account> {
   const actor = identify(context);
   const target = await context.db.one<Account>(
@@ -276,10 +265,15 @@ async function account(context: Context, lock = false, crossBranch = false): Pro
       forbidden("Only Owners can modify accounts assigned to multiple branches.");
     }
   }
+  await needManage(context, target.id);
   return target;
 }
 
 async function lastOwnerGuard(context: Context, target: Account, remaining: string[] = []) {
+  // Named once, the Organization Head stays until they hand the role over, whether or not roles are switched on.
+  if (!remaining.length && (await assignmentsReady(context)))
+    await lastHeadGuard(context, organizationOf(identify(context)), target.id);
+  if (managesAssignments()) return;
   if (target.role !== "owner" || target.status !== "active") return;
   if (
     await context.db.one(
@@ -304,6 +298,7 @@ async function selectedBranches(context: Context, input: unknown, allowDefault =
     forbidden("Only Owners can assign users to other branches.");
   const present = await context.db.rows("SELECT id FROM forge.branches WHERE id=ANY($1::text[])", [branchIds]);
   if (present.length !== branchIds.length) invalid("One or more selected branches do not exist.");
+  if (managesAssignments()) for (const branchId of branchIds) await needAt(context, "accounts.manage", branchId);
   return branchIds;
 }
 
@@ -334,6 +329,27 @@ async function validateProfileLink(
     invalid("Linked active trainer not found in an assigned branch.");
 }
 
+/** This branch's log has the account's own entry; the other branches where somebody got or lost a role get theirs. */
+async function auditElsewhere(context: Context, userId: string, changes: readonly RoleChange[]) {
+  if (!managesAssignments()) return;
+  for (const { action, role, branchId } of changes)
+    if (branchId !== null && branchId !== identify(context).branchId)
+      await audit(
+        context,
+        action,
+        "user",
+        userId,
+        { targetUserId: userId, role, branchId },
+        actorAt(context, branchId),
+      );
+}
+
+/** A new Owner who needs a second person is asked for in Roles & assignments, where the request can wait. */
+async function needNoApproval(context: Context, role: Role) {
+  if (role === "owner" && (await ownerNeedsApproval(context, role)))
+    conflict("A new Owner needs a second person. Ask for it in Settings, Roles & assignments.", "approval-required");
+}
+
 async function createUser(context: Context) {
   const actor = identify(context);
   await throttle(context, "admin-account-create", actor.userId, 10, "global");
@@ -348,6 +364,8 @@ async function createUser(context: Context) {
   await verifyStepUp(context, body, "user.create");
   const temporaryPassword = `Tmp!${token().slice(0, 16)}`;
   const branchIds = await selectedBranches(context, body.branchIds);
+  if (managesAssignments()) await needAssign(context, role, branchIds);
+  await needNoApproval(context, role);
   await validateProfileLink(context, role, memberId, trainerId, branchIds);
   if (await context.db.one("SELECT 1 FROM forge.users WHERE lower(email)=$1", [email]))
     conflict("A user with this email already exists.");
@@ -356,6 +374,8 @@ async function createUser(context: Context) {
     email,
     temporaryPassword,
     signature(`create-account:${actor.userId}:${email}`),
+    // Somebody invited who never finished joining can still be given a login here.
+    { orOf: invitationIdentity(email) },
   );
   return context.db.transaction(async () => {
     const validBranches = await selectedBranches(context, branchIds, false);
@@ -364,25 +384,28 @@ async function createUser(context: Context) {
     if (await context.db.one("SELECT 1 FROM forge.users WHERE lower(email)=$1", [email]))
       conflict("A user with this email already exists.");
     const userId = id("usr");
-    await insert(context.db, "users", {
+    await insertAccount(context, {
       id: userId,
+      authUserId,
       email,
-      display_name: displayName,
-      auth_user_id: authUserId,
+      displayName,
       role,
-      status: "active",
-      must_change_password: true,
-      failed_login_count: 0,
-      security_stamp: id("sec"),
-      member_id: memberId,
-      trainer_id: trainerId,
-      version: 1,
-      created_at: new Date(),
+      mustChangePassword: true,
+      memberId,
+      trainerId,
     });
     await context.db.rows("INSERT INTO forge.user_branches (user_id,branch_id) SELECT $1,unnest($2::text[])", [
       userId,
       validBranches,
     ]);
+    const changes = await assignLikeAccount(context, {
+      organizationId: organizationOf(actor),
+      userId,
+      role,
+      branchIds: validBranches,
+      by: actor.userId,
+    });
+    await auditElsewhere(context, userId, changes);
     const temporaryPasswordExpiresAt = await startTemporaryPassword(context, userId);
     await audit(context, "user.created", "user", userId, {
       targetUserId: userId,
@@ -414,20 +437,42 @@ async function listUsers(context: Context) {
   const pageSize = limit(context);
   const filter = JSON.stringify(["users", scopeAll, q]);
   const cursor = decodeKeysetCursor<{ createdAt: string; id: string }>(context, filter);
+  // An Owner's list used to hold everybody; with assignments in force it holds the branches whose accounts they may see.
+  const readable = scopeAll && managesAssignments() ? await branchesWhere(context, "accounts.read") : [];
+  const inScope = managesAssignments()
+    ? "(ub.branch_id=$2 OR ($1::bool AND ub.branch_id=ANY($7::text[])))"
+    : "($1::bool OR ub.branch_id=$2)";
+  const listed = `EXISTS (SELECT 1 FROM forge.user_branches ub WHERE ub.user_id=u.id AND ${inScope})`;
   const rows = await context.db.rows<{ createdAt: string; id: string }>(
     `
     SELECT ${userProjection},u.created_at AS "createdAt",
       ARRAY(SELECT ub.branch_id FROM forge.user_branches ub WHERE ub.user_id=u.id
-        AND ($1::bool OR ub.branch_id=$2) ORDER BY ub.branch_id) AS "branchIds"
-    FROM forge.users u WHERE ($1::bool OR EXISTS
-      (SELECT 1 FROM forge.user_branches WHERE user_id=u.id AND branch_id=$2))
+        AND ${inScope} ORDER BY ub.branch_id) AS "branchIds"
+    FROM forge.users u WHERE ${managesAssignments() ? listed : `($1::bool OR ${listed})`}
       AND ($3::text IS NULL OR (u.display_name||' '||u.email) ILIKE $3)
       AND ($4::timestamptz IS NULL OR (u.created_at, u.id) > ($4::timestamptz, $5::text))
     ORDER BY u.created_at,u.id LIMIT $6
   `,
-    [scopeAll, a.branchId, q, cursor?.createdAt ?? null, cursor?.id ?? null, pageSize + 1],
+    [
+      scopeAll,
+      a.branchId,
+      q,
+      cursor?.createdAt ?? null,
+      cursor?.id ?? null,
+      pageSize + 1,
+      ...(managesAssignments() ? [readable] : []),
+    ],
   );
   return finalizeKeysetPage(rows, pageSize, context, filter, (row) => ({ createdAt: row.createdAt, id: row.id }));
+}
+
+/** Choosing branches is for people whose role is per branch, and never for oneself. */
+async function placedByBranch(context: Context, target: Account) {
+  const a = identify(context);
+  if (target.id === a.userId) forbidden("You cannot change your own access.");
+  const held = await liveAssignments(context, organizationOf(a), target.id);
+  if (held.some((assignment) => assignment.branchId === null))
+    conflict("This person's role covers the whole organization. Change it in Roles & Assignments.");
 }
 
 async function changeBranches(context: Context) {
@@ -438,7 +483,8 @@ async function changeBranches(context: Context) {
     await context.db.rows("SELECT pg_advisory_xact_lock(hashtext('forge-active-owners'))");
     const target = await account(context, true, true);
     matchVersion(context, target.version);
-    await lastOwnerGuard(context, target, branchIds);
+    if (managesAssignments()) await placedByBranch(context, target);
+    else await lastOwnerGuard(context, target, branchIds);
     await validateProfileLink(context, target.role, target.memberId, target.trainerId, branchIds);
     await context.db.rows("DELETE FROM forge.user_branches WHERE user_id=$1 AND NOT (branch_id=ANY($2::text[]))", [
       target.id,
@@ -452,21 +498,20 @@ async function changeBranches(context: Context) {
       "UPDATE forge.sessions SET active_branch_id=$3 WHERE user_id=$1 AND revoked_at IS NULL AND NOT (active_branch_id=ANY($2::text[]))",
       [target.id, branchIds, branchIds[0]],
     );
+    const actor = identify(context);
+    const changes = await assignLikeAccount(context, {
+      organizationId: organizationOf(actor),
+      userId: target.id,
+      role: target.role,
+      branchIds,
+      by: actor.userId,
+    });
+    await auditElsewhere(context, target.id, changes);
     await context.db.rows("UPDATE forge.users SET version=version+1 WHERE id=$1", [target.id]);
     await audit(context, "user.branches_updated", "user", target.id, { branches: branchIds.join(",") });
     etag(context, target.version + 1);
     return { id: target.id, version: target.version + 1, branchIds };
   });
-}
-
-async function revokeUserSessions(context: Context, userId: string, reason: string) {
-  await context.db.rows(
-    "UPDATE forge.sessions SET revoked_at=now(),revoke_reason=$2 WHERE user_id=$1 AND revoked_at IS NULL",
-    [userId, reason],
-  );
-  await context.db.rows("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE user_id=$1 AND consumed_at IS NULL", [
-    userId,
-  ]);
 }
 
 async function patchUser(context: Context) {
@@ -482,6 +527,15 @@ async function patchUser(context: Context) {
     const role = body.role == null ? target.role : choice(body.role, "role", roles);
     if (body.role != null && (a.userId === target.id || a.role !== "owner"))
       forbidden("Only Owners can change another user's role.");
+    if (managesAssignments() && role !== target.role) {
+      const held = await liveAssignments(context, organizationOf(a), target.id);
+      await needAssign(
+        context,
+        role,
+        held.map((assignment) => assignment.branchId),
+      );
+      await needNoApproval(context, role);
+    }
     const statusGiven = body.status != null;
     const status = statusGiven ? choice(body.status, "status", ["active", "disabled"] as const) : target.status;
     const disabling = statusGiven && status === "disabled";
@@ -497,8 +551,22 @@ async function patchUser(context: Context) {
     `,
       [target.id, displayName, role, id("sec"), status, statusGiven],
     );
+    if (target.role !== role) {
+      const branches = await context.db.rows<{ branch_id: string }>(
+        "SELECT branch_id FROM forge.user_branches WHERE user_id=$1 ORDER BY branch_id",
+        [target.id],
+      );
+      const changes = await assignLikeAccount(context, {
+        organizationId: organizationOf(a),
+        userId: target.id,
+        role,
+        branchIds: branches.map((row) => row.branch_id),
+        by: a.userId,
+      });
+      await auditElsewhere(context, target.id, changes);
+    }
     if (target.role !== role || disabling)
-      await revokeUserSessions(context, target.id, disabling ? "account_disabled" : "role_changed");
+      await endUserSessions(context, target.id, disabling ? "account_disabled" : "role_changed");
     if (!statusGiven || body.displayName != null || body.role != null)
       await audit(context, "user.updated", "user", target.id, { targetUserId: target.id, role });
     // WF-38/45: a trainer whose login is switched off can no longer be assigned members or classes, and the reverse.
@@ -532,7 +600,7 @@ async function resetPassword(context: Context) {
     `,
       [locked.id, operation],
     );
-    await revokeUserSessions(context, locked.id, "password_reset");
+    await endUserSessions(context, locked.id, "password_reset");
     return { id: locked.id, authUserId: locked.authUserId };
   });
   const temporaryPassword = `Tmp!${token().slice(0, 16)}`;
@@ -580,21 +648,15 @@ async function listSessions(context: Context) {
 async function revokeSession(context: Context) {
   return context.db.transaction(async () => {
     const target = await account(context);
-    const result = await context.db.one<{ id: string }>(
-      `
-      UPDATE forge.sessions SET revoked_at=coalesce(revoked_at,now()),revoke_reason='owner_revoked'
-      WHERE id=$1 AND user_id=$2 RETURNING id
-    `,
-      [context.params.sessionId, target.id],
-    );
-    if (!result) missing("Session not found.");
-    await audit(context, "session.revoked", "session", result.id.slice(0, 8), { targetUserId: target.id });
+    const sessionId = context.params.sessionId ?? "";
+    if (!(await endSession(context, sessionId, target.id, "owner_revoked"))) missing("Session not found.");
+    await audit(context, "session.revoked", "session", sessionId.slice(0, 8), { targetUserId: target.id });
     return { revoked: true };
   });
 }
 
 async function listAudit(context: Context) {
-  queryKeys(context, ["from", "to", "actor", "entity", "q", "cursor", "limit"]);
+  queryKeys(context, ["from", "to", "actor", "entity", "q", "scope", "cursor", "limit"]);
   const a = identify(context);
   const b = sessionBranch(context);
   const fromParam = context.query.get("from")?.trim() || null;
@@ -605,15 +667,19 @@ async function listAudit(context: Context) {
   const entityFilter = context.query.get("entity") || null;
   const q = ilikePattern(context.query.get("q"));
   const pageSize = limit(context);
-  const filter = JSON.stringify(["audit", actorFilter, entityFilter, fromDay, toDay, q]);
+  const everywhere = choice(context.query.get("scope") ?? "branch", "scope", ["branch", "organization"]) !== "branch";
+  // Each branch where the person may read its log, never one they only work in.
+  const branchIds = everywhere ? await branchesWhere(context, "audit.read") : [a.branchId];
+  const filter = JSON.stringify(["audit", actorFilter, entityFilter, fromDay, toDay, q, everywhere]);
   const cursor = decodeKeysetCursor<{ occurredAt: string; id: string }>(context, filter);
   const rows = await context.db.rows<{ occurredAt: string; id: string }>(
     `
     SELECT e.id,occurred_at AS "occurredAt",actor_user_id AS "actorUserId",u.display_name AS "actorName",
       actor_role AS "actorRole",action,entity_type AS "entityType",entity_id AS "entityId",
-      metadata::text AS "metadataJson",request_id AS "requestId"
-    FROM forge.audit_events e LEFT JOIN forge.users u ON u.id=e.actor_user_id
-    WHERE branch_id=$1 AND ($2::text IS NULL OR actor_user_id=$2)
+      metadata::text AS "metadataJson",request_id AS "requestId",ip_address AS "ipAddress",
+      e.branch_id AS "branchId",b.name AS "branchName"
+    FROM forge.audit_events e LEFT JOIN forge.users u ON u.id=e.actor_user_id JOIN forge.branches b ON b.id=e.branch_id
+    WHERE e.branch_id=ANY($1::text[]) AND ($2::text IS NULL OR actor_user_id=$2)
       AND ($3::text IS NULL OR entity_type=$3)
       AND ($4::date IS NULL OR (occurred_at AT TIME ZONE $6)::date >= $4)
       AND ($5::date IS NULL OR (occurred_at AT TIME ZONE $6)::date <= $5)
@@ -622,7 +688,7 @@ async function listAudit(context: Context) {
     ORDER BY occurred_at DESC,e.id DESC LIMIT $10
   `,
     [
-      a.branchId,
+      branchIds,
       actorFilter,
       entityFilter,
       fromDay,

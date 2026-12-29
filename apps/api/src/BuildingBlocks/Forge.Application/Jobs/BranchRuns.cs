@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.Application.Jobs;
@@ -15,9 +16,10 @@ public sealed class BranchRuns(IServiceScopeFactory scopes)
     /// Adds up what <paramref name="run"/> returns. It handles its own failures: one that escapes stops the whole run.
     /// </summary>
     public async Task<int> RunAsync<TService, TBranch>(
-        IEnumerable<TBranch> branches, Func<TService, TBranch, CancellationToken, Task<int>> run, CancellationToken cancellationToken)
+        IEnumerable<TBranch> branches, Func<TBranch, string> branchOf, Func<TService, TBranch, CancellationToken, Task<int>> run, CancellationToken cancellationToken)
         where TService : notnull
     {
+        ArgumentNullException.ThrowIfNull(branchOf);
         ArgumentNullException.ThrowIfNull(run);
         var total = 0;
         await Parallel.ForEachAsync(
@@ -26,6 +28,7 @@ public sealed class BranchRuns(IServiceScopeFactory scopes)
             async (branch, ct) =>
             {
                 await using var scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<IDataScope>().LimitToAsync(DataScope.ForBranch(branchOf(branch)), ct).ConfigureAwait(false);
                 var done = await run(scope.ServiceProvider.GetRequiredService<TService>(), branch, ct).ConfigureAwait(false);
                 Interlocked.Add(ref total, done);
             }).ConfigureAwait(false);

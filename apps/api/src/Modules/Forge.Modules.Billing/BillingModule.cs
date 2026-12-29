@@ -27,9 +27,13 @@ public sealed class BillingModule : IForgeModule
         services.AddScoped<IInvoiceRecorder, InvoiceRecorder>();
         services.AddScoped<ILedgerStore, LedgerStore>();
         services.AddScoped<Invoices>();
+        services.AddScoped<IApprovedAction>(sp => sp.GetRequiredService<Invoices>());
+        services.AddScoped<IPaymentRecorder, PaymentRecorder>();
         services.AddScoped<Payments>();
         services.AddScoped<IRefundRequestStore, RefundRequestStore>();
+        services.AddScoped<RefundApprovals>();
         services.AddScoped<ProviderRefunds>();
+        services.AddScoped<RefundDecisions>();
         services.AddScoped<IProviderRefundSettlement>(sp => sp.GetRequiredService<ProviderRefunds>());
         services.AddScoped<PendingRefundsTask>();
         services.AddScoped<IRecurringTask>(sp => sp.GetRequiredService<PendingRefundsTask>());

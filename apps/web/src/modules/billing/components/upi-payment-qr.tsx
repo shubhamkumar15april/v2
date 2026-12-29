@@ -10,7 +10,7 @@ import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { buildUpiIntent, upiUnavailableReason } from "../lib/upi";
 import { BranchUpiSetup } from "./payment-setup";
-import { QrImage } from "./qr-image";
+import { QrImage } from "@/shared/ui/qr-image";
 
 export interface UpiPaymentQrProps {
   /** The amount due in minor units (paise). */

@@ -3,14 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { routes } from "@/server/api/registry";
-import * as serverAccess from "@/server/domain/access";
-import { ROLE_GROUPS, ROUTE_ROLES, type AppRole } from "@/shared/auth/route-access";
+import { operationPermissions } from "@/generated/operation-permissions";
+import { accessRoles, type Permission } from "@/generated/permissions";
+import { ROUTE_PERMISSIONS } from "@/shared/auth/route-access";
+import { permissionsBefore, permissionsOf } from "@/shared/lib/permissions";
 
 /**
- * Architecture review P-3: the screens a role may open (shared/auth/route-access.ts) and what the API lets that role
- * do (server/domain/access.ts and each route's `access`; ForgeAccess in .NET) are separate lists. This keeps them in
- * step: every role a screen admits must be allowed to call the operations the screen needs to load or do its job.
- * A screen added to ROUTE_ROLES must be added here too.
+ * Architecture review P-3: the permission a screen asks for (shared/auth/route-access.ts) and the ones its operations
+ * need (permissions.json) are chosen separately. This keeps them in step: whoever a screen admits must be allowed to
+ * call the operations the screen needs to load or do its job. A screen added to ROUTE_PERMISSIONS must be added here.
  */
 const SCREEN_OPERATIONS: Record<string, readonly string[]> = {
   "/overview": ["GET /overview"],
@@ -50,6 +51,9 @@ const SCREEN_OPERATIONS: Record<string, readonly string[]> = {
   "/settings/locations": ["GET /branches"],
   "/settings/team": ["GET /users"],
   "/settings/desk": ["GET /me/preferences"],
+  "/settings/organization": ["GET /organization"],
+  "/approvals": ["GET /approvals", "POST /approvals/{id}/decision"],
+  "/settings/roles": ["GET /organization", "GET /role-assignments", "GET /invitations"],
   "/branches": [
     "GET /branches",
     "POST /branches",
@@ -63,37 +67,37 @@ const SCREEN_OPERATIONS: Record<string, readonly string[]> = {
   "/admin": ["GET /admin/reconciliation-incidents"],
 };
 
-function allowed(operation: string): (role: AppRole) => boolean {
+/** The permission an operation needs; null when it is open to every signed-in person. */
+function needs(operation: string): Permission | null {
   const [method, path] = operation.split(" ");
-  const route = routes.find((r) => r.method === method && r.path === path);
-  if (!route) throw new Error(`No BFF route ${operation}`);
-  if (route.access === "public" || route.access === "session") return () => true;
-  const roles = route.access as readonly string[];
-  return (role) => roles.includes(role);
+  if (!routes.some((r) => r.method === method && r.path === path)) throw new Error(`No BFF route ${operation}`);
+  return operationPermissions[operation] ?? null;
 }
+
+const today = ["owner", "manager", "reception", "trainer", "member"].map(
+  (role) => [`${role} today`, new Set(permissionsBefore(role))] as const,
+);
+const assigned = accessRoles.map(
+  (role) => [`assigned ${role.key}`, new Set(permissionsOf({ role: role.key, changes: {} }))] as const,
+);
 
 describe("client screen access matches server access (P-3)", () => {
   it("lists the operations of every restricted screen", () => {
-    expect(Object.keys(SCREEN_OPERATIONS).sort()).toEqual(Object.keys(ROUTE_ROLES).sort());
+    expect(Object.keys(SCREEN_OPERATIONS).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
   it("never admits a role to a screen whose data the server refuses that role", () => {
     const refused: string[] = [];
     for (const [screen, operations] of Object.entries(SCREEN_OPERATIONS)) {
       for (const operation of operations) {
-        const may = allowed(operation);
-        for (const role of ROUTE_ROLES[screen] ?? []) {
-          if (!may(role)) refused.push(`${role} may open ${screen} but not ${operation}`);
+        const needed = needs(operation);
+        for (const [who, held] of [...today, ...assigned]) {
+          if (needed && held.has(ROUTE_PERMISSIONS[screen]!) && !held.has(needed)) {
+            refused.push(`${who} may open ${screen} but not ${operation}`);
+          }
         }
       }
     }
     expect(refused).toEqual([]);
-  });
-
-  it("uses the same role groups as the server", () => {
-    expect(ROLE_GROUPS.owners).toEqual(serverAccess.owners);
-    expect(ROLE_GROUPS.management).toEqual(serverAccess.management);
-    expect(ROLE_GROUPS.desk).toEqual(serverAccess.desk);
-    expect(ROLE_GROUPS.staff).toEqual(serverAccess.staff);
   });
 });

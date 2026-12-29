@@ -26,6 +26,23 @@ export class ApiProblemError extends Error {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
+/** No request waits longer than this for its answer, so a server that never replies ends in an error, not in a spinner. */
+export const REQUEST_TIMEOUT_MS = 30_000;
+export const timeLimit = (ms = REQUEST_TIMEOUT_MS): AbortSignal | undefined =>
+  typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(ms) : undefined;
+
+const LONGEST_WAIT_SECONDS = 5;
+
+/**
+ * How long a read should wait before asking once more, or null to report the refusal. Only when the server is busy or a
+ * limit is used up and it says it will be free in a few seconds. The random part keeps many tabs from returning together.
+ */
+export function retryDelay(response: Response): number | null {
+  if (response.status !== 429 && response.status !== 503) return null;
+  const seconds = Number(response.headers.get("Retry-After") ?? NaN);
+  return seconds >= 0 && seconds <= LONGEST_WAIT_SECONDS ? seconds * 1000 + Math.random() * 1000 : null;
+}
+
 export function createForgeApiClient(getCsrfToken: () => string | null, baseUrl?: string) {
   const resolvedBaseUrl = baseUrl ?? (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000");
 

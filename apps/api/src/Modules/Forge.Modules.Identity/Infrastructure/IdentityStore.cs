@@ -7,7 +7,7 @@ using NodaTime;
 namespace Forge.Modules.Identity.Infrastructure;
 
 /// <summary>The SQL of identity/routes.ts, session.ts, mfa.ts and the accounts half of admin.ts (parameters cast explicitly).</summary>
-internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
+internal sealed class IdentityStore(ISqlExecutor sql, IUserSessions sessions) : IIdentityStore
 {
     /// <summary>Read through the row, so a database without the column answers null (no deadline).</summary>
     private const string TemporaryPasswordDeadline =
@@ -67,14 +67,36 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
     public async Task<bool> EmailExistsAsync(string email, CancellationToken ct) =>
         await sql.QuerySingleAsync("SELECT 1 FROM forge.users WHERE lower(email)=$1::text", [email], _ => 1, ct).ConfigureAwait(false) == 1;
 
-    public Task RecordFailedLoginAsync(string userId, CancellationToken ct) =>
-        sql.ExecuteAsync(
+    public Task<bool> RecordFailedLoginAsync(string userId, CancellationToken ct) =>
+        sql.QuerySingleAsync(
             """
             UPDATE forge.users SET failed_login_count=CASE WHEN failed_login_count>=4 THEN 0 ELSE failed_login_count+1 END,
               locked_until=CASE WHEN failed_login_count>=4 THEN now()+interval '15 minutes' ELSE locked_until END
-            WHERE id=$1::text AND (locked_until IS NULL OR locked_until<=now())
+            WHERE id=$1::text AND (locked_until IS NULL OR locked_until<=now()) RETURNING coalesce(locked_until>now(),false)
             """,
             [userId],
+            r => r.GetBoolean(0),
+            ct);
+
+    public Task<AuditActor?> AccountActorAsync(string userId, CancellationToken ct) =>
+        sql.QuerySingleAsync(
+            """
+            SELECT u.role,b.branch_id FROM forge.users u JOIN forge.user_branches b ON b.user_id=u.id
+            WHERE u.id=$1::text ORDER BY b.branch_id LIMIT 1
+            """,
+            [userId],
+            r => new AuditActor(userId, r.GetString(0), r.GetString(1)),
+            ct);
+
+    public Task<IReadOnlyList<AccountActivity>> ActivityAsync(string userId, IReadOnlyList<string> actions, CancellationToken ct) =>
+        sql.QueryAsync(
+            """
+            SELECT id,action,occurred_at,ip_address,metadata->>'method',(metadata->>'locked')::boolean IS TRUE,actor_user_id IS NOT DISTINCT FROM $1::text
+            FROM forge.audit_events WHERE entity_type='user' AND entity_id=$1::text AND action=ANY($2::text[])
+            ORDER BY occurred_at DESC,id DESC LIMIT 15
+            """,
+            [userId, actions.ToArray()],
+            r => new AccountActivity(r.GetString(0), r.GetString(1), Format(r, 2), Text(r, 3), Text(r, 4), r.GetBoolean(5), r.GetBoolean(6)),
             ct);
 
     public Task<UserRecord?> LockLoginUserAsync(string userId, string authUserId, CancellationToken ct) =>
@@ -105,25 +127,6 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
 
     public Task ResetFailuresAsync(string userId, CancellationToken ct) =>
         sql.ExecuteAsync("UPDATE forge.users SET failed_login_count=0,locked_until=NULL WHERE id=$1::text", [userId], ct);
-
-    public Task<string?> RevokeSessionAsync(string sessionId, string reason, CancellationToken ct) =>
-        sql.QuerySingleAsync(
-            "UPDATE forge.sessions SET revoked_at=now(),revoke_reason=$2::text WHERE id=$1::text AND revoked_at IS NULL RETURNING id",
-            [sessionId, reason],
-            r => r.GetString(0),
-            ct);
-
-    public async Task RevokeUserSessionsAsync(string userId, string reason, bool consumeChallenges, CancellationToken ct)
-    {
-        await sql.ExecuteAsync(
-                "UPDATE forge.sessions SET revoked_at=now(),revoke_reason=$2::text WHERE user_id=$1::text AND revoked_at IS NULL", [userId, reason], ct)
-            .ConfigureAwait(false);
-        if (consumeChallenges)
-        {
-            await sql.ExecuteAsync("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE user_id=$1::text AND consumed_at IS NULL", [userId], ct)
-                .ConfigureAwait(false);
-        }
-    }
 
     public Task InsertChallengeAsync(string id, string userId, string tokenHash, string authSessionId, CancellationToken ct) =>
         sql.ExecuteAsync(
@@ -168,7 +171,7 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
                 [userId, operation],
                 ct)
             .ConfigureAwait(false);
-        await RevokeUserSessionsAsync(userId, "password_changed", consumeChallenges: true, ct).ConfigureAwait(false);
+        await sessions.EndAllAsync(userId, "password_changed", ct).ConfigureAwait(false);
     }
 
     public async Task<bool> SelfChangePendingAsync(string userId, string operation, CancellationToken ct) =>
@@ -215,6 +218,12 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
                 Text(r, 10)),
             ct);
 
+    public Task NameOrganizationAsync(string organizationId, string name, CancellationToken ct) =>
+        sql.ExecuteAsync("UPDATE forge.organizations SET name=$2::text,updated_at=now() WHERE id=$1::text", [organizationId, name], ct);
+
+    public Task<IReadOnlyList<string>> UserBranchesAsync(string userId, CancellationToken ct) =>
+        sql.QueryAsync("SELECT branch_id FROM forge.user_branches WHERE user_id=$1::text ORDER BY branch_id", [userId], r => r.GetString(0), ct);
+
     public async Task<bool> HasOtherBranchAsync(string userId, string branchId, CancellationToken ct) =>
         await sql.QuerySingleAsync(
                 "SELECT 1 FROM forge.user_branches WHERE user_id=$1::text AND branch_id<>$2::text LIMIT 1", [userId, branchId], _ => 1, ct)
@@ -246,19 +255,27 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
                 "SELECT 1 FROM forge.trainers WHERE id=$1::text AND branch_id=ANY($2::text[]) AND status='active' FOR SHARE", [trainerId, branchIds.ToArray()], _ => 1, ct)
             .ConfigureAwait(false) == 1;
 
-    public Task<IReadOnlyList<UserListItem>> UsersAsync(bool allBranches, string branchId, string? pattern, UserCursor? after, int take, CancellationToken ct) =>
+    /// <summary>
+    /// The branches of the list: this one, or all. With assignments in force "all" means the ones whose accounts the reader may see.
+    /// </summary>
+    private const string UserInScope = """
+        (ub.branch_id=$2::text OR ($1::bool AND ($7::text[] IS NULL OR ub.branch_id=ANY($7::text[]))))
+        """;
+
+    public Task<IReadOnlyList<UserListItem>> UsersAsync(
+        bool allBranches, string branchId, IReadOnlyList<string>? readableBranches, string? pattern, UserCursor? after, int take, CancellationToken ct) =>
         sql.QueryAsync(
             $"""
             SELECT u.id,u.email,u.display_name,u.role,u.status,u.must_change_password,u.mfa_enabled,u.member_id,u.trainer_id,u.version,u.created_at,
               ARRAY(SELECT ub.branch_id FROM forge.user_branches ub WHERE ub.user_id=u.id
-                AND ($1::bool OR ub.branch_id=$2::text) ORDER BY ub.branch_id),{TemporaryPasswordDeadline}
-            FROM forge.users u WHERE ($1::bool OR EXISTS
-              (SELECT 1 FROM forge.user_branches WHERE user_id=u.id AND branch_id=$2::text))
+                AND {UserInScope} ORDER BY ub.branch_id),{TemporaryPasswordDeadline}
+            FROM forge.users u WHERE (($1::bool AND $7::text[] IS NULL) OR EXISTS
+              (SELECT 1 FROM forge.user_branches ub WHERE ub.user_id=u.id AND {UserInScope}))
               AND ($3::text IS NULL OR (u.display_name||' '||u.email) ILIKE $3::text)
               AND ($4::timestamptz IS NULL OR (u.created_at, u.id) > ($4::timestamptz, $5::text))
             ORDER BY u.created_at,u.id LIMIT $6::int
             """,
-            [allBranches, branchId, pattern, after is null ? null : JsTimestamp.Parse(after.CreatedAt), after?.Id, take],
+            [allBranches, branchId, pattern, after is null ? null : JsTimestamp.Parse(after.CreatedAt), after?.Id, take, readableBranches?.ToArray()],
             r => new UserListItem(
                 r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.GetBoolean(5), r.GetBoolean(6), Text(r, 7), Text(r, 8), r.GetInt32(9),
                 JsTimestamp.Format(r.GetFieldValue<Instant>(10)), r.GetFieldValue<string[]>(11), r.IsDBNull(12) ? null : Format(r, 12)),
@@ -347,15 +364,60 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
                 r.GetString(0), r.GetString(1), Format(r, 2), Format(r, 3), Format(r, 4), Format(r, 5), Text(r, 6)),
             ct);
 
-    public Task<string?> OwnerRevokeSessionAsync(string sessionId, string userId, CancellationToken ct) =>
+    public Task<UserRecord?> CodeUserAsync(string email, bool signIn, CancellationToken ct) =>
+        sql.QuerySingleAsync(
+            $"""
+            SELECT {UserColumns} FROM forge.users u WHERE lower(u.email)=$1::text AND u.status='active'
+              AND (u.email_verified_at IS NOT NULL OR (NOT $2::bool AND u.last_login_at IS NOT NULL))
+              AND (NOT u.auth_change_pending OR u.auth_self_change IS NOT NULL) AND (u.locked_until IS NULL OR u.locked_until<=now())
+            """,
+            [email, signIn],
+            ReadUser,
+            ct);
+
+    public async Task<string> ProveEmailAsync(string userId, bool again, CancellationToken ct) =>
+        (await sql.QuerySingleAsync(
+                """
+                UPDATE forge.users SET email_verified_at=CASE WHEN $2::bool THEN now() ELSE coalesce(email_verified_at,now()) END
+                WHERE id=$1::text RETURNING email_verified_at
+                """,
+                [userId, again],
+                r => Format(r, 0),
+                ct)
+            .ConfigureAwait(false))!;
+
+    /// <summary>Read through the row, so that a database without the newest column still answers.</summary>
+    public Task<ProfileRow?> ProfileAsync(string userId, CancellationToken ct) =>
         sql.QuerySingleAsync(
             """
-            UPDATE forge.sessions SET revoked_at=coalesce(revoked_at,now()),revoke_reason='owner_revoked'
-            WHERE id=$1::text AND user_id=$2::text RETURNING id
+            SELECT display_name,email,version,last_login_at,(to_jsonb(u)->>'email_verified_at')::timestamptz FROM forge.users u WHERE id=$1::text
             """,
-            [sessionId, userId],
-            r => r.GetString(0),
+            [userId],
+            r => new ProfileRow(r.GetString(0), r.GetString(1), r.GetInt32(2), r.IsDBNull(3) ? null : Format(r, 3), r.IsDBNull(4) ? null : Format(r, 4)),
             ct);
+
+    public Task<IReadOnlyList<AccountSession>> OwnSessionsAsync(string userId, string currentId, CancellationToken ct) =>
+        sql.QueryAsync(
+            """
+            SELECT id,id=$2::text,created_at,last_seen_at,client_summary FROM forge.sessions
+            WHERE user_id=$1::text AND revoked_at IS NULL AND least(idle_expires_at,absolute_expires_at)>now()
+            ORDER BY id=$2::text DESC,last_seen_at DESC LIMIT 50
+            """,
+            [userId, currentId],
+            r => new AccountSession(r.GetString(0), r.GetBoolean(1), Format(r, 2), Format(r, 3), Text(r, 4)),
+            ct);
+
+    public async Task<IReadOnlyDictionary<string, string>> BranchNamesAsync(IReadOnlyList<string> branchIds, CancellationToken ct) =>
+        (await sql.QueryAsync(
+                "SELECT id,name FROM forge.branches WHERE id=ANY($1::text[])", [branchIds.ToArray()], r => (Id: r.GetString(0), Name: r.GetString(1)), ct)
+            .ConfigureAwait(false))
+        .ToDictionary(b => b.Id, b => b.Name, StringComparer.Ordinal);
+
+    public Task<int?> LockVersionAsync(string userId, CancellationToken ct) =>
+        sql.QuerySingleAsync<int?>("SELECT version FROM forge.users WHERE id=$1::text FOR UPDATE", [userId], r => r.GetInt32(0), ct);
+
+    public Task RenameUserAsync(string userId, string displayName, CancellationToken ct) =>
+        sql.ExecuteAsync("UPDATE forge.users SET display_name=$2::text,version=version+1 WHERE id=$1::text", [userId, displayName], ct);
 
     public Task<MfaStatus?> MfaStatusAsync(string userId, CancellationToken ct) =>
         sql.QuerySingleAsync(
@@ -386,7 +448,13 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
     {
         await sql.ExecuteAsync("UPDATE forge.mfa_credentials SET verified_at=now() WHERE user_id=$1::text", [userId], ct).ConfigureAwait(false);
         await sql.ExecuteAsync("UPDATE forge.users SET mfa_enabled=true,version=version+1 WHERE id=$1::text", [userId], ct).ConfigureAwait(false);
-        await RevokeUserSessionsAsync(userId, "mfa_enabled_rotation", consumeChallenges: false, ct).ConfigureAwait(false);
+        await sessions.EndAllAsync(userId, "mfa_enabled_rotation", ct).ConfigureAwait(false);
+        await ReplaceRecoveryCodesAsync(userId, recoveryCodes, ct).ConfigureAwait(false);
+    }
+
+    public async Task ReplaceRecoveryCodesAsync(string userId, IReadOnlyList<(string Id, string Hash)> recoveryCodes, CancellationToken ct)
+    {
+        await sql.ExecuteAsync("DELETE FROM forge.mfa_recovery_codes WHERE user_id=$1::text", [userId], ct).ConfigureAwait(false);
         await sql.ExecuteAsync(
                 """
                 INSERT INTO forge.mfa_recovery_codes (id,user_id,code_hash,created_at)
@@ -444,15 +512,12 @@ internal sealed class IdentityStore(ISqlExecutor sql) : IIdentityStore
             ReadUser,
             ct);
 
-    public async Task ResetMfaAsync(string userId, CancellationToken ct)
+    public async Task RemoveMfaAsync(string userId, string reason, CancellationToken ct)
     {
         await sql.ExecuteAsync("UPDATE forge.users SET mfa_enabled=false,version=version+1 WHERE id=$1::text", [userId], ct).ConfigureAwait(false);
         await sql.ExecuteAsync("DELETE FROM forge.mfa_credentials WHERE user_id=$1::text", [userId], ct).ConfigureAwait(false);
         await sql.ExecuteAsync("DELETE FROM forge.mfa_recovery_codes WHERE user_id=$1::text", [userId], ct).ConfigureAwait(false);
-        await sql.ExecuteAsync("UPDATE forge.mfa_challenges SET consumed_at=now() WHERE user_id=$1::text AND consumed_at IS NULL", [userId], ct).ConfigureAwait(false);
-        await sql.ExecuteAsync(
-                "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='mfa_reset' WHERE user_id=$1::text AND revoked_at IS NULL", [userId], ct)
-            .ConfigureAwait(false);
+        await sessions.EndAllAsync(userId, reason, ct).ConfigureAwait(false);
     }
 
     private static UserRecord ReadUser(DbDataReader r) => new(

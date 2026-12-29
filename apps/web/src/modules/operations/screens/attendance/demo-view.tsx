@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Fingerprint, Search } from "lucide-react";
@@ -22,6 +23,7 @@ import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
 
 export function DemoAttendanceView() {
   const { state, getDerivedMemberStatus, getMemberOutstandingMinor, checkInMember } = useDemoStore();
+  const can = useCan();
   const { getSectionView } = useCustomization();
   const attView = getSectionView("attendance");
   const [query, setQuery] = useState("");
@@ -184,10 +186,10 @@ export function DemoAttendanceView() {
                     >
                       Confirm check-in
                     </Button>
-                  ) : state.activeRole === "owner" || state.activeRole === "manager" ? (
+                  ) : can("attendance.override") ? (
                     <div className="space-y-2">
                       <p className="text-xs text-[var(--color-danger-text)]">
-                        No active membership covering today. Owner/Manager may override with reason:
+                        No active membership covering today. You may let them in with a reason:
                       </p>
                       <input
                         aria-label="Override reason"

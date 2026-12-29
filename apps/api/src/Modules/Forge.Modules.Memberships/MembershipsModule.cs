@@ -33,6 +33,7 @@ public sealed class MembershipsModule : IForgeModule
         services.AddScoped<IMaintenanceTask>(sp => sp.GetRequiredService<MembershipLifecycleTask>());
         services.AddScoped<IMembershipStore, MembershipStore>();
         services.AddScoped<MembershipWrites>();
+        services.AddScoped<IApprovedAction>(sp => sp.GetRequiredService<MembershipWrites>());
         services.AddScoped<IAutoRenewStore, AutoRenewStore>();
         services.AddScoped<AutoRenewals>();
         services.AddScoped<AutoRenewTask>();

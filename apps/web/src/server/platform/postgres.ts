@@ -3,12 +3,15 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { Client, Pool, types, type PoolClient, type QueryResultRow } from "pg";
 import { Problem } from "../domain/problem";
 import { copyStream } from "./copy-stream";
+import { rowSecurityOn, scopeSql, type DataScope } from "./data-scope";
 
 export interface Database {
   rows<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]>;
   one<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T | undefined>;
   transaction<T>(run: () => Promise<T>): Promise<T>;
   copy(sql: string): ReadableStream<Uint8Array>;
+  /** Use `limitTo` of platform/data-scope.ts, which knows whether scopes are in use. */
+  limitTo(scope: DataScope): Promise<void>;
 }
 
 interface ForgeBindings {
@@ -78,6 +81,8 @@ function getNodePool(connectionString: string): Pool {
     query_timeout: queryTimeoutMs(),
     allowExitOnIdle: true,
     types: pgTypes,
+    // A scope travels with its statement in one trip. Statements are still sent one after another (see `query`).
+    pipeline: rowSecurityOn(),
   });
   pool.on("error", () => undefined);
   store[POOL_GLOBAL_KEY] = { connectionString, pool };
@@ -106,6 +111,28 @@ function isConnectionError(error: unknown): boolean {
   return error instanceof Error;
 }
 
+/**
+ * One statement with its scope, in one trip: a scope lasts as long as its transaction, so the statement gets one. A
+ * failed statement makes COMMIT a rollback, and COMMIT itself can fail (a constraint checked at the end).
+ */
+async function scoped<R extends QueryResultRow>(
+  client: Client | PoolClient,
+  scope: DataScope,
+  sql: string,
+  values?: unknown[],
+) {
+  const begin = `BEGIN; SET LOCAL statement_timeout = ${transactionTimeoutMs()}; ${scopeSql(scope)}`;
+  const [started, answer, ended] = await Promise.allSettled([
+    client.query(begin),
+    client.query<R>(sql, values),
+    client.query("COMMIT"),
+  ]);
+  if (started.status === "rejected") throw started.reason;
+  if (answer.status === "rejected") throw answer.reason;
+  if (ended.status === "rejected") throw ended.reason;
+  return answer.value;
+}
+
 /** No connection could be had in the middle of a request. The caller answers it like a failure to connect at the start. */
 export class DatabaseUnavailable extends Error {
   constructor(cause: unknown) {
@@ -131,6 +158,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       connectionTimeoutMillis: 10000,
       query_timeout: queryTimeoutMs(),
       types: pgTypes,
+      pipeline: rowSecurityOn(),
     });
     await client.connect();
     return client;
@@ -141,6 +169,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   let streaming = false;
   let destroyConnection = false;
   let txDepth = 0;
+  let scope: DataScope | null = null;
   // One connection runs one statement at a time. pg deprecates calling client.query() while a query is still running
   // (Promise.all over db.rows, or a read started before the previous one settled), so every statement on this
   // connection waits for the previous one. Each statement is chained on its own, never a whole transaction, so the
@@ -154,7 +183,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
         });
       }
       try {
-        return await client.query<R>(sql, values);
+        return await (scope && txDepth === 0 ? scoped<R>(client, scope, sql, values) : client.query<R>(sql, values));
       } catch (error) {
         if (isConnectionError(error)) destroyConnection = true;
         throw error;
@@ -176,6 +205,10 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
   };
 
   const db: Database = {
+    async limitTo(next) {
+      scope = next;
+      if (txDepth > 0) await query(scopeSql(next));
+    },
     async rows<T extends QueryResultRow = QueryResultRow>(sql: string, values?: unknown[]): Promise<T[]> {
       return (await query<T>(sql, values)).rows;
     },
@@ -192,7 +225,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
         await query(
           savepoint
             ? `SAVEPOINT ${savepoint}`
-            : `BEGIN; SET LOCAL statement_timeout = ${transactionTimeoutMs()}; SET LOCAL lock_timeout = 5000`,
+            : `BEGIN; SET LOCAL statement_timeout = ${transactionTimeoutMs()}; SET LOCAL lock_timeout = 5000${scope ? `; ${scopeSql(scope)}` : ""}`,
         );
         const result = await action();
         await query(savepoint ? `RELEASE SAVEPOINT ${savepoint}` : "COMMIT");
@@ -200,7 +233,9 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       } catch (error) {
         // A connection that is about to be closed rolls back by itself; ROLLBACK would first wait for the lost statement.
         if (client && !destroyConnection) {
-          await query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}` : "ROLLBACK").catch(() => {
+          // Going back to a savepoint also takes back a scope named after it.
+          const again = scope ? `; ${scopeSql(scope)}` : "";
+          await query(savepoint ? `ROLLBACK TO SAVEPOINT ${savepoint}${again}` : "ROLLBACK").catch(() => {
             destroyConnection = true;
           });
         }
@@ -221,7 +256,7 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
         // No count here: an isolate serves few requests and may drop one without telling the stream.
         releaseConnection();
         streaming = true;
-        return copyStream(connectionString, sql);
+        return copyStream(connectionString, sql, undefined, scope);
       }
       const maxConcurrentCopy = boundedIntEnv("FORGE_MAX_CONCURRENT_COPY", 3, 1, 20);
       if (getActiveCopyCount() >= maxConcurrentCopy) {
@@ -234,11 +269,12 @@ export async function withDatabase<T>(run: (db: Database) => Promise<T>): Promis
       releaseConnection();
       streaming = true;
       adjustActiveCopyCount(1);
-      return copyStream(connectionString, sql, () => adjustActiveCopyCount(-1));
+      return copyStream(connectionString, sql, () => adjustActiveCopyCount(-1), scope);
     },
   };
 
   try {
+    // Nothing is visible until the caller says whose data it works on.
     return await run(db);
   } finally {
     releaseConnection();

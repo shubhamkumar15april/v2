@@ -7,7 +7,7 @@ export class OverviewPage extends BasePage {
   readonly desk = new DeskCustomizer(this.page);
 
   get leadsLink(): Locator {
-    return this.page.getByRole("region", { name: "Quick actions" }).getByRole("link", { name: "Leads" });
+    return this.page.getByRole("region", { name: "Quick actions" }).getByRole("link", { name: "Enquiries" });
   }
 
   async expectOperationalCounters(): Promise<void> {

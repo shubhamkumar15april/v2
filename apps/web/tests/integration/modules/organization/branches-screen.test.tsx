@@ -140,20 +140,23 @@ vi.mock("@/shared/config/mode", async (original) => ({
   ...(await original<object>()),
   isDemoMode: () => false,
 }));
-vi.mock("@/shared/auth/session-context", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
-  useSession: () => ({
-    user: { id: "u1", role: "owner" },
-    authenticated: true,
-    branchId: "br_1",
-    branchCurrency: "INR",
-    branchTimeZone: "Asia/Kolkata",
-    branchClosed: false,
-    branches: [],
-    apiFetch,
-    ...mocks,
-  }),
-}));
+vi.mock("@/shared/auth/session-context", async (importOriginal) => {
+  const { withPermissions } = await import("../../../support/permissions");
+  return withPermissions({
+    ...(await importOriginal<typeof import("@/shared/auth/session-context")>()),
+    useSession: () => ({
+      user: { id: "u1", role: "owner" },
+      authenticated: true,
+      branchId: "br_1",
+      branchCurrency: "INR",
+      branchTimeZone: "Asia/Kolkata",
+      branchClosed: false,
+      branches: [],
+      apiFetch,
+      ...mocks,
+    }),
+  });
+});
 
 import { DemoStoreProvider } from "@/demo/demo-store";
 import BranchesScreen from "@/modules/organization/screens/branches-screen";
@@ -244,10 +247,10 @@ describe("Branches page", () => {
     fireEvent.click(card.getByRole("button", { name: "Staff" }));
     fireEvent.click(await card.findByRole("button", { name: "Give access to Ravi Shah" }));
     expect(card.queryByText("Mina Das")).toBeNull();
-    expect(card.getByText("Owners can open every branch")).toBeTruthy();
+    expect(card.getByText("Owner of this branch")).toBeTruthy();
     fireEvent.change(card.getByLabelText("Your current password"), { target: { value: "secret" } });
     fireEvent.click(card.getByRole("button", { name: "Give access" }));
-    await card.findByText("Ravi Shah can now work in South.");
+    await screen.findByText("Ravi Shah can now work in South.");
     expect(writes()).toEqual([
       {
         path: "/api/v1/users/u2/branches",

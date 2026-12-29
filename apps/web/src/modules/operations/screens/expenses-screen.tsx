@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { waitingText } from "@/shared/api/approvals";
 import { PageHeader } from "@/shared/layout/page-header";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
@@ -22,6 +23,8 @@ import { Plus, Receipt } from "lucide-react";
 import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter } from "@/shared/ui/list-footer";
 import { FilterBar, SearchField, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 function ExpensesView() {
   const { authenticated, apiFetch } = useSession();
@@ -107,7 +110,7 @@ function ExpensesView() {
     setError(null);
     setFeedback(null);
     try {
-      await createExpense(apiFetch, {
+      const waits = await createExpense(apiFetch, {
         category,
         amountMinor: majorToMinor(amountMajor),
         expenseDate: expenseDate || null,
@@ -117,7 +120,7 @@ function ExpensesView() {
       setSupplier("");
       setReference("");
       setAdding(false);
-      setFeedback("Expense recorded.");
+      setFeedback(waits ? waitingText(waits) : "Expense recorded.");
       await load();
     } catch (err) {
       setError(err instanceof ApiProblemError ? err.message : "Failed to record expense.");
@@ -185,7 +188,7 @@ function ExpensesView() {
       />
 
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       <Card className="space-y-4">
         <CardTitle className="sr-only">Expense entries</CardTitle>
@@ -224,7 +227,7 @@ function ExpensesView() {
         </FilterBar>
         {!loaded ? (
           error ? null : (
-            <p className="text-sm text-[var(--color-text-secondary)]">Loading expenses…</p>
+            <SkeletonRows label="expenses" />
           )
         ) : filteredItems.length === 0 ? (
           <NoMatches

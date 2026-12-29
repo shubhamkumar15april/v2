@@ -1,10 +1,11 @@
 // WF-48 complaint management (docs/audit/WORKFLOWS.md, round 8). Desk staff log and work complaints; only
 // management closes them. Every change is audited and guarded by ETag + If-Match.
 import { desk } from "../domain/access";
+import { need } from "../domain/permissions";
 import { choice, json, limit, optional, queryKeys, string } from "../api/input";
 import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing } from "../domain/problem";
+import { conflict, invalid, missing } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
@@ -126,8 +127,8 @@ async function update(context: Context) {
     const status = input.status == null ? current.status : choice(input.status, "status", statuses);
     if (status !== current.status && !transitions[current.status].includes(status))
       conflict(`A ${current.status.replace("_", " ")} complaint cannot move to ${status.replace("_", " ")}.`);
-    if (status === "closed" && status !== current.status && !["owner", "manager"].includes(a.role))
-      forbidden("Only management can close complaints.");
+    if (status === "closed" && status !== current.status)
+      need(a, "complaints.close", "Only management can close complaints.");
     const priority = input.priority == null ? current.priority : choice(input.priority, "priority", priorities);
     const assigneeUserId =
       input.assigneeUserId === undefined

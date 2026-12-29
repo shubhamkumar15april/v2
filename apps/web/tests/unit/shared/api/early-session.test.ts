@@ -53,6 +53,26 @@ describe("the session request in the page's head", () => {
     expect((await appStart(true)).data).toEqual({ from: "app" });
   });
 
+  it("ends when the server never answers, instead of asking again", async () => {
+    send.mockRejectedValueOnce(new DOMException("The operation timed out.", "TimeoutError"));
+    runHeadScript();
+    expect(send.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    await expect(appStart(true)).rejects.toThrow("timed out");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits as long as a busy server says and asks once more", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    send.mockResolvedValueOnce(new Response("{}", { status: 503, headers: { "Retry-After": "5" } }));
+    runHeadScript();
+    const started = appStart(true);
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_200);
+    expect((await started).data).toEqual({ from: "app" });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it("is not sent after signing out in this tab", () => {
     window.sessionStorage.setItem(LOGGED_OUT_SESSION_KEY, "1");
     runHeadScript();

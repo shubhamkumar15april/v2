@@ -73,6 +73,12 @@ public static partial class ProblemResponses
             response.Headers[name] = value;
         }
 
+        // Every 503 says when to come back, as in dispatch.ts: a paused database needs an operator, a busy one seconds.
+        if (problem.Status == StatusCodes.Status503ServiceUnavailable && !response.Headers.ContainsKey("Retry-After"))
+        {
+            response.Headers.RetryAfter = problem.Code == ProblemCodes.ServicePaused ? "60" : "5";
+        }
+
         response.StatusCode = problem.Status;
         response.ContentType = ContentType;
         var body = new ProblemBody(

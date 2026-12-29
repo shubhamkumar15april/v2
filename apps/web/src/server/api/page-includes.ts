@@ -1,5 +1,7 @@
 import type { Context, Route } from "./context";
+import { needsTwoStepSetup } from "../domain/access";
 import { Problem } from "../domain/problem";
+import { mayCall } from "./permission";
 import { PageInParts, type PagePart } from "./page-stream";
 
 /**
@@ -47,8 +49,7 @@ export function mayRead(context: Context, route: Route): boolean {
   const key = context.session?.apiKey;
   if (key) return !!route.publicApi && (!route.publicApi.scope || key.scopes.includes(route.publicApi.scope));
   if (route.access === "public" || route.access === "session") return true;
-  const role = context.session?.role;
-  return role !== undefined && route.access !== "api-key" && route.access.includes(role);
+  return route.access !== "api-key" && !!context.session && mayCall(context.session, route);
 }
 
 export async function runFeed(context: Context, feed: ResolvedFeed, id: string | null): Promise<unknown> {
@@ -123,6 +124,13 @@ export const pageIncludes: Readonly<Record<string, PageInclude>> = {
   },
   "/maintenance": { feeds: [{ key: "assets", path: "/assets", query: () => ({ limit: "200" }) }, staffNames] },
   "/shifts": { feeds: [staffNames] },
+  // Settings, Organization: roles and assignments.
+  "/organization": {
+    feeds: [
+      { key: "assignments", path: "/role-assignments", query: () => ({ limit: "50" }) },
+      { key: "invitations", path: "/invitations", query: () => ({ status: "open", limit: "50" }) },
+    ],
+  },
   "/trainers/{id}": {
     feeds: [
       { key: "members", path: "/members", query: (c) => ({ trainerId: c.params.id ?? "", limit: "50" }) },
@@ -180,7 +188,7 @@ function withInclude(
       const answer = await route.handler({ ...context, query });
       if (answer instanceof Response && !answer.ok) return answer;
       const page: unknown = answer instanceof Response ? await answer.json() : answer;
-      if (!context.session || context.session.mustChangePassword) return page;
+      if (!context.session || context.session.mustChangePassword || needsTwoStepSetup(context.session)) return page;
       const parts = new PageInParts(page as object, readParts(context, page, asked));
       return inParts ? parts : parts.whole();
     },

@@ -13,6 +13,7 @@ import { id } from "../platform/crypto";
 import { insert } from "../platform/postgres";
 import { member } from "../services/member-records";
 import { recordInvoice } from "./billing";
+import { moveStock, stockOnHand } from "../services/stock";
 
 // ---- WF-43 staff shifts -------------------------------------------------------------------------
 
@@ -122,12 +123,15 @@ interface CashSession {
   closed_at: Date | null;
 }
 
-/** Cash received and cash refunded (refunds of cash payments) in the branch between two instants. */
+/**
+ * Cash taken and given back (refunds of cash payments) in the branch between two instants. Both count by the moment they
+ * were saved: the date a payment was received is typed in, and an earlier one must not hide money from the count.
+ */
 async function cashMovements(context: Context, branchId: string, from: Date, to: Date) {
   const row = await context.db.one<{ cash_in: string; cash_out: string }>(
     `SELECT
        (SELECT coalesce(sum(p.amount_minor),0) FROM forge.payments p
-         WHERE p.branch_id=$1 AND p.method='cash' AND p.received_at>=$2 AND p.received_at<$3)::text AS cash_in,
+         WHERE p.branch_id=$1 AND p.method='cash' AND p.created_at>=$2 AND p.created_at<$3)::text AS cash_in,
        (SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id
          WHERE r.branch_id=$1 AND p.method='cash' AND r.created_at>=$2 AND r.created_at<$3)::text AS cash_out`,
     [branchId, from, to],
@@ -257,6 +261,8 @@ async function setSalePrice(context: Context) {
   });
 }
 
+const outOfStock = (name: string) => `Not enough ${name} in stock.`;
+
 async function createSale(context: Context) {
   const input = await json(context);
   const memberId = string(input.memberId, "memberId", 64);
@@ -285,17 +291,12 @@ async function createSale(context: Context) {
       [b.id, itemIds],
     );
     if (items.length !== itemIds.length) missing("Inventory item not found.");
-    const stock = await context.db.rows<{ item_id: string; qty: string }>(
-      `SELECT item_id,coalesce(sum(delta),0)::text AS qty FROM forge.inventory_movements
-       WHERE branch_id=$1 AND item_id=ANY($2::text[]) GROUP BY item_id`,
-      [b.id, itemIds],
-    );
-    const onHand = new Map(stock.map((row) => [row.item_id, Number(row.qty)]));
+    const onHand = await stockOnHand(context, b.id, itemIds);
     for (const item of items) {
       if (item.sale_price_minor == null) conflict(`${item.name} has no sale price.`, "not-for-sale");
       if (item.currency !== b.currency) conflict(`${item.name} is priced in another currency.`);
-      if ((onHand.get(item.id) ?? 0) < (quantities.get(item.id) ?? 0))
-        conflict(`Not enough ${item.name} in stock.`, "negative-stock");
+      if ((onHand.get(item.id) ?? 0n) < BigInt(quantities.get(item.id) ?? 0))
+        conflict(outOfStock(item.name), "negative-stock");
     }
     const byId = new Map(items.map((item) => [item.id, item]));
     const invoice = await recordInvoice(
@@ -314,18 +315,20 @@ async function createSale(context: Context) {
         };
       }),
     );
-    const now = new Date();
     for (const itemId of itemIds) {
-      await insert(context.db, "inventory_movements", {
-        id: id("imv"),
-        branch_id: b.id,
-        item_id: itemId,
-        delta: -quantities.get(itemId)!,
-        reason: "sale",
-        note: invoice.number,
-        created_by: a.userId,
-        created_at: now,
-      });
+      await moveStock(
+        context,
+        {
+          branchId: b.id,
+          itemId,
+          onHand: onHand.get(itemId) ?? 0n,
+          delta: -quantities.get(itemId)!,
+          reason: "sale",
+          note: invoice.number,
+          createdBy: a.userId,
+        },
+        outOfStock(byId.get(itemId)!.name),
+      );
     }
     await audit(context, "sale.created", "invoice", invoice.id, {
       memberId: m.id,

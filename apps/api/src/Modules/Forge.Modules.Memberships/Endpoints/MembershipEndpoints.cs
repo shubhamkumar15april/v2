@@ -16,6 +16,7 @@ internal static class MembershipEndpoints
                 return Respond(http, await writes.EnrollAsync(input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
             })
             .Produces<Enrollment>(StatusCodes.Status201Created)
+            .Produces<ApprovalRequested>(StatusCodes.Status202Accepted)
             .Describe("CreateEnrollment", "Enroll an existing or new member on a plan and invoice it (Idempotency-Key required).", ForgeAccess.Desk);
 
         api.MapPost("/memberships/{id}/renew", async (string id, HttpContext http, MembershipWrites writes, CancellationToken ct) =>
@@ -25,6 +26,7 @@ internal static class MembershipEndpoints
                     http, await writes.RenewAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
             })
             .Produces<Renewal>(StatusCodes.Status201Created)
+            .Produces<ApprovalRequested>(StatusCodes.Status202Accepted)
             .Describe("RenewMembership", "Renew the member's latest membership and invoice it (Idempotency-Key required).", ForgeAccess.Desk);
 
         api.MapPatch("/memberships/{id}", async (string id, HttpRequest request, PatchMembership useCase, CancellationToken ct) =>
@@ -48,6 +50,7 @@ internal static class MembershipEndpoints
                     http, await writes.ChangePlanAsync(id, input, IdempotencyKey(http.Request), http.Request.Path.Value ?? string.Empty, ct).ConfigureAwait(false));
             })
             .Produces<PlanChanged>(StatusCodes.Status201Created)
+            .Produces<ApprovalRequested>(StatusCodes.Status202Accepted)
             .Describe("ChangeMembershipPlan", "Move a member to another plan from today and invoice it (Idempotency-Key required).", ForgeAccess.Management);
 
         api.MapPost("/members/{id}/transfer", async (string id, HttpContext http, TransferMember useCase, CancellationToken ct) =>

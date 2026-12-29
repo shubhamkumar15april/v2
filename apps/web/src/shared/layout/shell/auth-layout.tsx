@@ -57,9 +57,11 @@ export function AuthLayout({
                 <option value="system">System</option>
               </select>
             </label>
-            <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wider uppercase">
-              {demo ? "DEMO" : "SERVER"}
-            </span>
+            {demo ? (
+              <span className="rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] px-2 py-0.5 text-xs font-medium">
+                Demo
+              </span>
+            ) : null}
           </div>
         </div>
       </header>

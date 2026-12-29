@@ -80,6 +80,8 @@ export async function createTestDatabase(options: { upTo?: string } = {}): Promi
       // A migration may leave its own search_path behind; the next one starts clean, as it does with `supabase db push`.
       await admin.query("RESET ALL");
     }
+    if (process.env.FORGE_ROW_SECURITY === "on" && !options.upTo)
+      await admin.query(readFileSync(path.join(migrations, "../pending/enable_row_level_security.sql"), "utf8"));
   } catch (error) {
     await drop();
     throw error;

@@ -645,6 +645,100 @@ html.dark {
       0 24px 56px -12px color-mix(in srgb, var(--color-scrim) 34%, transparent),
       inset 0 1px 0 var(--glass-sheen);
   }
+
+  /* Waits a moment before it shows, so a fast answer does not flash grey first. */
+  .skeleton {
+    display: block;
+    border-radius: 0.375rem;
+    background-color: color-mix(in srgb, var(--color-text-secondary) 18%, transparent);
+    animation:
+      skeleton-in 0.2s ease-out 0.15s backwards,
+      skeleton-pulse 1.8s ease-in-out 0.4s infinite;
+  }
+
+  /* Phones: under the top bar, clear of the buttons at the bottom. Wider: bottom right, beside an open sheet. */
+  .toast-stack {
+    position: fixed;
+    z-index: 60;
+    inset: calc(4rem + env(safe-area-inset-top)) 0.75rem auto;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+  }
+
+  .toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    margin-top: 0.5rem;
+    gap: 0.625rem;
+    border-width: 1px;
+    border-radius: 0.875rem;
+    padding: 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: var(--color-text-primary);
+    animation: toast-in 0.2s ease-out;
+  }
+
+  @media (width >= 40rem) {
+    .toast-stack {
+      inset: auto 1.25rem 1.25rem auto;
+      width: 22rem;
+    }
+
+    body:has(.form-sheet) .toast-stack {
+      right: 32rem;
+    }
+
+    /* Above the "Back to top" button, never over it. */
+    body:has(.back-to-top) .toast-stack {
+      bottom: 4.5rem;
+    }
+  }
+
+  @media (width >= 40rem) and (width < 64rem) {
+    .toast-stack {
+      bottom: calc(6rem + env(safe-area-inset-bottom));
+    }
+
+    body:has(.back-to-top) .toast-stack {
+      bottom: calc(9.5rem + env(safe-area-inset-bottom));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton,
+    .toast,
+    .animate-pulse {
+      animation: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .skeleton {
+      border: 1px solid;
+    }
+  }
+}
+
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {

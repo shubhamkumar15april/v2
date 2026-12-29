@@ -41,6 +41,7 @@ describe.skipIf(!hasTestServer())("a database at the level of the online one", {
   let database: TestDatabase;
 
   beforeAll(async () => {
+    vi.stubEnv("FORGE_ROW_SECURITY", "off"); // needs the newest update
     vi.stubEnv("FORGE_APP_SECRET", randomBytes(32).toString("base64url"));
     vi.stubGlobal("fetch", fakeFetch);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -66,6 +67,7 @@ describe.skipIf(!hasTestServer())("a database without the newest updates", { tim
   const ids: Record<string, string> = {};
 
   beforeAll(async () => {
+    vi.stubEnv("FORGE_ROW_SECURITY", "off"); // needs the newest update
     vi.stubEnv("FORGE_APP_SECRET", randomBytes(32).toString("base64url"));
     vi.stubGlobal("fetch", fakeFetch);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);

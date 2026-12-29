@@ -301,7 +301,7 @@ export function BiometricMappingCard({
           <option value="revoked">Revoked</option>
         </FilterSelect>
       </FilterBar>
-      <ReadSection read={mappings} label="linked members">
+      <ReadSection read={mappings} label="linked members" rows={4}>
         {({ items }) =>
           items.length === 0 ? (
             filtered ? (

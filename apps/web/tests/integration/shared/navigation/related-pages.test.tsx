@@ -63,6 +63,21 @@ describe("Related links under the page title (demo, owner)", () => {
     else process.env.NEXT_PUBLIC_FORGE_MODE = originalMode;
   });
 
+  it("titles a tab after its menu entry, and the browser tab after the page", async () => {
+    await renderHeader("/plans");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleName("Members: Page");
+    expect(document.title).toBe("Page | Forge");
+    // Next replaces the title element once the page has loaded; the name stays.
+    document.querySelector("title")?.remove();
+    document.head.append(Object.assign(document.createElement("title"), { textContent: "Forge" }));
+    await vi.waitFor(() => expect(document.title).toBe("Page | Forge"));
+    cleanup();
+    // A record keeps its own title, and its name stays out of the browser's history.
+    await renderHeader("/members/view");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveAccessibleName("Page");
+    expect(document.title).toBe("Members | Forge");
+  });
+
   it("links Attendance to the other door-access pages", async () => {
     await renderHeader("/attendance");
     const related = screen.getByRole("navigation", { name: "Related pages" });

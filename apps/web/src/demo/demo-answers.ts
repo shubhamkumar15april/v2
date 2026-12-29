@@ -6,6 +6,7 @@ import { ApiProblemError } from "@/shared/api/client";
 import type { DemoState, Role } from "./types";
 import { day, id } from "./demo-answer-parts";
 import { freshDemoState } from "./demo-dates";
+import { demoAccount, demoApprovals, demoAssignments, demoInvitations, demoOrganization } from "./demo-roles";
 import { accessStatus, demoReport, outstanding } from "./demo-reports";
 
 type Dto = components["schemas"];
@@ -317,6 +318,7 @@ function audit(query: URLSearchParams): Dto["AuditEventPageDto"] {
     ["us_01", "user.created", "user", "us_05", { role: "trainer" }],
     ["us_03", "booking.created", "booking", "bk_0311", { status: "booked" }],
     ["us_02", "refund.issued", "refund", "rf_0009", { amountMinor: 50000 }],
+    ["us_02", "auth.signed_in", "user", "us_02", { method: "two-step" }],
   ];
   const entity = query.get("entity");
   const q = query.get("q")?.toLowerCase();
@@ -333,6 +335,9 @@ function audit(query: URLSearchParams): Dto["AuditEventPageDto"] {
         entityId,
         metadataJson: JSON.stringify(metadata),
         requestId: id("rq", i + 1),
+        ipAddress: `203.0.113.${20 + (i % 3)}`,
+        branchId: "br_indiranagar",
+        branchName: "Indiranagar",
       }))
       .filter(
         (e) =>
@@ -633,6 +638,11 @@ type Answer = (query: URLSearchParams, role: Role, id: string, state: DemoState)
 /** The contract's own path of each read, and its answer. Exported for the contract test. */
 export const DEMO_READS: Record<string, Answer> = {
   "/api/v1/users": users,
+  "/api/v1/organization": (query, _role, _id, state) => demoOrganization(query, state),
+  "/api/v1/role-assignments": (query, _role, _id, state) => demoAssignments(query, state),
+  "/api/v1/approvals": (query, _role, _id, state) => demoApprovals(query, state),
+  "/api/v1/invitations": (_query, _role, _id, state) => demoInvitations(state),
+  "/api/v1/me/account": (_query, _role, _id, state) => demoAccount(state),
   "/api/v1/users/{id}/sessions": sessions,
   "/api/v1/expenses": expenses,
   "/api/v1/inventory": inventory,

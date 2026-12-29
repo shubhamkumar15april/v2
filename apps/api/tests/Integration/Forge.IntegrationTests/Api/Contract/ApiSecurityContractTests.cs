@@ -22,7 +22,7 @@ public sealed partial class ApiSecurityContractTests(ApiDatabase database)
     private static readonly HashSet<string> ReviewedSecretLikeFields = new(StringComparer.Ordinal)
     {
         "PasswordChangedDto.csrfToken", "LoginResultDto.csrfToken", "LoggedOutDto.csrfToken", "IssuedSessionDto.csrfToken",
-        "MfaEnabledDto.csrfToken", "SessionResponseDto.csrfToken", // double-submit token, useless without the HttpOnly cookie
+        "MfaEnabledDto.csrfToken", "MfaDisabledDto.csrfToken", "SessionResponseDto.csrfToken", // double-submit token, useless without the HttpOnly cookie
         "LoginResultDto.mfaChallengeToken", // short-lived, single-use second-step token
         "LoginResultDto.mustChangePassword", "IssuedSessionDto.mustChangePassword", "SessionResponseDto.mustChangePassword",
         "UserListItemDto.mustChangePassword", "CreatedUserDto.mustChangePassword", "UserPasswordResetDto.mustChangePassword", // flags
@@ -33,6 +33,7 @@ public sealed partial class ApiSecurityContractTests(ApiDatabase database)
         "BiometricConnectorDto.apiKeyMask", "ProviderConnectorDto.secretMask", "ProviderConnectorDto.keySecretMask", "MediaLibraryDto.apiKeyMask", "MediaLibraryDto.tokenKeyMask", // masked
         "PaymentWebhookEventDto.signatureVerified", // flag
         "ApiKeyIssuedDto.secret", // the new API key, shown this once to the Owner who made it
+        "InvitationCreatedDto.token", // the single-use, expiring token of an invitation link, shown this once to whoever sends it
         "MediaUploadTicketDto.signature", // expiring TUS upload signature for one video
         "PrivacyExportDto.token", // expiring, single-use export download token
     };

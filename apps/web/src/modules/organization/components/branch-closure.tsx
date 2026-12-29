@@ -67,8 +67,8 @@ export function BranchClosure({
       ) : (
         <div className="space-y-1 text-sm text-[var(--color-text-secondary)]">
           <p>
-            Closing stops new members, sales, memberships and renewals, leads, classes, bookings, imports and check-ins,
-            including from door devices.
+            Closing stops new members, sales, memberships and renewals, enquiries, classes, bookings, imports and
+            check-ins, including from door devices.
           </p>
           <p>
             Nothing is deleted. You can still read every record, take payments on existing invoices, refund, freeze or

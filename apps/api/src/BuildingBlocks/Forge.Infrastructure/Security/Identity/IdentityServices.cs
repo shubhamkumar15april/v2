@@ -31,6 +31,8 @@ internal sealed class SupabaseIdentityProvider(
     SupabaseAuthBridge bridge,
     IPasswordVerifier passwords,
     ISqlExecutor sql,
+    IDataScope scope,
+    ICurrentSession currentSession,
     IClock clock,
     ILogger<SupabaseIdentityProvider> logger) : IIdentityProvider
 {
@@ -38,7 +40,8 @@ internal sealed class SupabaseIdentityProvider(
 
     private HttpClient Client => httpClientFactory.CreateClient(SupabaseAuthBridge.HttpClientName);
 
-    public async Task<string> ProvisionAsync(string email, string password, string operation, CancellationToken cancellationToken)
+    public async Task<string> ProvisionAsync(
+        string email, string password, string operation, string? orOf, bool keepPassword, CancellationToken cancellationToken)
     {
         var (status, body) = await AdminAsync(
                 HttpMethod.Post, "auth/v1/admin/users",
@@ -60,9 +63,12 @@ internal sealed class SupabaseIdentityProvider(
         if (status == 422 || code == "email_exists")
         {
             // A retried request may find the identity its first attempt created (same operation key).
-            var previous = await sql.QuerySingleAsync(
-                    "SELECT forge.provisioned_auth_user($1::text,$2::text)::text", [email, operation], row => row.IsDBNull(0) ? null : row.GetString(0), cancellationToken)
-                .ConfigureAwait(false);
+            var previous = await UnclaimedAsync(email, orOf is null ? [operation] : [operation, orOf], cancellationToken).ConfigureAwait(false);
+            if (previous is not null && keepPassword)
+            {
+                return previous;
+            }
+
             if (previous is not null
                 && await SetPasswordCoreAsync(previous, new JsonObject { ["password"] = ProviderPassword.Encode(password) }, cancellationToken).ConfigureAwait(false) == ProviderOutcome.Ok)
             {
@@ -80,29 +86,104 @@ internal sealed class SupabaseIdentityProvider(
         throw Unavailable();
     }
 
-    public Task<ProviderOutcome> SetPasswordAsync(string authUserId, string password, string passwordChange, CancellationToken cancellationToken) =>
-        SetPasswordCoreAsync(
-            authUserId,
-            new JsonObject
-            {
-                ["password"] = ProviderPassword.Encode(password),
-                ["app_metadata"] = new JsonObject { ["forge_password_change"] = passwordChange },
-            },
+    public Task<string?> UnclaimedAsync(string email, string operation, CancellationToken cancellationToken) =>
+        UnclaimedAsync(email, [operation], cancellationToken);
+
+    private Task<string?> UnclaimedAsync(string email, string[] operations, CancellationToken cancellationToken) =>
+        scope.AcrossOrganizationsAsync(
+            currentSession.Session,
+            () => sql.QuerySingleAsync(
+                """
+                SELECT p.uid::text FROM unnest($2::text[]) AS o(operation)
+                  CROSS JOIN LATERAL (SELECT forge.provisioned_auth_user($1::text,o.operation) AS uid) p
+                WHERE p.uid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM forge.users u WHERE u.auth_user_id=p.uid) LIMIT 1
+                """,
+                [email, operations],
+                row => row.GetString(0),
+                cancellationToken),
             cancellationToken);
+
+    public Task<ProviderOutcome> SetPasswordAsync(string authUserId, string password, string? passwordChange, CancellationToken cancellationToken)
+    {
+        var attributes = new JsonObject { ["password"] = ProviderPassword.Encode(password) };
+        if (passwordChange is not null)
+        {
+            attributes["app_metadata"] = new JsonObject { ["forge_password_change"] = passwordChange };
+        }
+
+        return SetPasswordCoreAsync(authUserId, attributes, cancellationToken);
+    }
 
     public async Task<ProviderSignIn> SignInAsync(string email, string password, CancellationToken cancellationToken)
     {
         var (status, session) = await PasswordGrantAsync(email, password, cancellationToken).ConfigureAwait(false);
-        switch (status)
+        return status switch
         {
-            case 429:
-                return new ProviderSignIn(ProviderOutcome.RateLimited, null, null, null);
-            case 400 or 401:
-                return new ProviderSignIn(ProviderOutcome.Rejected, null, null, null);
-            case < 200 or >= 300:
-                return new ProviderSignIn(ProviderOutcome.Unavailable, null, null, null);
+            429 => new ProviderSignIn(ProviderOutcome.RateLimited, null, null, null),
+            400 or 401 => new ProviderSignIn(ProviderOutcome.Rejected, null, null, null),
+            < 200 or >= 300 => new ProviderSignIn(ProviderOutcome.Unavailable, null, null, null),
+            _ => await KeepSessionAsync(session, cancellationToken).ConfigureAwait(false),
+        };
+    }
+
+    public async Task<ProviderOutcome> SendCodeAsync(string email, EmailCodeUse use, CancellationToken cancellationToken)
+    {
+        // The same requests as signInWithOtp({ shouldCreateUser: false }) and resetPasswordForEmail().
+        var (status, _) = use == EmailCodeUse.SignIn
+            ? await PublicAsync("auth/v1/otp", new { email, create_user = false }, cancellationToken).ConfigureAwait(false)
+            : await PublicAsync("auth/v1/recover", new { email }, cancellationToken).ConfigureAwait(false);
+        return CodeOutcome(status);
+    }
+
+    public async Task<ProviderCodeCheck> CheckCodeAsync(string email, string code, EmailCodeUse use, CancellationToken cancellationToken)
+    {
+        var (status, session) = await VerifyAsync(email, code, use, cancellationToken).ConfigureAwait(false);
+        var outcome = CodeOutcome(status);
+        var accessToken = session?["access_token"]?.GetValue<string>();
+        return outcome == ProviderOutcome.Ok && string.IsNullOrEmpty(accessToken)
+            ? new ProviderCodeCheck(ProviderOutcome.Rejected, null, null)
+            : new ProviderCodeCheck(outcome, session?["user"]?["id"]?.GetValue<string>(), accessToken);
+    }
+
+    public async Task<ProviderSignIn> SignInWithCodeAsync(string email, string code, CancellationToken cancellationToken)
+    {
+        var (status, session) = await VerifyAsync(email, code, EmailCodeUse.SignIn, cancellationToken).ConfigureAwait(false);
+        var outcome = CodeOutcome(status);
+        return outcome == ProviderOutcome.Ok
+            ? await KeepSessionAsync(session, cancellationToken).ConfigureAwait(false)
+            : new ProviderSignIn(outcome, null, null, null);
+    }
+
+    public Task BurnCodeAsync(string email, string code, EmailCodeUse use, CancellationToken cancellationToken) =>
+        VerifyAsync($"invalid-{AppSecret.Hash(email)[..16]}@invalid.forge.local", code, use, cancellationToken);
+
+    public async Task EndSessionAsync(string accessToken, bool everywhere, CancellationToken cancellationToken)
+    {
+        if (Supabase.Url is null || string.IsNullOrEmpty(Supabase.PublishableKey))
+        {
+            return;
         }
 
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Supabase.Url, $"auth/v1/logout?scope={(everywhere ? "global" : "local")}"));
+        request.Headers.TryAddWithoutValidation("apikey", Supabase.PublishableKey);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        await SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static ProviderOutcome CodeOutcome(int status) => status switch
+    {
+        >= 200 and < 300 => ProviderOutcome.Ok,
+        429 => ProviderOutcome.RateLimited,
+        0 or >= 500 => ProviderOutcome.Unavailable,
+        _ => ProviderOutcome.Rejected,
+    };
+
+    private Task<(int Status, JsonObject? Body)> VerifyAsync(string email, string code, EmailCodeUse use, CancellationToken cancellationToken) =>
+        PublicAsync("auth/v1/verify", new { email, token = code, type = use == EmailCodeUse.SignIn ? "email" : "recovery" }, cancellationToken);
+
+    /// <summary>Writes the provider session to the response cookies and verifies its access token.</summary>
+    private async Task<ProviderSignIn> KeepSessionAsync(JsonObject? session, CancellationToken cancellationToken)
+    {
         var accessToken = session?["access_token"]?.GetValue<string>();
         var userId = session?["user"]?["id"]?.GetValue<string>();
         if (session is null || string.IsNullOrEmpty(accessToken) || userId is null)
@@ -234,15 +315,19 @@ internal sealed class SupabaseIdentityProvider(
 
     private async Task<(int Status, JsonObject? Body)> PasswordGrantAsync(string email, string password, CancellationToken cancellationToken)
     {
+        return await PublicAsync("auth/v1/token?grant_type=password", new { email, password = ProviderPassword.Encode(password) }, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>A request supabase-js makes with the publishable key.</summary>
+    private async Task<(int Status, JsonObject? Body)> PublicAsync<T>(string path, T body, CancellationToken cancellationToken)
+    {
         if (Supabase.Url is null || string.IsNullOrEmpty(Supabase.PublishableKey))
         {
             return (0, null);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Supabase.Url, "auth/v1/token?grant_type=password"))
-        {
-            Content = JsonContent.Create(new { email, password = ProviderPassword.Encode(password) }),
-        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Supabase.Url, path)) { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("apikey", Supabase.PublishableKey);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Supabase.PublishableKey);
         request.Headers.TryAddWithoutValidation("X-Supabase-Api-Version", "2024-01-01");
@@ -297,6 +382,10 @@ internal sealed class WebSession(IHttpContextAccessor http, ForgeCookies cookies
     public string? PresentedToken => http.HttpContext?.Request.Cookies[ForgeCookies.Session];
 
     public string UserAgent => http.HttpContext?.Request.Headers.UserAgent.ToString() ?? string.Empty;
+
+    public string Origin =>
+        http.HttpContext is not { Request: var request } ? string.Empty
+        : request.Headers.Origin.ToString() is { Length: > 0 } origin ? origin : $"{request.Scheme}://{request.Host}";
 
     public TimeSpan IdleLifetime => TimeSpan.FromMinutes(options.Value.Session.IdleMinutes);
 

@@ -52,6 +52,9 @@ public interface IMemberRecords
     /// </summary>
     Task<MemberRecord> FindAsync(string memberId, bool forUpdate, bool active, CancellationToken cancellationToken);
 
+    /// <summary>The same, and only one of the signed-in trainer's own members.</summary>
+    Task<MemberRecord> FindAssignedAsync(string memberId, bool forUpdate, bool active, CancellationToken cancellationToken);
+
     /// <summary><c>createMemberRecord()</c>: validates the body, checks duplicate phones, allocates the code and audits.</summary>
     Task<CreatedMember> CreateAsync(JsonElement input, CancellationToken cancellationToken);
 

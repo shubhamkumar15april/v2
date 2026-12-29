@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useEffect, useState } from "react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
@@ -17,8 +18,8 @@ const inputClass = "field w-full";
  */
 export function MediaLibraryPanel() {
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
-  const isOwner = user?.role === "owner";
+  const { authenticated, apiFetch } = useSession();
+  const canConfigure = useCan()("media.configure");
   const [library, setLibrary] = useState<MediaLibrary | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   // Until the first read settles, show neither the form nor a status: on the legacy server it answers 404.
@@ -33,7 +34,7 @@ export function MediaLibraryPanel() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (demo || !authenticated || !isOwner) return;
+    if (demo || !authenticated || !canConfigure) return;
     let active = true;
     getMediaLibrary(apiFetch).then(
       (item) => {
@@ -54,7 +55,7 @@ export function MediaLibraryPanel() {
     return () => {
       active = false;
     };
-  }, [apiFetch, authenticated, demo, isOwner]);
+  }, [apiFetch, authenticated, demo, canConfigure]);
 
   async function save(rotateWebhook = false) {
     setSaving(true);
@@ -80,7 +81,7 @@ export function MediaLibraryPanel() {
     }
   }
 
-  if (!isOwner || demo || loading || unavailable) return null;
+  if (!canConfigure || demo || loading || unavailable) return null;
 
   return (
     <Card className="space-y-4">

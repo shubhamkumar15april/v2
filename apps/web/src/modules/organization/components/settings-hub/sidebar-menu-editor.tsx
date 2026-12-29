@@ -1,27 +1,22 @@
 import { Pin } from "lucide-react";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
-import { customizableItems, NAV_GROUP_LABELS, NAV_GROUPS, type NavAudience } from "@/shared/navigation";
+import { customizableGroups, isEntryHidden, isEntryPinned, withEntry, type NavAudience } from "@/shared/navigation";
 
-const without = (list: readonly string[], href: string) => list.filter((h) => h !== href);
-const withHref = (list: readonly string[], href: string) => Array.from(new Set([...list, href]));
-
-/** The sidebar's modules under the headings they have there: which are shown, and which are pinned to the top. */
+/** The sidebar's entries under the headings they have there: which are shown, and which are pinned to the top. */
 export function SidebarMenuEditor({ audience }: { audience: NavAudience }) {
   const { prefs, updatePrefs } = useCustomization();
   const { hiddenHrefs, pinnedHrefs } = prefs.nav;
-  const items = customizableItems(audience);
-  const groups = NAV_GROUPS.map((group) => ({
-    label: NAV_GROUP_LABELS[group],
-    items: items.filter(({ item }) => item.group === group),
-  })).filter((group) => group.items.length > 0);
+  const groups = customizableGroups(audience);
+  const entries = groups.flatMap((group) => group.entries.map(({ entry }) => entry));
 
   return (
     <div>
       <p className="mb-2 text-sm font-semibold text-[var(--color-text-primary)]">
         Menu entries{" "}
         <span className="font-normal text-[var(--color-text-secondary)]">
-          ({items.filter(({ item }) => !hiddenHrefs.includes(item.href)).length} visible, {pinnedHrefs.length} pinned)
+          ({entries.filter((entry) => !isEntryHidden(entry, hiddenHrefs)).length} visible,{" "}
+          {entries.filter((entry) => isEntryPinned(entry, pinnedHrefs)).length} pinned)
         </span>
       </p>
       <div className="columns-1 gap-4 @2xl:columns-2 @5xl:columns-3">
@@ -35,12 +30,12 @@ export function SidebarMenuEditor({ audience }: { audience: NavAudience }) {
               {group.label}
             </h3>
             <ul className="divide-y divide-[var(--color-border)]">
-              {group.items.map(({ item, locked }) => {
-                const visible = !hiddenHrefs.includes(item.href);
-                const pinned = pinnedHrefs.includes(item.href);
-                const Icon = item.icon;
+              {group.entries.map(({ entry, locked }) => {
+                const visible = !isEntryHidden(entry, hiddenHrefs);
+                const pinned = isEntryPinned(entry, pinnedHrefs);
+                const Icon = entry.icon;
                 return (
-                  <li key={item.href} className="flex min-h-11 items-center gap-2 px-3">
+                  <li key={entry.id} className="flex min-h-11 items-center gap-2 px-3">
                     <label
                       className={cn(
                         "flex min-h-11 min-w-0 flex-1 items-center gap-2.5 text-sm font-medium",
@@ -59,13 +54,20 @@ export function SidebarMenuEditor({ audience }: { audience: NavAudience }) {
                             ...prev,
                             nav: {
                               ...prev.nav,
-                              hiddenHrefs: (shown ? without : withHref)(prev.nav.hiddenHrefs, item.href),
+                              hiddenHrefs: withEntry(prev.nav.hiddenHrefs, entry, !shown),
                             },
                           }));
                         }}
                       />
                       <Icon className="size-4 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
-                      <span className="truncate">{item.label}</span>
+                      <span className="min-w-0 py-1.5">
+                        <span className="block truncate">{entry.label}</span>
+                        {entry.pages.length > 1 ? (
+                          <span className="block text-xs font-normal text-[var(--color-text-secondary)]">
+                            {entry.pages.map((page) => page.label).join(", ")}
+                          </span>
+                        ) : null}
+                      </span>
                     </label>
                     {locked ? <span className="text-xs text-[var(--color-text-secondary)]">Always shown</span> : null}
                     <button
@@ -76,7 +78,7 @@ export function SidebarMenuEditor({ audience }: { audience: NavAudience }) {
                           ...prev,
                           nav: {
                             ...prev.nav,
-                            pinnedHrefs: (pinned ? without : withHref)(prev.nav.pinnedHrefs, item.href),
+                            pinnedHrefs: withEntry(prev.nav.pinnedHrefs, entry, !pinned),
                           },
                         }))
                       }

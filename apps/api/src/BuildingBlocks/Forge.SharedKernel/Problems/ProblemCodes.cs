@@ -14,6 +14,7 @@ public static class ProblemCodes
     public const string RateLimitExceeded = "rate-limit-exceeded";
     public const string CsrfValidationFailed = "csrf-validation-failed";
     public const string PasswordChangeRequired = "password-change-required";
+    public const string TwoStepSetupRequired = "two-step-setup-required";
     public const string TemporaryPasswordExpired = "temporary-password-expired";
     public const string MethodOverrideForbidden = "method-override-forbidden";
     public const string MethodNotAllowed = "method-not-allowed";

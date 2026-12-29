@@ -111,7 +111,7 @@ describe("delivery cost (WF-51)", () => {
     const fake = fakeDb((sql) => {
       if (sql.includes("FROM forge.branches")) return branchRow("br_1");
       if (sql.includes("FROM forge.inventory_items")) return { id: "itm_1", reorder_threshold: 2, supplier: "Acme" };
-      if (sql.includes("AS stock")) return { stock: "3" };
+      if (sql.includes("sum(delta)")) return [{ item_id: "itm_1", qty: "3" }];
       return undefined;
     });
     return { ...(await send(operationRoutes, "POST /inventory/{id}/movements", fake.db, "itm_1", body)), ...fake };
@@ -200,7 +200,7 @@ describe("moving a member to another branch (WF-15)", () => {
     expect(moved.wrote("INSERT").some((c) => c.sql.includes("invoices"))).toBe(false);
     expect(moved.wrote("forge.cancel_membership")[0]!.values).toEqual(["br_1", "ms_1", today, "usr_1"]);
     expect(moved.wrote("SET status='inactive'")[0]!.values).toEqual(["mem_1"]);
-    expect(moved.wrote("revoke_reason='branch_changed'")[0]!.values).toEqual(["usr_member"]);
+    expect(moved.wrote("UPDATE forge.sessions")[0]!.values).toEqual(["usr_member", "branch_changed"]);
   });
 
   it("keeps the dates of an upcoming plan and a cancellation already planned", async () => {

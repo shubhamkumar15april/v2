@@ -159,7 +159,7 @@ export function DemoBranchInvoiceProfileForm({ canEdit, editing }: { canEdit: bo
       ) : canEdit ? (
         <p className="text-xs text-[var(--color-text-secondary)]">Turn on Edit mode to change these details.</p>
       ) : (
-        <p className="text-xs text-[var(--color-text-secondary)]">Only Owners can modify branch settings.</p>
+        <p className="text-xs text-[var(--color-text-secondary)]">You can view these settings but not change them.</p>
       )}
     </form>
   );

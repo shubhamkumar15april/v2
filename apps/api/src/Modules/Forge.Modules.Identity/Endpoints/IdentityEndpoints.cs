@@ -13,6 +13,7 @@ internal static class IdentityEndpoints
         MapMfa(api);
         MapAccounts(api);
         MapApiKeys(api);
+        AccessEndpoints.Map(api);
     }
 
     private static void MapSessions(RouteGroupBuilder api)
@@ -31,8 +32,9 @@ internal static class IdentityEndpoints
                 TypedResults.Ok(await sessions.LoginAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
             .Describe("Login", "Sign in with email and password; may return an MFA challenge.", ForgeAccess.Public);
 
-        api.MapPost("/auth/logout", async (Sessions sessions, CancellationToken ct) => TypedResults.Ok(await sessions.LogoutAsync(ct).ConfigureAwait(false)))
-            .Describe("Logout", "Revoke the current session.", ForgeAccess.Session);
+        api.MapPost("/auth/logout", async (HttpRequest request, Sessions sessions, CancellationToken ct) =>
+                TypedResults.Ok(await sessions.LogoutAsync(await JsonBody.ReadOrEmptyAsync(request, ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("Logout", "Sign out of this device, or everywhere.", ForgeAccess.Session);
 
         api.MapPost("/auth/change-password", async (HttpRequest request, Sessions sessions, CancellationToken ct) =>
                 TypedResults.Ok(
@@ -54,6 +56,14 @@ internal static class IdentityEndpoints
         api.MapPost("/auth/mfa/verify", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
                 TypedResults.Ok(await mfa.VerifyAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
             .Describe("VerifyAndEnableMfa", "Confirm the first TOTP code, enable MFA and return recovery codes.", ForgeAccess.Management);
+
+        api.MapPost("/auth/mfa/disable", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
+                TypedResults.Ok(await mfa.DisableAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("DisableMfa", "Turn off one's own MFA (own password and code required).", ForgeAccess.Management);
+
+        api.MapPost("/auth/mfa/recovery-codes", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
+                TypedResults.Ok(await mfa.ReplaceRecoveryCodesAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))
+            .Describe("ReplaceMfaRecoveryCodes", "Replace one's own recovery codes (own password and code required).", ForgeAccess.Management);
 
         api.MapPost("/auth/mfa/challenge", async (HttpRequest request, Mfa mfa, CancellationToken ct) =>
                 TypedResults.Ok(await mfa.ChallengeAsync(await JsonBody.ReadAsync(request, cancellationToken: ct).ConfigureAwait(false), ct).ConfigureAwait(false)))

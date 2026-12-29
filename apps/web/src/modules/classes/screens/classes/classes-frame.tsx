@@ -1,13 +1,13 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { ROLE_GROUPS, type AppRole } from "@/shared/auth/route-access";
 import { PageHeader } from "@/shared/layout/page-header";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { formatDate } from "@/shared/lib/format";
-import { CLASSES_MENU, SecondaryLayout, useNavAudience } from "@/shared/navigation";
+import { CLASSES_MENU, SecondaryLayout } from "@/shared/navigation";
 import { Button } from "@/shared/ui/button";
 import { CalendarButton } from "../../components/calendar-button";
 import { monthName } from "../../lib/class-week";
@@ -36,8 +36,7 @@ export function ClassesFrame({
   onModeChange?: (mode: ScheduleMode) => void;
   children: React.ReactNode;
 }) {
-  const { role } = useNavAudience();
-  const isDesk = (ROLE_GROUPS.desk as readonly AppRole[]).includes(role as AppRole);
+  const canSchedule = useCan()("classes.manage");
   return (
     <div className="space-y-6">
       <PageHeader
@@ -66,7 +65,7 @@ export function ClassesFrame({
                 onApplyFilter={(filter) => onModeChange?.(filter === "agenda" ? "agenda" : "week")}
               />
             ) : null}
-            {isDesk && tab !== "on-demand" ? (
+            {canSchedule && tab !== "on-demand" ? (
               <Button asChild>
                 <Link href="/classes/new">
                   <Plus className="h-4 w-4" aria-hidden="true" />

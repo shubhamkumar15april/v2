@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertTriangle, X } from "lucide-react";
 import { Button } from "./button";
+import { useReturnFocus } from "./return-focus";
 
 export function ConfirmDialog({
   open,
@@ -31,6 +32,7 @@ export function ConfirmDialog({
   confirmDisabled?: boolean;
   children?: React.ReactNode;
 }) {
+  const returnFocus = useReturnFocus();
   const [submitting, setSubmitting] = useState(false);
   const isBusy = loading || submitting;
 
@@ -53,7 +55,10 @@ export function ConfirmDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-6">
+        <Dialog.Content
+          {...returnFocus}
+          className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[92vw] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-6"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <AlertTriangle

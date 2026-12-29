@@ -1,3 +1,4 @@
+import { useCan } from "@/shared/auth/access";
 import type React from "react";
 import Link from "next/link";
 import { ReceiptText, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
@@ -29,8 +30,8 @@ function MiniBars({ series }: { series: readonly CheckInPoint[] }) {
 }
 
 /** Row 1: the key figures, each a link to its list. */
-export function KpiSection(props: CommandCenterProps & { isOwnerOrManager: boolean }) {
-  const { isOwnerOrManager } = props;
+export function KpiSection(props: CommandCenterProps) {
+  const can = useCan();
   const { prefs } = useCustomization();
   const allKpis: {
     id: DashboardKpiId;
@@ -82,9 +83,9 @@ export function KpiSection(props: CommandCenterProps & { isOwnerOrManager: boole
         ) : null,
     },
   ];
-  // Revenue is Owner/Manager only (spec role matrix: Insights and reports); reception sees operational cards.
+  // Revenue belongs to the reports (spec role matrix); without them only the operational cards are shown.
   const visibleKpis = allKpis.filter(
-    (k) => !prefs.dashboard.hiddenKpis.includes(k.id) && (k.id !== "revenue" || isOwnerOrManager),
+    (k) => !prefs.dashboard.hiddenKpis.includes(k.id) && (k.id !== "revenue" || can("reports.read")),
   );
   const kpiGridCols =
     visibleKpis.length <= 2

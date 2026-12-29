@@ -1,5 +1,6 @@
 using Forge.Api.Auth;
 using Forge.Api.Problems;
+using Forge.Application.Abstractions;
 using Forge.Infrastructure.Crypto;
 using Forge.Infrastructure.Options;
 using Forge.Infrastructure.Security;
@@ -31,6 +32,12 @@ public sealed class ForgeEndpointPipelineMiddleware(
     private static readonly HashSet<string> PasswordChangeRoutes = new(StringComparer.Ordinal)
     {
         "/session", "/auth/logout", "/auth/change-password", "/health",
+    };
+
+    /// <summary>What somebody who has to set up two-step sign-in first may still use (<c>twoStepSetupRoutes</c> in dispatch.ts).</summary>
+    private static readonly HashSet<string> TwoStepSetupRoutes = new(PasswordChangeRoutes, StringComparer.Ordinal)
+    {
+        "/me/account", "/auth/mfa/setup", "/auth/mfa/verify", "/auth/switch-branch",
     };
 
     private static readonly Duration Window = Duration.FromMinutes(1);
@@ -138,14 +145,25 @@ public sealed class ForgeEndpointPipelineMiddleware(
     {
         if (!health)
         {
+            var scope = context.RequestServices.GetRequiredService<IDataScope>();
+            await scope.LimitToAsync(DataScope.SignIn, context.RequestAborted).ConfigureAwait(false);
             var session = apiKey is null
                 ? await AuthenticateSessionAsync(context).ConfigureAwait(false)
                 : await AuthenticateKeyAsync(context, apiKey).ConfigureAwait(false);
             CountForTenant(session, rateClass);
+            var signedIn = session is not null && (!access.IsPublic || routePath == "/session");
+            await scope.LimitToAsync(signedIn ? DataScope.ForSession(session!) : PublicScope(context, routePath), context.RequestAborted).ConfigureAwait(false);
 
             if (session is { MustChangePassword: true } && !PasswordChangeRoutes.Contains(routePath))
             {
                 await ProblemResponses.WriteAsync(context, new ForgeProblemException(403, ProblemCodes.PasswordChangeRequired, "You must change your temporary password before using Forge.")).ConfigureAwait(false);
+                return;
+            }
+
+            if (session is { NeedsTwoStepSetup: true } && !TwoStepSetupRoutes.Contains(routePath))
+            {
+                await ProblemResponses.WriteAsync(context, new ForgeProblemException(
+                    403, ProblemCodes.TwoStepSetupRequired, "Your organization asks for two-step sign-in. Set it up in My Account to continue.")).ConfigureAwait(false);
                 return;
             }
 
@@ -163,6 +181,15 @@ public sealed class ForgeEndpointPipelineMiddleware(
         }
 
         await next(context).ConfigureAwait(false);
+    }
+
+    /// <summary>What a public operation may see. A webhook's address names its branch, or a secret that finds it.</summary>
+    private static DataScope PublicScope(HttpContext context, string routePath)
+    {
+        var webhook = routePath.StartsWith("/webhooks/", StringComparison.Ordinal);
+        return webhook && context.Request.RouteValues["branchId"] is string branchId
+            ? DataScope.ForBranch(branchId.Replace(",", string.Empty, StringComparison.Ordinal))
+            : webhook || routePath == "/setup" ? DataScope.System : DataScope.SignIn;
     }
 
     private ForgeProblemException? Check(HttpContext context, ForgeAccess access, bool health, bool webhook, string? apiKey, string rateClass)

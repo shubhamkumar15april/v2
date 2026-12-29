@@ -8,8 +8,9 @@ import { Avatar } from "@/shared/ui/avatar";
 import { Card } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { demoRenewalsDue } from "@/demo/demo-renewals";
 import { useDemoStore } from "@/demo/demo-store";
-import { diffDaysIso, formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate, formatStatus } from "@/shared/lib/format";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
@@ -18,6 +19,7 @@ import { TableRegion } from "@/shared/ui/table-region";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { CalendarCheck } from "lucide-react";
 import { FilterBar, FilterSelect } from "@/shared/ui/filter-bar";
+import { Toast } from "@/shared/ui/toast";
 
 export function DemoRenewalsView() {
   const { state, renewMembership } = useDemoStore();
@@ -27,13 +29,7 @@ export function DemoRenewalsView() {
   const windowDays = manualWindowDays ?? (Number(renView.defaultFilter) || 14);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const due = state.memberships.filter((ms) => {
-    if (ms.status !== "active" && ms.status !== "expired") return false;
-    if (ms.cancelEffectiveDate) return false;
-    if (state.memberships.some((other) => other.previousMembershipId === ms.id)) return false;
-    const delta = diffDaysIso(ms.endDate, state.todayGymDay);
-    return delta >= -windowDays && delta <= windowDays;
-  });
+  const due = demoRenewalsDue(state, windowDays);
 
   const shown = useShownRows(due, renView.pageSize);
   const clearFilters = () => setManualWindowDays(14);
@@ -45,14 +41,7 @@ export function DemoRenewalsView() {
         subtitle={`A daily follow-up queue for expired and expiring memberships (±${windowDays}-day window).`}
       />
       <SecondaryLayout menu={ATTENDANCE_MENU} basePath="/attendance">
-        {feedback ? (
-          <p
-            role="status"
-            className="rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] p-3 text-sm"
-          >
-            {feedback}
-          </p>
-        ) : null}
+        <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
         <Card className="space-y-4">
           <FilterBar

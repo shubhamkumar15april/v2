@@ -10,7 +10,7 @@ import { StatusBadge } from "@/shared/ui/status-badge";
 import { formatDateTime, formatMoneyMinor } from "@/shared/lib/format";
 import { useBranchTimeZone } from "@/shared/lib/use-branch-time-zone";
 import { useOnlinePayment, type OnlinePaymentTarget } from "../lib/use-online-payment";
-import { QrImage } from "./qr-image";
+import { QrImage } from "@/shared/ui/qr-image";
 
 export function OnlinePaymentPanel({
   onClose,

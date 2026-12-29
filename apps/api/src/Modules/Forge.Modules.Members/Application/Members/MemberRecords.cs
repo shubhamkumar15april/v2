@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -21,12 +22,19 @@ public sealed partial class MemberRecords(
     IMembersStore store,
     IPersonDetailsStore personDetails,
     IAuditWriter audit,
+    IRoleAssignments assignments,
     IClock clock) : IMemberRecords
 {
-    public async Task<MemberRecord> FindAsync(string memberId, bool forUpdate, bool active, CancellationToken cancellationToken)
+    public Task<MemberRecord> FindAsync(string memberId, bool forUpdate, bool active, CancellationToken cancellationToken) =>
+        FindAsync(memberId, assigned: false, forUpdate, active, cancellationToken);
+
+    public Task<MemberRecord> FindAssignedAsync(string memberId, bool forUpdate, bool active, CancellationToken cancellationToken) =>
+        FindAsync(memberId, assigned: true, forUpdate, active, cancellationToken);
+
+    private async Task<MemberRecord> FindAsync(string memberId, bool assigned, bool forUpdate, bool active, CancellationToken cancellationToken)
     {
         var actor = currentSession.Require();
-        var ownTrainer = actor.Role == Roles.Trainer ? actor.TrainerId ?? string.Empty : null;
+        var ownTrainer = assigned || actor.Role == Roles.Trainer ? actor.TrainerId ?? string.Empty : null;
         var member = await store.FindAsync(actor.BranchId, memberId, ownTrainer, forUpdate, cancellationToken).ConfigureAwait(false);
         if (member is null || (active && member.Status == "anonymized"))
         {
@@ -47,7 +55,7 @@ public sealed partial class MemberRecords(
         var email = OptionalEmail(Input.Get(input, "email")) ?? throw Problem.Invalid("Email is required.");
         var allowDuplicate = Input.Get(input, "allowDuplicatePhone")?.ValueKind == JsonValueKind.True;
         var reason = Input.Optional(Input.Get(input, "duplicatePhoneReason"), "duplicatePhoneReason", 300);
-        if (allowDuplicate && actor.Role != Roles.Owner)
+        if (allowDuplicate && !actor.Can(Permissions.MembersDuplicatePhone))
         {
             throw Problem.Forbidden("Only Owners may override duplicate phone checks.");
         }
@@ -101,7 +109,13 @@ public sealed partial class MemberRecords(
             await personDetails.SaveAsync(PersonRecord.Member, record.Id, member.Details, cancellationToken).ConfigureAwait(false);
         }
 
-        await store.LeaveBranchAsync(member, record.Id, targetBranchId, today, cancellationToken).ConfigureAwait(false);
+        if (await store.LeaveBranchAsync(member, record.Id, targetBranchId, today, cancellationToken).ConfigureAwait(false) is { } login)
+        {
+            await assignments.AssignLikeAccountAsync(
+                    actor.Access.OrganizationId ?? IRoleAssignments.MainOrganization, login, Roles.Member, [targetBranchId], actor.UserId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return record;
     }
 

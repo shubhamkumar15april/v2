@@ -144,7 +144,7 @@ function JoinPaymentContent() {
       {loadError ? <JoinAlert>{loadError}</JoinAlert> : null}
 
       {!loaded ? (
-        <JoinLoading label="Loading open invoices..." />
+        <JoinLoading label="open invoices" />
       ) : !target && advance ? (
         <div className="max-w-3xl space-y-3">
           <p className="text-sm text-[var(--color-text-secondary)]">

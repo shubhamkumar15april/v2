@@ -18,7 +18,7 @@ internal sealed class SqlExecutor(ForgeSession session) : ISqlExecutor
     {
         ArgumentNullException.ThrowIfNull(map);
         await using var lease = await CreateCommandAsync(sql, args, cancellationToken).ConfigureAwait(false);
-        await using var reader = await lease.Command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        await using var reader = await lease.ReadAsync(CommandBehavior.Default, cancellationToken).ConfigureAwait(false);
         var rows = new List<T>();
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
@@ -33,7 +33,7 @@ internal sealed class SqlExecutor(ForgeSession session) : ISqlExecutor
     {
         ArgumentNullException.ThrowIfNull(map);
         await using var lease = await CreateCommandAsync(sql, args, cancellationToken).ConfigureAwait(false);
-        await using var reader = await lease.Command.ExecuteReaderAsync(CommandBehavior.SingleRow, cancellationToken).ConfigureAwait(false);
+        await using var reader = await lease.ReadAsync(CommandBehavior.SingleRow, cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? map(reader) : default;
     }
 
@@ -42,7 +42,7 @@ internal sealed class SqlExecutor(ForgeSession session) : ISqlExecutor
     {
         ArgumentNullException.ThrowIfNull(map);
         await using var lease = await CreateCommandAsync(sql, args, cancellationToken).ConfigureAwait(false);
-        await using var reader = await lease.Command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
+        await using var reader = await lease.ReadAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
             yield return map(reader);
@@ -52,7 +52,7 @@ internal sealed class SqlExecutor(ForgeSession session) : ISqlExecutor
     public async Task<int> ExecuteAsync(string sql, IReadOnlyList<object?> args, CancellationToken cancellationToken)
     {
         await using var lease = await CreateCommandAsync(sql, args, cancellationToken).ConfigureAwait(false);
-        return await lease.Command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        return await lease.ExecuteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<SessionCommand> CreateCommandAsync(string sql, IReadOnlyList<object?> args, CancellationToken cancellationToken)
@@ -64,7 +64,7 @@ internal sealed class SqlExecutor(ForgeSession session) : ISqlExecutor
         {
             // node-postgres sends text and null parameters untyped and lets PostgreSQL infer them from the statement
             // (for example `due_on < $2` with a "YYYY-MM-DD" string). Unknown keeps the BFF SQL working unchanged.
-            lease.Command.Parameters.Add(arg is null or string
+            lease.Parameters.Add(arg is null or string
                 ? new NpgsqlParameter { Value = arg ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Unknown }
                 : new NpgsqlParameter { Value = arg });
         }

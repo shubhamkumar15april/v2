@@ -27,7 +27,7 @@ public sealed class ThrottleTests(ApiDatabase database)
     }
 
     /// <summary>The in-memory server has no peer address; behind a real proxy there always is one.</summary>
-    private sealed class ProxyPeer : IStartupFilter
+    internal sealed class ProxyPeer : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {

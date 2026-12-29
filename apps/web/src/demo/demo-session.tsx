@@ -7,8 +7,9 @@ import { useDemoStore } from "./demo-store";
 /** Signs the screen in as the role of the demo banner and answers its reads with sample data. */
 export function DemoSession({ children }: { children: React.ReactNode }) {
   const session = useSession();
-  const { state } = useDemoStore();
-  const { activeRole: role, branch } = state;
+  const { state, permissions, roleName } = useDemoStore();
+  const { activeRole, branch } = state;
+  const role = activeRole === "org_head" ? "owner" : activeRole;
   const [download, setDownload] = useState(false);
 
   const value = useMemo(() => {
@@ -20,10 +21,11 @@ export function DemoSession({ children }: { children: React.ReactNode }) {
       };
     }) as ApiFetch;
     const user: NonNullable<typeof session.user> = {
-      id: `demo_${role}`,
-      displayName: `Demo ${role}`,
+      id: `demo_${activeRole}`,
+      displayName: `Demo ${roleName}`,
       role,
-      permissions: [],
+      permissions: [...permissions],
+      roles: [{ key: activeRole, name: roleName }],
     };
     return {
       ...session,
@@ -46,7 +48,7 @@ export function DemoSession({ children }: { children: React.ReactNode }) {
       apiFetch,
       peekFetch: undefined,
     };
-  }, [session, role, branch, state]);
+  }, [session, role, activeRole, roleName, permissions, branch, state]);
 
   // A download link would ask the server, which the demo does not have.
   const stopDownload = (event: React.MouseEvent) => {
@@ -58,7 +60,8 @@ export function DemoSession({ children }: { children: React.ReactNode }) {
 
   return (
     <SessionContext.Provider value={value}>
-      <div onClickCapture={stopDownload}>
+      {/* Another role is another person signed in: the screen opens again, with that role's answers. */}
+      <div key={activeRole} onClickCapture={stopDownload}>
         {download ? (
           <p role="status" className="mb-4 text-sm font-medium text-[var(--color-warning-text)]">
             Files can&apos;t be downloaded in the demo.

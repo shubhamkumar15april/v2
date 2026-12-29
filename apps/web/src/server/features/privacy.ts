@@ -11,7 +11,7 @@ import { decodeKeysetCursor, finalizeKeysetPage } from "../api/pagination";
 import { csvDownload } from "../api/csv";
 import { throttle } from "./identity/credentials";
 import { verifyOwnerStepUp } from "./identity/mfa";
-import { member } from "../services/member-records";
+import { member, personalData, personalDataColumns } from "../services/member-records";
 
 async function retain(context: Context) {
   const b = await branch(context);
@@ -132,7 +132,7 @@ export const privacyRoutes: Route[] = [
           content_type: "text/csv",
           created_at: new Date(),
           expires_at: expiresAt,
-          snapshot: JSON.stringify([m.memberCode, m.firstName, m.lastName, m.phone, m.email, m.status]),
+          snapshot: JSON.stringify(personalData(m)),
         });
         await audit(context, "privacy.export_prepared", "member", m.id);
         return created(context, `/privacy-exports/${raw}`, { id: exportId, token: raw, expiresAt });
@@ -155,7 +155,7 @@ export const privacyRoutes: Route[] = [
       );
       if (!artifact) missing("Export link expired or unavailable.");
       return csvDownload(context, `forge-member-privacy-${artifact.member_id}.csv`, [
-        ["member_code", "first_name", "last_name", "phone", "email", "status"],
+        personalDataColumns,
         artifact.snapshot,
       ]);
     },

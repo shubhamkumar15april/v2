@@ -180,7 +180,7 @@ public sealed class BranchIsolationTests(ApiDatabase database) : ApiModuleTest(d
                  {
                      "class", "lead", "video", "payment", "trainer", "incident", "asset", "maintenance", "complaint", "item", "checkIn", "consent", "workoutPlan",
                      "workoutVersion", "followUp", "device", "mapping", "punch", "importPreview", "booking", "expense", "shift",
-                     "apiKey",
+                     "apiKey", "refundRequest",
                  })
         {
             ids[name] = NewId(name.ToLowerInvariant());
@@ -201,6 +201,9 @@ public sealed class BranchIsolationTests(ApiDatabase database) : ApiModuleTest(d
             UPDATE forge.leads l SET phone=m.phone FROM forge.members m WHERE l.id=@lead AND m.id=@member;
             INSERT INTO forge.media_videos (id,branch_id,bunny_video_id,title,kind,status,created_by,created_at,updated_at) VALUES (@video,@b,@video,'Squat','exercise','ready',@u,now(),now());
             INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,recorded_by,created_at) VALUES (@payment,@b,@member,5000,'INR','cash',now(),@u,now());
+            INSERT INTO forge.payments (id,branch_id,member_id,amount_minor,currency,method,received_at,recorded_by,created_at) VALUES (@refundRequest,@b,@member,5000,'INR','cash',now(),@u,now());
+            INSERT INTO forge.payment_refund_requests (id,branch_id,payment_id,provider,amount_minor,currency,reason,deallocations,status,through_provider,created_by,created_at,updated_at)
+              VALUES (@refundRequest,@b,@refundRequest,'manual',100,'INR','Left','[]','awaiting_approval',false,@user,now(),now());
             INSERT INTO forge.reconciliation_incidents (id,branch_id,detected_at,category,entity_type,entity_id,details,status)
               VALUES (@incident,@b,now(),'payment_mismatch','payment',@payment,'{}','open');
             INSERT INTO forge.assets (id,branch_id,asset_tag,name,location,status,version,created_at) VALUES (@asset,@b,@asset,'Bike','Hall','in_service',1,now());

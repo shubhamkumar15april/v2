@@ -1,10 +1,10 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
+import { canAccessRoute } from "@/shared/auth/route-access";
 import React from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { isDemoMode } from "@/shared/config/mode";
-import { useDemoStore } from "@/demo/demo-store";
-import { useSession } from "@/shared/auth/session-context";
 import {
   ALL_DASHBOARD_KPIS,
   ALL_DASHBOARD_SECTIONS,
@@ -27,10 +27,7 @@ export function DeskLayoutControls({
   idPrefix = "desk",
 }: DeskLayoutControlsProps) {
   const demo = isDemoMode();
-  const { state: demoState } = useDemoStore();
-  const { user } = useSession();
-  const role = demo ? demoState.activeRole : (user?.role ?? null);
-  const isOwnerOrManager = role === "owner" || role === "manager";
+  const can = useCan();
   const { prefs, updatePrefs, applyRolePreset } = useCustomization();
 
   const roleAllowedQuickActions = ALL_QUICK_ACTIONS.filter((a) => {
@@ -40,10 +37,7 @@ export function DeskLayoutControls({
     ) {
       return false;
     }
-    if (!isOwnerOrManager && (a.href === "/accounts" || a.href === "/reports" || a.href === "/members/import")) {
-      return false;
-    }
-    return true;
+    return canAccessRoute(a.href, can);
   });
 
   const moveSection = (sectionId: DashboardSectionId, dir: -1 | 1) => {

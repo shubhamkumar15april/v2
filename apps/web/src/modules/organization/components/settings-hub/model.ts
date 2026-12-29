@@ -11,8 +11,8 @@ export interface BranchPolicyFields {
   bookingWindowDays: number;
 }
 
-/** "team" is only an old address now: it forwards to Staff accounts (docs/architecture/navigation-review.md §5.3). */
-export type LeafSectionId = Exclude<SettingsSectionId, "all" | "team">;
+/** "team" and "locations" are only old addresses now: they forward to Staff accounts and to Branches. */
+export type LeafSectionId = Exclude<SettingsSectionId, "all" | "team" | "locations">;
 export type ActiveSettingsMode = "hub" | SettingsSectionId;
 
 export const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string; href: string }> = {
@@ -28,7 +28,7 @@ export const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: 
   },
   locations: {
     title: "Branches",
-    subtitle: "Switch to another branch or add one",
+    subtitle: "Moved: Administration › Branches, or the branch name at the top to switch",
     href: "/settings/locations",
   },
   desk: {
@@ -169,7 +169,6 @@ export function changedPoliciesJson(raw: string, typed: BranchPolicyFields): str
 export const SECTION_SEARCH_INDEX: Record<LeafSectionId, string> = {
   branch:
     "branch identity name timezone time zone currency country financial year policy policies rules freeze grace duplicate repeat check-in renewal reminder class booking horizon address invoice upi vpa payment",
-  locations: "locations branches switch create add gym multi-branch currency",
   desk: "owner alerts notifications bell gym desk layout dashboard sections order kpi overview active members attendance revenue outstanding quick actions shortcuts",
   appearance:
     "appearance branding theme color mode dark light system obsidian studio accent palette custom colors hex liquid glass transparency background surface border status tagline add member role presets sidebar modules pins navigation menu reset branch default",

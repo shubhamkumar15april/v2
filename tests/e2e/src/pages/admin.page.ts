@@ -62,14 +62,17 @@ export class MyAccountPage extends BasePage {
     await expect(this.page.getByRole("heading", { name: "My Account" })).toBeVisible();
   }
 
-  /** Starts Owner TOTP enrollment and checks the manual secret and otpauth URI are shown. */
+  /** Starts Owner TOTP enrollment and checks the QR code and the key to type are shown. */
   async startTotpSetup(password: string): Promise<void> {
     await this.step("start TOTP setup", async () => {
-      await expect(this.text("Two-factor authentication (TOTP)", true)).toBeVisible();
+      await expect(this.text("Two-step sign-in", true)).toBeVisible();
       await this.page.getByLabel("Your current password").fill(password);
-      await this.page.getByRole("button", { name: "Set up TOTP MFA" }).click();
-      await expect(this.text("Manual secret (Base32):")).toBeVisible();
-      await expect(this.text(/otpauth:\/\/totp\/Forge:/)).toBeVisible();
+      await this.page.getByRole("button", { name: "Set up two-step sign-in" }).click();
+      await expect(this.page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+      await expect(this.page.getByRole("link", { name: "Open it in your authenticator app" })).toHaveAttribute(
+        "href",
+        /^otpauth:\/\/totp\/Forge:/,
+      );
     });
   }
 }

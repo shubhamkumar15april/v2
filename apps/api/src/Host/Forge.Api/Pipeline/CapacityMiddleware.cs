@@ -26,7 +26,8 @@ public sealed class CapacityMiddleware : IDisposable
     /// <summary>Writes that stay open while locked: they only touch sessions and are needed to reach the read-only app.</summary>
     private static readonly string[] LockExemptPaths =
     [
-        "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/mfa/challenge", "/api/v1/auth/switch-branch", "/api/v1/session",
+        "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/mfa/challenge", "/api/v1/auth/otp/verify",
+        "/api/v1/auth/switch-branch", "/api/v1/session",
     ];
 
     private readonly RequestDelegate _next;

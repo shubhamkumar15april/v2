@@ -1,4 +1,4 @@
-// Draws a QR code as one SVG path, so the payment QR renders and prints without canvas or injected markup.
+// Draws a QR code as one SVG path, so it renders and prints without canvas or injected markup.
 import { encode } from "uqr";
 
 export interface QrSvg {

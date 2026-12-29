@@ -1,8 +1,8 @@
+import { useCan } from "@/shared/auth/access";
 import { RotateCcw } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { isDemoMode } from "@/shared/config/mode";
-import { useSession } from "@/shared/auth/session-context";
 import {
   ALL_DASHBOARD_SECTIONS,
   DEFAULT_QUICK_ACTION_HREFS,
@@ -23,7 +23,7 @@ export function DeskLayoutCard({
   setDeskErr: (message: string | null) => void;
 }) {
   const demo = isDemoMode();
-  const { user } = useSession();
+  const can = useCan();
   const { branchDefaults, updatePrefs, saveAsBranchDefaults, savingBranchDefaults } = useCustomization();
 
   return (
@@ -78,7 +78,7 @@ export function DeskLayoutCard({
         </p>
       ) : null}
 
-      {!demo && user?.role === "owner" ? (
+      {!demo && can("settings.manage") ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3">
           <p className="text-xs text-[var(--color-text-secondary)]">
             Give this Gym desk layout to all branch staff as their starting point.

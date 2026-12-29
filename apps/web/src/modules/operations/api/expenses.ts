@@ -1,5 +1,6 @@
 // Expenses API for the operations module. Types come from the generated contract.
 import type { components } from "@/generated/api-schema";
+import { isWaiting, type Approval, type ApprovalRequested } from "@/shared/api/approvals";
 import { toQueryString } from "@/shared/api/query";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import { withWriteAttempt } from "@/shared/api/write-attempt";
@@ -26,10 +27,12 @@ export async function listExpenses(apiFetch: ApiFetch, query: ExpenseQuery): Pro
   return data;
 }
 
-export async function createExpense(apiFetch: ApiFetch, input: NewExpense): Promise<void> {
-  await withWriteAttempt("POST /expenses", input, (idempotencyKey) =>
-    apiFetch("/api/v1/expenses", { method: "POST", idempotencyKey, body: input }),
+/** Null when it is recorded; otherwise what now waits for a second person. */
+export async function createExpense(apiFetch: ApiFetch, input: NewExpense): Promise<Approval | null> {
+  const { data } = await withWriteAttempt("POST /expenses", input, (idempotencyKey) =>
+    apiFetch<object | ApprovalRequested>("/api/v1/expenses", { method: "POST", idempotencyKey, body: input }),
   );
+  return isWaiting(data) ? data.approval : null;
 }
 
 /** Voids an expense by appending a negative reversal (the ledger is append-only). */

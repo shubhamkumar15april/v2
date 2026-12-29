@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import { PageHeader } from "@/shared/layout/page-header";
 import { EditModeSwitch, useEditMode } from "@/shared/ui/edit-mode";
@@ -20,6 +21,7 @@ import {
   type ShiftsWorkspace,
 } from "../api/desk";
 import { DemoData } from "@/shared/auth/demo-data";
+import { Toast } from "@/shared/ui/toast";
 import { CalendarClock, Plus } from "lucide-react";
 
 const DAY = 86_400_000;
@@ -36,8 +38,8 @@ function byDay<T extends { startsAt: string }>(shifts: readonly T[]): [string, T
 
 /** WF-43: the staff roster for the next two weeks. Management schedules; overlapping shifts are refused. */
 function ShiftsView() {
-  const { apiFetch, user } = useSession();
-  const management = user?.role === "owner" || user?.role === "manager";
+  const { apiFetch } = useSession();
+  const management = useCan()("shifts.manage");
   // Fixed while the page is open: the next page of the roster must ask for the same period.
   const [{ now, from, to }] = useState(() => {
     const opened = Date.now();
@@ -115,10 +117,10 @@ function ShiftsView() {
         }
       />
       <Notice tone="error">{adding ? null : error}</Notice>
-      <Notice tone="success">{feedback}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
       <Card>
         <CardTitle className="mb-3">Roster</CardTitle>
-        <ReadSection read={shifts} label="shifts">
+        <ReadSection read={shifts} label="shifts" rows={4} avatars>
           {({ items }) =>
             items.length === 0 ? (
               <EmptyState icon={CalendarClock} title="No shifts scheduled." />

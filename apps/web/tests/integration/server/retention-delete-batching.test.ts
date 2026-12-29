@@ -95,8 +95,8 @@ describe("retention confirm-delete batching (AR-05)", () => {
       "member",
       "br_flagship",
     ]);
-    expect(values[8]).toEqual(WIPED.map((w) => w.member_id));
-    expect((values[9] as string[]).map((m) => JSON.parse(m))).toEqual(WIPED.map((w) => ({ wipedCount: w.count })));
+    expect(values[9]).toEqual(WIPED.map((w) => w.member_id));
+    expect((values[10] as string[]).map((m) => JSON.parse(m))).toEqual(WIPED.map((w) => ({ wipedCount: w.count })));
   });
 
   it("writes no tombstone or audit row when nothing was wiped", async () => {

@@ -23,8 +23,10 @@ import { UserPlus } from "lucide-react";
 import { ListFooter } from "@/shared/ui/list-footer";
 import { TableRegion } from "@/shared/ui/table-region";
 import { FilterBar, SearchField, FilterSelect, FilterCheck } from "@/shared/ui/filter-bar";
+import { SkeletonFigure, SkeletonRows } from "@/shared/ui/skeleton";
+import { PageSkeleton } from "@/shared/ui/skeleton";
 
-const LEADS_CRUMBS = [{ label: "Members", href: "/members" }, { label: "Leads" }];
+const LEADS_CRUMBS = [{ label: "Members", href: "/members" }, { label: "Enquiries" }];
 
 const STAGE_TONE: Record<string, "active" | "warning" | "danger" | "neutral" | "scheduled"> = {
   new: "scheduled",
@@ -80,7 +82,7 @@ function LeadsPageContent() {
       setLeads((prev) => [...prev, ...data.items]);
       setNextCursor(data.nextCursor ?? null);
     } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to load more leads.");
+      setError(err instanceof ApiProblemError ? err.message : "More enquiries could not be loaded.");
     } finally {
       setLoadingMore(false);
     }
@@ -104,7 +106,7 @@ function LeadsPageContent() {
         setError(null);
       })
       .catch((err) => {
-        if (active) setError(err instanceof ApiProblemError ? err.message : "Failed to load leads.");
+        if (active) setError(err instanceof ApiProblemError ? err.message : "The enquiries could not be loaded.");
       });
     return () => {
       active = false;
@@ -121,8 +123,8 @@ function LeadsPageContent() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Leads"
-        subtitle="Track prospects from first inquiry to joining"
+        title="Enquiries"
+        subtitle="Follow each person from their first enquiry to joining"
         breadcrumbs={LEADS_CRUMBS}
         actions={
           <div className="flex flex-wrap items-center gap-2">
@@ -139,7 +141,7 @@ function LeadsPageContent() {
           <Notice tone="success">
             Enquiry saved.{" "}
             <Link href={`/leads/view?id=${encodeURIComponent(createdLeadId)}`} className="font-semibold underline">
-              Open lead
+              Open enquiry
             </Link>{" "}
             or{" "}
             <Link href={`/members/new?leadId=${encodeURIComponent(createdLeadId)}`} className="font-semibold underline">
@@ -152,7 +154,7 @@ function LeadsPageContent() {
 
         <div className="stat-strip grid-cols-2 @xl:grid-cols-5">
           {["new", "contacted", "trial_booked", "won", "lost"].map((st) => (
-            <SummaryCard key={st} label={formatStatus(st)} value={loaded ? (funnel[st] ?? 0) : "…"} />
+            <SummaryCard key={st} label={formatStatus(st)} value={loaded ? (funnel[st] ?? 0) : <SkeletonFigure />} />
           ))}
         </div>
 
@@ -165,7 +167,7 @@ function LeadsPageContent() {
               view={
                 <ViewCustomizer
                   sectionKey="leads"
-                  title="Leads"
+                  title="Enquiries"
                   columns={[
                     { id: "phone", label: "Phone" },
                     { id: "source", label: "Source" },
@@ -173,7 +175,7 @@ function LeadsPageContent() {
                   ]}
                   filterOptions={[
                     { value: "all", label: "All stages" },
-                    { value: "new", label: "New leads" },
+                    { value: "new", label: "New enquiries" },
                     { value: "contacted", label: "Contacted" },
                     { value: "trial_booked", label: "Trial booked" },
                     { value: "won", label: "Won" },
@@ -184,7 +186,7 @@ function LeadsPageContent() {
               }
             >
               <SearchField
-                label="Search leads"
+                label="Search enquiries"
                 value={searchQuery}
                 onChange={setSearchQuery}
                 placeholder="Search name, phone, email…"
@@ -201,12 +203,12 @@ function LeadsPageContent() {
             </FilterBar>
             {!loaded ? (
               error ? null : (
-                <p className="text-sm text-[var(--color-text-secondary)]">Loading leads…</p>
+                <SkeletonRows label="enquiries" />
               )
             ) : leads.length === 0 ? (
-              <NoMatches what="leads" active={filtersActive} onClear={clearFilters} icon={UserPlus} />
+              <NoMatches what="enquiries" active={filtersActive} onClear={clearFilters} icon={UserPlus} />
             ) : (
-              <TableRegion label="Leads pipeline table">
+              <TableRegion label="Enquiries table">
                 <table className="data-table">
                   <thead>
                     <tr>
@@ -257,7 +259,7 @@ function LeadsPageContent() {
                 hasMore={Boolean(nextCursor)}
                 loading={loadingMore}
                 onMore={() => void loadMore()}
-                label="Load more leads"
+                label="Load more enquiries"
               />
             ) : null}{" "}
           </Card>
@@ -270,7 +272,7 @@ function LeadsPageContent() {
 export default function LeadsScreen() {
   return (
     <DemoData>
-      <Suspense fallback={<p className="text-sm text-[var(--color-text-secondary)]">Loading leads...</p>}>
+      <Suspense fallback={<PageSkeleton label="enquiries" />}>
         <LeadsPageContent />
       </Suspense>
     </DemoData>

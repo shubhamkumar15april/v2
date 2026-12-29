@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
 import { useSession } from "@/shared/auth/session-context";
 import { useApiRead } from "@/shared/api/use-api-read";
@@ -8,14 +9,15 @@ import { recordPayment } from "../../api/ledger";
 import { CounterView } from "./counter-view";
 
 export function ServerCounterView() {
-  const { apiFetch, user } = useSession();
+  const { apiFetch } = useSession();
+  const can = useCan();
   // Read apart: selling works while the cash desk or the catalogue cannot be loaded.
   const desk = useApiRead("counter/desk", getCashDesk, "Could not load the cash desk.");
   const catalog = useApiRead("counter/items", listSaleItems, "Could not load the products.");
   return (
     <CounterView
       source={{
-        management: user?.role === "owner" || user?.role === "manager",
+        management: can("inventory.manage"),
         desk,
         catalog,
         openDesk: async (floatMinor) => {

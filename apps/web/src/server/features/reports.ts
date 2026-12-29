@@ -18,6 +18,9 @@ import {
   analyticsWorkbook,
 } from "../platform/analytics";
 import { dayBook, monthlyAccounts } from "./account-reports";
+import { allocatedSql, unpaidSql } from "../services/balance-rules";
+import { renewalDueSql } from "../services/renewal-rules";
+import { branchMemberStatusSql } from "./member-status";
 
 const cashRollup = `
   SELECT coalesce((SELECT sum(amount_minor) FROM forge.payments WHERE branch_id=$1
@@ -239,8 +242,8 @@ async function report(context: Context) {
       config = {
         sql: `SELECT i.id,i.number,i.member_id AS "memberId",i.due_date AS "dueDate",i.total_minor::float8 AS "totalMinor",
           (i.total_minor-a.net)::float8 AS "outstandingMinor",i.currency FROM forge.invoices i
-          CROSS JOIN LATERAL (SELECT coalesce(sum(amount_minor),0) AS net FROM forge.payment_allocations WHERE invoice_id=i.id) a
-          WHERE i.branch_id=$1 AND i.status IN ('open','partially_paid') AND i.total_minor>a.net ORDER BY i.due_date,i.id`,
+          CROSS JOIN LATERAL (SELECT ${allocatedSql()} AS net) a
+          WHERE i.branch_id=$1 AND ${unpaidSql("a.net")} ORDER BY i.due_date,i.id`,
         values: [b.id],
         columns: ["invoice_number", "member_id", "due_date", "total_minor", "outstanding_minor", "currency"],
         keys: ["number", "memberId", "dueDate", "totalMinor", "outstandingMinor", "currency"],
@@ -272,20 +275,8 @@ async function report(context: Context) {
     }
     case "membership_status":
       config = {
-        // The rule of member_access_status() in one pass over the branch, instead of one call for each member.
-        sql: `SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS name,
-        CASE
-          WHEN bool_or(s.status='active' AND s.start_date<=$2::date AND s.end_date+grace.days>=$2::date) THEN 'active'
-          WHEN bool_or(s.status='frozen') THEN 'frozen'
-          WHEN bool_or(s.status='scheduled' AND s.start_date>$2::date) THEN 'scheduled'
-          WHEN count(s.id)>0 THEN 'expired'
-          ELSE 'none' END AS "accessStatus"
-        FROM forge.members m
-        CROSS JOIN (SELECT greatest(coalesce((SELECT (value->>'graceDays')::int FROM forge.settings
-          WHERE branch_id=$1 AND key='policies'),0),0) AS days) grace
-        LEFT JOIN forge.memberships s ON s.branch_id=m.branch_id AND s.member_id=m.id
-        WHERE m.branch_id=$1 AND m.status<>'anonymized'
-        GROUP BY m.id,m.member_code,m.first_name,m.last_name ORDER BY m.member_code,m.id`,
+        sql: `SELECT m.id,m.member_code AS "memberCode",m.first_name||' '||m.last_name AS name,a.status AS "accessStatus"
+        FROM (${branchMemberStatusSql}) a JOIN forge.members m ON m.id=a.id ORDER BY m.member_code,m.id`,
         count: "SELECT count(*) FROM forge.members WHERE branch_id=$1 AND status<>'anonymized'",
         values: [b.id, today],
         columns: ["member_code", "member_name", "access_status"],
@@ -299,9 +290,7 @@ async function report(context: Context) {
         sql: `SELECT s.id AS "membershipId",m.id AS "memberId",m.member_code AS "memberCode",
         m.first_name||' '||m.last_name AS "memberName",s.end_date AS "endDate",s.status
         FROM forge.memberships s JOIN forge.members m ON m.id=s.member_id AND m.branch_id=s.branch_id
-        WHERE s.branch_id=$1 AND m.status<>'anonymized' AND s.status IN ('active','expired')
-          AND s.cancel_effective_date IS NULL
-          AND s.end_date BETWEEN $2::date - coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14) AND $2::date + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),14)
+        WHERE s.branch_id=$1 AND ${renewalDueSql({ plan: "s", today: "$2::date" })}
         ORDER BY s.end_date,s.id`,
         values: [b.id, today],
         columns: ["member_code", "member_name", "end_date", "status"],

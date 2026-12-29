@@ -1,4 +1,5 @@
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Modules.Memberships.Application.Access;
 using Forge.Modules.Memberships.Domain;
 using Forge.SharedKernel.Common;
@@ -8,9 +9,9 @@ namespace Forge.Modules.Memberships.Infrastructure;
 /// <summary>Members and their memberships for <see cref="MemberAccessStatuses"/>, one query for any number of members.</summary>
 internal sealed class MemberAccessStore(ISqlExecutor sql) : IMemberAccessStore
 {
-    private const string LoadSql = """
+    private const string LoadSql = $"""
         SELECT m.id,m.status,s.status,s.start_date::text,s.end_date::text,
-          greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st WHERE st.branch_id=$1 AND st.key='policies'),0),0)
+          {MemberRules.GraceDaysSql}
         FROM forge.members m
         LEFT JOIN forge.memberships s ON s.branch_id=m.branch_id AND s.member_id=m.id
         WHERE m.branch_id=$1 AND m.id=ANY($2)

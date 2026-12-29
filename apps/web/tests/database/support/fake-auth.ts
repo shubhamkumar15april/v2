@@ -18,7 +18,31 @@ let database: TestDatabase | null = null;
 export function useAuthDatabase(value: TestDatabase): void {
   database = value;
   accounts.clear();
+  sentCodes.clear();
 }
+
+/** The last code "sent" to each address, by what it is for. Supabase sends these; the tests read them here. */
+export const sentCodes = new Map<string, string>();
+let codes = 100_000;
+
+function sendCode(kind: "email" | "recovery", email: string) {
+  const known = [...accounts.values()].some((account) => account.email === email);
+  if (known) sentCodes.set(`${kind}:${email}`, String((codes += 7919)));
+  return { data: {}, error: known ? null : { status: 422, message: "Signups not allowed for otp" } };
+}
+
+/** A code works once. */
+function spendCode(input: { email: string; token: string; type: "email" | "recovery" }) {
+  const key = `${input.type}:${input.email}`;
+  if (sentCodes.get(key) !== input.token) return null;
+  sentCodes.delete(key);
+  return [...accounts.values()].find((account) => account.email === input.email) ?? null;
+}
+
+const badCode = {
+  data: { user: null, session: null },
+  error: { status: 403, message: "Token has expired or is invalid" },
+};
 
 const refused = { data: { user: null, session: null }, error: { status: 400, message: "Invalid login credentials" } };
 
@@ -42,6 +66,13 @@ export function authClient(context: Context) {
       context.cookie(cookie, current);
       return { data: { user: account, session: { access_token: current } }, error: null };
     },
+    async verifyOtp(input: Parameters<typeof spendCode>[0]) {
+      const account = spendCode(input);
+      if (!account) return badCode;
+      current = `${account.id}|${randomUUID()}`;
+      context.cookie(cookie, current);
+      return { data: { user: account, session: { access_token: current } }, error: null };
+    },
     async getClaims() {
       const claims = claimsOf(current);
       return claims ? { data: { claims }, error: null } : { data: null, error: null };
@@ -58,6 +89,12 @@ export function passwordClient() {
       const account = verify(credentials);
       return account ? { data: { user: account, session: {} }, error: null } : refused;
     },
+    signInWithOtp: async ({ email }: { email: string }) => sendCode("email", email),
+    resetPasswordForEmail: async (email: string) => sendCode("recovery", email),
+    async verifyOtp(input: Parameters<typeof spendCode>[0]) {
+      const account = spendCode(input);
+      return account ? { data: { user: account, session: { access_token: "" } }, error: null } : badCode;
+    },
     async signOut() {
       return { error: null };
     },
@@ -67,6 +104,8 @@ export function passwordClient() {
 export function authAdmin() {
   return {
     async createUser(input: { email: string; password: string; app_metadata: Record<string, unknown> }) {
+      if ([...accounts.values()].some((account) => account.email === input.email))
+        return { data: { user: null }, error: { status: 422, code: "email_exists", message: "Already registered" } };
       const account = {
         id: randomUUID(),
         email: input.email,

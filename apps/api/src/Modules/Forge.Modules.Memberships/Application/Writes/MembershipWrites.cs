@@ -3,6 +3,7 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Memberships.Application.Lifecycle;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -10,8 +11,6 @@ using NodaTime;
 using NodaTime.Text;
 
 namespace Forge.Modules.Memberships.Application.Writes;
-
-public sealed record EnrolledMember(string Id, string MemberCode);
 
 public sealed record Enrollment(EnrolledMember Member, MembershipSummary Membership, RecordedInvoice Invoice);
 
@@ -47,8 +46,11 @@ public sealed class MembershipWrites(
     IUnitOfWork unitOfWork,
     IAuditWriter audit,
     IMemberBiometricSync biometrics,
-    IClock clock)
+    IApprovals approvals,
+    IClock clock) : IApprovedAction
 {
+    public string Kind => ApprovalKinds.Discount;
+
     public async Task<IdempotentResponse> EnrollAsync(JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
     {
         Input.RequireObject(input);
@@ -96,6 +98,14 @@ public sealed class MembershipWrites(
                     await reconcile.ExecuteAsync(branch.Id, memberId, today, branch.TimeZone, ct).ConfigureAwait(false);
                 }
 
+                // A new member is saved all the same; only the membership waits.
+                var saved = new EnrolledMember(id, code);
+                var sale = new DiscountedSale(Enroll, versionId, discount, MemberId: id, StartDate: Text(startDate), TrainerId: trainerId);
+                if (await WaitsAsync(branch, id, startDate, sale, ct).ConfigureAwait(false) is { } waiting)
+                {
+                    return new IdempotentResponse(202, new ApprovalRequested(waiting, saved), $"/members/{id}");
+                }
+
                 var (membership, invoice) = await CreateMembershipAsync(branch, id, versionId, startDate, today, null, discount, ct).ConfigureAwait(false);
                 if (trainerId is not null)
                 {
@@ -103,7 +113,7 @@ public sealed class MembershipWrites(
                 }
 
                 affected = id;
-                return new IdempotentResponse(201, new Enrollment(new EnrolledMember(id, code), membership, invoice), $"/members/{id}");
+                return new IdempotentResponse(201, new Enrollment(saved, membership, invoice), $"/members/{id}");
             },
             cancellationToken).ConfigureAwait(false);
         await SyncAsync(affected, cancellationToken).ConfigureAwait(false);
@@ -132,20 +142,12 @@ public sealed class MembershipWrites(
                     return new IdempotentResponse(201, new Renewal(existing.Membership, existing.Invoice), $"/members/{m.Id}");
                 }
 
-                if (previous.Status is not ("active" or "expired") || previous.CancelEffectiveDate is not null
-                    || await store.HasLaterAsync(branch.Id, m.Id, previous.StartDate, ct).ConfigureAwait(false))
+                var asked = Input.IsTruthy(Input.Get(input, "startDate")) ? Input.Day(Input.Get(input, "startDate"), "startDate") : null;
+                var startDate = await RenewalStartAsync(branch, previous, today, asked, ct).ConfigureAwait(false);
+                var sale = new DiscountedSale(Renew, versionId, discount, MembershipId: previous.Id, StartDate: asked);
+                if (await WaitsAsync(branch, m.Id, startDate, sale, ct).ConfigureAwait(false) is { } waiting)
                 {
-                    throw Problem.Conflict(
-                        "Only the latest active or expired membership without scheduled cancellation can be renewed.", "renewal-not-allowed");
-                }
-
-                var earliest = previous.EndDate >= today ? previous.EndDate.PlusDays(1) : today;
-                var startDate = Input.IsTruthy(Input.Get(input, "startDate"))
-                    ? GymCalendar.ParseDate(Input.Day(Input.Get(input, "startDate"), "startDate"))
-                    : earliest;
-                if (startDate < earliest)
-                {
-                    throw Problem.Invalid($"Renewal startDate cannot precede {Text(earliest)}.");
+                    return new IdempotentResponse(202, new ApprovalRequested(waiting), $"/members/{m.Id}");
                 }
 
                 var (membership, invoice) = await CreateMembershipAsync(branch, m.Id, versionId, startDate, today, previous.Id, discount, ct).ConfigureAwait(false);
@@ -350,7 +352,6 @@ public sealed class MembershipWrites(
     {
         Input.RequireObject(input);
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var actor = currentSession.Require();
         var today = Today(branch);
         var versionId = Input.RequiredString(Input.Get(input, "planVersionId"), "planVersionId", 64);
         var discount = DiscountInput(input);
@@ -364,38 +365,14 @@ public sealed class MembershipWrites(
             {
                 var current = await LockedMembershipAsync(branch, membershipId, today, ct).ConfigureAwait(false);
                 var m = await members.FindAsync(current.MemberId, forUpdate: false, active: true, ct).ConfigureAwait(false);
-                if (current.Status != "active" || current.CancelEffectiveDate is not null)
+                await NeedChangeableAsync(branch, current, versionId, ct).ConfigureAwait(false);
+                var sale = new DiscountedSale(Change, versionId, discount, MembershipId: current.Id);
+                if (await WaitsAsync(branch, m.Id, today, sale, ct).ConfigureAwait(false) is { } waiting)
                 {
-                    throw Problem.Conflict("Only an active membership without a scheduled cancellation can change plan.", "plan-change-not-allowed");
+                    return new IdempotentResponse(202, new ApprovalRequested(waiting), $"/members/{m.Id}");
                 }
 
-                if (current.PlanVersionId == versionId)
-                {
-                    throw Problem.Invalid("Choose a different plan version.");
-                }
-
-                if (await store.HasLaterAsync(branch.Id, m.Id, current.StartDate, ct).ConfigureAwait(false))
-                {
-                    throw Problem.Conflict("Cannot change plan while a later membership exists.", "plan-change-not-allowed");
-                }
-
-                // An endless cutoff keeps future bookings for now; the ones the new membership does not cover are cancelled below.
-                await cancelMembership.ExecuteAsync(branch.Id, current.Id, today, Instant.MaxValue, actor.UserId, ct).ConfigureAwait(false);
-                var (membership, invoice) = await CreateMembershipAsync(branch, m.Id, versionId, today, today, null, discount, ct).ConfigureAwait(false);
-                await store.CancelUncoveredBookingsAsync(branch.Id, m.Id, ct).ConfigureAwait(false);
-                var payload = JsonSerializer.Serialize(new Dictionary<string, string>
-                {
-                    ["toMembershipId"] = membership.Id,
-                    ["fromPlanVersionId"] = current.PlanVersionId,
-                    ["toPlanVersionId"] = versionId,
-                });
-                await lifecycle.AppendEventAsync(branch.Id, current.Id, "plan_changed", today, actor.UserId, payload, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
-                await audit.WriteAsync(
-                    "membership.plan_changed",
-                    "membership",
-                    current.Id,
-                    new Dictionary<string, object?> { ["memberId"] = m.Id, ["toMembershipId"] = membership.Id, ["invoiceNumber"] = invoice.Number },
-                    cancellationToken: ct).ConfigureAwait(false);
+                var (membership, invoice) = await SwitchPlanAsync(branch, current, versionId, today, discount, ct).ConfigureAwait(false);
                 changed = m.Id;
                 return new IdempotentResponse(
                     201, new PlanChanged(new PreviousMembership(current.Id, "cancelled", Text(today)), membership, invoice), $"/members/{m.Id}");
@@ -403,6 +380,149 @@ public sealed class MembershipWrites(
             cancellationToken).ConfigureAwait(false);
         await SyncAsync(changed, cancellationToken).ConfigureAwait(false);
         return response;
+    }
+
+    /// <summary>An approved discount: the sale it was for is checked again and made now.</summary>
+    public async Task<Func<CancellationToken, Task<object?>>?> CarryOutAsync(JsonElement payload, string askedBy, CancellationToken cancellationToken)
+    {
+        if (currentSession.Require().BranchClosed)
+        {
+            throw Problem.BranchClosed();
+        }
+
+        var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
+        var memberId = await MakeSaleAsync(branch, payload.Deserialize<DiscountedSale>(JsonSerializerOptions.Web)!, Today(branch), cancellationToken)
+            .ConfigureAwait(false);
+        return async ct =>
+        {
+            await SyncAsync(memberId, ct).ConfigureAwait(false);
+            return null;
+        };
+    }
+
+    private async Task<string> MakeSaleAsync(BranchInfo branch, DiscountedSale sale, LocalDate today, CancellationToken ct)
+    {
+        if (sale.Sale == Enroll)
+        {
+            var enrolled = await members.FindAsync(sale.MemberId!, forUpdate: true, active: false, ct).ConfigureAwait(false);
+            if (enrolled.Status == "anonymized")
+            {
+                throw Problem.Conflict("Anonymized members cannot be enrolled.");
+            }
+
+            await reconcile.ExecuteAsync(branch.Id, enrolled.Id, today, branch.TimeZone, ct).ConfigureAwait(false);
+            await CreateMembershipAsync(branch, enrolled.Id, sale.VersionId, GymCalendar.ParseDate(sale.StartDate!), today, null, sale.Discount, ct)
+                .ConfigureAwait(false);
+            if (sale.TrainerId is not null)
+            {
+                await members.AssignTrainerAsync(enrolled.Id, sale.TrainerId, today, ct).ConfigureAwait(false);
+            }
+
+            return enrolled.Id;
+        }
+
+        var current = await LockedMembershipAsync(branch, sale.MembershipId!, today, ct).ConfigureAwait(false);
+        var m = await members.FindAsync(current.MemberId, forUpdate: false, active: true, ct).ConfigureAwait(false);
+        if (sale.Sale == Change)
+        {
+            await NeedChangeableAsync(branch, current, sale.VersionId, ct).ConfigureAwait(false);
+            await SwitchPlanAsync(branch, current, sale.VersionId, today, sale.Discount, ct).ConfigureAwait(false);
+            return m.Id;
+        }
+
+        if (await store.RenewalOfAsync(branch.Id, current.Id, ct).ConfigureAwait(false) is not null)
+        {
+            throw Problem.Conflict("This membership has been renewed already.", "renewal-not-allowed");
+        }
+
+        var startDate = await RenewalStartAsync(branch, current, today, sale.StartDate, ct).ConfigureAwait(false);
+        await CreateMembershipAsync(branch, m.Id, sale.VersionId, startDate, today, current.Id, sale.Discount, ct).ConfigureAwait(false);
+        return m.Id;
+    }
+
+    /// <summary>Stores the sale when its discount is more than one person may give. Null: go ahead and make it.</summary>
+    private async Task<Approval?> WaitsAsync(BranchInfo branch, string memberId, LocalDate startDate, DiscountedSale sale, CancellationToken ct)
+    {
+        if (sale.Discount is not { } discount)
+        {
+            return null;
+        }
+
+        var plan = await PlanAsync(branch, memberId, sale.VersionId, startDate, discount, ct).ConfigureAwait(false);
+
+        // A plan change makes room for the new membership itself.
+        if (plan.Overlaps && sale.Sale != Change)
+        {
+            throw Overlapping();
+        }
+
+        if (!await approvals.OverLimitAsync(Kind, discount.Minor, plan.Currency, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var what = sale.Sale switch { Enroll => "New membership", Renew => "Renewal", _ => "Plan change" };
+        return await approvals.AskAsync(
+                new NewApproval(Kind, branch.Id, $"{what}, {plan.PlanName}", sale, memberId, discount.Reason, discount.Minor, plan.Currency), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The day a renewal starts, asked for or the first possible one. Refuses a membership that cannot be renewed.</summary>
+    private async Task<LocalDate> RenewalStartAsync(BranchInfo branch, MembershipRecord previous, LocalDate today, string? asked, CancellationToken ct)
+    {
+        if (previous.Status is not ("active" or "expired") || previous.CancelEffectiveDate is not null
+            || await store.HasLaterAsync(branch.Id, previous.MemberId, previous.StartDate, ct).ConfigureAwait(false))
+        {
+            throw Problem.Conflict(
+                "Only the latest active or expired membership without scheduled cancellation can be renewed.", "renewal-not-allowed");
+        }
+
+        var earliest = previous.EndDate >= today ? previous.EndDate.PlusDays(1) : today;
+        var startDate = asked is null ? earliest : GymCalendar.ParseDate(asked);
+        return startDate < earliest ? throw Problem.Invalid($"Renewal startDate cannot precede {Text(earliest)}.") : startDate;
+    }
+
+    private async Task NeedChangeableAsync(BranchInfo branch, MembershipRecord current, string versionId, CancellationToken ct)
+    {
+        if (current.Status != "active" || current.CancelEffectiveDate is not null)
+        {
+            throw Problem.Conflict("Only an active membership without a scheduled cancellation can change plan.", "plan-change-not-allowed");
+        }
+
+        if (current.PlanVersionId == versionId)
+        {
+            throw Problem.Invalid("Choose a different plan version.");
+        }
+
+        if (await store.HasLaterAsync(branch.Id, current.MemberId, current.StartDate, ct).ConfigureAwait(false))
+        {
+            throw Problem.Conflict("Cannot change plan while a later membership exists.", "plan-change-not-allowed");
+        }
+    }
+
+    private async Task<(MembershipSummary Membership, RecordedInvoice Invoice)> SwitchPlanAsync(
+        BranchInfo branch, MembershipRecord current, string versionId, LocalDate today, Discount? discount, CancellationToken ct)
+    {
+        var actor = currentSession.Require();
+
+        // An endless cutoff keeps future bookings for now; the ones the new membership does not cover are cancelled below.
+        await cancelMembership.ExecuteAsync(branch.Id, current.Id, today, Instant.MaxValue, actor.UserId, ct).ConfigureAwait(false);
+        var (membership, invoice) = await CreateMembershipAsync(branch, current.MemberId, versionId, today, today, null, discount, ct).ConfigureAwait(false);
+        await store.CancelUncoveredBookingsAsync(branch.Id, current.MemberId, ct).ConfigureAwait(false);
+        var payload = JsonSerializer.Serialize(new Dictionary<string, string>
+        {
+            ["toMembershipId"] = membership.Id,
+            ["fromPlanVersionId"] = current.PlanVersionId,
+            ["toPlanVersionId"] = versionId,
+        });
+        await lifecycle.AppendEventAsync(branch.Id, current.Id, "plan_changed", today, actor.UserId, payload, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
+        await audit.WriteAsync(
+            "membership.plan_changed",
+            "membership",
+            current.Id,
+            new Dictionary<string, object?> { ["memberId"] = current.MemberId, ["toMembershipId"] = membership.Id, ["invoiceNumber"] = invoice.Number },
+            cancellationToken: ct).ConfigureAwait(false);
+        return (membership, invoice);
     }
 
     /// <summary>One membership of the auto-renew run, in its own transaction, starting the day after the current one ends.</summary>
@@ -432,24 +552,13 @@ public sealed class MembershipWrites(
         CancellationToken ct)
     {
         var actor = currentSession.Require();
-        var plan = await store.PlanVersionAsync(branch.Id, versionId, memberId, startDate, ct).ConfigureAwait(false)
-            ?? throw Problem.Missing("Plan version not found.");
-        if (!plan.Active)
-        {
-            throw Problem.Invalid("Archived plans cannot be selected.");
-        }
-
-        if (discount is not null && discount.Minor > plan.PriceMinor)
-        {
-            throw Problem.Invalid("discountMinor cannot exceed the plan price.");
-        }
-
+        var plan = await PlanAsync(branch, memberId, versionId, startDate, discount, ct).ConfigureAwait(false);
         var chargedMinor = plan.PriceMinor - (discount?.Minor ?? 0);
 
         var endDate = startDate.PlusDays(plan.DurationDays - 1);
         if (plan.Overlaps)
         {
-            throw Problem.Conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
+            throw Overlapping();
         }
 
         var membership = new MembershipSummary(ForgeId.New("ms"), Text(startDate), Text(endDate), startDate > today ? "scheduled" : "active");
@@ -500,6 +609,22 @@ public sealed class MembershipWrites(
         return (membership, invoice);
     }
 
+    /// <summary>The plan somebody chose, which must be on sale and cost at least the discount.</summary>
+    private async Task<PlanVersionRecord> PlanAsync(
+        BranchInfo branch, string memberId, string versionId, LocalDate startDate, Discount? discount, CancellationToken ct)
+    {
+        var plan = await store.PlanVersionAsync(branch.Id, versionId, memberId, startDate, ct).ConfigureAwait(false)
+            ?? throw Problem.Missing("Plan version not found.");
+        if (!plan.Active)
+        {
+            throw Problem.Invalid("Archived plans cannot be selected.");
+        }
+
+        return discount is not null && discount.Minor > plan.PriceMinor ? throw Problem.Invalid("discountMinor cannot exceed the plan price.") : plan;
+    }
+
+    private static ForgeProblemException Overlapping() => Problem.Conflict("Membership overlaps an existing membership or freeze.", "membership-overlap");
+
     /// <summary>
     /// <c>discountInput()</c> (WF-22): an optional enrollment or renewal discount. Management only; a reason is required.
     /// </summary>
@@ -517,7 +642,7 @@ public sealed class MembershipWrites(
             return null;
         }
 
-        if (currentSession.Require().Role is not ("owner" or "manager"))
+        if (!currentSession.Require().Can(Permissions.MembershipsDiscount))
         {
             throw Problem.Forbidden("Only management can apply a discount.");
         }
@@ -525,7 +650,15 @@ public sealed class MembershipWrites(
         return new Discount(minor, Input.RequiredString(Input.Get(input, "discountReason"), "discountReason", 200));
     }
 
+    private const string Enroll = "enroll";
+    private const string Renew = "renew";
+    private const string Change = "change";
+
     private sealed record Discount(long Minor, string Reason);
+
+    /// <summary>What a discount that waits for a second person was for. Done again in full once it is approved.</summary>
+    private sealed record DiscountedSale(
+        string Sale, string VersionId, Discount? Discount, string? MemberId = null, string? MembershipId = null, string? StartDate = null, string? TrainerId = null);
 
     /// <summary><c>lockedMembership()</c>: find, reconcile the member up to today, then lock the row.</summary>
     private async Task<MembershipRecord> LockedMembershipAsync(BranchInfo branch, string membershipId, LocalDate today, CancellationToken ct)

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "../../auth/access";
 import { useEffect, useState } from "react";
 import { useDemoStore } from "@/demo/demo-store";
 import { searchMembers } from "../../api/member-search";
@@ -30,6 +31,7 @@ export function useMemberMatches(typed: string, { enabled }: { enabled: boolean 
     return () => clearTimeout(timer);
   }, [query]);
 
+  const seesPhone = useCan()("members.read_all");
   const wanted = enabled && query.length >= 2;
   const asked = wanted && !demo && settled.length >= 2 ? settled : null;
   const read = useApiRead(
@@ -42,7 +44,7 @@ export function useMemberMatches(typed: string, { enabled }: { enabled: boolean 
   if (!wanted) return { members: [], searching: false };
   if (demo) {
     const needle = query.toLowerCase();
-    const showPhone = state.activeRole !== "trainer";
+    const showPhone = seesPhone;
     const members: MemberMatch[] = state.members
       .filter((m) => m.status !== "anonymized")
       .filter((m) =>

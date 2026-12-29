@@ -78,7 +78,7 @@ public static class ForgeTelemetry
     {
         "unauthenticated", "forbidden", "csrf-validation-failed", "rate-limit-exceeded", "method-override-forbidden",
         "method-not-allowed", "invalid-path", "invalid-credentials", "step-up-required", "mfa-step-up-required",
-        "password-change-required", "temporary-password-expired", "invalid-api-key", "operation-not-public", "insufficient-scope",
+        "password-change-required", "two-step-setup-required", "temporary-password-expired", "invalid-api-key", "operation-not-public", "insufficient-scope",
     };
 
     /// <summary>Counts one refused request when <paramref name="code"/> is a security problem code; returns whether it was.</summary>

@@ -93,7 +93,7 @@ public interface IMembersStore
     Task<MovedMember?> ReturningRecordAsync(string branchId, MemberRecord member, CancellationToken cancellationToken);
 
     /// <summary>Marks the member as left, releases their trainer and moves their portal login to the new record, signed out.</summary>
-    Task LeaveBranchAsync(MemberRecord member, string newMemberId, string targetBranchId, LocalDate today, CancellationToken cancellationToken);
+    Task<string?> LeaveBranchAsync(MemberRecord member, string newMemberId, string targetBranchId, LocalDate today, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<MemberListRow>> ListAsync(MemberListQuery query, CancellationToken cancellationToken);
 

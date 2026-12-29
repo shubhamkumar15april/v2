@@ -16,7 +16,14 @@ public static class JsonBody
 
     private static readonly JsonDocumentOptions Options = new() { MaxDepth = 256, AllowTrailingCommas = false, CommentHandling = JsonCommentHandling.Disallow };
 
-    public static async Task<JsonElement> ReadAsync(HttpRequest request, int maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default)
+    /// <summary><c>jsonOrEmpty()</c>: for an operation whose body is optional; without one it is an empty object.</summary>
+    public static Task<JsonElement> ReadOrEmptyAsync(HttpRequest request, CancellationToken cancellationToken) =>
+        ReadAsync(request, DefaultMaxBytes, optional: true, cancellationToken);
+
+    public static Task<JsonElement> ReadAsync(HttpRequest request, int maxBytes = DefaultMaxBytes, CancellationToken cancellationToken = default) =>
+        ReadAsync(request, maxBytes, optional: false, cancellationToken);
+
+    private static async Task<JsonElement> ReadAsync(HttpRequest request, int maxBytes, bool optional, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var mediaType = (request.ContentType ?? string.Empty).Split(';')[0].Trim();
@@ -59,7 +66,7 @@ public static class JsonBody
 
         if (Input.JsTrim(raw).Length == 0)
         {
-            throw Problem.Invalid(Problem.BodyRequired);
+            return optional ? JsonSerializer.SerializeToElement(new { }) : throw Problem.Invalid(Problem.BodyRequired);
         }
 
         // An empty body keeps its own message above; a body that does not say what it is, is refused.

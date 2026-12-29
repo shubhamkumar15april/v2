@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.Application.Rules;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -52,7 +54,7 @@ public sealed class Portals(
         return new Export(
             $"forge-my-data-{m.MemberCode}.csv",
             [
-                ["member_code", "first_name", "last_name", "phone", "email", "status"],
+                MemberRules.PersonalDataColumns,
                 [m.MemberCode, m.FirstName, m.LastName, m.Phone, m.Email, m.Status],
             ]);
     }
@@ -89,7 +91,7 @@ public sealed class Portals(
     private async Task<TrainerPortal> TrainerAsync(CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        if (session.Role != Roles.Trainer || string.IsNullOrEmpty(session.TrainerId))
+        if (!session.Can(Permissions.HealthRecord) || string.IsNullOrEmpty(session.TrainerId))
         {
             throw Problem.Forbidden("Trainer portal requires a linked Trainer account.");
         }

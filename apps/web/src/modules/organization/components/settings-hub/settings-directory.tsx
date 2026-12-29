@@ -2,7 +2,6 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { SETTINGS_MENU, visibleSections, type NavAudience } from "@/shared/navigation";
-import { SECTION_META, type LeafSectionId } from "./model";
 
 /** The Settings home page: a titled list for each group of sections. */
 export function SettingsDirectory({
@@ -18,7 +17,8 @@ export function SettingsDirectory({
     .map((section) => ({
       group: section.title,
       items: section.items.map((item) => ({
-        id: item.id as LeafSectionId,
+        id: item.id,
+        href: item.href,
         label: item.label,
         description: settingsDecorations[item.id]?.description ?? item.description ?? "",
         badge: settingsDecorations[item.id]?.badge,
@@ -37,7 +37,7 @@ export function SettingsDirectory({
               return (
                 <Link
                   key={item.id}
-                  href={SECTION_META[item.id].href}
+                  href={item.href}
                   className="group flex min-w-0 items-center justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-[var(--color-bg-subtle)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-accent-text)] @xl:px-5"
                 >
                   <div className="flex min-w-0 items-center gap-3">

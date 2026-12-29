@@ -19,10 +19,12 @@ public sealed class RecordInventoryMovement(
     ICurrentSession currentSession,
     IUnitOfWork unitOfWork,
     IInventoryStore store,
+    IStockLedger stock,
     IExpenseStore expenses,
     IBranchDirectory branches,
     IAuditWriter audit,
     IIdempotencyService idempotency,
+    IApprovals approvals,
     IClock clock)
 {
     /// <summary>With an <c>Idempotency-Key</c> a retried submit replays the first movement (audit F-07, as F-20 for expenses).</summary>
@@ -64,23 +66,12 @@ public sealed class RecordInventoryMovement(
                 var branch = cost is null ? null : await branches.CurrentAsync(ct).ConfigureAwait(false);
                 var item = await store.LockItemAsync(itemId, session.BranchId, ct).ConfigureAwait(false)
                     ?? throw Problem.Missing("Inventory item not found.");
-                var onHand = await store.StockAsync(itemId, session.BranchId, ct).ConfigureAwait(false) + delta;
-                if (onHand < 0)
-                {
-                    throw Problem.Conflict("Inventory movement would make stock negative.", "negative-stock");
-                }
-
-                if (onHand > OperationsRules.MaxSafeInteger)
-                {
-                    throw Problem.Invalid("Inventory movement exceeds the supported stock range.");
-                }
-
-                var movementId = ForgeId.New("imv");
+                var before = await stock.OnHandAsync(session.BranchId, [itemId], ct).ConfigureAwait(false);
                 var reason = Input.Optional(Input.Get(input, "reason"), "reason", 64) ?? "count_adjustment";
                 var note = Input.Optional(Input.Get(input, "note"), "note", 300);
-                await store.InsertMovementAsync(
-                    new NewInventoryMovement(movementId, session.BranchId, itemId, delta, reason, note, session.UserId, clock.GetCurrentInstant()),
-                    ct).ConfigureAwait(false);
+                var (movementId, onHand) = await stock.MoveAsync(
+                    new StockMovement(session.BranchId, itemId, before.GetValueOrDefault(itemId), delta, reason, note, session.UserId), null, ct)
+                    .ConfigureAwait(false);
                 await audit.WriteAsync(
                     "inventory.movement", "inventory_item", itemId, new Dictionary<string, object?> { ["delta"] = delta, ["onHand"] = onHand }, cancellationToken: ct)
                     .ConfigureAwait(false);
@@ -89,6 +80,12 @@ public sealed class RecordInventoryMovement(
                 {
                     expenseId = ForgeId.New("exp");
                     var amountMinor = Input.WholeNumber(Input.Get(paid, "amountMinor"), "amountMinor", 1);
+                    if (await approvals.OverLimitAsync(ApprovalKinds.Expense, amountMinor, branch.Currency, ct).ConfigureAwait(false))
+                    {
+                        throw Problem.Conflict(
+                            "This cost needs a second person. Save the delivery without its cost, then add the cost under Expenses.", "approval-required");
+                    }
+
                     var supplier = Input.Optional(Input.Get(paid, "supplier"), "supplier") ?? item.Supplier;
                     var reference = Input.Optional(Input.Get(paid, "reference"), "reference", 128);
                     var now = clock.GetCurrentInstant();

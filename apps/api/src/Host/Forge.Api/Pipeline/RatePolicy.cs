@@ -24,12 +24,14 @@ public static class RatePolicy
     /// <summary>Writes that move money or sell a membership.</summary>
     private static readonly FrozenSet<string> Payments = new[]
     {
+        "POST /approvals/{id}/decision",
         "POST /enrollments",
         "POST /invoices/{id}/online-payment",
         "POST /memberships/{id}/change-plan",
         "POST /memberships/{id}/renew",
         "POST /payments",
         "POST /payments/{id}/refunds",
+        "POST /refund-requests/{id}/decision",
         "POST /sales",
     }.ToFrozenSet(StringComparer.Ordinal);
 

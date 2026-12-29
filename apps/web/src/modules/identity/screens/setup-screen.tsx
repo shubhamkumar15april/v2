@@ -8,7 +8,7 @@ import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { isDemoMode } from "@/shared/config/mode";
-import { completeSetup, isServerSetUp } from "../api/auth";
+import { completeSetup, getServerState } from "../api/auth";
 import { RequiredMark } from "@/shared/ui/required-mark";
 
 export default function SetupScreen() {
@@ -34,8 +34,8 @@ export default function SetupScreen() {
   useEffect(() => {
     if (demo) return;
     let active = true;
-    void isServerSetUp()
-      .then((ready) => {
+    void getServerState()
+      .then(({ initialized: ready }) => {
         if (active) setInitialized(ready);
       })
       .catch(() => {

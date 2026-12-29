@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import { WithQueryId } from "@/shared/routing/query-id";
 import { PageHeader } from "@/shared/layout/page-header";
@@ -19,6 +20,7 @@ import {
   type PaymentDetail as ServerPaymentDetail,
 } from "../api/ledger";
 import { ProviderRefundList, RefundWayChoice } from "../components/provider-refund";
+import { RefundDecision } from "../components/refund-decision";
 import { RequiredMark } from "@/shared/ui/required-mark";
 import { majorToMinor, minorUnitStep } from "@/shared/lib/money";
 import { PAYMENT_METHOD_LABELS } from "../lib/payment-methods";
@@ -27,7 +29,8 @@ import { LoadingCard } from "@/shared/ui/loading-card";
 import { Notice } from "@/shared/ui/notice";
 
 function ServerPaymentDetailView({ id }: { id: string }) {
-  const { user, authenticated, apiFetch } = useSession();
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
   const timeZone = useBranchTimeZone();
   const [pay, setPay] = useState<ServerPaymentDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -38,6 +41,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   const [byHand, setByHand] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -78,6 +82,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
   const excessOverUnalloc = Math.max(0, refundMinor - pay.unallocatedMinor);
   const paidOnline = pay.method === "razorpay";
   const throughRazorpay = pay.canRefundOnline && !byHand;
+  const waiting = pay.refundRequests.find((request) => request.status === "awaiting_approval");
   const onItsWay = pay.refundRequests.some((request) => request.status === "pending");
   const netByInvoice = new Map<string, number>();
   for (const a of pay.allocations) {
@@ -100,14 +105,8 @@ function ServerPaymentDetailView({ id }: { id: string }) {
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="success">{feedback}</Notice>
+      <Notice tone="error">{problem}</Notice>
 
       <div className="grid items-start gap-6 @3xl:grid-cols-2">
         <Card>
@@ -141,8 +140,21 @@ function ServerPaymentDetailView({ id }: { id: string }) {
           <div className="mt-3 empty:hidden">
             <ProviderRefundList requests={pay.refundRequests} currency={pay.currency} />
           </div>
-          {user?.role !== "owner" ? (
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Only the Owner can refund a payment.</p>
+          {!can("payments.refund") ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+              You do not have permission to refund payments.
+            </p>
+          ) : waiting ? (
+            <RefundDecision
+              request={waiting}
+              currency={pay.currency}
+              onProblem={setProblem}
+              onDecided={async (message) => {
+                setProblem(null);
+                setFeedback(message);
+                await refresh();
+              }}
+            />
           ) : onItsWay ? (
             <div className="mt-3 space-y-3">
               <p className="text-sm text-[var(--color-text-secondary)]">
@@ -201,18 +213,19 @@ function ServerPaymentDetailView({ id }: { id: string }) {
                 variant="dangerOutline"
                 onClick={() => {
                   if (refundMinor <= 0) {
-                    setFeedback("Enter a positive refund amount.");
+                    setProblem("Enter a positive refund amount.");
                     return;
                   }
                   if (!reason.trim()) {
-                    setFeedback("Enter a refund reason before confirming.");
+                    setProblem("Enter a refund reason before confirming.");
                     return;
                   }
                   if (!ownerPassword) {
-                    setFeedback("Enter your current Owner password to authorize the refund.");
+                    setProblem("Enter your current Owner password to authorize the refund.");
                     return;
                   }
                   setFeedback(null);
+                  setProblem(null);
                   setConfirmOpen(true);
                 }}
               >
@@ -242,15 +255,17 @@ function ServerPaymentDetailView({ id }: { id: string }) {
               deallocations: autoDeallocs,
               ...ownerStepUp(ownerPassword, ownerTotp),
             };
+            const waits = "This refund needs a second person. It waits here until somebody else approves it.";
             let done = "Refund and negative allocation rows recorded.";
             if (throughRazorpay) {
               const { status, failureReason } = await refundThroughRazorpay(apiFetch, pay.id, input);
               if (status === "processed") done = "Razorpay sent the money back, and the refund is recorded.";
               else if (status === "pending")
                 done = "Razorpay has the refund. It is recorded once the money has gone back.";
+              else if (status === "awaiting_approval") done = waits;
               else done = failureReason ?? "Razorpay refused the refund.";
             } else {
-              await refundPayment(apiFetch, pay.id, input);
+              if (await refundPayment(apiFetch, pay.id, input)) done = waits;
             }
             setOwnerPassword("");
             setOwnerTotp("");
@@ -259,7 +274,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
             await refresh();
           } catch (err) {
             setConfirmOpen(false);
-            setFeedback(err instanceof ApiProblemError ? err.message : "Refund rejected.");
+            setProblem(err instanceof ApiProblemError ? err.message : "Refund rejected.");
           }
         }}
       />
@@ -268,6 +283,7 @@ function ServerPaymentDetailView({ id }: { id: string }) {
 }
 
 function DemoPaymentDetailView({ id }: { id: string }) {
+  const can = useCan();
   const { state, getPaymentAllocatedMinor, getPaymentRefundedMinor, getPaymentUnallocatedMinor, refundPayment } =
     useDemoStore();
 
@@ -277,6 +293,7 @@ function DemoPaymentDetailView({ id }: { id: string }) {
   const [byHand, setByHand] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   if (!pay) {
     return <PageHeader title="Payment not found" backHref="/billing" />;
@@ -313,14 +330,8 @@ function DemoPaymentDetailView({ id }: { id: string }) {
         breadcrumbs={[{ label: "Payments & invoices", href: "/billing" }, { label: "Payment" }]}
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="success">{feedback}</Notice>
+      <Notice tone="error">{problem}</Notice>
 
       <div className="grid items-start gap-6 @3xl:grid-cols-2">
         <Card>
@@ -351,8 +362,10 @@ function DemoPaymentDetailView({ id }: { id: string }) {
 
         <Card>
           <CardTitle>Refund this payment</CardTitle>
-          {state.activeRole !== "owner" ? (
-            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">Only the Owner can refund a payment.</p>
+          {!can("payments.refund") ? (
+            <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
+              You do not have permission to refund payments.
+            </p>
           ) : (
             <div className="mt-3 space-y-3">
               {pay.method === "razorpay" ? <RefundWayChoice byHand={byHand} onChange={setByHand} /> : null}
@@ -387,14 +400,15 @@ function DemoPaymentDetailView({ id }: { id: string }) {
                 variant="dangerOutline"
                 onClick={() => {
                   if (refundMinor <= 0) {
-                    setFeedback("Enter a positive refund amount.");
+                    setProblem("Enter a positive refund amount.");
                     return;
                   }
                   if (!reason.trim()) {
-                    setFeedback("Enter a refund reason before confirming.");
+                    setProblem("Enter a refund reason before confirming.");
                     return;
                   }
                   setFeedback(null);
+                  setProblem(null);
                   setConfirmOpen(true);
                 }}
               >
@@ -422,7 +436,8 @@ function DemoPaymentDetailView({ id }: { id: string }) {
           const done = throughRazorpay
             ? "Demo: Razorpay would send the money back. The refund is recorded."
             : "Refund and negative allocation rows recorded.";
-          setFeedback(res.ok ? done : (res.error ?? "Refund rejected."));
+          if (res.ok) setFeedback(done);
+          else setProblem(res.error ?? "Refund rejected.");
           setConfirmOpen(false);
         }}
       />

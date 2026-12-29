@@ -180,7 +180,8 @@ describe("the reads behind the Branches page", () => {
     await expect(read("")).resolves.toMatchObject({ period: "this-month" });
     const figures = calls.filter(({ sql }) => sql.includes("window_days"));
     expect(figures).toHaveLength(1);
-    expect(figures[0]!.values.slice(1)).toEqual(["this-month", "br_a"]);
+    // The last value limits the branches once assignments decide; until then an Owner compares them all.
+    expect(figures[0]!.values.slice(1)).toEqual(["this-month", "br_a", null]);
   });
 
   it("answers 404 for the history of a branch that does not exist", async () => {

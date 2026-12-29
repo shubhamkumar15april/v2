@@ -1,9 +1,10 @@
 import { branch, type Branch, sessionBranch } from "../services/branches";
-import { desk, management } from "../domain/access";
+import { need } from "../domain/permissions";
+import { desk } from "../domain/access";
 import { limit, queryKeys, choice, day, instant, integer, json, object, optional, string } from "../api/input";
 import { addDays, gymDay } from "../domain/dates";
 import { audit } from "../services/audit";
-import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
+import { conflict, invalid, missing, Problem } from "../domain/problem";
 import { created, etag, identify, matchVersion, type Context, type Route } from "../api/context";
 import { decodeKeysetCursor, finalizeKeysetPage, ilikePattern } from "../api/pagination";
 import { id } from "../platform/crypto";
@@ -12,6 +13,7 @@ import { idempotent } from "../services/idempotency";
 import { occupancy } from "./frontdesk";
 import { member } from "../services/member-records";
 import { reconcileVisitor } from "../services/membership-lifecycle";
+import { memberOutstandingSql } from "../services/balance-rules";
 
 type Class = {
   id: string;
@@ -276,7 +278,7 @@ async function checkIn(context: Context) {
   const a = identify(context);
   const input = await json(context);
   const override = input.overrideReason != null;
-  if (override && !(management as readonly string[]).includes(a.role)) forbidden();
+  if (override) need(a, "attendance.override");
   const memberId = string(input.memberId, "memberId", 64);
   const reason = override ? string(input.overrideReason, "reason", 300) : null;
   if (!override && input.source != null && input.source !== "desk") invalid("Standard check-in source must be 'desk'.");
@@ -297,8 +299,7 @@ async function checkIn(context: Context) {
         AND checked_in_at >= $3::timestamptz - make_interval(mins=>coalesce(
           (SELECT (value->>'duplicateCheckInMinutes')::int FROM forge.settings WHERE branch_id=$1 AND key='policies'),60))
         ORDER BY checked_in_at DESC LIMIT 1) AS duplicate,
-        coalesce((SELECT sum(i.total_minor - coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))
-          FROM forge.invoices i WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status IN ('open','partially_paid')),0)::float8 AS amount),
+        ${memberOutstandingSql("$1", "$2")}::float8 AS amount),
       saved AS (INSERT INTO forge.attendance
           (id,branch_id,member_id,gym_day,checked_in_at,source,override_reason,recorded_by,created_at)
         SELECT $5,$1,$2,$4::date,$3::timestamptz,$6,$7,$8,$3::timestamptz FROM found

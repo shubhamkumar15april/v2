@@ -23,6 +23,10 @@ public sealed class ResponseContract(JsonElement document)
 
     private readonly JsonElement _schemas = document.GetProperty("components").GetProperty("schemas");
 
+    /// <summary>The error answers operations share by <c>$ref</c>.</summary>
+    private readonly JsonElement _responses =
+        document.GetProperty("components").TryGetProperty("responses", out var responses) ? responses : default;
+
     /// <summary>Templates with the fewest parameters first, so <c>/members/deletion-requests</c> wins over <c>/members/{id}</c>.</summary>
     private readonly (Regex Pattern, JsonElement Item)[] _paths = document.GetProperty("paths").EnumerateObject()
         .OrderBy(p => p.Name.Count(c => c == '{'))
@@ -32,8 +36,8 @@ public sealed class ResponseContract(JsonElement document)
     public static ResponseContract Shared => Loaded.Value;
 
     /// <summary>
-    /// What is wrong with an answer, one line per fault; empty when it matches. Answers the contract does not describe
-    /// (test probes, most errors, downloads) are not compared.
+    /// What is wrong with an answer, one line per fault; empty when it matches. Errors are compared too; test probes and
+    /// answers without a described body (downloads) are not.
     /// </summary>
     public IReadOnlyList<string> Faults(string method, string path, int status, string? mediaType, string body)
     {
@@ -47,7 +51,12 @@ public sealed class ResponseContract(JsonElement document)
 
         if (!operation.Value.GetProperty("responses").TryGetProperty(status.ToString(CultureInfo.InvariantCulture), out var response))
         {
-            return status is >= 200 and < 300 ? [$"status {status} is not in the contract"] : [];
+            return [$"status {status} is not in the contract"];
+        }
+
+        if (response.TryGetProperty("$ref", out var shared))
+        {
+            response = _responses.GetProperty(shared.GetString()!.Split('/')[^1]);
         }
 
         if (!response.TryGetProperty("content", out var content))

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "../auth/session-context";
 import { useCustomization } from "../customization/preferences";
@@ -37,11 +38,10 @@ export function useOwnerAlerts(): {
   const [readCount, setReadCount] = useState(0);
   const readAt = useRef(0);
   const refresh = useCallback(() => setReadCount((n) => n + 1), []);
-  const { authenticated, user, apiFetch, branchId } = useSession();
+  const { authenticated, apiFetch, branchId } = useSession();
   const { prefs } = useCustomization();
   const demoStore = useDemoStore();
-  const role = demo ? demoStore.state.activeRole : (user?.role ?? null);
-  const enabled = role === "owner" || role === "manager";
+  const enabled = useCan()("alerts.read");
   const [answer, setAnswer] = useState<{ branchId: string | null; alerts: OwnerAlerts | null; failed: boolean }>({
     branchId: null,
     alerts: null,

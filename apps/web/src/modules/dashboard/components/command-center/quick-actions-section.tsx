@@ -1,3 +1,5 @@
+import { useCan } from "@/shared/auth/access";
+import { canAccessRoute } from "@/shared/auth/route-access";
 import type React from "react";
 import Link from "next/link";
 import {
@@ -14,11 +16,10 @@ import {
 } from "lucide-react";
 import { isDemoMode } from "@/shared/config/mode";
 import { ALL_QUICK_ACTIONS, useCustomization } from "@/shared/customization/preferences";
-import type { CommandCenterProps } from "./model";
 
 /** Row 4: the quick actions this role may use and has chosen. */
-export function QuickActionsSection(props: CommandCenterProps & { isOwnerOrManager: boolean }) {
-  const { isOwnerOrManager } = props;
+export function QuickActionsSection() {
+  const can = useCan();
   const demo = isDemoMode();
   const { prefs } = useCustomization();
   const quickActionIconMap = new Map<string, React.ComponentType<{ className?: string }>>([
@@ -40,10 +41,7 @@ export function QuickActionsSection(props: CommandCenterProps & { isOwnerOrManag
     ) {
       return false;
     }
-    if (!isOwnerOrManager && (a.href === "/accounts" || a.href === "/reports" || a.href === "/members/import")) {
-      return false;
-    }
-    return true;
+    return canAccessRoute(a.href, can);
   });
   const activeQuickActions = roleAllowedQuickActions.filter((a) => prefs.dashboard.quickActionHrefs.includes(a.href));
   return (

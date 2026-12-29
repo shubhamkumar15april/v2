@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import Link from "next/link";
 import { Button, Card, CardTitle, Notice } from "@/shared/ui";
@@ -21,8 +22,8 @@ const OPENING_DAYS = 14;
  * report (desk). Neither run charges anyone: auto-renew raises invoices and reminders are queued for delivery.
  */
 export function RetentionTools({ screen }: { screen: ScreenRead<RenewalsWorkspace> }) {
-  const { apiFetch, user } = useSession();
-  const management = user?.role === "owner" || user?.role === "manager";
+  const { apiFetch } = useSession();
+  const management = useCan()("renewals.run");
   const [days, setDays] = useState(OPENING_DAYS);
   const readInactive = (api: ApiFetch, cursor: string | null) => listInactiveMembers(api, { days, limit: 50, cursor });
   const inactive = useApiPages(
@@ -106,7 +107,7 @@ export function RetentionTools({ screen }: { screen: ScreenRead<RenewalsWorkspac
             </select>
           </label>
         </div>
-        <ReadSection read={inactive} label="inactive members">
+        <ReadSection read={inactive} label="inactive members" rows={3}>
           {({ items }) =>
             items.length > 0 ? (
               <ul className="divide-y divide-[var(--color-border)] text-sm">

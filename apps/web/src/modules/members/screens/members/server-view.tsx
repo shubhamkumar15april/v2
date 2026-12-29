@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -32,12 +33,14 @@ import { NotVisitingMembers } from "../../components/not-visiting-members";
 import { StatusFilterSelect } from "../../components/status-filter-select";
 import { DEFAULT_STATUS_OPTIONS, NOT_VISITING } from "../../lib/status-filter";
 import { MembersHubFrame, QuickViewActions } from "./shared";
-import { memberSearchPlaceholder, seesContactDetails } from "../../lib/contact-details";
+import { memberSearchPlaceholder } from "../../lib/contact-details";
 import { Button } from "@/shared/ui/button";
 import { TableRegion } from "@/shared/ui/table-region";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField, FilterSelect, FilterCheck } from "@/shared/ui/filter-bar";
 import { useBranchProfile } from "@/shared/lib/use-branch-profile";
+import { SkeletonLines } from "@/shared/ui/skeleton";
+import { useReturnFocus } from "@/shared/ui/return-focus";
 
 /* -------------------------------------------------------------------------- */
 /* SERVER MODE DIRECTORY + HUB WRAPPER                                        */
@@ -77,12 +80,14 @@ function directoryQuery(
 }
 
 export function ServerMembersContent() {
+  const returnFocus = useReturnFocus();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { authenticated, apiFetch, user } = useSession();
-  const canCollect = user?.role !== "trainer";
-  const showContact = seesContactDetails(user?.role);
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
+  const canCollect = can("payments.collect");
+  const showContact = can("members.read_all");
   const { currency } = useBranchProfile();
   const { getSectionView } = useCustomization();
   const memView = getSectionView("members");
@@ -220,7 +225,7 @@ export function ServerMembersContent() {
       <FilterBar active={filtersActive} onClear={clearFilters} view={directoryActions}>
         <SearchField
           label="Search members"
-          placeholder={memberSearchPlaceholder(user?.role)}
+          placeholder={memberSearchPlaceholder(showContact)}
           value={searchInput}
           onChange={setSearchInput}
         />
@@ -261,7 +266,7 @@ export function ServerMembersContent() {
       {urlStatus === NOT_VISITING ? (
         <NotVisitingMembers query={urlQuery} />
       ) : (
-        <ReadSection read={directory} label="members" placeholderClassName="min-h-64">
+        <ReadSection read={directory} label="members" rows={8} avatars placeholderClassName="min-h-64">
           {() =>
             items.length === 0 ? (
               <NoMatches what="members" active={filtersActive} onClear={clearFilters} />
@@ -407,6 +412,7 @@ export function ServerMembersContent() {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--color-scrim)]/40" />
           <Dialog.Content
+            {...returnFocus}
             aria-label="Member quick view"
             className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)]"
           >
@@ -481,15 +487,11 @@ export function ServerMembersContent() {
                     </button>
                   </Dialog.Close>
                 </div>
-                <p
-                  className={
-                    previewError
-                      ? "text-sm text-[var(--color-danger-text)]"
-                      : "text-sm text-[var(--color-text-secondary)]"
-                  }
-                >
-                  {previewError ?? "Loading member preview..."}
-                </p>
+                {previewError ? (
+                  <p className="text-sm text-[var(--color-danger-text)]">{previewError}</p>
+                ) : (
+                  <SkeletonLines label="member preview" lines={5} />
+                )}
               </div>
             )}
           </Dialog.Content>

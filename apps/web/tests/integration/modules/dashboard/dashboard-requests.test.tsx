@@ -20,6 +20,7 @@ import { OverviewScreen } from "@/modules/dashboard";
 import { SessionProvider } from "@/shared/auth/session-context";
 import { CustomizationProvider } from "@/shared/customization/preferences";
 import { AppShell } from "@/shared/layout/app-shell";
+import { rolePermissions } from "../../../support/permissions";
 import { ThemeProvider } from "@/shared/theme/theme-context";
 
 const overview = {
@@ -50,6 +51,9 @@ const alerts = {
   overdueDues: { count: 0, outstandingMinor: 0, items: [] },
   inactiveMembers: { count: 0, expired: 0, frozen: 0, noPlan: 0 },
   failedPayments: { count: 0, days: 7, items: [] },
+  approvals: { count: 0, items: [] },
+  cashShortages: { count: 0, days: 7, items: [] },
+  accountSecurity: { count: 0, days: 2, items: [] },
   backgroundJobs: { count: 0, items: [] },
 };
 
@@ -80,7 +84,7 @@ function answer(path: string, role: string): unknown {
       return {
         initialized: true,
         authenticated: true,
-        user: { id: "usr_1", displayName: "Asha", role, permissions: ["overview"] },
+        user: { id: "usr_1", displayName: "Asha", role, permissions: rolePermissions(role) },
         branchId: "br_1",
         branchName: "Main",
         branchCurrency: "INR",

@@ -93,7 +93,7 @@ function LeadNewView() {
       const id = encodeURIComponent(lead.id);
       router.push(then === "enroll" ? `/members/new?leadId=${id}` : `/leads?created=${id}`);
     } catch (err) {
-      setError(err instanceof ApiProblemError ? err.message : "Failed to create lead.");
+      setError(err instanceof ApiProblemError ? err.message : "The enquiry was not saved.");
     } finally {
       setSaving(false);
     }
@@ -105,7 +105,7 @@ function LeadNewView() {
         title="New enquiry"
         breadcrumbs={[
           { label: "Members", href: "/members" },
-          { label: "Leads", href: "/leads" },
+          { label: "Enquiries", href: "/leads" },
           { label: "New enquiry" },
         ]}
       />

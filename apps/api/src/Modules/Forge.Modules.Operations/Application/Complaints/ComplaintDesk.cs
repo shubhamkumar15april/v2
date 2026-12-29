@@ -2,6 +2,7 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Operations.Domain;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
@@ -87,7 +88,7 @@ public sealed class ComplaintDesk(
                     throw Problem.Conflict($"A {ComplaintRules.Label(current.Status)} complaint cannot move to {ComplaintRules.Label(status)}.");
                 }
 
-                if (status == "closed" && status != current.Status && !Roles.Management.Contains(actor.Role))
+                if (status == "closed" && status != current.Status && !actor.Can(Permissions.ComplaintsClose))
                 {
                     throw Problem.Forbidden("Only management can close complaints.");
                 }

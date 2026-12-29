@@ -52,11 +52,10 @@ export interface WorkspacePreferences {
   theme: ThemeAppearanceByMode;
   brandTagline: string;
   nav: {
+    /** Page addresses; a sidebar entry with several pages is hidden when all of them are (nav-model.ts). */
     hiddenHrefs: string[];
     pinnedHrefs: string[];
-    collapsedGroups: Record<string, boolean>;
     sidebarCollapsed?: boolean;
-    /** Secondary sidebars folded to icons, by menu key (`SecondaryMenu.key`). */
   };
   dashboard: {
     sectionOrder: DashboardSectionId[];
@@ -117,7 +116,7 @@ export const ALL_QUICK_ACTIONS: { label: string; href: string }[] = [
   { label: "New class", href: "/classes/new" },
   { label: "Trainers", href: "/trainers" },
   { label: "Renewals", href: "/renewals" },
-  { label: "Leads", href: "/leads" },
+  { label: "Enquiries", href: "/leads" },
   { label: "Staff", href: "/accounts" },
   { label: "Import CSV", href: "/members/import" },
   { label: "Reports", href: "/reports" },
@@ -145,10 +144,6 @@ export function createDefaultPreferences(): WorkspacePreferences {
     nav: {
       hiddenHrefs: [],
       pinnedHrefs: [],
-      collapsedGroups: {
-        "Training & Floor": true,
-        Administration: true,
-      },
       sidebarCollapsed: false,
     },
     dashboard: {
@@ -164,7 +159,7 @@ export function createDefaultPreferences(): WorkspacePreferences {
       classes: { hiddenColumns: [], density: "comfortable", pageSize: 50, defaultFilter: "week" },
       billing: { hiddenColumns: [], density: "comfortable", pageSize: 50, defaultFilter: "outstanding" },
       plans: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "all" },
-      renewals: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "14" },
+      renewals: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "policy" },
       leads: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "all" },
       trainers: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "all" },
       audit: { hiddenColumns: [], density: "comfortable", pageSize: 30, defaultFilter: "all" },
@@ -203,7 +198,7 @@ export const ROLE_PRESETS: Record<
   },
   front_desk: {
     label: "Front desk & reception",
-    description: "Check-in bar, schedule, quick actions, and lead/renewal focus with admin links tucked away.",
+    description: "Check-in bar, schedule, quick actions, and enquiry and renewal focus with admin links tucked away.",
     apply: (current) => {
       const base = createDefaultPreferences();
       return {
@@ -214,14 +209,8 @@ export const ROLE_PRESETS: Record<
         alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
         nav: {
           ...base.nav,
-          hiddenHrefs: ["/accounts", "/audit", "/expenses"],
-          collapsedGroups: {
-            Operations: false,
-            Revenue: false,
-            Insights: true,
-            "Training & Floor": true,
-            Administration: true,
-          },
+          // Insights and Administration.
+          hiddenHrefs: ["/insights", "/reports", "/audit", "/branches", "/approvals", "/retention"],
         },
         dashboard: {
           sectionOrder: [
@@ -253,13 +242,6 @@ export const ROLE_PRESETS: Record<
         nav: {
           ...base.nav,
           hiddenHrefs: [],
-          collapsedGroups: {
-            Operations: false,
-            Revenue: false,
-            Insights: false,
-            "Training & Floor": true,
-            Administration: false,
-          },
         },
         dashboard: {
           sectionOrder: [
@@ -290,14 +272,18 @@ export const ROLE_PRESETS: Record<
         alerts: current.alerts ?? { ...DEFAULT_ALERT_PREFERENCES },
         nav: {
           ...base.nav,
-          hiddenHrefs: ["/billing", "/expenses", "/accounts", "/audit"],
-          collapsedGroups: {
-            Operations: false,
-            Revenue: true,
-            Insights: true,
-            "Training & Floor": false,
-            Administration: true,
-          },
+          // Finance, Insights and Administration.
+          hiddenHrefs: [
+            "/billing",
+            "/expenses",
+            "/admin/reconciliation",
+            "/insights",
+            "/reports",
+            "/audit",
+            "/branches",
+            "/approvals",
+            "/retention",
+          ],
         },
         dashboard: {
           sectionOrder: [
@@ -437,10 +423,6 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
   const navPinned = Array.isArray(rawNav?.pinnedHrefs)
     ? rawNav.pinnedHrefs.filter((h): h is string => typeof h === "string")
     : base.nav.pinnedHrefs;
-  const navCollapsed =
-    rawNav?.collapsedGroups && typeof rawNav.collapsedGroups === "object"
-      ? { ...base.nav.collapsedGroups, ...rawNav.collapsedGroups }
-      : base.nav.collapsedGroups;
 
   const rawDash = obj.dashboard && typeof obj.dashboard === "object" ? obj.dashboard : undefined;
   const keptFirstDefault =
@@ -500,7 +482,6 @@ export function normalizePreferences(raw: unknown, fallbackBase?: WorkspacePrefe
     nav: {
       hiddenHrefs: Array.from(new Set(navHidden)),
       pinnedHrefs: Array.from(new Set(navPinned)),
-      collapsedGroups: navCollapsed,
       sidebarCollapsed:
         typeof rawNav?.sidebarCollapsed === "boolean" ? rawNav.sidebarCollapsed : Boolean(base.nav.sidebarCollapsed),
     },

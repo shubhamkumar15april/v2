@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Identifiers;
+using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
 using NodaTime;
 
@@ -22,6 +24,8 @@ public sealed class ProviderRefunds(
     IPaymentKeys paymentKeys,
     ILedgerStore ledger,
     IRefundRequestStore store,
+    RefundApprovals approvals,
+    PermissionMode mode,
     IClock clock) : IProviderRefundSettlement
 {
     public const string Provider = "razorpay";
@@ -33,25 +37,38 @@ public sealed class ProviderRefunds(
 
     /// <summary>For <c>GET /payments/{id}</c>: the refunds asked of Razorpay, and whether another can be sent that way.</summary>
     public async Task<(IReadOnlyList<PaymentRefundRequestItem> Requests, bool CanRefundOnline)> OfPaymentAsync(
-        string branchId, PaymentListItem payment, CancellationToken cancellationToken)
+        AuthenticatedSession reader, PaymentListItem payment, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(payment);
-        if (payment.Method != Provider)
+        var online = payment.Method == Provider;
+        // Without an organization's limit only a payment through Razorpay has requests.
+        if (!online && !mode.ManagesAssignments)
         {
             return ([], false);
         }
 
-        var requests = await store.ListAsync(payment.Id, cancellationToken).ConfigureAwait(false);
-        var connected = await paymentKeys.AreSetAsync(branchId, cancellationToken).ConfigureAwait(false);
+        var requests = await store.ListAsync(payment.Id, reader.UserId, cancellationToken).ConfigureAwait(false);
+        if (!online)
+        {
+            return (requests, false);
+        }
+
+        var connected = await paymentKeys.AreSetAsync(reader.BranchId, cancellationToken).ConfigureAwait(false);
         return (requests, connected && !string.IsNullOrEmpty(payment.ExternalReference));
     }
 
     /// <summary>While one is on its way, another refund could spend the same money or make its invoice split wrong.</summary>
     public async Task RefuseWhilePendingAsync(string paymentId, CancellationToken cancellationToken)
     {
-        if (await store.HasPendingAsync(paymentId, cancellationToken).ConfigureAwait(false))
+        var open = await store.OpenStatusAsync(paymentId, cancellationToken).ConfigureAwait(false);
+        if (open is not null)
         {
-            throw Problem.Conflict("A refund of this payment is already on its way through Razorpay.", "refund-in-progress");
+            throw Problem.Conflict(
+                open == "pending"
+                    ? "A refund of this payment is already on its way through Razorpay."
+                    : "A refund of this payment is already waiting for approval.",
+                "refund-in-progress");
         }
     }
 
@@ -84,35 +101,34 @@ public sealed class ProviderRefunds(
 
                 await RefuseWhilePendingAsync(payment.Id, ct).ConfigureAwait(false);
                 await RefundLedger.CheckAsync(ledger, branchId, payment, refund, ct).ConfigureAwait(false);
-                var id = ForgeId.New(ProviderRefund.RequestPrefix);
-                await store.InsertAsync(
-                    new NewRefundRequest(id, branchId, payment.Id, refund.AmountMinor, payment.Currency, refund.Reason, refund.Deallocations, actor.UserId!), ct)
-                    .ConfigureAwait(false);
-                await audit.WriteAsync(
-                    "payment.refund_requested",
-                    "payment_refund_request",
-                    id,
-                    new Dictionary<string, object?> { ["paymentId"] = payment.Id, ["amountMinor"] = refund.AmountMinor, ["provider"] = Provider },
-                    cancellationToken: ct).ConfigureAwait(false);
+                var status = await approvals.AreNeededAsync(refund.AmountMinor, payment.Currency, ct).ConfigureAwait(false) ? "awaiting_approval" : "pending";
+                var id = await approvals.StoreAsync(payment, refund, status, Provider, ct).ConfigureAwait(false);
                 isNew = true;
                 return new IdempotentResponse(202, new Dictionary<string, string> { ["id"] = id });
             },
             cancellationToken).ConfigureAwait(false);
 
         var requestId = stored.Body is JsonElement replayed ? replayed.GetProperty("id").GetString()! : ((Dictionary<string, string>)stored.Body!)["id"];
-        if (await store.FindAsync(branchId, requestId, cancellationToken).ConfigureAwait(false) is { Status: "pending" } row)
+        await SendAsync(branchId, keys, requestId, isNew, cancellationToken).ConfigureAwait(false);
+        return new IdempotentResponse(202, await store.ItemAsync(branchId, requestId, cancellationToken).ConfigureAwait(false));
+    }
+
+    /// <summary>Sends a waiting refund to Razorpay and records the answer, if there is one.</summary>
+    public async Task SendAsync(string branchId, PaymentGatewayKeys keys, string requestId, bool isNew, CancellationToken cancellationToken)
+    {
+        if (await store.FindAsync(branchId, requestId, cancellationToken).ConfigureAwait(false) is not { Status: "pending" } row)
         {
-            try
-            {
-                await AdvanceAsync(branchId, keys, row, isNew, cancellationToken).ConfigureAwait(false);
-            }
-            catch (ForgeProblemException ex) when (IsProviderProblem(ex))
-            {
-                // No usable answer. It may have been sent, so it stays pending: the webhook or the next run finds out.
-            }
+            return;
         }
 
-        return new IdempotentResponse(202, await store.ItemAsync(branchId, requestId, cancellationToken).ConfigureAwait(false));
+        try
+        {
+            await AdvanceAsync(branchId, keys, row, isNew, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ForgeProblemException ex) when (IsProviderProblem(ex))
+        {
+            // No usable answer. It may have been sent, so it stays pending: the webhook or the next run finds out.
+        }
     }
 
     /// <summary>Asks Razorpay about the branch's waiting refunds. Returns how many are settled now.</summary>
@@ -289,8 +305,9 @@ public sealed class ProviderRefunds(
             return new ProviderRefundSettled("unmatched", payment.Id);
         }
 
-        // The owner who asked for it approved it, whoever brings the news.
-        var (recorded, _) = await RefundLedger.WriteAsync(ledger, branchId, row.CreatedBy, payment, input, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
+        // Whoever asked for it approved it, or a second person did, whoever brings the news.
+        var (recorded, _) = await RefundLedger.WriteAsync(
+            ledger, branchId, row.DecidedBy ?? row.CreatedBy, row.CreatedBy, payment, input, clock.GetCurrentInstant(), ct).ConfigureAwait(false);
         await store.UpdateAsync(branchId, row.Id, new RefundRequestOutcome("processed", refund.Id, recorded.Id, null), ct).ConfigureAwait(false);
         await audit.WriteAsync(
             "payment.refunded",

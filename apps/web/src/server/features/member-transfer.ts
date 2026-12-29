@@ -1,4 +1,5 @@
 import { identify, type Context, type Route } from "../api/context";
+import { assignLikeAccount, mainOrganization } from "../services/assignments";
 import { json, string } from "../api/input";
 import { conflict, invalid } from "../domain/problem";
 import { owners } from "../domain/access";
@@ -14,6 +15,8 @@ import { branch, branchClosedAt, branchProjection, type Branch } from "../servic
 import { createMemberRecord } from "./members";
 import { member } from "../services/member-records";
 import { membershipEvent, reconcileMember } from "../services/membership-lifecycle";
+import { memberCreditSql, memberOutstandingSql } from "../services/balance-rules";
+import { endUserSessions } from "../services/sessions";
 
 const refuse = (message: string): never => conflict(message, "transfer-not-allowed");
 
@@ -48,14 +51,7 @@ async function liveMemberships(context: Context, branchId: string, memberId: str
 async function requireSettled(context: Context, branchId: string, memberId: string) {
   const open = await context.db.one<{ due: number; credit: number; erasure: boolean }>(
     `
-    SELECT ((SELECT coalesce(sum(total_minor),0) FROM forge.invoices WHERE branch_id=$1 AND member_id=$2 AND status<>'void')
-        -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.invoices i ON i.id=a.invoice_id
-          WHERE i.branch_id=$1 AND i.member_id=$2 AND i.status<>'void'))::float8 AS due,
-      ((SELECT coalesce(sum(amount_minor),0) FROM forge.payments WHERE branch_id=$1 AND member_id=$2)
-        -(SELECT coalesce(sum(a.amount_minor),0) FROM forge.payment_allocations a JOIN forge.payments p ON p.id=a.payment_id
-          WHERE p.branch_id=$1 AND p.member_id=$2)
-        -(SELECT coalesce(sum(r.amount_minor),0) FROM forge.refunds r JOIN forge.payments p ON p.id=r.payment_id
-          WHERE p.branch_id=$1 AND p.member_id=$2))::float8 AS credit,
+    SELECT ${memberOutstandingSql("$1", "$2")}::float8 AS due,${memberCreditSql("$1", "$2")}::float8 AS credit,
       EXISTS (SELECT 1 FROM forge.deletion_requests WHERE branch_id=$1 AND member_id=$2 AND status='pending') AS erasure
   `,
     [branchId, memberId],
@@ -91,10 +87,15 @@ async function moveLogin(context: Context, fromMemberId: string, toMemberId: str
     login.id,
     targetBranchId,
   ]);
-  await context.db.rows(
-    "UPDATE forge.sessions SET revoked_at=now(),revoke_reason='branch_changed' WHERE user_id=$1 AND revoked_at IS NULL",
-    [login.id],
-  );
+  const a = identify(context);
+  await assignLikeAccount(context, {
+    organizationId: a.organization?.id ?? mainOrganization,
+    userId: login.id,
+    role: "member",
+    branchIds: [targetBranchId],
+    by: a.userId,
+  });
+  await endUserSessions(context, login.id, "branch_changed");
 }
 
 /**

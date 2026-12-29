@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2 } from "lucide-react";
@@ -15,6 +16,7 @@ import { listInvoices } from "@/modules/billing";
 import { listBiometricMappings, resyncBiometricMapping } from "@/modules/biometrics";
 import { listDeletionRequests } from "../../api/members";
 import { StatusBadge } from "@/shared/ui/status-badge";
+import { Toast } from "@/shared/ui/toast";
 
 /* -------------------------------------------------------------------------- */
 /* 5. HANDLE MEMBER ISSUES                                                    */
@@ -41,14 +43,15 @@ export function MemberIssuesPanel({
   onOpenAccount: (memberId: string) => void;
 }) {
   const demo = isDemoMode();
-  const { user, apiFetch } = useSession();
+  const { apiFetch } = useSession();
   const { state: demoState, getInvoiceOutstandingMinor } = useDemoStore();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const isManagement = !demo && (user?.role === "owner" || user?.role === "manager");
-  const isOwner = !demo && user?.role === "owner";
+  const can = useCan();
+  const seesDevices = !demo && can("devices.manage");
+  const seesDeletions = !demo && can("members.delete");
 
   const demoOverdueInvoices = useMemo(() => {
     if (!demo) return [];
@@ -78,12 +81,12 @@ export function MemberIssuesPanel({
     "Could not load unpaid balances.",
   );
   const failedSyncs = useApiPages(
-    isManagement ? "issues/biometric-failed" : null,
+    seesDevices ? "issues/biometric-failed" : null,
     (api, cursor) => listBiometricMappings(api, { status: "failed", limit: queueSize, cursor }),
     "Could not load biometric sync failures.",
   );
   const deletions = useApiPages(
-    isOwner ? "issues/deletion-requests" : null,
+    seesDeletions ? "issues/deletion-requests" : null,
     (api, cursor) => listDeletionRequests(api, { limit: queueSize, cursor }),
     "Could not load deletion requests.",
   );
@@ -116,14 +119,7 @@ export function MemberIssuesPanel({
           {error}
         </p>
       ) : null}
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded-lg border border-[var(--color-success)]/35 bg-[var(--color-success-bg)] p-3 text-sm text-[var(--color-success-text)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       {/* Queue 1: Payment & Balance Issues */}
       <Card className="space-y-4">
@@ -148,7 +144,7 @@ export function MemberIssuesPanel({
             onOpenAccount={onOpenAccount}
           />
         ) : (
-          <ReadSection read={unpaid} label="unpaid balances">
+          <ReadSection read={unpaid} label="unpaid balances" rows={3}>
             {() => (
               <UnpaidList
                 invoices={(serverUnpaid ?? []).map((i) => ({
@@ -165,7 +161,7 @@ export function MemberIssuesPanel({
       </Card>
 
       {/* Queue 2: Biometric / Door Access Sync Failures */}
-      {isManagement ? (
+      {seesDevices ? (
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -184,7 +180,7 @@ export function MemberIssuesPanel({
             </Link>
           </div>
 
-          <ReadSection read={failedSyncs} label="biometric sync failures">
+          <ReadSection read={failedSyncs} label="biometric sync failures" rows={2}>
             {({ items }) =>
               items.length === 0 ? (
                 <p className="text-sm text-[var(--color-text-secondary)]">No failed biometric terminal syncs.</p>
@@ -224,7 +220,7 @@ export function MemberIssuesPanel({
       ) : null}
 
       {/* Queue 3: Owner Privacy / Erasure Requests */}
-      {isOwner ? (
+      {seesDeletions ? (
         <Card className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -240,7 +236,7 @@ export function MemberIssuesPanel({
             </Link>
           </div>
 
-          <ReadSection read={deletions} label="deletion requests">
+          <ReadSection read={deletions} label="deletion requests" rows={2}>
             {(page) => {
               const pending = page.items.filter((r) => r.status === "pending");
               return pending.length === 0 ? (

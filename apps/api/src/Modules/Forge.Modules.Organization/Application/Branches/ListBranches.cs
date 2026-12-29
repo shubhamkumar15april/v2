@@ -1,5 +1,6 @@
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 
 namespace Forge.Modules.Organization.Application.Branches;
@@ -13,8 +14,8 @@ public sealed class ListBranches(ICurrentSession currentSession, IOrganizationSt
     {
         ArgumentNullException.ThrowIfNull(query);
         var actor = currentSession.Require();
-        var counts = actor.Role is not (Roles.Member or Roles.Trainer) && string.Equals(query.Get("counts"), "true", StringComparison.Ordinal);
-        var items = await store.BranchesAsync(actor.BranchId, actor.Role == Roles.Owner, actor.UserId, counts, cancellationToken)
+        var counts = actor.Can(Permissions.DeskView) && string.Equals(query.Get("counts"), "true", StringComparison.Ordinal);
+        var items = await store.BranchesAsync(actor.BranchId, actor.Role == Roles.Owner && !actor.Access.Mode.ManagesAssignments, actor.UserId, counts, cancellationToken)
             .ConfigureAwait(false);
         return new BranchList(actor.BranchId, items);
     }

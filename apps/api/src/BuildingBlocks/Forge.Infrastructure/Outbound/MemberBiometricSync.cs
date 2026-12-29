@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Forge.Application.Abstractions;
+using Forge.Application.Rules;
 using Forge.Infrastructure.Crypto;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
@@ -37,19 +38,6 @@ internal sealed partial class MemberBiometricSync(
         FROM forge.biometric_member_mappings mp
         JOIN forge.biometric_devices d ON d.branch_id = mp.branch_id AND d.serial_number = mp.device_serial
         WHERE mp.branch_id = $1 AND mp.member_id = $2 AND d.revoked_at IS NULL
-        """;
-
-    private const string MemberSql = """
-        SELECT m.member_code, m.first_name, m.last_name, m.status, ms.start_date::text, ms.end_date::text
-        FROM forge.members m
-        LEFT JOIN LATERAL (
-          SELECT start_date, end_date + g.days AS end_date FROM forge.memberships
-          CROSS JOIN (SELECT greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st WHERE st.branch_id = $1 AND st.key = 'policies'), 0), 0) AS days) g
-          WHERE branch_id = $1 AND member_id = m.id AND status = 'active' AND start_date <= $3::date AND end_date + g.days >= $3::date
-          AND NOT EXISTS (SELECT 1 FROM forge.member_suspensions sp WHERE sp.branch_id = $1 AND sp.member_id = m.id AND sp.lifted_at IS NULL)
-          ORDER BY end_date DESC LIMIT 1
-        ) ms ON true
-        WHERE m.branch_id = $1 AND m.id = $2
         """;
 
     public async Task SyncBestEffortAsync(string memberId, CancellationToken cancellationToken)
@@ -189,7 +177,7 @@ internal sealed partial class MemberBiometricSync(
     {
         var today = GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant());
         var row = await sql.QuerySingleAsync(
-            MemberSql,
+            MemberRules.DoorAccessSql,
             [branch.Id, memberId, today],
             r => new
             {

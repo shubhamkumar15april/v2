@@ -124,7 +124,7 @@ describe.skipIf(!hasTestServer())("refunds through Razorpay", { timeout: 30_000 
     const after = await read();
     expect(after).toMatchObject({ refundedMinor: 50_000, netAllocatedMinor: 50_000, unallocatedMinor: 0 });
     expect(after.refunds).toHaveLength(1);
-    expect(after.refundRequests).toEqual([first.body]);
+    expect(after.refundRequests).toEqual([{ ...(first.body as object), requestedByMe: true }]);
     expect(first.body.refundId).toBe(after.refunds[0].id);
     expect(await owner.ok("GET", `/invoices/${invoice}`)).toMatchObject({
       status: "partially_paid",

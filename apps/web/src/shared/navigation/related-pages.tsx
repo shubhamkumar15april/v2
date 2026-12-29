@@ -7,12 +7,10 @@ import { useScrollEdges } from "../ui/use-scroll-edges";
 import { relatedPages, siblingTabs } from "./nav-model";
 import { useNavAudience } from "./secondary-layout";
 
-/** The other pages of `page`'s workflow, without those its tabs already show. */
+/** The other pages of `page`'s workflow. */
 export function useRelatedLinks(page: string | null) {
   const audience = useNavAudience();
-  if (!page) return [];
-  const tabs = siblingTabs(page, audience)?.pages ?? [];
-  return relatedPages(page, audience).filter((link) => !tabs.some((tab) => tab.href === link.href));
+  return page ? relatedPages(page, audience) : [];
 }
 
 /**
@@ -45,7 +43,7 @@ export function RelatedPages({
   );
 }
 
-/** The second-level menu of a page whose module has none: the pages of its workflow as tabs (`siblingTabs`). */
+/** The pages that share this page's sidebar entry, as tabs under its title (`siblingTabs`). */
 export function SiblingTabs({ page, className }: { page: string; className?: string }) {
   const audience = useNavAudience();
   const navRef = useRef<HTMLElement>(null);

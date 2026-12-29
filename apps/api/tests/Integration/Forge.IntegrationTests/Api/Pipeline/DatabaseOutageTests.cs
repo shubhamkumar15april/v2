@@ -14,6 +14,7 @@ public sealed class DatabaseOutageTests
         var response = await client.GetAsync("/api/v1/health");
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        response.Headers.RetryAfter!.Delta.Should().Be(TimeSpan.FromSeconds(5));
         var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
         body.GetProperty("type").GetString().Should().Be("https://forge.invalid/problems/service-unavailable");
         body.GetProperty("title").GetString().Should().Be("Service Unavailable");

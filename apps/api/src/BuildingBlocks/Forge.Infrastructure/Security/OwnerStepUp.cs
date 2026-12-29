@@ -35,7 +35,8 @@ internal sealed class OwnerStepUp(
     public async Task VerifyAsync(JsonElement input, string scopeAction, CancellationToken cancellationToken)
     {
         var actor = currentSession.Require();
-        if (actor.Role != Roles.Owner)
+        // Once permissions decide, the operation's own permission has already been checked.
+        if (actor.Role != Roles.Owner && !actor.Access.Mode.UsesAssignments)
         {
             throw Problem.Forbidden("Owner privileges and step-up verification are required.");
         }

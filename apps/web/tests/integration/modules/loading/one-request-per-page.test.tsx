@@ -30,6 +30,7 @@ import AssessmentsScreen from "@/modules/portal/screens/assessments-screen";
 import WorkoutsScreen from "@/modules/portal/screens/workouts-screen";
 import { SessionProvider, useSession } from "@/shared/auth/session-context";
 import { CustomizationProvider } from "@/shared/customization/preferences";
+import { rolePermissions } from "../../../support/permissions";
 import { ThemeProvider } from "@/shared/theme/theme-context";
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -178,7 +179,7 @@ describe("requests a page opens with", () => {
       const session = () => ({
         initialized: true,
         authenticated: true,
-        user: { id: "usr_1", displayName: "Asha", role, permissions: [] },
+        user: { id: "usr_1", displayName: "Asha", role, permissions: rolePermissions(role) },
         branchId: "br_1",
         branchName: "Main",
         branchCurrency: "INR",

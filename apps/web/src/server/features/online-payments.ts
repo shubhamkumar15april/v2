@@ -7,11 +7,11 @@
 //     when the webhook never came and the payment screen was closed.
 // All record the money with settleCapture(), so a payment enters the ledger once whichever arrives first.
 import { payers } from "../domain/access";
+import { can } from "../domain/permissions";
 import { identify, type Context, type Route } from "../api/context";
 import { integer, json, optional, readBoundedText, string } from "../api/input";
 import { conflict, forbidden, invalid, missing, Problem } from "../domain/problem";
 import { id } from "../platform/crypto";
-import { insert } from "../platform/postgres";
 import { decryptProviderSecret, RAZORPAY_SIGNATURE_HEADER, verifyRazorpaySignature } from "../platform/provider-crypto";
 import {
   cancelPaymentLink,
@@ -30,6 +30,8 @@ import { audit } from "../services/audit";
 import { PAYMENT_PROVIDER, paymentKeys } from "../services/payment-provider";
 import { throttle } from "./identity/credentials";
 import { refundRequestsReady, settleRefund } from "./refunds";
+import { allocatedSql, outstandingSql } from "../services/balance-rules";
+import { recordPayment } from "../services/payment-ledger";
 
 /** How long a payer has. After that the desk presses Pay now again. */
 const LINK_LIFETIME_MS = 24 * 3_600_000;
@@ -173,7 +175,7 @@ async function settleCapture(context: Context, branchId: string, capture: Captur
     status: string;
   }>(
     `SELECT i.member_id, i.total_minor, i.currency, i.status,
-       coalesce((SELECT sum(pa.amount_minor) FROM forge.payment_allocations pa WHERE pa.invoice_id=i.id), 0) AS allocated_minor
+       ${allocatedSql()} AS allocated_minor
      FROM forge.invoices i WHERE i.branch_id=$1 AND i.id=$2`,
     [branchId, locked.id],
   );
@@ -188,32 +190,18 @@ async function settleCapture(context: Context, branchId: string, capture: Captur
   }
   const payAmt = BigInt(capture.amountMinor);
   const allocAmt = payAmt <= remainingDue ? payAmt : remainingDue;
-  const paymentId = id("pay");
-  await insert(context.db, "payments", {
-    id: paymentId,
-    branch_id: branchId,
-    member_id: inv.member_id,
-    amount_minor: capture.amountMinor,
-    currency: inv.currency,
-    method: PAYMENT_PROVIDER,
-    received_at: new Date(),
-    external_reference: capture.paymentReference,
-    recorded_by: capture.recordedBy,
-    created_at: new Date(),
-  });
-  await insert(context.db, "payment_allocations", {
-    id: id("al"),
-    branch_id: branchId,
-    payment_id: paymentId,
-    invoice_id: locked.id,
-    amount_minor: allocAmt.toString(),
-    refund_id: null,
-    reason: null,
-    created_by: capture.recordedBy,
-    created_at: new Date(),
-  });
-  const nextStatus = allocAmt >= remainingDue ? "paid" : "partially_paid";
-  await context.db.rows("UPDATE forge.invoices SET status=$2 WHERE id=$1", [locked.id, nextStatus]);
+  const { paymentId } = await recordPayment(
+    context,
+    { branchId, userId: capture.recordedBy },
+    {
+      memberId: inv.member_id,
+      amountMinor: capture.amountMinor,
+      currency: inv.currency,
+      method: PAYMENT_PROVIDER,
+      externalReference: capture.paymentReference,
+    },
+    [{ invoiceId: locked.id, amountMinor: Number(allocAmt) }],
+  );
   // An event about this payment that named no invoice (payment.captured of a link) may have come first. It is settled
   // now, so it must not stay on the owner's list of payments to look at.
   await context.db.rows(
@@ -553,7 +541,7 @@ async function onlinePayment(context: Context) {
   const actor = identify(context);
   const input = await json(context);
   const requestId = optional(input.requestId, "requestId", 64);
-  const isMember = actor.role === "member";
+  const isMember = !can(actor, "payments.read");
   const amountMinor = requestId || isMember ? null : integer(input.amountMinor, "amountMinor", 1);
   const invoice = await context.db.one<{ id: string; number: string }>(
     "SELECT id, number FROM forge.invoices WHERE branch_id=$1 AND id=$2 AND (NOT $3::bool OR member_id=$4::text)",
@@ -669,7 +657,7 @@ async function openRequest(context: Context, invoiceId: string, wantedMinor: num
     ]);
     const invoice = await context.db.one<{ currency: string; status: string; due: string; member_status: string }>(
       `SELECT i.currency, i.status, m.status AS member_status,
-         i.total_minor-coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0) AS due
+         ${outstandingSql()} AS due
        FROM forge.invoices i JOIN forge.members m ON m.id=i.member_id WHERE i.branch_id=$1 AND i.id=$2`,
       [actor.branchId, invoiceId],
     );
@@ -744,8 +732,7 @@ export async function stopSettledOnlinePayments(context: Context, invoiceIds: re
         .join(", ")}
        FROM forge.payment_requests r JOIN forge.invoices i ON i.id=r.invoice_id
        WHERE r.branch_id=$1 AND r.invoice_id=ANY($2::text[]) AND r.status='open'
-         AND (i.status='void' OR r.amount_minor > i.total_minor
-           - coalesce((SELECT sum(amount_minor) FROM forge.payment_allocations WHERE invoice_id=i.id),0))`,
+         AND (i.status='void' OR r.amount_minor > ${outstandingSql()})`,
       [branchId, invoiceIds],
     );
     if (!rows.length) return;

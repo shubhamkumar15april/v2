@@ -7,6 +7,7 @@ import { useDemoStore } from "@/demo/demo-store";
 import { isDemoMode } from "@/shared/config/mode";
 import type { ApiFetch } from "@/shared/auth/session-context";
 import { useApiRead } from "@/shared/api/use-api-read";
+import { SkeletonLines } from "@/shared/ui/skeleton";
 import { getMember, type MemberDetail } from "../../api/members";
 
 /*
@@ -159,7 +160,7 @@ export function JoinFrame({
             ? [
                 {
                   // A converted lead becomes the member, so the member's name is the lead's name.
-                  label: member?.displayName ? `Lead: ${member.displayName}` : "Lead",
+                  label: member?.displayName ? `Enquiry: ${member.displayName}` : "Enquiry",
                   href: `/leads/view?id=${encodeURIComponent(params.leadId)}`,
                 },
               ]
@@ -193,16 +194,12 @@ export function JoinAlert({ children }: { children: React.ReactNode }) {
 }
 
 export function JoinLoading({ label }: { label: string }) {
-  return (
-    <p role="status" className="text-sm text-[var(--color-text-secondary)]">
-      {label}
-    </p>
-  );
+  return <SkeletonLines label={label} />;
 }
 
 /** useSearchParams needs a Suspense boundary in a static export. */
 export function JoinSuspense({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<JoinLoading label="Loading enrollment..." />}>{children}</Suspense>;
+  return <Suspense fallback={<JoinLoading label="enrollment" />}>{children}</Suspense>;
 }
 
 export const joinInputClass = "field w-full";

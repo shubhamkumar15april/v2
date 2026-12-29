@@ -4,8 +4,9 @@ namespace Forge.Modules.Leads.Application.Renewals;
 
 public interface IRenewalStore
 {
+    /// <summary>The plans due for renewal within <paramref name="days"/> of today, or within the branch's own window when null.</summary>
     Task<List<RenewalItem>> ListAsync(
-        string branchId, string fromDay, string toDay, string? pattern, RenewalCursor? after, int take, CancellationToken cancellationToken);
+        string branchId, string today, int? days, string? pattern, RenewalCursor? after, int take, CancellationToken cancellationToken);
 
     /// <summary>Locks the membership; false when it is not in the branch.</summary>
     Task<bool> LockMembershipAsync(string membershipId, string branchId, CancellationToken cancellationToken);

@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Forge.Modularity;
 using Forge.Modules.Operations.Application.Announcements;
 using Forge.Modules.Operations.Application.Assets;
@@ -27,6 +28,7 @@ public sealed class OperationsModule : IForgeModule
         services.AddScoped<IExpenseStore, ExpenseStore>();
         services.AddScoped<ListExpenses>();
         services.AddScoped<CreateExpense>();
+        services.AddScoped<IApprovedAction>(sp => sp.GetRequiredService<CreateExpense>());
         services.AddScoped<ReverseExpense>();
 
         services.AddScoped<IInventoryStore, InventoryStore>();

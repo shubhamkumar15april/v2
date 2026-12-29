@@ -32,7 +32,7 @@ function account(count = 0) {
       else state.count += 1;
     }
     if (text.includes("SET failed_login_count=0")) state.count = 0;
-    if (text.includes("step_up_locked")) state.revoked = values[0];
+    if (values.includes("step_up_locked")) state.revoked = values[0];
     if (text.includes("audit_events") && text.startsWith("INSERT")) state.audits.push(values);
   };
   const db = {
@@ -64,6 +64,7 @@ function contextFor(db: unknown, role: string, method = "POST", path = "/x", bod
     role,
     branchId: "br_1",
     email: "m@example.test",
+    displayName: "Mira",
     authUserId: "auth_1",
     authSessionId: "auth_s1",
   } as never;
@@ -160,6 +161,8 @@ describe("actions that need the re-check", () => {
 
   const actions: Array<[string, Record<string, unknown>]> = [
     ["POST /auth/mfa/setup", {}],
+    ["POST /auth/mfa/disable", {}],
+    ["POST /auth/mfa/recovery-codes", {}],
     ["POST /users", { email: "desk@example.com", displayName: "Desk", role: "reception" }],
     ["PATCH /users/{id}", { role: "trainer" }],
     ["PUT /users/{id}/branches", { branchIds: ["br_1"] }],

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useCallback, useEffect, useState } from "react";
 import { Play, RefreshCw, Trash2, Upload } from "lucide-react";
 import { Card, CardTitle } from "@/shared/ui/card";
@@ -21,15 +22,14 @@ import {
   type MediaVisibility,
 } from "../api/media";
 import {
+  afterFirstAnswer,
   isMediaKnownUnavailable,
   isMediaUnavailable,
   MEDIA_UNAVAILABLE_TEXT,
   problemText,
 } from "../lib/media-unavailable";
 import { formatStatus } from "@/shared/lib/format";
-
-const AUTHORS = new Set(["owner", "manager", "trainer"]);
-const MANAGERS = new Set(["owner", "manager"]);
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 const STATUS_TONE: Record<string, ForgeStatusTone> = {
   ready: "active",
@@ -58,10 +58,10 @@ export function VideoLibrary({
   settings?: React.ReactNode;
 }) {
   const demo = isDemoMode();
-  const { user, authenticated, apiFetch } = useSession();
-  const role = user?.role ?? "";
-  const canUpload = AUTHORS.has(role);
-  const canDelete = MANAGERS.has(role);
+  const { authenticated, apiFetch } = useSession();
+  const can = useCan();
+  const canUpload = can("media.author");
+  const canDelete = can("media.delete");
 
   const [loaded, setVideos] = useState<MediaVideo[]>([]);
   const videos = isDemoMode() ? DEMO_VIDEOS.filter((video) => video.kind === kind) : loaded;
@@ -91,7 +91,7 @@ export function VideoLibrary({
   useEffect(() => {
     if (demo || !authenticated || isMediaKnownUnavailable()) return;
     let active = true;
-    listMediaVideos(apiFetch, kind).then(
+    afterFirstAnswer(() => listMediaVideos(apiFetch, kind)).then(
       (items) => {
         if (!active) return;
         setVideos(items);
@@ -201,7 +201,9 @@ export function VideoLibrary({
         </div>
       ) : null}
 
-      {videos.length === 0 ? (
+      {!demo && !supported ? (
+        <SkeletonRows label="videos" rows={3} />
+      ) : videos.length === 0 ? (
         <p className="text-xs text-[var(--color-text-secondary)]">{emptyText ?? "No videos yet."}</p>
       ) : (
         <ul className="divide-y divide-[var(--color-border)]">

@@ -8,7 +8,8 @@ export type Renewal = components["schemas"]["RenewalDto"];
 export type RenewalPage = components["schemas"]["RenewalPageDto"];
 
 export interface RenewalQuery {
-  window: number;
+  /** Days either side of today; without it, the branch's renewal window. */
+  window?: number;
   limit: number;
   q?: string;
   cursor?: string | null;
@@ -21,9 +22,10 @@ export interface NewFollowUp {
   closePreviousOpen?: boolean;
 }
 
-/** Memberships ending within `window` days either side of today that have not been renewed. */
+/** Memberships ending within the window that have not been renewed. */
 function renewalQuery(query: RenewalQuery): string {
-  const qs = new URLSearchParams({ window: String(query.window), limit: String(query.limit) });
+  const qs = new URLSearchParams({ limit: String(query.limit) });
+  if (query.window) qs.set("window", String(query.window));
   if (query.q) qs.set("q", query.q);
   if (query.cursor) qs.set("cursor", query.cursor);
   return qs.toString();

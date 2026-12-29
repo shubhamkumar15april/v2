@@ -25,16 +25,17 @@ public sealed class ReminderDispatchTask(IIntegrationStore store, ReminderDispat
     public string Queue => "integrations";
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
-        await runs.RunAsync<ReminderDispatchTask, string>(
+        await runs.RunAsync<ReminderDispatchTask, DueBranch>(
             await store.BranchesWithDueRemindersAsync(MaxAgeHours, cancellationToken).ConfigureAwait(false),
-            (task, branchId, ct) => task.SendAsync(branchId, ct),
+            due => due.BranchId,
+            (task, due, ct) => task.SendAsync(due.BranchId, due.AccountsOnly, ct),
             cancellationToken).ConfigureAwait(false);
 
-    private async Task<int> SendAsync(string branchId, CancellationToken cancellationToken)
+    private async Task<int> SendAsync(string branchId, bool accountsOnly, CancellationToken cancellationToken)
     {
         try
         {
-            var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken, MaxAgeHours).ConfigureAwait(false);
+            var result = await dispatcher.DispatchAsync(branchId, branchId, AuditActor.System(branchId), cancellationToken, MaxAgeHours, accountsOnly).ConfigureAwait(false);
             return result?.Processed ?? 0;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

@@ -41,6 +41,7 @@ try
 
     builder.Services.AddForgeApplication();
     builder.Services.AddForgeInfrastructure(builder.Configuration);
+    builder.Services.AddForgeSystemScope();
     foreach (var module in WorkerModules.All)
     {
         module.AddServices(builder.Services);

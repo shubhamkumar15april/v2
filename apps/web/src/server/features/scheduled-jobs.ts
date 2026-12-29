@@ -6,6 +6,7 @@ import { logFailure } from "../api/log";
 import { Problem } from "../domain/problem";
 import { gymDay } from "../domain/dates";
 import { currentCapacity } from "../platform/capacity";
+import { limitTo, branchScope } from "../platform/data-scope";
 import { redactUpstreamMessage } from "../platform/outbound-security";
 import { withDatabase, type Database } from "../platform/postgres";
 import type { Session } from "../domain/access";
@@ -16,9 +17,11 @@ import { catchUpDoors, doorWorkDue } from "../services/door-access";
 import { fetchPunches } from "./biometric-punches";
 import { branch } from "../services/branches";
 import { sendDueMessages } from "./integrations";
+import { endExpiredRoles } from "./organization";
 import { checkOpenPayments, onlinePaymentsReady, PAYMENTS_DUE } from "./online-payments";
 import { checkPendingRefunds, refundRequestsReady, REFUNDS_DUE } from "./refunds";
 import { renewDueMemberships } from "./renewals";
+import { endingSoonSql, renewalWindowSql } from "../services/renewal-rules";
 
 /** Messages queued longer ago wait for a person: switching a gateway on must not send weeks of old reminders. */
 export const AUTOMATIC_MESSAGE_AGE_HOURS = 24;
@@ -47,6 +50,8 @@ interface DueBranch {
   id: string;
   timeZone: string;
   messagesDue: boolean;
+  /** Messages about an account do not wait for the branch's sending hours. */
+  noticesDue: boolean;
   doorOn: boolean;
   doorWork: boolean;
   refundsDue: boolean;
@@ -69,6 +74,7 @@ export async function runScheduledJobs(request: NextRequest, now = new Date()) {
   const compareDoors = now.getUTCMinutes() % 15 < 5;
   const onTheHour = now.getUTCMinutes() < 5;
   const { due, renewals, paused } = await withDatabase(async (db) => {
+    await limitTo(db, { purpose: "system" });
     const found = {
       due: await branchesWithWorkDue(db, compareDoors),
       renewals: onTheHour ? await branchesWithRenewalsDue(db) : [],
@@ -86,6 +92,7 @@ export async function runScheduledJobs(request: NextRequest, now = new Date()) {
     refunds: 0,
     doors: 0,
     erased: 0,
+    expiredRoles: 0,
     lateJobs: 0,
     failures: 0,
     postponed: 0,
@@ -114,11 +121,22 @@ export async function runScheduledJobs(request: NextRequest, now = new Date()) {
       );
     }
   };
+  // Not held back by a pause: access that has ended must end.
+  await attempt({ traceId: randomUUID() }, "expired-roles", () =>
+    withDatabase(async (db) => {
+      await limitTo(db, { purpose: "system" });
+      await count("expiredRoles", endExpiredRoles(makeContext(request, db, {})));
+    }),
+  );
   if (onTheHour) await attempt({ traceId: randomUUID() }, "job-health", () => count("lateJobs", reportTroubledJobs()));
   if (paused) return { ...totals, postponed: due.length + renewals.length };
 
   /** A few items at a time, each with its own database access: transactions of two branches never share a connection. */
-  const inTurns = async <T>(items: readonly T[], work: (context: Context, item: T) => Promise<void>) => {
+  const inTurns = async <T>(
+    items: readonly T[],
+    branchOf: (item: T) => string,
+    work: (context: Context, item: T) => Promise<void>,
+  ) => {
     let next = 0;
     const lane = async () => {
       while (next < items.length) {
@@ -129,39 +147,60 @@ export async function runScheduledJobs(request: NextRequest, now = new Date()) {
         }
         // Only the database itself can fail here: every piece of work reports its own failure.
         await attempt({ traceId: randomUUID() }, "database", () =>
-          withDatabase((db) => work(makeContext(request, db, {}), item)),
+          withDatabase(async (db) => {
+            await limitTo(db, branchScope(branchOf(item)));
+            await work(makeContext(request, db, {}), item);
+          }),
         );
       }
     };
     await Promise.all(Array.from({ length: Math.min(BRANCHES_AT_ONCE, items.length) }, lane));
   };
 
-  await inTurns(due, async (context, b) => {
-    // Money first: a slow message gateway must not hold up somebody's payment or refund.
-    if (b.paymentsDue) await attempt(context, "payments", () => count("payments", checkOpenPayments(context, b.id)));
-    if (b.refundsDue) await attempt(context, "refunds", () => count("refunds", checkPendingRefunds(context, b.id)));
-    if (b.doorWork)
-      await attempt(context, "door-access", () => count("doors", catchUpDoors(context, b, { compare: compareDoors })));
-    if (b.messagesDue) await attempt(context, "messages", () => count("sent", sendBranchMessages(context, b.id)));
-    if (b.doorOn) await attempt(context, "door-punches", () => count("admitted", fetchBranchPunches(context, b, now)));
-  });
-  await inTurns(renewals, async (anonymous, branchId) => {
-    const context = { ...anonymous, session: jobSession("auto-renew", branchId) };
-    await attempt(context, "auto-renew", async () => {
-      const run = await renewDueMemberships(context, await branch(context));
-      totals.renewed += run.renewed.length;
-    });
-  });
+  await inTurns(
+    due,
+    (b) => b.id,
+    async (context, b) => {
+      // Money first: a slow message gateway must not hold up somebody's payment or refund.
+      if (b.paymentsDue) await attempt(context, "payments", () => count("payments", checkOpenPayments(context, b.id)));
+      if (b.refundsDue) await attempt(context, "refunds", () => count("refunds", checkPendingRefunds(context, b.id)));
+      if (b.doorWork)
+        await attempt(context, "door-access", () =>
+          count("doors", catchUpDoors(context, b, { compare: compareDoors })),
+        );
+      if (b.messagesDue || b.noticesDue)
+        await attempt(context, "messages", () => count("sent", sendBranchMessages(context, b.id, !b.messagesDue)));
+      if (b.doorOn)
+        await attempt(context, "door-punches", () => count("admitted", fetchBranchPunches(context, b, now)));
+    },
+  );
+  await inTurns(
+    renewals,
+    (id) => id,
+    async (anonymous, branchId) => {
+      const context = { ...anonymous, session: jobSession("auto-renew", branchId) };
+      await attempt(context, "auto-renew", async () => {
+        const run = await renewDueMemberships(context, await branch(context));
+        totals.renewed += run.renewed.length;
+      });
+    },
+  );
   if (onTheHour && Date.now() <= deadline)
     await attempt({ traceId: randomUUID() }, "identity-erasure", () =>
-      withDatabase((db) => count("erased", finishIdentityErasures(makeContext(request, db, {})))),
+      withDatabase(async (db) => {
+        await limitTo(db, { purpose: "system" });
+        await count("erased", finishIdentityErasures(makeContext(request, db, {})));
+      }),
     );
   return totals;
 }
 
 /** One log line for each daily job that needs somebody to look (runbooks/operations.md); the bell shows the same. */
 async function reportTroubledJobs() {
-  const troubled = await withDatabase((db) => troubledJobs(db));
+  const troubled = await withDatabase(async (db) => {
+    await limitTo(db, { purpose: "system" });
+    return troubledJobs(db);
+  });
   for (const { branchId, job, state } of troubled)
     logFailure("Forge background job needs attention", {
       traceId: randomUUID(),
@@ -188,13 +227,18 @@ async function branchesWithWorkDue(db: Database, compareDoors: boolean) {
            WHERE p.branch_id=b.id AND p.category='messaging' AND p.enabled AND ${WITHIN_SENDING_HOURS}
              AND r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
              AND r.created_at > now() - make_interval(hours => $1::int)) AS "messagesDue",
+         EXISTS (SELECT 1 FROM forge.provider_connectors p
+           JOIN forge.reminder_jobs r ON r.branch_id=p.branch_id AND r.member_id IS NULL
+           WHERE p.branch_id=b.id AND p.category='messaging' AND p.enabled
+             AND r.status IN ('queued','retry_scheduled') AND r.next_attempt_at <= now()
+             AND r.created_at > now() - interval '24 hours') AS "noticesDue",
          EXISTS (SELECT 1 FROM forge.biometric_connectors c WHERE c.branch_id=b.id AND c.enabled)
            AND NOT EXISTS (SELECT 1 FROM forge.settings s WHERE s.branch_id=b.id AND s.key='closure') AS "doorOn",
          ${doorWork} AS "doorWork",
          ${paymentsDue} AS "paymentsDue",
          ${refundsDue} AS "refundsDue"
        FROM forge.branches b) w
-     WHERE w."messagesDue" OR w."doorOn" OR w."doorWork" OR w."paymentsDue" OR w."refundsDue"
+     WHERE w."messagesDue" OR w."noticesDue" OR w."doorOn" OR w."doorWork" OR w."paymentsDue" OR w."refundsDue"
      ORDER BY random()`,
     [AUTOMATIC_MESSAGE_AGE_HOURS],
   );
@@ -208,11 +252,8 @@ async function branchesWithRenewalsDue(db: Database) {
   const rows = await db.rows<{ id: string }>(
     `SELECT b.id FROM forge.branches b
      WHERE NOT EXISTS (SELECT 1 FROM forge.settings c WHERE c.branch_id=b.id AND c.key='closure')
-       AND EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=b.id AND s.status='active'
-         AND (to_jsonb(s)->>'auto_renew')::bool AND s.cancel_effective_date IS NULL
-         AND s.end_date BETWEEN (now() AT TIME ZONE b.time_zone)::date AND (now() AT TIME ZONE b.time_zone)::date
-           + coalesce((SELECT (value->>'renewalWindowDays')::int FROM forge.settings WHERE branch_id=b.id AND key='policies'),14)
-         AND NOT EXISTS (SELECT 1 FROM forge.memberships r WHERE r.branch_id=s.branch_id AND r.previous_membership_id=s.id))
+       AND EXISTS (SELECT 1 FROM forge.memberships s WHERE s.branch_id=b.id AND (to_jsonb(s)->>'auto_renew')::bool
+         AND ${endingSoonSql({ plan: "s", today: "(now() AT TIME ZONE b.time_zone)::date", days: renewalWindowSql("b.id") })})
      ORDER BY random()`,
   );
   return rows.map((row) => row.id);
@@ -238,9 +279,10 @@ const jobSession = (job: string, branchId: string): Session => ({
   authSessionId: "",
 });
 
-async function sendBranchMessages(context: Context, branchId: string) {
+async function sendBranchMessages(context: Context, branchId: string, accountsOnly: boolean) {
   try {
-    const result = await sendDueMessages(context, branchId, systemActor(branchId), AUTOMATIC_MESSAGE_AGE_HOURS);
+    const actor = systemActor(branchId);
+    const result = await sendDueMessages(context, branchId, actor, AUTOMATIC_MESSAGE_AGE_HOURS, accountsOnly);
     return result?.sent ?? 0;
   } catch (error) {
     // The gateway itself was unusable (refused address, unreadable secret); a refused message is recorded on the message.

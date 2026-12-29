@@ -1,10 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
 import { ArrowRight, Bell, SlidersHorizontal } from "lucide-react";
 import type { AttentionLine } from "../../api/attention";
 import { cn } from "../../lib/utils";
+import { SkeletonRows } from "../../ui/skeleton";
 import type { useOwnerAlerts } from "../use-owner-alerts";
 
 const DOT = {
@@ -38,9 +39,18 @@ export function NotificationMenu({
 }) {
   const failed = ownerAlerts.enabled && ownerAlerts.status === "error";
   const waiting = ownerAlerts.enabled && ownerAlerts.status === "loading";
+  const button = useRef<HTMLButtonElement>(null);
   return (
-    <div className="relative">
+    <div
+      className="relative"
+      onKeyDown={(e) => {
+        if (!open || e.key !== "Escape") return;
+        onClose();
+        button.current?.focus();
+      }}
+    >
       <button
+        ref={button}
         type="button"
         aria-label={
           lines.length > 0
@@ -108,7 +118,7 @@ export function NotificationMenu({
                 <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--color-text-secondary)]" aria-hidden="true" />
               </Link>
             ))}
-            {lines.length === 0 && waiting ? <p className={note}>Checking…</p> : null}
+            {lines.length === 0 && waiting ? <SkeletonRows label="alerts" rows={3} /> : null}
             {lines.length === 0 && !waiting && !failed ? (
               isStaff ? (
                 <p className={note}>

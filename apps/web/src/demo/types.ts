@@ -1,7 +1,7 @@
 import type { PersonDetails } from "@/shared/lib/person-details";
 import type { components } from "@/generated/api-schema";
 
-export type Role = "owner" | "manager" | "reception" | "trainer" | "member";
+export type Role = "org_head" | "owner" | "manager" | "reception" | "trainer" | "member";
 
 export type DerivedMemberStatus = "active" | "frozen" | "scheduled" | "expired" | "none" | "inactive" | "anonymized";
 

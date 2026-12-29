@@ -6,6 +6,7 @@ import { ApiProblemError, useSession } from "@/shared/auth/session-context";
 import { formatTime } from "@/shared/lib/format";
 import { checkOut, type Occupancy } from "../../api/desk";
 import { Avatar } from "@/shared/ui/avatar";
+import { SkeletonRows } from "@/shared/ui/skeleton";
 
 /** WF-26: who is in the gym now, with a desk check-out. Members who leave without checking out stay counted. */
 export function OccupancyCard({
@@ -41,7 +42,7 @@ export function OccupancyCard({
             ? `${occupancy.inside} inside · ${occupancy.checkedIn} checked in today`
             : occupancy === null
               ? "Not available yet"
-              : "Loading…"}
+              : ""}
         </span>
       </div>
       {occupancy === null ? (
@@ -50,6 +51,7 @@ export function OccupancyCard({
         </p>
       ) : null}
       <Notice tone="error">{error}</Notice>
+      {occupancy === undefined ? <SkeletonRows label="who is in the gym" rows={2} avatar /> : null}
       {occupancy && occupancy.present.length > 0 ? (
         <ul className="grid gap-x-8 text-sm @3xl:grid-cols-2 @6xl:grid-cols-3">
           {occupancy.present.map((p) => (

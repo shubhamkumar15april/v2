@@ -1,8 +1,8 @@
 // What needs somebody's attention at this branch, once each. The bell and the Gym desk show this same list, so they
 // never disagree or count one problem twice: the owner alerts (GET /alerts) come first, and the overview's counters
 // (GET /overview) add what those alerts do not cover.
+import { demoRenewalsDue } from "@/demo/demo-renewals";
 import type { DemoState } from "@/demo/types";
-import { addDaysIso } from "@/shared/lib/format";
 import type { AlertLine } from "./alerts";
 
 /** The overview counters the list needs; every desk role may read them. */
@@ -30,6 +30,9 @@ const OWNER_ACTION: Record<AlertLine["kind"], string> = {
   inactiveMembers: "Review",
   failedPayments: "Review",
   backgroundJobs: "Check",
+  approvals: "Decide",
+  cashShortages: "Check",
+  accountSecurity: "Check",
 };
 const TONE_ORDER = { danger: 0, warning: 1, info: 2 } as const;
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -80,7 +83,7 @@ export function attentionLines({
     if (desk.followUpsDue > 0)
       lines.push({
         id: "leads",
-        title: counted(desk.followUpsDue, "lead follow-up due", "lead follow-ups due"),
+        title: counted(desk.followUpsDue, "enquiry follow-up due", "enquiry follow-ups due"),
         detail: "Promised for today or earlier",
         href: "/leads?followUpDue=true",
         actionLabel: "Open",
@@ -98,21 +101,6 @@ export function attentionLines({
   }
   // Array.sort is stable: inside one tone the order above stays.
   return lines.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
-}
-
-/** Demo Mode: memberships ending within the next 14 days that nobody has renewed. */
-export function demoRenewalsDue(state: DemoState): DemoState["memberships"] {
-  const today = state.todayGymDay;
-  const windowEnd = addDaysIso(today, 14);
-  const renewed = new Set(state.memberships.map((m) => m.previousMembershipId).filter(Boolean));
-  return state.memberships.filter(
-    (m) =>
-      m.status !== "cancelled" &&
-      m.status !== "expired" &&
-      m.endDate >= today &&
-      m.endDate <= windowEnd &&
-      !renewed.has(m.id),
-  );
 }
 
 /** Demo Mode's version of the overview counters (it has no leads or equipment tasks). */

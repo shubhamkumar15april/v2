@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useState } from "react";
 import Link from "next/link";
 import { CreditCard, Printer } from "lucide-react";
@@ -12,14 +13,18 @@ import { useDemoStore } from "@/demo/demo-store";
 import type { DemoState } from "@/demo/types";
 import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { RequiredMark } from "@/shared/ui/required-mark";
+import { Toast } from "@/shared/ui/toast";
+import { Notice } from "@/shared/ui/notice";
 import { InvoiceDocument, InvoicePaymentForm, isCollectable, type InvoiceDocumentData } from "./shared";
 
 export function DemoInvoiceDetailView({ id }: { id: string }) {
   const { state, getInvoiceAllocatedMinor, getInvoiceOutstandingMinor, voidInvoice, recordPayment } = useDemoStore();
+  const can = useCan();
   const [voidOpen, setVoidOpen] = useState(false);
   const [voidReason, setVoidReason] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
 
   const inv = state.invoices.find((i) => i.id === id);
   if (!inv) {
@@ -75,7 +80,7 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
                 <Link href={`/members/view?id=${member.id}`}>Member profile</Link>
               </Button>
             ) : null}
-            {(state.activeRole === "owner" || state.activeRole === "manager") && inv.status !== "void" ? (
+            {can("invoices.void") && inv.status !== "void" ? (
               <Button type="button" size="sm" variant="dangerOutline" onClick={() => setVoidOpen(true)}>
                 Void invoice
               </Button>
@@ -84,14 +89,8 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
         }
       />
 
-      {feedback ? (
-        <p
-          role="status"
-          className="rounded border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 text-sm text-[var(--color-text-primary)]"
-        >
-          {feedback}
-        </p>
-      ) : null}
+      <Notice tone="error">{problem}</Notice>
+      <Toast onClose={() => setFeedback(null)}>{feedback}</Toast>
 
       {payOpen && isCollectable(document) ? (
         <InvoicePaymentForm
@@ -128,7 +127,8 @@ export function DemoInvoiceDetailView({ id }: { id: string }) {
         confirmLabel={`Void ${inv.number}`}
         onConfirm={() => {
           const res = voidInvoice(inv.id, voidReason);
-          setFeedback(res.ok ? "Invoice voided." : (res.error ?? "Void rejected."));
+          setFeedback(res.ok ? "Invoice voided." : null);
+          setProblem(res.ok ? null : (res.error ?? "Void rejected."));
           setVoidOpen(false);
         }}
       >

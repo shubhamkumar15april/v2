@@ -18,55 +18,70 @@ public sealed class CreateExpense(
     IExpenseStore store,
     IAuditWriter audit,
     IIdempotencyService idempotency,
-    IClock clock)
+    IApprovals approvals,
+    IClock clock) : IApprovedAction
 {
-    /// <summary>With an <c>Idempotency-Key</c> a retried submit replays the first expense (audit F-20).</summary>
+    public string Kind => ApprovalKinds.Expense;
+
+    /// <summary>
+    /// With an <c>Idempotency-Key</c> a retried submit replays the first expense (audit F-20). An amount over the
+    /// organization's limit waits for a second person instead.
+    /// </summary>
     public async Task<IdempotentResponse> ExecuteAsync(JsonElement input, string? idempotencyKey, string path, CancellationToken cancellationToken)
     {
-        if (idempotencyKey is null)
-        {
-            var expense = await ExecuteAsync(input, cancellationToken).ConfigureAwait(false);
-            return new IdempotentResponse(201, expense, $"/expenses/{expense.Id}");
-        }
-
-        return await idempotency.ExecuteAsync(
-            idempotencyKey,
-            "POST",
-            path,
-            input,
-            async ct =>
-            {
-                var expense = await ExecuteAsync(input, ct).ConfigureAwait(false);
-                return new IdempotentResponse(201, expense, $"/expenses/{expense.Id}");
-            },
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    public async Task<ExpenseCreated> ExecuteAsync(JsonElement input, CancellationToken cancellationToken)
-    {
-        var session = currentSession.Require();
         var branch = await branches.CurrentAsync(cancellationToken).ConfigureAwait(false);
-        var id = ForgeId.New("exp");
         var category = Input.RequiredString(Input.Get(input, "category"), "category", 100);
         var amountMinor = Input.WholeNumber(Input.Get(input, "amountMinor"), "amountMinor", 1);
-        var expenseDateRaw = Input.Get(input, "expenseDate");
-        var expenseDate = Input.IsTruthy(expenseDateRaw)
-            ? Input.Day(expenseDateRaw, "expenseDate")
-            : GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant());
-
-        return await unitOfWork.InTransactionAsync(
-            async ct =>
-            {
-                var supplier = Input.RequiredString(Input.Get(input, "supplier"), "supplier");
-                var reference = Input.Optional(Input.Get(input, "reference"), "reference", 128);
-                await store.InsertAsync(
-                    new NewExpense(
-                        id, branch.Id, category, amountMinor, branch.Currency, expenseDate, supplier, reference, null, null,
-                        session.UserId, clock.GetCurrentInstant()),
-                    ct).ConfigureAwait(false);
-                await audit.WriteAsync("expense.created", "expense", id, cancellationToken: ct).ConfigureAwait(false);
-                return new ExpenseCreated(id, category, amountMinor, branch.Currency, expenseDate);
-            },
-            cancellationToken).ConfigureAwait(false);
+        var expenseDate = Input.Get(input, "expenseDate");
+        var expense = new AskedExpense(
+            category,
+            amountMinor,
+            branch.Currency,
+            Input.IsTruthy(expenseDate) ? Input.Day(expenseDate, "expenseDate") : GymCalendar.GymDay(branch.TimeZone, clock.GetCurrentInstant()),
+            Input.RequiredString(Input.Get(input, "supplier"), "supplier"),
+            Input.Optional(Input.Get(input, "reference"), "reference", 128));
+        return idempotencyKey is null
+            ? await unitOfWork.InTransactionAsync(ct => SaveAsync(expense, ct), cancellationToken).ConfigureAwait(false)
+            : await idempotency.ExecuteAsync(idempotencyKey, "POST", path, input, ct => SaveAsync(expense, ct), cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>An approved expense is recorded in the name of the person who asked.</summary>
+    public async Task<Func<CancellationToken, Task<object?>>?> CarryOutAsync(JsonElement payload, string askedBy, CancellationToken cancellationToken)
+    {
+        await WriteAsync(payload.Deserialize<AskedExpense>(JsonSerializerOptions.Web)!, askedBy, cancellationToken).ConfigureAwait(false);
+        return null;
+    }
+
+    private async Task<IdempotentResponse> SaveAsync(AskedExpense expense, CancellationToken ct)
+    {
+        var session = currentSession.Require();
+        if (await approvals.OverLimitAsync(Kind, expense.AmountMinor, expense.Currency, ct).ConfigureAwait(false))
+        {
+            var waiting = await approvals.AskAsync(
+                    new NewApproval(
+                        Kind, session.BranchId, $"{expense.Category}, {expense.Supplier}", expense, Reason: expense.Reference, AmountMinor: expense.AmountMinor,
+                        Currency: expense.Currency),
+                    ct)
+                .ConfigureAwait(false);
+            return new IdempotentResponse(202, new ApprovalRequested(waiting));
+        }
+
+        var saved = await WriteAsync(expense, session.UserId, ct).ConfigureAwait(false);
+        return new IdempotentResponse(201, saved, $"/expenses/{saved.Id}");
+    }
+
+    private async Task<ExpenseCreated> WriteAsync(AskedExpense expense, string createdBy, CancellationToken ct)
+    {
+        var id = ForgeId.New("exp");
+        await store.InsertAsync(
+                new NewExpense(
+                    id, currentSession.Require().BranchId, expense.Category, expense.AmountMinor, expense.Currency, expense.ExpenseDate, expense.Supplier,
+                    expense.Reference, null, null, createdBy, clock.GetCurrentInstant()),
+                ct)
+            .ConfigureAwait(false);
+        await audit.WriteAsync("expense.created", "expense", id, cancellationToken: ct).ConfigureAwait(false);
+        return new ExpenseCreated(id, expense.Category, expense.AmountMinor, expense.Currency, expense.ExpenseDate);
+    }
+
+    private sealed record AskedExpense(string Category, long AmountMinor, string Currency, string ExpenseDate, string Supplier, string? Reference);
 }

@@ -3,8 +3,20 @@ import { responseFaults, type Contract, type Schema } from "../../support/respon
 
 // The same cases as ResponseContractTests.cs, so the two checkers agree.
 const document = (schema: Schema): Contract => ({
-  paths: { "/api/v1/things": { get: { responses: { "200": { content: { "application/json": { schema } } } } } } },
+  paths: {
+    "/api/v1/things": {
+      get: {
+        responses: {
+          "200": { content: { "application/json": { schema } } },
+          "404": { $ref: "#/components/responses/NotFound" },
+        },
+      },
+    },
+  },
   components: {
+    responses: {
+      NotFound: { content: { "application/problem+json": { schema: { $ref: "#/components/schemas/Item" } } } },
+    },
     schemas: {
       Item: { type: "object", required: ["id"], properties: { id: { type: "string" }, note: { type: "string" } } },
     },
@@ -43,9 +55,16 @@ describe("response contract checker", () => {
     expect(check(page, body)).toEqual([fault]);
   });
 
-  it("reports a success status the contract does not list and leaves errors alone", () => {
+  it("reports a status the contract does not list", () => {
     expect(check(page, {}, 201)).toEqual(["status 201 is not in the contract"]);
-    expect(check(page, {}, 409)).toEqual([]);
+    expect(check(page, {}, 409)).toEqual(["status 409 is not in the contract"]);
+  });
+
+  it("compares a shared error answer", () => {
+    const type = "application/problem+json";
+    expect(check(page, { id: "a" }, 404, type)).toEqual([]);
+    expect(check(page, {}, 404, type)).toEqual(["$.id: missing"]);
+    expect(check(page, { id: "a" }, 404)).toEqual(["content type application/json is not in the contract"]);
   });
 
   it("reports a content type the contract does not list", () => {

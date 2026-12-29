@@ -50,7 +50,7 @@ export function BranchHistory({ branch }: { branch: ManagedBranch }) {
     "The change history could not be loaded.",
   );
   return (
-    <ReadSection read={read} label="change history">
+    <ReadSection read={read} label="change history" rows={4}>
       {() => (
         <div className="space-y-3">
           {read.items.length === 0 ? (

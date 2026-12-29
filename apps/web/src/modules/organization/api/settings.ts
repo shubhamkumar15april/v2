@@ -60,6 +60,8 @@ export async function saveBranchUpi(apiFetch: ApiFetch, upiVpa: string, stepUp: 
 export interface AuditQuery {
   entity?: string;
   q?: string;
+  /** Every branch whose log the person may read, not only this one. */
+  everywhere?: boolean;
   cursor?: string | null;
   limit: number;
 }
@@ -69,6 +71,7 @@ export async function listAuditEvents(apiFetch: ApiFetch, query: AuditQuery): Pr
   const qs = new URLSearchParams();
   if (query.entity?.trim()) qs.set("entity", query.entity.trim());
   if (query.q) qs.set("q", query.q);
+  if (query.everywhere) qs.set("scope", "organization");
   if (query.cursor) qs.set("cursor", query.cursor);
   qs.set("limit", String(query.limit));
   const { data } = await apiFetch<AuditEventPage>(`/api/v1/audit?${qs.toString()}`);

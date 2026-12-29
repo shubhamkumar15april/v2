@@ -10,7 +10,8 @@ import {
 } from "../../components/command-center";
 import { holdsSeat } from "@/demo/demo-desk";
 import { useDemoStore } from "@/demo/demo-store";
-import { demoDeskCounts, demoRenewalsDue } from "@/shared/api/attention";
+import { demoRenewalsDue } from "@/demo/demo-renewals";
+import { demoDeskCounts } from "@/shared/api/attention";
 import { formatMoneyMinor, formatDate, formatTime } from "@/shared/lib/format";
 import { formatRelativeMinutes, useHydratedNowMs, buildWeeklyAttendance } from "./shared";
 

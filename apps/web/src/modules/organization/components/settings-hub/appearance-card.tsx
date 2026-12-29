@@ -1,8 +1,8 @@
+import { useCan } from "@/shared/auth/access";
 import { Card, CardTitle } from "@/shared/ui/card";
 import { Button } from "@/shared/ui/button";
 import { StatusBadge } from "@/shared/ui/status-badge";
 import { isDemoMode } from "@/shared/config/mode";
-import { useSession } from "@/shared/auth/session-context";
 import { ROLE_PRESETS, useCustomization, type RolePresetId } from "@/shared/customization/preferences";
 import type { NavAudience } from "@/shared/navigation";
 import { CardHeading, ThemeControls } from "../theme-controls";
@@ -26,7 +26,7 @@ export function AppearanceCard({
   setPrefSavedErr: (message: string | null) => void;
 }) {
   const demo = isDemoMode();
-  const { user } = useSession();
+  const can = useCan();
   const { prefs, hasPersonalOverride, updatePrefs, applyRolePreset, saveAsBranchDefaults, savingBranchDefaults } =
     useCustomization();
 
@@ -115,9 +115,9 @@ export function AppearanceCard({
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-64">
-          <CardTitle>{!demo && user?.role === "owner" ? "Share or reset" : "Reset"}</CardTitle>
+          <CardTitle>{!demo && can("settings.manage") ? "Share or reset" : "Reset"}</CardTitle>
           <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            {!demo && user?.role === "owner"
+            {!demo && can("settings.manage")
               ? "Give this theme, menu and table layout to all branch staff, or go back to the defaults."
               : "Go back to the default theme, menu and table layouts."}
           </p>
@@ -139,7 +139,7 @@ export function AppearanceCard({
               setPrefSavedMsg(message);
             }}
           />
-          {!demo && user?.role === "owner" ? (
+          {!demo && can("settings.manage") ? (
             <Button
               type="button"
               loading={savingBranchDefaults}

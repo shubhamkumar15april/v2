@@ -109,7 +109,7 @@ describe("scheduled jobs", () => {
       admitted: 3,
       failures: 0,
     });
-    expect(sendDueMessages).toHaveBeenCalledExactlyOnceWith(expect.anything(), "br_1", system("br_1"), 24);
+    expect(sendDueMessages).toHaveBeenCalledExactlyOnceWith(expect.anything(), "br_1", system("br_1"), 24, false);
     expect(fetchPunches).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       expect.objectContaining({ id: "br_2" }),

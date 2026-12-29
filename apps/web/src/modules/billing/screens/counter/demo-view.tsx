@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React from "react";
 import { closeDesk, openDesk, paySale, readCounter, sell, setPrice } from "@/demo/demo-counter";
 import { useDemoStore, type DemoActionResult } from "@/demo/demo-store";
@@ -15,11 +16,12 @@ const loaded = <T,>(data: T) => ({ data, loading: false, refreshing: false, erro
 
 export function DemoCounterView() {
   const { state, apply } = useDemoStore();
+  const can = useCan();
   const { items, current, recent } = readCounter(state);
   return (
     <CounterView
       source={{
-        management: state.activeRole === "owner" || state.activeRole === "manager",
+        management: can("inventory.manage"),
         desk: loaded({ current, recent }),
         catalog: loaded(items),
         openDesk: async (floatMinor) => settle(apply((s) => openDesk(s, floatMinor))),

@@ -121,7 +121,7 @@ describe("Classes workspace", () => {
   it("changes a trainer only when saved, and offers a member a place", async () => {
     show("tab=assignments");
     await settled();
-    expect(screen.getByRole("heading", { level: 1, name: "Assignments" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Classes: Assignments" })).toBeInTheDocument();
     const selects = screen.queryAllByLabelText(/^Trainer for /);
     expect(selects.length).toBeGreaterThan(0);
     const select = selects[0] as HTMLSelectElement;
@@ -143,12 +143,12 @@ describe("Classes workspace", () => {
     sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify({ ...createInitialDemoState(), activeRole: "trainer" }));
     show("tab=assignments");
     await settled();
-    expect(screen.queryByRole("heading", { level: 1, name: "Assignments" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Classes: Assignments" })).not.toBeInTheDocument();
   });
 
   it("lists seats and waitlists, and narrows to the classes with someone waiting", () => {
     show("tab=bookings");
-    expect(screen.getByRole("heading", { level: 1, name: "Bookings & waitlists" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Classes: Bookings & waitlists" })).toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Bookings and waitlists by class" });
     const all = within(table).getAllByRole("row").length;
     expect(all).toBeGreaterThan(1);
@@ -163,7 +163,7 @@ describe("Classes workspace", () => {
 
   it("gives recorded classes their own page", () => {
     show("tab=on-demand");
-    expect(screen.getByRole("heading", { level: 1, name: "On-demand classes" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Classes: On-demand classes" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next week" })).not.toBeInTheDocument();
   });
 });

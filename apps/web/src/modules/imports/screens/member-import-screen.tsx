@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { Download, FileUp } from "lucide-react";
@@ -32,7 +33,8 @@ const downloadTemplate = () => downloadCsv("forge-members-template.csv", [MEMBER
 
 export default function MemberImportScreen() {
   const demo = isDemoMode();
-  const { user, online, branchId, getCsrfToken, apiFetch } = useSession();
+  const { online, branchId, getCsrfToken, apiFetch } = useSession();
+  const can = useCan();
   const [csvText, setCsvText] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -278,7 +280,7 @@ export default function MemberImportScreen() {
                   Total rows: {preview.totalRows} · Valid: {preview.validRowCount} · Errors: {preview.errorCount}
                 </p>
               </div>
-              {user?.role === "owner" ? (
+              {can("members.import") ? (
                 <Button
                   type="button"
                   disabled={preview.validRowCount === 0 || submitting}

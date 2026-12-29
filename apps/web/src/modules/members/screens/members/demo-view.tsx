@@ -1,5 +1,6 @@
 "use client";
 
+import { useCan } from "@/shared/auth/access";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -9,8 +10,9 @@ import { Avatar } from "@/shared/ui/avatar";
 import { Card } from "@/shared/ui/card";
 import { MemberStatusBadge } from "../../components/member-status-badge";
 import { ViewCustomizer } from "@/shared/layout/section-customizer";
+import { demoRenewalsDue } from "@/demo/demo-renewals";
 import { useDemoStore } from "@/demo/demo-store";
-import { diffDaysIso, formatMoneyMinor, formatDate } from "@/shared/lib/format";
+import { formatMoneyMinor, formatDate } from "@/shared/lib/format";
 import { useCustomization } from "@/shared/customization/preferences";
 import { cn } from "@/shared/lib/utils";
 import { LapsedMemberAction } from "../../components/lapsed-member-action";
@@ -18,18 +20,20 @@ import { NotVisitingMembers } from "../../components/not-visiting-members";
 import { StatusFilterSelect } from "../../components/status-filter-select";
 import { DEFAULT_STATUS_OPTIONS, NOT_VISITING, matchesStatus } from "../../lib/status-filter";
 import { MembersHubFrame, QuickViewActions } from "./shared";
-import { memberSearchPlaceholder, seesContactDetails } from "../../lib/contact-details";
+import { memberSearchPlaceholder } from "../../lib/contact-details";
 import { Button } from "@/shared/ui/button";
 import { TableRegion } from "@/shared/ui/table-region";
 import { ListFooter, useShownRows } from "@/shared/ui/list-footer";
 import { NoMatches } from "@/shared/ui/empty-state";
 import { FilterBar, SearchField, FilterSelect, FilterCheck } from "@/shared/ui/filter-bar";
+import { useReturnFocus } from "@/shared/ui/return-focus";
 
 /* -------------------------------------------------------------------------- */
 /* DEMO MODE DIRECTORY + HUB WRAPPER                                          */
 /* -------------------------------------------------------------------------- */
 
 export function DemoMembersContent() {
+  const returnFocus = useReturnFocus();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -43,8 +47,9 @@ export function DemoMembersContent() {
     getCurrentTrainerForMember,
     getInvoiceOutstandingMinor,
   } = useDemoStore();
+  const can = useCan();
 
-  const showContact = seesContactDetails(state.activeRole);
+  const showContact = can("members.read_all");
 
   const urlQuery = searchParams.get("q") ?? "";
   const urlStatusParam = searchParams.get("status");
@@ -96,6 +101,7 @@ export function DemoMembersContent() {
 
   const filtered = useMemo(() => {
     const q = urlQuery.trim().toLowerCase();
+    const renewalsDue = new Set(demoRenewalsDue(state).map((plan) => plan.memberId));
     return state.members.filter((m) => {
       if (m.status === "anonymized") return false;
       const derived = getDerivedMemberStatus(m.id);
@@ -106,12 +112,7 @@ export function DemoMembersContent() {
       const trainer = getCurrentTrainerForMember(m.id);
       if (urlTrainer !== "all" && trainer?.id !== urlTrainer) return false;
 
-      if (urlRenewalDue) {
-        const ms = getMemberActiveMembership(m.id);
-        if (!ms) return false;
-        const delta = diffDaysIso(ms.endDate, state.todayGymDay);
-        if (delta < -14 || delta > 14) return false;
-      }
+      if (urlRenewalDue && !renewalsDue.has(m.id)) return false;
 
       if (!q) return true;
       return (
@@ -121,8 +122,7 @@ export function DemoMembersContent() {
       );
     });
   }, [
-    state.members,
-    state.todayGymDay,
+    state,
     showContact,
     urlQuery,
     urlStatus,
@@ -130,7 +130,6 @@ export function DemoMembersContent() {
     urlRenewalDue,
     getDerivedMemberStatus,
     getCurrentTrainerForMember,
-    getMemberActiveMembership,
   ]);
 
   const shownMembers = useShownRows(filtered, memView.pageSize);
@@ -169,13 +168,13 @@ export function DemoMembersContent() {
       <FilterBar active={filtersActive} onClear={clearFilters} view={directoryActions}>
         <SearchField
           label="Search members"
-          placeholder={memberSearchPlaceholder(state.activeRole)}
+          placeholder={memberSearchPlaceholder(showContact)}
           value={searchInput}
           onChange={setSearchInput}
         />
         <StatusFilterSelect
           value={urlStatus}
-          isDesk={state.activeRole !== "trainer"}
+          isDesk={can("payments.collect")}
           onChange={(val) => {
             const next = new URLSearchParams(searchParams.toString());
             if (val === "all" && memView.defaultFilter === "all") next.delete("status");
@@ -273,9 +272,7 @@ export function DemoMembersContent() {
                       ) : null}
                       <td className={cn("text-right", cellPad)}>
                         <div className="inline-flex flex-col gap-1.5 @4xl:flex-row @4xl:items-center @4xl:justify-end @4xl:gap-2">
-                          {state.activeRole !== "trainer" ? (
-                            <LapsedMemberAction memberId={m.id} status={status} />
-                          ) : null}
+                          {can("payments.collect") ? <LapsedMemberAction memberId={m.id} status={status} /> : null}
                           <Button asChild size="sm" variant="ghost">
                             <Link href={`${pathname}?tab=account&memberId=${encodeURIComponent(m.id)}`}>Account</Link>
                           </Button>
@@ -337,7 +334,7 @@ export function DemoMembersContent() {
                       ) : (
                         <span />
                       )}
-                      {state.activeRole !== "trainer" ? <LapsedMemberAction memberId={m.id} status={status} /> : null}
+                      {can("payments.collect") ? <LapsedMemberAction memberId={m.id} status={status} /> : null}
                       <button
                         type="button"
                         onClick={() => openPreview(m.id)}
@@ -359,6 +356,7 @@ export function DemoMembersContent() {
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-[var(--color-scrim)]/40" />
           <Dialog.Content
+            {...returnFocus}
             aria-label="Member quick view"
             className="fixed inset-y-0 right-0 z-50 flex w-full max-w-md flex-col border-l border-[var(--color-border)] glass-popover p-5 text-[var(--color-text-primary)]"
           >
@@ -414,7 +412,7 @@ export function DemoMembersContent() {
                   memberId={previewMember.id}
                   accessStatus={getDerivedMemberStatus(previewMember.id)}
                   outstandingMinor={getMemberOutstandingMinor(previewMember.id)}
-                  canCollect={state.activeRole !== "trainer"}
+                  canCollect={can("payments.collect")}
                 />
               </>
             ) : (

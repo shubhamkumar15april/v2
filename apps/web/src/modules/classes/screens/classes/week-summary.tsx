@@ -1,6 +1,7 @@
 import React from "react";
 import { CapacityBar } from "@/shared/ui/capacity-bar";
 import { SummaryCard } from "@/shared/ui/summary-card";
+import { SkeletonFigure } from "@/shared/ui/skeleton";
 import { weekSummary } from "../../lib/class-schedule";
 import type { ClassDisplayItem } from "./shared";
 
@@ -27,12 +28,12 @@ export function WeekSummary({
     >
       <SummaryCard
         label="Sessions"
-        value={week ? count(week.sessions) : "…"}
+        value={week ? count(week.sessions) : <SkeletonFigure />}
         hint={partial ? "So far; more are below" : `In the ${span} shown`}
       />
       <SummaryCard
         label="Avg. occupancy"
-        value={week ? (week.occupancy === null ? "—" : `${week.occupancy}%`) : "…"}
+        value={week ? week.occupancy === null ? "—" : `${week.occupancy}%` : <SkeletonFigure />}
         hint={
           week ? (
             <>
@@ -44,11 +45,15 @@ export function WeekSummary({
       />
       <SummaryCard
         label="On waitlists"
-        value={week ? count(week.waiting) : "…"}
+        value={week ? count(week.waiting) : <SkeletonFigure />}
         tone={week && week.waiting > 0 ? "warning" : "neutral"}
         hint="Members waiting for a place"
       />
-      <SummaryCard label="Online / hybrid" value={week ? count(week.online) : "…"} hint="Can be joined online" />
+      <SummaryCard
+        label="Online / hybrid"
+        value={week ? count(week.online) : <SkeletonFigure />}
+        hint="Can be joined online"
+      />
     </section>
   );
 }

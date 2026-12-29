@@ -1,0 +1,1032 @@
+{
+  "description": "The one list of roles, permissions and what each role may do. `npm --prefix apps/web run gen:permissions` turns it into TypeScript and C#; a migration carries the same rows to the database, and tests hold all of them together. For each permission: full = the role always has it; on = the role has it until somebody switches it off for one person; off = the role gets it only when somebody grants it to that person; today = the roles that had it before permissions existed, which is what FORGE_PERMISSIONS=off goes back to.",
+  "roles": [
+    {
+      "key": "org_head",
+      "name": "Organization Head",
+      "rank": 100,
+      "scopes": ["organization"],
+      "legacy": "owner"
+    },
+    {
+      "key": "owner",
+      "name": "Owner",
+      "rank": 80,
+      "scopes": ["organization", "branch"],
+      "legacy": "owner"
+    },
+    {
+      "key": "manager",
+      "name": "Manager",
+      "rank": 60,
+      "scopes": ["organization", "branch"],
+      "legacy": "manager"
+    },
+    {
+      "key": "reception",
+      "name": "Receptionist",
+      "rank": 40,
+      "scopes": ["branch"],
+      "legacy": "reception"
+    },
+    {
+      "key": "trainer",
+      "name": "Trainer",
+      "rank": 30,
+      "scopes": ["branch"],
+      "legacy": "trainer"
+    },
+    {
+      "key": "member",
+      "name": "Member",
+      "rank": 10,
+      "scopes": ["branch"],
+      "legacy": "member"
+    }
+  ],
+  "areas": [
+    {
+      "key": "organization",
+      "name": "Organization and branches"
+    },
+    {
+      "key": "accounts",
+      "name": "Accounts, roles and audit"
+    },
+    {
+      "key": "members",
+      "name": "Members"
+    },
+    {
+      "key": "memberships",
+      "name": "Memberships and plans"
+    },
+    {
+      "key": "attendance",
+      "name": "Attendance"
+    },
+    {
+      "key": "classes",
+      "name": "Classes, trainers and shifts"
+    },
+    {
+      "key": "payments",
+      "name": "Payments"
+    },
+    {
+      "key": "reports",
+      "name": "Reports and expenses"
+    },
+    {
+      "key": "operations",
+      "name": "Daily work"
+    },
+    {
+      "key": "integrations",
+      "name": "Devices, messages and connections"
+    },
+    {
+      "key": "portal",
+      "name": "Portal"
+    }
+  ],
+  "permissions": [
+    {
+      "key": "organization.read",
+      "area": "organization",
+      "name": "See the organization",
+      "today": [],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "organization.manage",
+      "area": "organization",
+      "name": "Change the organization's name and settings",
+      "today": [],
+      "full": ["org_head"],
+      "on": [],
+      "off": ["owner"]
+    },
+    {
+      "key": "settings.read",
+      "area": "organization",
+      "name": "See the branch's settings",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "settings.manage",
+      "area": "organization",
+      "name": "Change the branch's settings",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": []
+    },
+    {
+      "key": "branches.compare",
+      "area": "organization",
+      "name": "Compare branches",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": []
+    },
+    {
+      "key": "branches.create",
+      "area": "organization",
+      "name": "Add branches",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": []
+    },
+    {
+      "key": "branches.manage",
+      "area": "organization",
+      "name": "Change, close and reopen branches",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": []
+    },
+    {
+      "key": "accounts.read",
+      "area": "accounts",
+      "name": "See accounts",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "accounts.manage",
+      "area": "accounts",
+      "name": "Create, change and disable accounts",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "accounts.security",
+      "area": "accounts",
+      "name": "See and end other people's sessions, reset two-step sign-in",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "accounts.branches",
+      "area": "accounts",
+      "name": "Choose the branches an account may use",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "roles.read",
+      "area": "accounts",
+      "name": "See roles, assignments and invitations",
+      "today": [],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "roles.assign_org_head",
+      "area": "accounts",
+      "name": "Assign Organization Heads",
+      "today": [],
+      "full": ["org_head"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "roles.assign_owner",
+      "area": "accounts",
+      "name": "Assign Owners",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "roles.assign_manager",
+      "area": "accounts",
+      "name": "Assign Managers",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": []
+    },
+    {
+      "key": "roles.assign_reception",
+      "area": "accounts",
+      "name": "Assign Receptionists",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "roles.assign_trainer",
+      "area": "accounts",
+      "name": "Assign Trainers",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "roles.assign_member",
+      "area": "accounts",
+      "name": "Give members a login",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "roles.permissions",
+      "area": "accounts",
+      "name": "Change what one person's role allows",
+      "today": [],
+      "full": ["org_head"],
+      "on": [],
+      "off": ["owner"]
+    },
+    {
+      "key": "audit.read",
+      "area": "accounts",
+      "name": "Read the audit log",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": ["manager"]
+    },
+    {
+      "key": "account.mfa",
+      "area": "accounts",
+      "name": "Protect one's own account with two-step sign-in",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager", "reception", "trainer", "member"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.read",
+      "area": "members",
+      "name": "See members",
+      "today": ["owner", "manager", "reception", "trainer"],
+      "full": ["org_head", "owner", "manager", "reception", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.read_all",
+      "area": "members",
+      "name": "See every member, with contact details and history",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.create",
+      "area": "members",
+      "name": "Add members",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.update",
+      "area": "members",
+      "name": "Change members' details",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.duplicate_phone",
+      "area": "members",
+      "name": "Let two members share a phone number",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.suspend",
+      "area": "members",
+      "name": "Suspend members and end a suspension",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.import_preview",
+      "area": "members",
+      "name": "Check a member import",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.import",
+      "area": "members",
+      "name": "Run a member import",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.export",
+      "area": "members",
+      "name": "Export a member's personal data",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.transfer",
+      "area": "members",
+      "name": "Move members to another branch",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "members.delete",
+      "area": "members",
+      "name": "Delete or anonymize members",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "retention.manage",
+      "area": "members",
+      "name": "Manage data retention",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "memberships.sell",
+      "area": "memberships",
+      "name": "Sell and renew memberships",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager"],
+      "on": ["reception"],
+      "off": []
+    },
+    {
+      "key": "memberships.update",
+      "area": "memberships",
+      "name": "Correct a membership's dates and notes",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager"],
+      "on": ["reception"],
+      "off": []
+    },
+    {
+      "key": "memberships.change",
+      "area": "memberships",
+      "name": "Change or cancel memberships",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": ["reception"]
+    },
+    {
+      "key": "memberships.discount",
+      "area": "memberships",
+      "name": "Give a discount",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": ["reception"]
+    },
+    {
+      "key": "renewals.manage",
+      "area": "memberships",
+      "name": "Follow up renewals",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "renewals.run",
+      "area": "memberships",
+      "name": "Run automatic renewals",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "plans.read",
+      "area": "memberships",
+      "name": "See plans",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "plans.manage",
+      "area": "memberships",
+      "name": "Change plans and prices",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "attendance.read",
+      "area": "attendance",
+      "name": "See check-ins",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "attendance.check_in",
+      "area": "attendance",
+      "name": "Check members in and out",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "attendance.punches",
+      "area": "attendance",
+      "name": "Review door punches",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "attendance.override",
+      "area": "attendance",
+      "name": "Let somebody in without active access",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": ["reception"]
+    },
+    {
+      "key": "classes.read_all",
+      "area": "classes",
+      "name": "See everyone's bookings on every class",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "classes.manage",
+      "area": "classes",
+      "name": "Schedule and change classes",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager"],
+      "on": ["reception"],
+      "off": []
+    },
+    {
+      "key": "bookings.manage",
+      "area": "classes",
+      "name": "Book members and cancel bookings",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager"],
+      "on": ["reception"],
+      "off": []
+    },
+    {
+      "key": "trainers.view",
+      "area": "classes",
+      "name": "See a trainer's page",
+      "today": ["owner", "manager", "reception", "trainer"],
+      "full": ["org_head", "owner", "manager", "reception", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "trainers.read",
+      "area": "classes",
+      "name": "See the trainer list",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "trainers.manage",
+      "area": "classes",
+      "name": "Add and change trainers",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "shifts.read",
+      "area": "classes",
+      "name": "See shifts",
+      "today": ["owner", "manager", "reception", "trainer"],
+      "full": ["org_head", "owner", "manager", "reception", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "shifts.manage",
+      "area": "classes",
+      "name": "Plan shifts",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "payments.read",
+      "area": "payments",
+      "name": "See invoices and payments",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "payments.collect",
+      "area": "payments",
+      "name": "Take payments and sell items",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner"],
+      "on": ["manager", "reception"],
+      "off": []
+    },
+    {
+      "key": "payments.online",
+      "area": "payments",
+      "name": "Start an online payment",
+      "today": ["owner", "manager", "reception", "member"],
+      "full": ["org_head", "owner", "member"],
+      "on": ["manager", "reception"],
+      "off": []
+    },
+    {
+      "key": "cash_desk.manage",
+      "area": "payments",
+      "name": "Open and close the cash desk",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner"],
+      "on": ["manager", "reception"],
+      "off": []
+    },
+    {
+      "key": "invoices.void",
+      "area": "payments",
+      "name": "Void invoices",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "payments.refund",
+      "area": "payments",
+      "name": "Approve refunds",
+      "today": ["owner"],
+      "full": ["org_head"],
+      "on": ["owner"],
+      "off": ["manager"]
+    },
+    {
+      "key": "ledger.reconcile",
+      "area": "payments",
+      "name": "Reconcile the ledgers",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "reports.read",
+      "area": "reports",
+      "name": "Read reports and insights",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "expenses.manage",
+      "area": "reports",
+      "name": "See and record expenses",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner"],
+      "on": ["manager"],
+      "off": []
+    },
+    {
+      "key": "alerts.read",
+      "area": "reports",
+      "name": "See the alerts",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "desk.view",
+      "area": "operations",
+      "name": "Open the gym desk",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "leads.manage",
+      "area": "operations",
+      "name": "Work with enquiries",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "complaints.manage",
+      "area": "operations",
+      "name": "Record and answer complaints",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "complaints.close",
+      "area": "operations",
+      "name": "Assign and close complaints",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "announcements.manage",
+      "area": "operations",
+      "name": "Publish announcements",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "inventory.read",
+      "area": "operations",
+      "name": "See stock",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "inventory.manage",
+      "area": "operations",
+      "name": "Change stock",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "assets.read",
+      "area": "operations",
+      "name": "See equipment and maintenance",
+      "today": ["owner", "manager", "trainer"],
+      "full": ["org_head", "owner", "manager", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "assets.manage",
+      "area": "operations",
+      "name": "Change equipment and plan maintenance",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "maintenance.update",
+      "area": "operations",
+      "name": "Update maintenance tasks",
+      "today": ["owner", "manager", "trainer"],
+      "full": ["org_head", "owner", "manager", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "devices.read",
+      "area": "integrations",
+      "name": "See the door devices",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "devices.manage",
+      "area": "integrations",
+      "name": "Work with the door devices",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "devices.configure",
+      "area": "integrations",
+      "name": "Connect and revoke door devices",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "providers.read",
+      "area": "integrations",
+      "name": "See the payment and messaging connections",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "providers.configure",
+      "area": "integrations",
+      "name": "Change the payment and messaging connections",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "messages.queue",
+      "area": "integrations",
+      "name": "Queue a reminder",
+      "today": ["owner", "manager", "reception"],
+      "full": ["org_head", "owner", "manager", "reception"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "messages.send",
+      "area": "integrations",
+      "name": "Send the queued messages",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "api_keys.manage",
+      "area": "integrations",
+      "name": "Manage API keys",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "media.configure",
+      "area": "integrations",
+      "name": "Connect the video library",
+      "today": ["owner"],
+      "full": ["org_head", "owner"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "media.author",
+      "area": "integrations",
+      "name": "Add videos",
+      "today": ["owner", "manager", "trainer"],
+      "full": ["org_head", "owner", "manager", "trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "media.delete",
+      "area": "integrations",
+      "name": "Delete videos",
+      "today": ["owner", "manager"],
+      "full": ["org_head", "owner", "manager"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "portal.use",
+      "area": "portal",
+      "name": "Use the portal",
+      "today": ["trainer", "member"],
+      "full": ["trainer", "member"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "health.record",
+      "area": "portal",
+      "name": "Record assessments and workout plans of assigned members",
+      "today": ["trainer"],
+      "full": ["trainer"],
+      "on": [],
+      "off": []
+    },
+    {
+      "key": "health.own",
+      "area": "portal",
+      "name": "See one's own assessments and workout plans, and give consent",
+      "today": ["member"],
+      "full": ["member"],
+      "on": [],
+      "off": []
+    }
+  ],
+  "operations": {
+    "GET /admin/reconciliation-incidents": "ledger.reconcile",
+    "POST /admin/reconciliation-incidents/run": "ledger.reconcile",
+    "POST /admin/reconciliation-incidents/{id}/resolve": "ledger.reconcile",
+    "GET /alerts": "alerts.read",
+    "GET /approvals": "alerts.read",
+    "POST /approvals/{id}/decision": "alerts.read",
+    "POST /announcements": "announcements.manage",
+    "GET /api-keys": "api_keys.manage",
+    "POST /api-keys": "api_keys.manage",
+    "DELETE /api-keys/{id}": "api_keys.manage",
+    "POST /api-keys/{id}/rotate": "api_keys.manage",
+    "GET /assets": "assets.read",
+    "POST /assets": "assets.manage",
+    "PATCH /assets/{id}": "assets.manage",
+    "GET /attendance": "attendance.read",
+    "GET /audit": "audit.read",
+    "POST /auth/mfa/disable": "account.mfa",
+    "POST /auth/mfa/recovery-codes": "account.mfa",
+    "POST /auth/mfa/setup": "account.mfa",
+    "POST /auth/mfa/verify": "account.mfa",
+    "POST /billing/overdue-reminders": "messages.send",
+    "POST /bookings": "bookings.manage",
+    "POST /bookings/{id}/cancel": "bookings.manage",
+    "POST /branches": "branches.create",
+    "GET /branches/overview": "branches.compare",
+    "PATCH /branches/{id}": "branches.manage",
+    "GET /branches/{id}/history": "branches.manage",
+    "GET /cash-desk": "cash_desk.manage",
+    "PUT /cash-desk": "cash_desk.manage",
+    "POST /check-ins": "attendance.check_in",
+    "POST /check-ins/{id}/check-out": "attendance.check_in",
+    "POST /classes": "classes.manage",
+    "PATCH /classes/{id}": "classes.manage",
+    "GET /complaints": "complaints.manage",
+    "POST /complaints": "complaints.manage",
+    "PATCH /complaints/{id}": "complaints.manage",
+    "GET /enroll/workspace": "memberships.sell",
+    "POST /enrollments": "memberships.sell",
+    "GET /expenses": "expenses.manage",
+    "POST /expenses": "expenses.manage",
+    "POST /expenses/{id}/void": "expenses.manage",
+    "POST /imports/members/preview": "members.import_preview",
+    "POST /imports/{id}/apply": "members.import",
+    "GET /insights/summary": "reports.read",
+    "GET /integrations/biometrics": "devices.read",
+    "PUT /integrations/biometrics": "devices.configure",
+    "GET /integrations/biometrics/commands": "devices.read",
+    "POST /integrations/biometrics/device-users": "devices.manage",
+    "POST /integrations/biometrics/devices/sync": "devices.manage",
+    "POST /integrations/biometrics/devices/{serial}/commands": "devices.manage",
+    "PUT /integrations/biometrics/devices/{serial}/status": "devices.configure",
+    "GET /integrations/biometrics/mappings": "devices.read",
+    "POST /integrations/biometrics/mappings": "devices.manage",
+    "DELETE /integrations/biometrics/mappings/{id}": "devices.manage",
+    "POST /integrations/biometrics/mappings/{id}/resync": "devices.manage",
+    "GET /integrations/biometrics/punches": "attendance.punches",
+    "POST /integrations/biometrics/punches/ingest": "devices.manage",
+    "POST /integrations/biometrics/punches/{id}/resolve": "attendance.punches",
+    "POST /integrations/biometrics/reconcile-all": "devices.manage",
+    "GET /integrations/providers": "providers.read",
+    "PUT /integrations/providers/{category}": "providers.configure",
+    "POST /integrations/reminders": "messages.queue",
+    "POST /integrations/reminders/dispatch": "messages.send",
+    "GET /inventory": "inventory.read",
+    "POST /inventory": "inventory.manage",
+    "POST /inventory/{id}/movements": "inventory.manage",
+    "PUT /inventory/{id}/sale-price": "inventory.manage",
+    "GET /invitations": "roles.read",
+    "POST /invitations": "accounts.manage",
+    "POST /invitations/{id}/revoke": "accounts.manage",
+    "GET /invoices": "payments.read",
+    "POST /invoices/{id}/online-payment": "payments.online",
+    "POST /invoices/{id}/void": "invoices.void",
+    "GET /leads": "leads.manage",
+    "POST /leads": "leads.manage",
+    "GET /leads/{id}": "leads.manage",
+    "PATCH /leads/{id}": "leads.manage",
+    "POST /leads/{id}/activities": "leads.manage",
+    "POST /leads/{id}/convert": "leads.manage",
+    "GET /maintenance": "assets.read",
+    "POST /maintenance": "assets.manage",
+    "PATCH /maintenance/{id}": "maintenance.update",
+    "GET /media/library": "media.configure",
+    "PUT /media/library": "media.configure",
+    "POST /media/videos": "media.author",
+    "DELETE /media/videos/{id}": "media.delete",
+    "POST /media/videos/{id}/refresh": "media.author",
+    "GET /members": "members.read",
+    "POST /members": "members.create",
+    "GET /members/deletion-requests": "members.delete",
+    "GET /members/inactive": "members.read_all",
+    "DELETE /members/{id}": "members.delete",
+    "GET /members/{id}": "members.read",
+    "PATCH /members/{id}": "members.update",
+    "POST /members/{id}/anonymize": "members.delete",
+    "GET /members/{id}/delete-check": "members.delete",
+    "GET /members/{id}/export": "members.export",
+    "GET /members/{id}/history": "members.read_all",
+    "PUT /members/{id}/messaging-consent": "members.update",
+    "POST /members/{id}/privacy-export": "members.export",
+    "PUT /members/{id}/suspension": "members.suspend",
+    "POST /members/{id}/transfer": "members.transfer",
+    "PATCH /memberships/{id}": "memberships.update",
+    "POST /memberships/{id}/cancel": "memberships.change",
+    "POST /memberships/{id}/change-plan": "memberships.change",
+    "POST /memberships/{id}/follow-ups": "renewals.manage",
+    "POST /memberships/{id}/follow-ups/{followUpId}/close": "renewals.manage",
+    "POST /memberships/{id}/renew": "memberships.sell",
+    "GET /organization": "roles.read",
+    "PATCH /organization": "organization.manage",
+    "GET /overview": "desk.view",
+    "GET /payments": "payments.read",
+    "POST /payments": "payments.collect",
+    "GET /payments/{id}": "payments.read",
+    "POST /payments/{id}/refunds": "payments.refund",
+    "GET /plans": "plans.read",
+    "POST /plans": "plans.manage",
+    "PATCH /plans/{id}": "plans.manage",
+    "POST /plans/{id}/versions": "plans.manage",
+    "GET /portal": "portal.use",
+    "POST /portal/member/deletion-request": "portal.use",
+    "GET /portal/member/export": "portal.use",
+    "GET /privacy-exports/{token}": "members.export",
+    "POST /refund-requests/{id}/decision": "payments.refund",
+    "GET /renewals": "renewals.manage",
+    "POST /renewals/auto-run": "renewals.run",
+    "GET /reports/{name}": "reports.read",
+    "POST /retention/confirm-delete": "retention.manage",
+    "GET /retention/due": "retention.manage",
+    "POST /retention/legal-holds": "retention.manage",
+    "GET /role-assignments": "roles.read",
+    "POST /role-assignments": "accounts.manage",
+    "PATCH /role-assignments/{id}": "roles.permissions",
+    "POST /role-assignments/{id}/revoke": "accounts.manage",
+    "POST /sales": "payments.collect",
+    "GET /settings": "settings.read",
+    "PATCH /settings": "settings.manage",
+    "GET /shifts": "shifts.read",
+    "POST /shifts": "shifts.manage",
+    "DELETE /shifts/{id}": "shifts.manage",
+    "GET /trainers": "trainers.read",
+    "POST /trainers": "trainers.manage",
+    "GET /trainers/{id}": "trainers.view",
+    "PATCH /trainers/{id}": "trainers.manage",
+    "GET /users": "accounts.read",
+    "POST /users": "accounts.manage",
+    "PATCH /users/{id}": "accounts.manage",
+    "PUT /users/{id}/branches": "accounts.branches",
+    "POST /users/{id}/mfa-reset": "accounts.security",
+    "POST /users/{id}/reset-password": "accounts.manage",
+    "GET /users/{id}/sessions": "accounts.security",
+    "POST /users/{id}/sessions/{sessionId}/revoke": "accounts.security"
+  }
+}

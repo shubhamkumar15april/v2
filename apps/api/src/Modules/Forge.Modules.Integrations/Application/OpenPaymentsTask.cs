@@ -21,7 +21,7 @@ public sealed partial class OpenPaymentsTask(IOnlinePaymentStore store, OnlinePa
 
     public async Task<int> RunAsync(CancellationToken cancellationToken) =>
         await runs.RunAsync<OpenPaymentsTask, string>(
-            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), (task, branchId, ct) => task.CheckAsync(branchId, ct), cancellationToken)
+            await store.BranchesDueAsync(cancellationToken).ConfigureAwait(false), id => id, (task, branchId, ct) => task.CheckAsync(branchId, ct), cancellationToken)
             .ConfigureAwait(false);
 
     private async Task<int> CheckAsync(string branchId, CancellationToken cancellationToken)

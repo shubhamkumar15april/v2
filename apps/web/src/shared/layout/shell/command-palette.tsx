@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Search, User, X } from "lucide-react";
 import { commandEntries } from "../../navigation/nav-model";
+import { useNavAudience } from "../../navigation/secondary-layout";
+import { useReturnFocus } from "../../ui/return-focus";
 import { useMemberMatches } from "./use-member-matches";
 
 const ROW_CLASS =
@@ -18,21 +20,13 @@ const ICON_CLASS =
  * The universal command palette (Ctrl/⌘ K): filters the destinations the role can open and, for desk roles and
  * trainers, lists matching members as you type. Enter opens the first line shown.
  */
-export function CommandPalette({
-  open,
-  onOpenChange,
-  role,
-  isStaff,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  role: string | null;
-  isStaff: boolean;
-}) {
+export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const router = useRouter();
+  const returnFocus = useReturnFocus({ startInField: "always" });
   const [quickQuery, setQuickQuery] = useState("");
 
-  const roleDestinations = commandEntries({ role });
+  const audience = useNavAudience();
+  const roleDestinations = commandEntries(audience);
   const quickNeedle = quickQuery.trim().toLowerCase();
   const quickRoutes = !quickNeedle
     ? roleDestinations
@@ -44,7 +38,7 @@ export function CommandPalette({
           item.href.toLowerCase().includes(quickNeedle),
       );
 
-  const canFindMembers = isStaff || role === "trainer";
+  const canFindMembers = audience.can("members.read");
   const { members, searching } = useMemberMatches(quickQuery, {
     enabled: open && canFindMembers,
   });
@@ -87,9 +81,13 @@ export function CommandPalette({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)]/60 backdrop-blur-xs" />
-        <Dialog.Content className="fixed top-12 left-1/2 z-50 max-h-[calc(100vh-4rem)] w-[92vw] max-w-xl -translate-x-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-2 sm:top-20">
+        <Dialog.Content
+          {...returnFocus}
+          className="fixed top-12 left-1/2 z-50 max-h-[calc(100vh-4rem)] w-[92vw] max-w-xl -translate-x-1/2 overflow-y-auto rounded-2xl border border-[var(--color-border)] glass-popover p-2 sm:top-20"
+        >
           <Dialog.Description className="sr-only">
-            Search destinations across Forge or find members by name{role === "trainer" ? "" : ", phone,"} or code.
+            Search destinations across Forge or find members by name{audience.can("members.read_all") ? ", phone," : ""}{" "}
+            or code.
           </Dialog.Description>
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
           <div className="flex items-center gap-2 border-b border-[var(--color-border)] pr-1 pb-2 pl-3">
@@ -97,10 +95,9 @@ export function CommandPalette({
             <form onSubmit={handleQuickMemberSearch} className="flex min-w-0 flex-1 gap-2">
               <input
                 type="text"
-                autoFocus
                 value={quickQuery}
                 onChange={(e) => setQuickQuery(e.target.value)}
-                placeholder="Search members, payments, classes, trainers..."
+                placeholder="Search members, pages and actions"
                 className="min-h-11 min-w-0 flex-1 border-0 bg-transparent! text-base outline-none sm:text-sm"
               />
               {quickQuery.trim() && canFindMembers ? (

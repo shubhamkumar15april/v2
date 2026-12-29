@@ -62,7 +62,7 @@ export function normalizePhone(raw: unknown, defaultCountryCode: string): string
 export async function member(
   context: Context,
   memberId = context.params.id,
-  options: { lock?: boolean; active?: boolean } = {},
+  options: { lock?: boolean; active?: boolean; assigned?: boolean } = {},
 ): Promise<Member> {
   const a = identify(context);
   const result = await context.db.one<Member>(
@@ -72,11 +72,19 @@ export async function member(
         WHERE t.member_id=m.id AND t.branch_id=m.branch_id AND t.trainer_id=$4 AND t.assigned_to IS NULL))
     ${options.lock ? "FOR UPDATE OF m" : ""}
   `,
-    [memberId, a.branchId, a.role === "trainer", a.trainerId],
+    [memberId, a.branchId, options.assigned || a.role === "trainer", a.trainerId],
   );
   if (!result || (options.active && result.status === "anonymized")) missing("Member not found.");
   return result;
 }
+
+/** How many days after its end a plan still lets its member in: the branch's policy, none unless changed. */
+export const graceDaysSql = `greatest(coalesce((SELECT (st.value->>'graceDays')::int FROM forge.settings st
+    WHERE st.branch_id=$1 AND st.key='policies'),0),0)`;
+
+/** The personal details a member may take with them, for their own download and for the owner's privacy export. */
+export const personalDataColumns = ["member_code", "first_name", "last_name", "phone", "email", "status"];
+export const personalData = (m: Member) => [m.memberCode, m.firstName, m.lastName, m.phone, m.email, m.status];
 
 /** The access status of member $2 of branch $1 on day $3. */
 export const memberAccessSql = "forge.member_access_status($1,$2,$3)";

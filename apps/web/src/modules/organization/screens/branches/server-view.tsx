@@ -15,6 +15,8 @@ import { NewBranchForm } from "../../components/new-branch-form";
 import type { ComparisonPeriod } from "../../lib/branch-comparison";
 import { BranchesFrame, useBranchesTab } from "./shared";
 import { formatDateTime } from "@/shared/lib/format";
+import { Toast } from "@/shared/ui/toast";
+import { SkeletonCards } from "@/shared/ui/skeleton";
 
 /** Opens a branch's gym desk, switching the session to it first when needed. */
 function useOpenDesk() {
@@ -52,9 +54,14 @@ function ManageBranches({ editing }: { editing: boolean }) {
 
   return (
     <>
-      <Notice tone="success">{saved}</Notice>
+      <Toast onClose={() => setSaved(null)}>{saved}</Toast>
       <Notice tone="error">{desk.error}</Notice>
-      <ReadSection read={read} label="branches" placeholderClassName="min-h-40">
+      <ReadSection
+        read={read}
+        label="branches"
+        placeholder={<SkeletonCards label="branches" cards={2} lines={1} className="" />}
+        placeholderClassName="min-h-40"
+      >
         {(branches) => {
           const open = branches.filter((branch) => branch.closedAt == null);
           return (
@@ -93,7 +100,12 @@ function CompareBranches() {
     <>
       <PeriodPicker value={period} onChange={setPeriod} />
       <Notice tone="error">{desk.error}</Notice>
-      <ReadSection read={read} label="comparison" placeholderClassName="min-h-40">
+      <ReadSection
+        read={read}
+        label="comparison"
+        placeholder={<SkeletonCards label="comparison" cards={1} lines={6} className="" />}
+        placeholderClassName="min-h-40"
+      >
         {(overview) => (
           <div className="space-y-6">
             {overview.items.length > 1 ? <BranchTotals totals={overview.totals} /> : null}

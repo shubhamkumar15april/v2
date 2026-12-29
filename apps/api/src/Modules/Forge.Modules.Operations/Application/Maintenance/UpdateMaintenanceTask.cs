@@ -2,6 +2,7 @@ using System.Text.Json;
 using Forge.Application.Abstractions;
 using Forge.Application.Common;
 using Forge.Modules.Operations.Domain;
+using Forge.SharedKernel.Access;
 using Forge.SharedKernel.Common;
 using Forge.SharedKernel.Problems;
 
@@ -16,7 +17,7 @@ public sealed class UpdateMaintenanceTask(ICurrentSession currentSession, IUnitO
     public Task<MaintenanceTaskUpdated> ExecuteAsync(string id, string? ifMatch, JsonElement input, CancellationToken cancellationToken)
     {
         var session = currentSession.Require();
-        var isManagement = Roles.Management.Contains(session.Role);
+        var isManagement = session.Can(Permissions.AssetsManage);
         return unitOfWork.InTransactionAsync(
             async ct =>
             {

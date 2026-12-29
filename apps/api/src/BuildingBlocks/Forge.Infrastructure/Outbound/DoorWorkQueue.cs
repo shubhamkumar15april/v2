@@ -49,6 +49,7 @@ internal sealed partial class DoorWorkQueue(IServiceScopeFactory scopes, ILogger
             {
                 await using var scope = scopes.CreateAsyncScope();
                 using var _ = scope.ServiceProvider.GetRequiredService<ISystemSession>().ActAs("door-access", work.BranchId);
+                await scope.ServiceProvider.GetRequiredService<IDataScope>().LimitToAsync(DataScope.ForBranch(work.BranchId), cancellationToken).ConfigureAwait(false);
                 var doors = scope.ServiceProvider.GetRequiredService<MemberBiometricSync>();
                 if (work.MemberId is { } memberId)
                 {

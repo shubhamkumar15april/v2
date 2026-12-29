@@ -8,9 +8,12 @@ using Forge.Infrastructure.Persistence;
 using Forge.Infrastructure.Persistence.Migrations;
 using Forge.Infrastructure.Security;
 using Forge.Infrastructure.Security.Supabase;
+using Forge.SharedKernel.Access;
+using Forge.SharedKernel.Identity;
 using Forge.SharedKernel.Problems;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using NodaTime;
 using Npgsql;
 
@@ -85,7 +88,17 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
         var options = TestOptions.Wrap(TestOptions.Create());
         var cookies = new ForgeCookies(options, new TestHostEnvironment());
         var bridge = new SupabaseAuthBridge(new NoHttpClientFactory(), options, cookies, SystemClockAdapter.Instance, NullLogger<SupabaseAuthBridge>.Instance);
-        return new SessionAuthenticator(new SqlExecutor(new ForgeSession(source)), bridge, cookies, options);
+        var session = PostgresFixture.SystemSession(source);
+        var sql = new SqlExecutor(session);
+        var assignments = new RoleAssignments(sql, new SignedOut(), PermissionMode.Off, new OrganizationTables(), session);
+        return new SessionAuthenticator(sql, bridge, cookies, options, assignments, PermissionMode.Off, RowSecurity.Parse(Environment.GetEnvironmentVariable(RowSecurity.Setting)));
+    }
+
+    private sealed class SignedOut : ICurrentSession
+    {
+        public AuthenticatedSession? Session => null;
+
+        public string TraceId => string.Empty;
     }
 
     private static DefaultHttpContext RequestWith(string? token)
@@ -173,7 +186,7 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
         var seeded = await Seed.SessionAsync(db);
         await using var source = db.CreateRuntimeSource();
         var current = new FakeCurrentSession(FakeCurrentSession.For(seeded.BranchId, seeded.UserId));
-        var session = new ForgeSession(source);
+        var session = PostgresFixture.SystemSession(source);
         var service = new IdempotencyService(new SqlExecutor(session), new ForgeUnitOfWork(session), current);
         var payload = JsonDocument.Parse("""{"amountMinor":1250,"memberId":"mem_1"}""").RootElement;
         var calls = 0;
@@ -204,8 +217,8 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     {
         // One connection for both: when a request kept its own, the second one waited until the first had finished.
         await using var source = db.CreateRuntimeSource(poolMax: 1);
-        var first = new SqlExecutor(new ForgeSession(source));
-        var second = new SqlExecutor(new ForgeSession(source));
+        var first = new SqlExecutor(PostgresFixture.SystemSession(source));
+        var second = new SqlExecutor(PostgresFixture.SystemSession(source));
 
         (await first.QuerySingleAsync("SELECT 1", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(1);
         (await second.QuerySingleAsync("SELECT 2", [], row => row.GetInt32(0), CancellationToken.None)).Should().Be(2);
@@ -222,7 +235,7 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     public async Task A_transaction_keeps_one_connection_its_limits_and_its_savepoints()
     {
         await using var source = db.CreateRuntimeSource(poolMax: 1);
-        var session = new ForgeSession(source);
+        var session = PostgresFixture.SystemSession(source);
         var sql = new SqlExecutor(session);
         IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
         Task<string?> SettingAsync(string name) =>
@@ -244,7 +257,7 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
     public async Task A_lost_connection_reports_the_first_error_and_the_next_statement_works()
     {
         await using var source = db.CreateRuntimeSource(poolMax: 1);
-        var session = new ForgeSession(source);
+        var session = PostgresFixture.SystemSession(source);
         var sql = new SqlExecutor(session);
         IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
 
@@ -260,8 +273,11 @@ public sealed class DatabaseIntegrationTests(PostgresFixture db)
         var seeded = await Seed.SessionAsync(db);
         await using var source = db.CreateRuntimeSource();
         var current = new FakeCurrentSession(FakeCurrentSession.For(seeded.BranchId, seeded.UserId), traceId: $"trace-{Guid.NewGuid():N}");
-        var session = new ForgeSession(source);
-        var writer = new AuditWriter(new SqlExecutor(session), current, SystemClockAdapter.Instance);
+        var session = PostgresFixture.SystemSession(source);
+        var sql = new SqlExecutor(session);
+        var writer = new AuditWriter(
+            sql, current, SystemClockAdapter.Instance, new ClientAddressResolver(Options.Create(new ForgeOptions())), new HttpContextAccessor(),
+            new AccountNotices(sql, new DatabaseSchema(sql, new KnownColumns())));
         IUnitOfWork unitOfWork = new ForgeUnitOfWork(session);
 
         var rollback = () => unitOfWork.InTransactionAsync<int>(async ct =>

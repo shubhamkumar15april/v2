@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encode } from "uqr";
 import { buildUpiIntent, UPI_NOTE_MAX, upiAmount, upiUnavailableReason } from "@/modules/billing/lib/upi";
-import { qrSvg } from "@/modules/billing/lib/qr-svg";
+import { qrSvg } from "@/shared/lib/qr-svg";
 import { isUpiVpa } from "@/shared/lib/upi-vpa";
 
 const payee = { vpa: "forgegym@okaxis", payeeName: "Forge Gym & Spa" };

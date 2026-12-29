@@ -1,3 +1,4 @@
+using Forge.Application.Abstractions;
 using Forge.SharedKernel.Identifiers;
 using Forge.SharedKernel.Problems;
 using NodaTime;
@@ -52,12 +53,12 @@ internal static class RefundLedger
     }
 
     public static async Task<(RefundRecord Refund, List<AllocationRow> NegativeAllocations)> WriteAsync(
-        ILedgerStore store, string branchId, string ownerUserId, LockedPayment payment, RefundInput refund, Instant now, CancellationToken ct)
+        ILedgerStore store, string branchId, string approvedBy, string requestedBy, LockedPayment payment, RefundInput refund, Instant now, CancellationToken ct)
     {
         var recorded = new RefundRecord(ForgeId.New("ref"), payment.Id, refund.AmountMinor, refund.Reason);
-        await store.InsertRefundAsync(branchId, recorded, ownerUserId, now, ct).ConfigureAwait(false);
+        await store.InsertRefundAsync(branchId, recorded, approvedBy, requestedBy, now, ct).ConfigureAwait(false);
         var negative = Ledgers.Rows(refund.Deallocations, refund: true);
-        await store.InsertAllocationsAsync(branchId, payment.Id, negative, recorded.Id, refund.Reason, ownerUserId, ct).ConfigureAwait(false);
+        await store.InsertAllocationsAsync(branchId, payment.Id, negative, recorded.Id, refund.Reason, approvedBy, ct).ConfigureAwait(false);
         return (recorded, negative);
     }
 }
